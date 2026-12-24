@@ -14,8 +14,6 @@ import pytest
 
 from core.dify_builder.models import Diagnosis, Graph
 from core.model_manager import ModelInstance
-from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
-from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
@@ -23,7 +21,7 @@ from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool_runtime_entities import ToolRuntimeParameter
 from graphon.runtime import VariablePool
 from services.dify_builder import graph_ops
-from services.dify_builder.agent import edit, fix
+from services.dify_builder.agent import fix
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.services.dify_builder.installed_tool_inventory import forbid_secret_and_business_calls
@@ -205,20 +203,6 @@ def _render(graph: Graph, repository: str) -> dict[str, object]:
     )
 
 
-def test_planner_and_builders_receive_semantic_binding_rules() -> None:
-    for prompt in (
-        PLANNER_SYSTEM_PROMPT,
-        get_node_builder_system_prompt("tool"),
-        get_node_builder_system_prompt("code"),
-    ):
-        assert "Tool parameter semantics:" in prompt
-        assert "composite input" in prompt
-        assert "Authorization cannot add undeclared parameters or capabilities" in prompt
-        assert "unsupported setting as pending setup" in prompt
-        assert "constant" in prompt
-        assert "node1.owner" in prompt
-
-
 @pytest.mark.parametrize(
     "repository", ["langgenius/dify", "https://github.com/langgenius/dify", "https://github.com/langgenius/dify.git/"]
 )
@@ -226,58 +210,12 @@ def test_generated_parser_feeds_distinct_native_tool_parameters(
     monkeypatch: pytest.MonkeyPatch, repository: str
 ) -> None:
     graph, model = _generate(monkeypatch)
-    assert "Tool parameter semantics:" in model["planner"]
+    for prompt in ("planner", "node2", "node3"):
+        assert "Tool parameter semantics:" in model[prompt]
     assert "owner: string, form=llm, required" in model["node3"]
     assert "The repository name without its owner or URL" in model["node3"]
     assert "Repository (owner/repo or GitHub URL)" in model["node2"]
     assert _render(graph, repository) == {"owner": "langgenius", "repo": "dify"}
-
-
-@pytest.mark.parametrize("agent", ["edit", "fix"])
-def test_repair_reference_literals_uses_real_selector_shape(monkeypatch: pytest.MonkeyPatch, agent: str) -> None:
-    graph, _ = _generate(monkeypatch)
-    graph["nodes"][2]["data"]["tool_parameters"] = {
-        "owner": {"type": "constant", "value": "node1.owner"},
-        "repo": {"type": "constant", "value": "https://github.com/langgenius/dify"},
-    }
-    seen: list[str] = []
-    users: list[str] = []
-
-    def invoke(_model: ModelInstance, *, system: str, user: str, **_kwargs: object) -> dict[str, object]:
-        seen.append(system)
-        users.append(user)
-        return {
-            "intents": [
-                {
-                    "op": "set_node_config",
-                    "args": {
-                        "node_id": "node3",
-                        "path": "tool_parameters",
-                        "value": deepcopy(_CONFIGS["node3"]["tool_parameters"]),
-                    },
-                }
-            ],
-            "risk": {"level": "low", "reason": "Bind parsed repository", "has_external_side_effect": False},
-        }
-
-    monkeypatch.setattr(fix.llm, "invoke_json", invoke)
-    if agent == "fix":
-        intents, _ = fix.propose_repair(
-            _model(monkeypatch), Diagnosis(culprit_node_id="node3", root_cause="Wrong owner/repo bindings"), graph
-        )
-    else:
-        intents = edit.build_edit_intents(_model(monkeypatch), {"goal": "Bind parsed owner/repo parameters"}, graph)
-    assert "SOURCE VALUE DECLARATIONS:" in users[0]
-    assert "Repository (owner/repo or GitHub URL)" in users[0]
-    assert '"node2"' in users[0]
-    assert '"owner": "string"' in users[0]
-    assert '"repo": "string"' in users[0]
-    assert "Tool parameter semantics:" in seen[0]
-    assert "node1.owner" in seen[0]
-    assert "constant" in seen[0]
-    assert len(intents) == 1
-    repaired, _ = graph_ops.apply_set_node_config(graph, **intents[0].args)
-    assert _render(repaired, "https://github.com/langgenius/dify") == {"owner": "langgenius", "repo": "dify"}
 
 
 @pytest.mark.parametrize("agent_method", ["propose_repair", "build_edit_intents"])

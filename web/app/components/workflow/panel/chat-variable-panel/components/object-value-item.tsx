@@ -1,13 +1,12 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import VariableTypeSelector from '@/app/components/workflow/panel/chat-variable-panel/components/variable-type-select'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { toast } from '@/app/notifications'
 import { DEFAULT_OBJECT_VALUE } from './variable-modal.helpers'
+import VariableTypeSelector from './variable-type-select'
 
 type Props = {
   index: number
@@ -129,7 +128,7 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
           type={list[index].type === ChatVarType.Number ? 'number' : 'text'}
         />
         {list.length > 1 && !isFocus && (
-          <div className="absolute inset-e-1 top-0.5 z-10">
+          <div className="absolute inset-e-1 top-0.5">
             <IconButton
               aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
               size="md"

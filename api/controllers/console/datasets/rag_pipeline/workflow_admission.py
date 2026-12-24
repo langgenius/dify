@@ -1,8 +1,11 @@
 """Console admission and HTTP error mapping for dataset-bound workflow operations."""
 
+import re
 from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate
+
+from werkzeug.routing import UUIDConverter
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import (
@@ -103,15 +106,21 @@ def _pipeline_admission(
     permission: RBACPermission,
     roles: frozenset[TenantAccountRole] | None,
     *,
+    require_uuid: bool = False,
     require_valid_enterprise_license: bool = False,
 ):
-    """Apply account admission, then authorize the bound dataset before invoking the view."""
+    """Admit the account, reject malformed DSL identifiers before lookup, then authorize the bound dataset."""
     checks = (RBACCheck(permission, DatasetId()),)
 
     def decorate[T, **P, R](view: Callable[Concatenate[T, PipelineScope, P], R]):
         @wraps(view)
         def resolve(self: T, context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
-            scope = application_services().knowledge.pipeline.workflows.scope(context, str(kwargs.pop("pipeline_id")))
+            pipeline_id = str(kwargs.pop("pipeline_id"))
+            if require_uuid:
+                if re.fullmatch(UUIDConverter.regex, pipeline_id) is None:
+                    raise PipelineNotFoundError()
+                pipeline_id = pipeline_id.lower()
+            scope = application_services().knowledge.pipeline.workflows.scope(context, pipeline_id)
             enforce_rbac_checks(
                 tenant_id=context.active_workspace_id,
                 account_id=context.account_id,
@@ -131,14 +140,14 @@ def _pipeline_admission(
 
 
 _EDITING_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
-pipeline_export = _pipeline_admission(RBACPermission.DATASET_IMPORT_EXPORT_DSL, _EDITING_ROLES)
+pipeline_export = _pipeline_admission(RBACPermission.DATASET_IMPORT_EXPORT_DSL, _EDITING_ROLES, require_uuid=True)
 _DATASET_EDITING_ROLES = frozenset(filter(TenantAccountRole.is_dataset_edit_role, TenantAccountRole))
 pipeline_edit = _pipeline_admission(RBACPermission.DATASET_EDIT, _DATASET_EDITING_ROLES)
 workspace_template_access = console_account_admission(require_valid_enterprise_license=True)
 pipeline_template_release = _pipeline_admission(
     RBACPermission.DATASET_PIPELINE_RELEASE, _DATASET_EDITING_ROLES, require_valid_enterprise_license=True
 )
-pipeline_dependencies = _pipeline_admission(RBACPermission.DATASET_READONLY, _DATASET_EDITING_ROLES)
+pipeline_dependencies = _pipeline_admission(RBACPermission.DATASET_READONLY, _DATASET_EDITING_ROLES, require_uuid=True)
 dsl_import = console_account_admission(allowed_roles=_DATASET_EDITING_ROLES)
 dataset_creation = console_account_admission(
     allowed_roles=_DATASET_EDITING_ROLES,

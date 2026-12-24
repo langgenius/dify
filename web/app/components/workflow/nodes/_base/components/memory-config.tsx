@@ -1,4 +1,3 @@
-'use client'
 import type { Memory } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -16,8 +15,8 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { MemoryRole } from '../../../types'
+import Field from './field'
 
 const i18nPrefix = 'nodes.common.memory'
 const WINDOW_SIZE_MIN = 1
@@ -42,7 +41,7 @@ const RoleItem = ({ readonly, title, value, onChange }: RoleItemProps) => {
           readOnly={readonly}
           value={value}
           onValueChange={onChange}
-          className="h-8 w-50"
+          className="w-50"
           type="text"
         />
       </div>
@@ -188,7 +187,7 @@ const MemoryConfig = ({
                   disabled={readonly || !payload.window?.enabled}
                 >
                   <NumberFieldGroup>
-                    <NumberFieldInput className="pe-0" />
+                    <NumberFieldInput />
                   </NumberFieldGroup>
                 </NumberField>
               </Fieldset>

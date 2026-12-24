@@ -3,10 +3,13 @@ import type {
   KnowledgeFsTidyFindingResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { PlanConfirmation } from '../card-parts'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DuplicateGroupCard } from '../duplicate-group-card'
 import { groupDuplicates } from '../review'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const evidence = (documentId: string) => ({
   documentId,
@@ -39,6 +42,7 @@ const card = (title: string, publishedAt: string): KnowledgeFsTidyDocumentCardRe
 })
 
 describe('DuplicateGroupCard', () => {
+  // spec: knowledge-tidy/the-kept-choice-leaves-the-group
   it('falls back to the newest copy when the chosen one leaves the group on refresh', async () => {
     const onConfirm = vi.fn<(confirmation: PlanConfirmation) => void>()
     const props = { busy: false, canManage: true, complete: true, spaceId: 'space', onConfirm }
@@ -83,6 +87,7 @@ describe('DuplicateGroupCard', () => {
       ]),
     ).toEqual([['d1', 'disable_document', 'c']])
   })
+  // spec: knowledge-tidy/more-findings-than-the-cap
   it('offers no keep-one merge and names no newest copy for a group that may lack copies', () => {
     const onRun = vi.fn()
     const [group] = groupDuplicates([copy('d1', 'c', 'd')])

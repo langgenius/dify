@@ -1,5 +1,6 @@
 """Durable material queue scope, dedupe and generation CAS over real SQL."""
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
@@ -11,15 +12,28 @@ from sqlalchemy.orm import Session as SqlSession
 from sqlalchemy.orm import sessionmaker
 
 from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session
+from core.dify_builder.models import (
+    Action,
+    Actor,
+    ConversationItem,
+    DifyBuilderContext,
+    EntryMode,
+    Graph,
+    Session,
+    Turn,
+)
 from core.dify_builder.state import PcState
 from extensions.storage.storage_type import StorageType
 from models.base import Base
 from models.enums import CreatorUserRole
 from models.model import UploadFile
+from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.attachment_extraction import AttachmentExtractionStatus, ExtractedContext
-from services.dify_builder.attachment_intake import MaterialReceipt, NativeContextUpload
+from services.dify_builder.attachment_intake import BuilderAttachmentIntake, MaterialReceipt, NativeContextUpload
 from services.dify_builder.repository import SqlDifyBuilderRepository
+from services.dify_builder.service import DifyBuilderService
+from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
 type Queued = tuple[SqlDifyBuilderRepository, Session, DifyBuilderContext, str]
 type Command = tuple[str, Action, Actor, str]
@@ -157,14 +171,8 @@ def test_fixed_watermark_consumes_only_accepted_prefix_atomically(queued: Queued
 
 
 def test_runner_consumes_local_material_before_cognition_without_changing_trusted_goal(queued: Queued) -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import Action, Turn
     from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.attachment_extraction import extract_local_context
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
 
     repo, session, _, upload_id = queued
     queue(repo, session, upload_id)
@@ -194,9 +202,6 @@ def test_runner_consumes_local_material_before_cognition_without_changing_truste
 
 
 def test_stopped_extraction_cannot_commit_late_results(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, upload_id = queued
     queue(repo, session, upload_id)
 
@@ -214,10 +219,6 @@ def test_stopped_extraction_cannot_commit_late_results(queued: Queued) -> None:
 
 
 def test_working_message_queues_and_never_dispatches_or_changes_context(queued: Queued) -> None:
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, upload_id = queued
     lock = FakeSessionLock()
     lock.acquire(session.id)
@@ -255,9 +256,6 @@ def test_native_upload_requires_current_tenant_account_and_account_role(queued: 
 
 
 def test_test_stage_upload_is_only_a_candidate_and_does_not_bind_or_approve(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, upload_id = queued
     session.current_state = PcState.BUILD_AWAIT_TESTDATA
     session.version = repo.compare_and_advance(session.id, 1, session.current_state, context, [])
@@ -273,9 +271,6 @@ def test_test_stage_upload_is_only_a_candidate_and_does_not_bind_or_approve(queu
 
 
 def test_consumption_persists_ordered_user_supplements_in_conversation(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, _ = queued
     queue(repo, session, None, turn="first", text="First supplement")
     queue(repo, session, None, turn="second", text="Second supplement")
@@ -290,14 +285,7 @@ def test_consumption_persists_ordered_user_supplements_in_conversation(queued: Q
 
 
 def test_queued_edit_material_reanalyzes_and_never_uses_old_plan_approval(queued: Queued) -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import Action, Turn
     from services.dify_builder.application.handlers_edit import edit_registry
-    from services.dify_builder.application.runner import Env, Runner
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
 
     repo, session, context, upload_id = queued
     context.active_entry_mode = "edit"
@@ -329,11 +317,6 @@ def test_queued_edit_material_reanalyzes_and_never_uses_old_plan_approval(queued
 
 @pytest.mark.parametrize("scenario", ["build", "edit", "fix"])
 def test_create_persists_upload_association_before_initial_dispatch(queued: Queued, scenario: str) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, original, _, upload_id = queued
     dispatched: list[str] = []
 
@@ -364,11 +347,6 @@ def test_create_persists_upload_association_before_initial_dispatch(queued: Queu
 
 
 def test_consumed_receipt_reports_escaped_prompt_truncation(queued: Queued) -> None:
-    import json
-
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, upload_id = queued
     queue(repo, session, upload_id)
     intake = BuilderAttachmentIntake(
@@ -429,9 +407,6 @@ def test_conversation_reference_budget_and_missing_session_fence(queued: Queued)
 
 
 def test_material_queued_during_handler_survives_its_checkpoint_update(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, upload_id = queued
     queue(repo, session, upload_id)
     context.checkpoint_seq = 42
@@ -460,9 +435,6 @@ def test_old_turn_replay_after_task_replacement_cannot_reactivate_its_associatio
 
 
 def test_test_stage_text_supplement_invalidates_old_approvals_but_upload_remains_candidate(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-
     repo, session, context, upload_id = queued
     context.test_input_ref = "old-input"
 
@@ -479,11 +451,6 @@ def test_test_stage_text_supplement_invalidates_old_approvals_but_upload_remains
 
 
 def test_message_replay_cannot_change_channels_or_input(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, upload_id = queued
     session.current_state = PcState.BUILD_GOAL_ANALYSIS
     session.version = repo.compare_and_advance(session.id, 1, session.current_state, context, [])
@@ -502,11 +469,6 @@ def test_message_replay_cannot_change_channels_or_input(queued: Queued) -> None:
 
 
 def test_consumed_material_retry_as_text_does_not_start_partial_chat(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, _ = queued
     queue(repo, session, None, text="Supplement")
     intake = BuilderAttachmentIntake(repo, lambda _upload: ExtractedContext(AttachmentExtractionStatus.REJECTED))
@@ -521,11 +483,6 @@ def test_consumed_material_retry_as_text_does_not_start_partial_chat(queued: Que
 
 
 def test_stale_ordinary_message_does_not_reserve_an_unaccepted_input_digest(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, _ = queued
     repo.compare_and_advance(session.id, 1, PcState.BUILD_GOAL_ANALYSIS, context, [])
     intake = BuilderAttachmentIntake(repo, lambda _upload: ExtractedContext(AttachmentExtractionStatus.REJECTED))
@@ -536,11 +493,6 @@ def test_stale_ordinary_message_does_not_reserve_an_unaccepted_input_digest(queu
 
 
 def test_lease_completion_during_intake_rechecks_head_and_schedules_pending_material(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, upload_id = queued
     lock = FakeSessionLock()
     token = lock.acquire(session.id)
@@ -592,11 +544,6 @@ def test_lease_completion_during_intake_rechecks_head_and_schedules_pending_mate
 
 
 def test_post_release_pending_dispatch_reuses_existing_lease_and_dedupes_wakeups(queued: Queued) -> None:
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, upload_id = queued
     session.current_state = PcState.BUILD_GOAL_ANALYSIS
     repo.compare_and_advance(session.id, 1, session.current_state, context, [])
@@ -618,16 +565,7 @@ def test_post_release_pending_dispatch_reuses_existing_lease_and_dedupes_wakeups
 
 
 def test_ordinary_message_keeps_existing_two_commit_retry_and_hidden_chat_receipts(queued: Queued) -> None:
-    from datetime import datetime
-
     from core.dify_builder.contract import UserItem
-    from core.dify_builder.models import Turn
-    from services.dify_builder.application.runner import Env, Runner
-    from services.dify_builder.attachment_extraction import ExtractedContext
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     repo, session, context, _ = queued
     session.current_state = PcState.BUILD_GOAL_ANALYSIS
@@ -661,8 +599,6 @@ def test_ordinary_message_keeps_existing_two_commit_retry_and_hidden_chat_receip
 
 
 def test_chat_receipt_completion_preserves_conversation_conflict_translation(queued: Queued) -> None:
-    from core.dify_builder.models import ConversationItem
-
     repo, session, context, _ = queued
     first = ConversationItem(seq=0, kind="user", payload={"text": "old"})
     context.next_seq = 1
@@ -697,12 +633,6 @@ def test_hidden_chat_replay_records_do_not_exhaust_material_capacity(queued: Que
 
 
 def test_working_supplement_stream_acknowledges_pending_receipt_without_dispatch(queued: Queued) -> None:
-    import json
-
-    from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
-
     repo, session, context, upload_id = queued
     lock = FakeSessionLock()
     token = lock.acquire(session.id)

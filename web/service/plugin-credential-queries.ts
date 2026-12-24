@@ -10,8 +10,8 @@ import type {
 } from '@/app/components/plugins/plugin-auth/types'
 import { skipToken } from '@tanstack/react-query'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
-import { consoleQuery } from '@/service/console'
-import { selectCredentialFormSchema } from '@/service/console/plugin-auth-select'
+import { consoleQuery } from './console'
+import { selectCredentialFormSchema } from './console/plugin-auth-select'
 
 type PluginCredentialInfo = Omit<ToolProviderCredentialInfoApiEntity, 'credentials'> & {
   credentials: Credential[]

@@ -12,6 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -52,7 +53,7 @@ export function ExternalConnectionFields({
   onChange,
 }: ExternalConnectionFieldsProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const endpointLabelId = useId()
   const inputRef = useMergedRefs(endpointRef, focusEndpoint)
   const options = [
@@ -135,6 +136,7 @@ export function ExternalConnectionFields({
             <SelectLabel>{t(($) => $['external.connection.authentication'])}</SelectLabel>
             <SelectTrigger>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
           </div>
           <SelectContent>

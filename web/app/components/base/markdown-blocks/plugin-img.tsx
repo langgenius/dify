@@ -1,4 +1,4 @@
-import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
+import type { SimplePluginInfo } from '@/app/components/base/markdown/streamdown-wrapper'
 /**
  * @fileoverview Img component for rendering <img> tags in Markdown.
  * Extracted from the main markdown renderer for modularity.

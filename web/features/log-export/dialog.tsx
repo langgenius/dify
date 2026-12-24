@@ -20,16 +20,7 @@ import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { describeRequestError } from '@/service/request-error-message'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
-
-function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timezone,
-  }).format(date)
-}
+import { formatLocalizedDateTime } from './utils'
 
 function formatList(items: string[], locale: string) {
   return new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(items)
@@ -152,7 +143,7 @@ function LastLogExport({
       {status === 'ready' && fileUrl && (
         <a
           href={fileUrl}
-          className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
+          className={cn(buttonVariants({ size: 'sm', variant: 'secondary' }), 'shrink-0')}
         >
           <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
@@ -161,7 +152,7 @@ function LastLogExport({
       {onViewProgress && (
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="secondary"
           className="shrink-0"
           onClick={onViewProgress}

@@ -1,4 +1,3 @@
-'use client'
 import type { Field as FieldType } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -17,7 +16,7 @@ type Props = {
   payload: FieldType
   depth?: number
   readonly?: boolean
-  onSelect?: (valueSelector: ValueSelector) => void
+  onSelect?: (valueSelector: ValueSelector, field?: FieldType) => void
 }
 
 const Field = ({ valueSelector, name, payload, depth = 1, readonly, onSelect }: Props) => {
@@ -40,9 +39,9 @@ const Field = ({ valueSelector, name, payload, depth = 1, readonly, onSelect }: 
                 !readonly && 'hover:bg-state-base-hover',
                 (readonly || depth === MAX_DEPTH + 1) && 'cursor-default',
               )}
-              onMouseDown={() => !readonly && onSelect?.([...valueSelector, name])}
+              onMouseDown={() => !readonly && onSelect?.([...valueSelector, name], payload)}
               onClick={(e) => {
-                if (!readonly && e.detail === 0) onSelect?.([...valueSelector, name])
+                if (!readonly && e.detail === 0) onSelect?.([...valueSelector, name], payload)
               }}
             >
               <span className="flex grow items-stretch">

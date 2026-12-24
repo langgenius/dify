@@ -9,6 +9,7 @@ import {
   createNode,
   createNodeTracing,
   createStartNode,
+  createTriggerNode,
   createWorkflowRunningData,
 } from '@/app/components/workflow/__tests__/fixtures'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -17,8 +18,11 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { submitHumanInputForm } from '@/service/workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import WorkflowPreview from '../workflow-preview'
+
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter)
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -613,6 +617,35 @@ it.each([false, true])('shows progress while waiting for run data, listening=%s'
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
 })
 
+it.each([WorkflowRunningStatus.Failed, WorkflowRunningStatus.Stopped])(
+  'does not keep loading the trace of a run that %s before its first node',
+  async (status) => {
+    const user = userEvent.setup()
+    const { store } = renderPreview({
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          result: createWorkflowResult(),
+          tracing: [],
+        }),
+      },
+    })
+    await user.click(screen.getByText('runLog.tracing'))
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+
+    act(() =>
+      store.setState({
+        workflowRunningData: {
+          ...store.getState().workflowRunningData!,
+          result: createWorkflowResult({ status }),
+        },
+      }),
+    )
+    await user.click(screen.getByText('runLog.tracing'))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByText('common.noData')).toBeInTheDocument()
+  },
+)
+
 it('keeps the input form available until a run exists, then exposes results and node traces', async () => {
   const user = userEvent.setup()
   const { store } = renderPreview({ initialStoreState: { showInputsPanel: true } })
@@ -757,4 +790,67 @@ it('shows the test run destination from its execution identity', async () => {
       name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
     }),
   ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
+})
+
+describe('Evaluation guidance', () => {
+  const evaluationHref = '/app/app-1/evaluation'
+  const queryGuidance = () =>
+    screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' })
+  const renderFinishedRun = ({
+    status = WorkflowRunningStatus.Succeeded,
+    resultText = 'billing',
+    href = evaluationHref,
+    nodes = [createStartNode()],
+  }: {
+    status?: WorkflowRunningStatus
+    resultText?: string
+    href?: string | null
+    nodes?: ReturnType<typeof createNode>[]
+  } = {}) =>
+    renderWorkflowEditor(<WorkflowPreview evaluationHref={href ?? undefined} />, {
+      nodes,
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          resultText,
+          result: createWorkflowResult({ status, outputs: '{"category":"billing"}' }),
+        }),
+      },
+    })
+
+  it('links to Evaluation below a succeeded result', async () => {
+    const user = userEvent.setup()
+    renderFinishedRun()
+    await user.click(screen.getByRole('button', { name: 'runLog.result' }))
+
+    expect(await screen.findByText('billing')).toBeInTheDocument()
+    expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+  })
+
+  it('links to Evaluation in the detail tab when structured output opens it automatically', () => {
+    renderFinishedRun({ resultText: '' })
+
+    expect(screen.getByRole('button', { name: 'runLog.detail' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+  })
+
+  it.each([
+    ['the run is still running', { status: WorkflowRunningStatus.Running }],
+    ['the run failed', { status: WorkflowRunningStatus.Failed }],
+    ['the run is paused', { status: WorkflowRunningStatus.Paused }],
+    ['Evaluation is unavailable', { href: null }],
+    ['a trigger starts the workflow', { nodes: [createTriggerNode(BlockEnum.TriggerWebhook)] }],
+  ])('does not link to Evaluation when %s', async (_, options) => {
+    const user = userEvent.setup()
+    renderFinishedRun(options)
+
+    for (const name of ['runLog.result', 'runLog.detail']) {
+      const tab = screen.getByRole('button', { name })
+      await user.click(tab)
+      expect(tab).toHaveAttribute('aria-pressed', 'true')
+      expect(queryGuidance()).not.toBeInTheDocument()
+    }
+  })
 })

@@ -18,29 +18,27 @@ import type {
   RenderResult,
 } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
+import type { DeepPartial } from './system-features'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import type { DeepPartial } from '@/test/console/system-features'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
+import { createElement, Fragment } from 'react'
 import { consoleQuery } from '@/service/console'
-import { ensureAccountProfileQuery, seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createTestQueryClient } from '@/test/query-client'
+import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
 import {
   currentWorkspaceQueryKey,
   ensureCurrentWorkspaceQuery,
   seedCurrentWorkspaceQuery,
-} from '@/test/console/current-workspace'
-import { createFeaturesFixture } from '@/test/console/features-fixture'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createQueryClientWrapper } from '@/test/console/query-client'
-import {
-  createSystemFeaturesFixture,
-  createSystemFeaturesLicenseFixture,
-} from '@/test/console/system-features'
+} from './current-workspace'
+import { createFeaturesFixture } from './features-fixture'
+import { consoleQueryKey } from './operation-hooks'
+import { createQueryClientWrapper } from './query-client'
+import { createSystemFeaturesFixture, createSystemFeaturesLicenseFixture } from './system-features'
 import {
   ensureWorkspacePermissionsQuery,
   seedWorkspacePermissionsQuery,
-} from '@/test/console/workspace-permissions'
-import { createTestQueryClient } from '@/test/query-client'
+} from './workspace-permissions'
 
 type QueryKeyProvider = {
   queryKey: () => readonly unknown[]
@@ -366,7 +364,8 @@ export const renderWithConsoleQuery = (
 
 export const renderHookWithConsoleQuery = <Result, Props = void>(
   callback: (props: Props) => Result,
-  options: ConsoleQueryTestOptions & Omit<RenderHookOptions<Props>, 'wrapper'> = {},
+  /** `wrapper` renders inside the console providers, such as a `NavigationProvider`. */
+  options: ConsoleQueryTestOptions & RenderHookOptions<Props> = {},
 ): RenderHookResult<Result, Props> & {
   queryClient: QueryClient
   systemFeatures: GetSystemFeaturesResponse | null
@@ -383,9 +382,14 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     workspacePermissionKeys,
     appDslVersion,
     queryClient: qc,
+    wrapper: InnerWrapper = Fragment,
     ...hookOptions
   } = options
-  const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
+  const {
+    wrapper: ConsoleWrapper,
+    queryClient,
+    systemFeatures,
+  } = createConsoleQueryWrapper({
     systemFeatures: sf,
     knowledgeFsFeatures,
     accountProfile,
@@ -398,6 +402,8 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     appDslVersion,
     queryClient: qc,
   })
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ConsoleWrapper, null, createElement(InnerWrapper, null, children))
   const rendered = renderHook(callback, { wrapper, ...hookOptions })
   return { ...rendered, queryClient, systemFeatures }
 }

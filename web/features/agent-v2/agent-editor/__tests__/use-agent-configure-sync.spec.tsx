@@ -31,6 +31,7 @@ const toastMock = vi.hoisted(() => ({
 
 const trackEventMock = vi.hoisted(() => vi.fn())
 
+const validateToolConfig = vi.hoisted(() => vi.fn())
 const toolProviderState = vi.hoisted(() => ({
   builtInTools: [] as ToolWithProvider[] | undefined,
   customTools: [] as ToolWithProvider[] | undefined,
@@ -171,6 +172,9 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
 vi.mock('@/service/console', async () => {
   const { consoleOperationStub } = await import('@/test/console/operation-hooks')
   return {
+    consoleClient: {
+      agent: { byAgentId: { composer: { validate: { post: validateToolConfig } } } },
+    },
     consoleQuery: {
       workspaces: {
         current: {
@@ -1211,6 +1215,82 @@ describe('useAgentConfigureSync', () => {
     expect(trackEventMock).not.toHaveBeenCalled()
     expect(toastMock.error).toHaveBeenCalledWith('modelProvider.modelProvider.selectModel')
   })
+
+  it.each([
+    ['agent_tool_declaration_not_found', 'google', 'tools.agentTool.providerUnavailable'],
+    ['agent_tool_config_invalid', 'google', 'tools.agentTool.invalid'],
+    ['agent_tool_no_options', 'audio', 'tools.agentTool.audio'],
+    ['agent_tool_no_options', 'google', 'tools.agentTool.noOptions'],
+    ['unknown_code', 'google', 'Replace the operation.'],
+  ])(
+    'blocks preview and publish for server error %s from %s',
+    async (code, providerId, message) => {
+      const operation = providerId === 'audio' ? 'tts' : 'search'
+      toolProviderState.builtInTools = [
+        {
+          ...credentialRequiredProvider,
+          id: providerId,
+          name: providerId,
+          team_credentials: {},
+          is_team_authorization: true,
+          tools: [
+            {
+              name: operation,
+              label: credentialRequiredProvider.label,
+              author: 'Google',
+              description: credentialRequiredProvider.description,
+              labels: [],
+              output_schema: {},
+              parameters: [],
+            },
+          ],
+        },
+      ]
+      validateToolConfig.mockResolvedValue({
+        result: 'invalid',
+        tool_issues: [
+          {
+            severity: 'error',
+            code,
+            provider_id: providerId,
+            tool_name: operation,
+            remediation: 'Replace the operation.',
+          },
+        ],
+      })
+      const { result, store } = renderUseAgentConfigureSync({ currentModel: configuredModel })
+      act(() => {
+        store.set(agentComposerDraftAtom, {
+          ...store.get(agentComposerDraftAtom),
+          tools: [
+            {
+              kind: 'provider',
+              id: providerId,
+              name: providerId,
+              providerType: 'builtin',
+              credentialVariant: 'none',
+              iconClassName: '',
+              actions: [
+                {
+                  id: `${providerId}:${operation}`,
+                  name: operation,
+                  toolName: operation,
+                  description: '',
+                },
+              ],
+            },
+          ],
+        })
+      })
+      await act(async () => {
+        expect(await result.current.publishDraft()).toBe(false)
+        await expect(result.current.preparePreview()).rejects.toThrow()
+      })
+      expect(validateToolConfig).toHaveBeenCalledTimes(2)
+      expect(publishAgentMutationFn).not.toHaveBeenCalled()
+      expect(toastMock.error).toHaveBeenCalledWith(`${operation} · ${message}`)
+    },
+  )
 
   it('should toast and skip publish when a configured tool is not installed', async () => {
     marketplacePluginState.label = {

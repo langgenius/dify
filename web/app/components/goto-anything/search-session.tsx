@@ -1,11 +1,9 @@
-'use client'
-
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -13,6 +11,7 @@ import {
   AutocompleteInputGroup,
 } from '@langgenius/dify-ui/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
+// oxlint-disable-next-line no-restricted-imports -- Mobile GotoAnything renders search results inside a swipe-down DrawerContent.
 import { DrawerContent } from '@langgenius/dify-ui/drawer'
 import {
   ScrollArea,
@@ -27,13 +26,13 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
@@ -152,7 +151,7 @@ function ResultsViewport({
             'min-h-full w-full max-w-full',
             surface === 'dialog'
               ? 'pb-2'
-              : 'pb-[calc(--spacing(2)+env(safe-area-inset-bottom)+var(--drawer-keyboard-inset,0px))]',
+              : 'pb-[calc(--spacing(2)+var(--drawer-keyboard-inset,0px))]',
           )}
           style={{ minWidth: '100%' }}
         >
@@ -183,8 +182,8 @@ type SearchSessionProps = {
 
 export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: SearchSessionProps) {
   const { t } = useTranslation(['app', 'common', 'skill', 'modelProvider', 'agentRoster'])
-  const pathname = usePathname()
-  const router = useRouter()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const defaultLocale = useGetLanguage()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const { data: enableSkill } = useQuery(
@@ -300,10 +299,22 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     !isDebouncedCommandsMode &&
     Boolean(normalizedSearchQuery.trim()) &&
     Boolean(normalizedDebouncedQuery.trim())
-  let localSearchQuery = normalizedSearchQuery
-  if (isSameLocalAction || isSameGeneralSearch) localSearchQuery = normalizedDebouncedQuery
-  else if (isLocalSearchDebouncing)
-    localSearchQuery = getActionBaseQuery(normalizedSearchQuery, currentAction)
+  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedSearchQuery,
+    isCommandsMode,
+    currentAction,
+  )
+  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedDebouncedQuery,
+    isDebouncedCommandsMode,
+    debouncedAction,
+  )
+  const localSearchQuery =
+    isSameLocalAction || isSameGeneralSearch
+      ? normalizedDebouncedQuery
+      : isLocalSearchDebouncing
+        ? getActionBaseQuery(normalizedSearchQuery, currentAction)
+        : normalizedSearchQuery
   const localSearchEnabled = Boolean(trimmedSearchQuery) && !isCommandsMode
   const localSearchResults = useMemo(() => {
     if (!localSearchEnabled) return []
@@ -331,16 +342,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     skillSearchEnabled ? skillSearchQuery : undefined,
     agentSearchEnabled ? agentSearchQuery : undefined,
   ].filter((query) => query !== undefined)
-  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedSearchQuery,
-    isCommandsMode,
-    currentAction,
-  )
-  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedDebouncedQuery,
-    isDebouncedCommandsMode,
-    debouncedAction,
-  )
   const isSameRemoteSearch =
     currentRemoteSearchIdentity !== null &&
     currentRemoteSearchIdentity === debouncedRemoteSearchIdentity
@@ -460,7 +461,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
         if (result.metadata?.nodeId) selectWorkflowNode(result.metadata.nodeId, true)
         break
       default:
-        if (result.path) router.push(result.path)
+        if (result.path) void navigate(result.path)
     }
   }
 
@@ -567,10 +568,13 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
         >
           <div className={cn('shrink-0', surface === 'drawer' && 'px-4 pt-2 pb-3')}>
             {surface === 'drawer' && (
-              <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-divider-deep" />
+              <div
+                aria-hidden
+                className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
+              />
             )}
             <AutocompleteInputGroup
-              size="medium"
+              size="md"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
                 'has-[input:focus]:outline-none',
@@ -588,7 +592,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               )}
               <AutocompleteInput
                 ref={inputRef}
-                size="medium"
                 aria-label={pageOption?.title ?? scopeOption?.title ?? searchTitle}
                 aria-describedby={searchHintId}
                 placeholder={placeholder}

@@ -1,5 +1,3 @@
-'use client'
-
 import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { SubscriptionModel } from '@dify/contracts/api/console/features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -19,14 +17,13 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
-import { useEducationDiscount } from '@/app/components/billing/hooks/use-education-discount'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
-import Link from '@/next/link'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
@@ -93,7 +90,13 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const docLink = useDocLink()
-  const { handleEducationDiscount } = useEducationDiscount()
+  const educationCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({
+      onSuccess: ({ url }) => {
+        window.location.href = url
+      },
+    }),
+  )
   const openAsyncWindow = useAsyncWindowOpen()
   const switchWorkspaceMutation = useMutation(
     consoleQuery.workspaces.switch.post.mutationOptions({
@@ -151,7 +154,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
   const renderBackToDifyButton = () => (
-    <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+    <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">
       <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
       {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
     </Link>
@@ -172,7 +175,13 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const renderAppliedEducationAction = () => {
     if (appliedEducationCase === AppliedEducationCase.eligible) {
       return (
-        <Button variant="primary" onClick={handleEducationDiscount}>
+        <Button
+          variant="primary"
+          loading={educationCheckout.isPending || educationCheckout.isSuccess}
+          onClick={() =>
+            educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+          }
+        >
           {t(($) => $.useEducationDiscount, { ns: 'education' })}
         </Button>
       )

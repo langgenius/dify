@@ -1,19 +1,19 @@
-'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
 import type { InputValueTypes, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { VisionFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { useOptionalInstalledAppConnections } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
-import { useSearchParams } from '@/next/navigation'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { useTextGenerationAppState } from './hooks/use-text-generation-app-state'
 import { useTextGenerationBatch } from './hooks/use-text-generation-batch'
@@ -34,7 +34,7 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
   const [setupComplete, setSetupComplete] = useState(false)
   const [runSnapshot, setRunSnapshot] = useState<WorkflowRunSnapshot>()
   const isBelowMd = useMediaQuery('(width < 48rem)', {})
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const mode = searchParams.get('mode') || 'create'
   const [currentTab, setCurrentTab] = useState<string>(
     ['create', 'batch'].includes(mode) ? mode : 'create',
@@ -47,7 +47,11 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
   const [controlStopResponding, setControlStopResponding] = useState(0)
   const [resultExisted, setResultExisted] = useState(false)
   const [isShowResultPanel, setIsShowResultPanel] = useState(false)
-  const hideResultPanel = useCallback(() => setIsShowResultPanel(false), [])
+  const showResultPanelTimeout = useTimeout()
+  const hideResultPanel = useCallback(() => {
+    showResultPanelTimeout.clear()
+    setIsShowResultPanel(false)
+  }, [showResultPanelTimeout])
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
   }, [])
@@ -95,10 +99,10 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
     t,
   })
   const showResultPanel = useCallback(() => {
-    setTimeout(() => {
+    showResultPanelTimeout.start(0, () => {
       setIsShowResultPanel(true)
-    }, 0)
-  }, [])
+    })
+  }, [showResultPanelTimeout])
   const handleRunStart = useCallback(() => {
     setResultExisted(true)
   }, [])

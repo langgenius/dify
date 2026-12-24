@@ -35,7 +35,6 @@ type SystemModelConfigStatus =
 
 type Props = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onOpenMarketplace?: () => void
   onSearchTextChange?: (value: string) => void
   searchText: string
   stickyToolbar?: boolean
@@ -48,13 +47,7 @@ export type ModelProviderPluginSummary = ModelProviderPluginSummaryResponse & {
   latestUniqueIdentifier?: string
 }
 
-const ModelProviderPage = ({
-  layout,
-  onOpenMarketplace,
-  onSearchTextChange,
-  searchText,
-  stickyToolbar,
-}: Props) => {
+const ModelProviderPage = ({ layout, onSearchTextChange, searchText, stickyToolbar }: Props) => {
   const debouncedSearchText = useDebouncedValue(searchText, 500)
   const { t } = useTranslation(['modelProvider'])
   const { canSetPluginPreferences } = usePluginSettingsAccess()
@@ -273,7 +266,6 @@ const ModelProviderPage = ({
       marketplace={marketplace}
       searchText={searchText}
       pluginSummaryMap={pluginSummaryMap}
-      onOpenMarketplace={onOpenMarketplace}
     />
   )
 

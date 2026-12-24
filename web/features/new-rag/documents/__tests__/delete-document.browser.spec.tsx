@@ -11,7 +11,7 @@ import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/cons
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentResultsSurface } from '../results/surface'
 import { DocumentsStateBoundary } from '../state/boundary'
@@ -139,6 +139,7 @@ async function setup(ids: string[]) {
   }
 }
 describe('Knowledge document deletion', () => {
+  // spec: knowledge-documents/document-was-already-removed-elsewhere
   it('closes safely if the document was removed elsewhere while confirmation was open', async () => {
     const { screen, open, remove, removeElsewhere } = await setup(['Alpha'])
     await open('Alpha')

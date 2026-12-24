@@ -7,7 +7,13 @@ import type { AgentPreviewChatController } from '../chat-conversation'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { notifyManager } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -19,8 +25,16 @@ import { createModelCatalogFixture, seedModelProviderQueries } from '@/test/cons
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AgentBuildChat } from '../build-chat'
 import { AgentPreviewChat } from '../preview-chat'
+
+const navigation = createTestNavigation({
+  url: '/agents/agent-1/configure',
+  params: { agentId: 'agent-1' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
@@ -28,16 +42,13 @@ const api = vi.hoisted(() => ({
   suggestions: vi.fn(),
   stop: vi.fn(),
   transcribe: vi.fn(),
+  uploadLocal: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   uploadRemote: vi.fn(),
   error: vi.fn<typeof import('@/app/notifications').toast.error>(),
+  dismiss: vi.fn<typeof import('@/app/notifications').toast.dismiss>(),
   record: vi.fn<typeof import('@/app/components/base/voice-input/recorder').startVoiceRecorder>(),
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error } }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ agentId: 'agent-1' }),
-  usePathname: () => '/agents/agent-1/configure',
-}))
+vi.mock('@/app/notifications', () => ({ toast: { error: api.error, dismiss: api.dismiss } }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })
@@ -68,12 +79,15 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.chatMessages.get': api.history,
+      'files.upload.get': () =>
+        createFileUploadConfigFixture({ file_size_limit: 50, image_file_size_limit: 1 }),
       'remoteFiles.upload.post': api.uploadRemote,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'agent.byAgentId.chatMessages.byMessageId.suggestedQuestions.get': api.suggestions,
       'agent.byAgentId.chatMessages.byTaskId.stop.post': api.stop,
       'agent.byAgentId.audioToText.post': api.transcribe,
+      'files.upload.post': api.uploadLocal,
     }),
   }
 })
@@ -188,7 +202,7 @@ function renderChat({
     model: { provider: 'openai', model: 'gpt-4' },
     ...draft,
   })
-  const view = render(
+  const renderTree = (overrides: Partial<ChatProps> = {}) => (
     <QueryProvider>
       <Provider store={store}>
         <ChatHarness
@@ -197,11 +211,17 @@ function renderChat({
           clearChatList={false}
           onClearChatListChange={() => {}}
           {...props}
+          {...overrides}
         />
       </Provider>
-    </QueryProvider>,
+    </QueryProvider>
   )
-  return { ...view, queryClient }
+  const view = render(renderTree())
+  return {
+    ...view,
+    queryClient,
+    rerenderChat: (overrides: Partial<ChatProps>) => view.rerender(renderTree(overrides)),
+  }
 }
 async function send(user: ReturnType<typeof userEvent.setup>, query = 'Hello') {
   await user.type(input(), query)
@@ -532,27 +552,68 @@ describe('Agent sends and interruptions', () => {
   it.each([
     ['Agent run exceeded the configured limit of 3600 seconds', 'agentRunLimitExceeded'],
     ['The next request would exceed the request_limit of 500', 'agentModelRequestLimitExceeded'],
-  ])('shows the dedicated limit explanation for %s', async (message, errorKey) => {
+  ])(
+    'shows the dedicated limit explanation and dismisses it from the link for %s',
+    async (message, errorKey) => {
+      const user = userEvent.setup()
+      renderChat()
+      await send(user)
+      await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+      act(() => {
+        stream().onNotifyError?.(message, 'agent_run_limit_exceeded')
+      })
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(
+        `${prefix}.preview.errors.${errorKey}`,
+        expect.objectContaining({
+          id: 'agent-run-limit:agent-1',
+          timeout: 0,
+        }),
+      )
+      const linkView = render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
+      const link = screen.getByRole('link', {
+        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
+      )
+      await user.click(link)
+      expect(api.dismiss).toHaveBeenCalledExactlyOnceWith('agent-run-limit:agent-1')
+      linkView.unmount()
+    },
+  )
+
+  it('dismisses the run-limit toast when switching agents and ignores late errors after unmount', async () => {
     const user = userEvent.setup()
-    renderChat()
+    const view = renderChat()
     await send(user)
     await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    const activeStream = stream()
     act(() => {
-      stream().onNotifyError?.(message, 'agent_run_limit_exceeded')
+      activeStream.onNotifyError?.(
+        'Agent run exceeded the configured limit of 3600 seconds',
+        'agent_run_limit_exceeded',
+      )
     })
-    expect(api.error).toHaveBeenCalledExactlyOnceWith(
-      `${prefix}.preview.errors.${errorKey}`,
-      expect.objectContaining({ timeout: 0 }),
+
+    view.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-2' } } }),
+      createAgentFixture({ id: 'agent-2' }),
     )
-    render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
-    expect(
-      screen.getByRole('link', {
-        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
-      }),
-    ).toHaveAttribute(
-      'href',
-      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
-    )
+    view.rerenderChat({ agentId: 'agent-2' })
+    expect(api.dismiss).toHaveBeenCalledWith('agent-run-limit:agent-1')
+
+    api.error.mockClear()
+    view.unmount()
+    expect(api.dismiss).toHaveBeenCalledWith('agent-run-limit:agent-2')
+
+    act(() => {
+      activeStream.onNotifyError?.(
+        'Agent run exceeded the configured limit of 3600 seconds',
+        'agent_run_limit_exceeded',
+      )
+    })
+    expect(api.error).not.toHaveBeenCalled()
   })
 })
 
@@ -598,6 +659,37 @@ describe('Agent attachments and notices', () => {
     ).not.toBeInTheDocument()
   })
 
+  it.each(['build', 'preview'] as const)(
+    'applies the system file size limits in %s',
+    async (mode) => {
+      renderChat({
+        mode,
+        agentSoulConfig: {
+          schema_version: 1,
+          app_features: {
+            file_upload: {
+              enabled: true,
+              allowed_file_types: ['document', 'image'],
+              number_limits: 2,
+            },
+          },
+        },
+      })
+      await screen.findByRole('button', { name: 'common.fileUploader.uploadFromComputer' })
+      const mib = 1024 * 1024
+      const pdf = new File([new ArrayBuffer(Math.round(28.62 * mib))], 'report.pdf', {
+        type: 'application/pdf',
+      })
+      const image = new File([new ArrayBuffer(2 * mib)], 'photo.png', { type: 'image/png' })
+      api.uploadLocal.mockResolvedValue({ id: 'uploaded-1', name: pdf.name, size: pdf.size })
+      fireEvent.drop(input(), { dataTransfer: { types: ['Files'], files: [pdf, image] } })
+
+      await waitFor(() => expect(api.uploadLocal).toHaveBeenCalledTimes(1))
+      expect(api.uploadLocal.mock.calls[0]?.[0].body.file).toHaveProperty('name', pdf.name)
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1.00 MB'))
+    },
+  )
+
   it('sends an uploaded document in Build even when the selected model has no vision capability', async () => {
     const user = userEvent.setup()
     renderChat({
@@ -614,7 +706,9 @@ describe('Agent attachments and notices', () => {
         },
       },
     })
-    await user.click(screen.getByRole('button', { name: 'common.fileUploader.uploadFromComputer' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'common.fileUploader.uploadFromComputer' }),
+    )
     await user.type(
       screen.getByPlaceholderText('common.fileUploader.pasteFileLinkInputPlaceholder'),
       'https://example.com/brief.docx',

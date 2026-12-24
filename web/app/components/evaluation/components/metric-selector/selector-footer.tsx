@@ -1,11 +1,12 @@
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import DocLearnMoreLink from '../doc-learn-more-link'
 
 type SelectorFooterProps = {
   title: string
+  addLabel: string
   description: string
   infoLabel: string
   infoDescription: string
@@ -18,6 +19,7 @@ type SelectorFooterProps = {
 
 const SelectorFooter = ({
   title,
+  addLabel,
   description,
   infoLabel,
   infoDescription,
@@ -34,6 +36,7 @@ const SelectorFooter = ({
         <button
           type="button"
           disabled={disabled}
+          aria-label={addLabel}
           className="flex min-w-32 items-center gap-3 rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-60"
           onClick={onClick}
         >
@@ -58,13 +61,12 @@ const SelectorFooter = ({
         </Infotip>
         {createHref && (
           <Link
-            href={createHref}
+            to={createHref}
             target="_blank"
             rel="noopener noreferrer"
-            prefetch={false}
             className={buttonVariants({
               variant: 'secondary-accent',
-              size: 'small',
+              size: 'sm',
               className: 'ms-auto shrink-0',
             })}
           >

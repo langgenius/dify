@@ -9,7 +9,7 @@ import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
@@ -223,6 +223,8 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
 }
 
 it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
+  localStorage.setItem('webappSidebarCollapse', 'expanded')
+  onTestFinished(() => localStorage.removeItem('webappSidebarCollapse'))
   const { fake, credential, alternateCredential } = setupInstalledConnectionApi()
   const client = createTestQueryClient()
   seedAccountProfileQuery(client)

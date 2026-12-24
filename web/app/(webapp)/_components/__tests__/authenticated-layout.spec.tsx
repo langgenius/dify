@@ -5,14 +5,19 @@ import type {
 import type { ReactNode } from 'react'
 import type { AppData, AppMeta } from '@/models/share'
 import type { WebAppAddress } from '@/service/webapp-address'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render as renderView, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
+import { render as renderViewWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SignIn from '@/app/components/share/sign-in'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { useWebAppStore } from '@/context/web-app-context'
 import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
+import { seedSystemFeatures } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AuthenticatedLayout from '../authenticated-layout'
+
+const navigation = createTestNavigation({ url: '/workflow/share-code' })
+const renderView = createRouterTestRenderer(renderViewWithoutRouter, navigation)
 
 type QueryState<TData> = {
   data?: TData
@@ -46,7 +51,6 @@ const makeParameters = (): EntryParameters => ({
   connection_requirements: [],
 })
 
-const replace = vi.fn()
 const webAppAddress: WebAppAddress = { kind: 'default', code: 'share-code' }
 let queryClient: QueryClient
 const render = (ui: ReactNode) =>
@@ -101,19 +105,12 @@ const accountStatusQueryState: QueryState<LoginStatusResponse> = {
   isFetching: false,
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/workflow/share-code',
-  useRouter: () => ({
-    replace,
-  }),
-  useSearchParams: () => new URLSearchParams(),
-}))
-
 const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appInfo: appInfoQueryState,
   appMeta: appMetaQueryState,
   appParams: appParamsQueryState,
   accountStatus: accountStatusQueryState,
+  permission: userCanAccessAppQueryState,
 }
 
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -128,9 +125,27 @@ vi.mock('@/service/share-queries', () => ({
   webAppMetaQueryOptions: () => ({ queryKey: ['appMeta'] }),
 }))
 
-vi.mock('@/service/access-control/use-app-access-control', () => ({
-  useGetUserCanAccessApp: () => userCanAccessAppQueryState,
-}))
+const permissionQueryOptions = vi.hoisted(() => vi.fn())
+
+vi.mock('@/service/webapp', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/webapp')>()
+  return {
+    ...actual,
+    webAppQuery: {
+      ...actual.webAppQuery,
+      webapp: {
+        permission: {
+          get: {
+            queryOptions: (options: unknown) => {
+              permissionQueryOptions(options)
+              return { queryKey: ['permission'] }
+            },
+          },
+        },
+      },
+    },
+  }
+})
 
 vi.mock('@/service/webapp-auth', () => ({
   webAppLogout: vi.fn(),
@@ -210,6 +225,7 @@ const renderLayout = () => render(layout)
 describe('AuthenticatedLayout', () => {
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    seedSystemFeatures(queryClient, { webapp_auth: { enabled: true } })
     vi.mocked(getWebAppLoginMode).mockReturnValue('console')
     resetQueryStates()
     useWebAppStore.setState({ shareCode: 'share-code' })
@@ -273,6 +289,18 @@ describe('AuthenticatedLayout', () => {
 
     expect(screen.getByText(`${name} lookup failed`)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Workflow draft' })).not.toBeInTheDocument()
+  })
+
+  it('should explain a failed connection without the request address', () => {
+    appInfoQueryState.data = undefined
+    appInfoQueryState.error = Object.assign(new Error('Request failed: GET https://api.dify.ai'), {
+      name: 'NetworkError',
+    })
+
+    renderLayout()
+
+    expect(screen.getByText('requestErrors.generic.network')).toBeInTheDocument()
+    expect(screen.queryByText(/api\.dify\.ai/)).not.toBeInTheDocument()
   })
 
   it('should allow an anonymous user with an App passport to use a Workspace-only App', () => {
@@ -361,6 +389,28 @@ describe('AuthenticatedLayout', () => {
     },
   )
 
+  it('should check access for the App in the current address and session', () => {
+    renderLayout()
+
+    expect(permissionQueryOptions).toHaveBeenLastCalledWith({
+      input: { query: { appId: 'app-id' } },
+      context: { address: webAppAddress, authSession: 0 },
+    })
+  })
+
+  it('should let the user in without an access check when Web App auth is disabled', () => {
+    seedSystemFeatures(queryClient, { webapp_auth: { enabled: false } })
+    userCanAccessAppQueryState.data = undefined
+    userCanAccessAppQueryState.isLoading = true
+
+    renderLayout()
+
+    expect(permissionQueryOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ input: skipToken }),
+    )
+    expect(screen.getByRole('button', { name: 'Run App' })).toBeEnabled()
+  })
+
   it('should expose the unauthorized logout action as a button', async () => {
     const user = userEvent.setup()
     userCanAccessAppQueryState.data = { result: false }
@@ -370,6 +420,8 @@ describe('AuthenticatedLayout', () => {
     await user.click(screen.getByRole('button', { name: 'common.userProfile.logout' }))
 
     expect(webAppLogout).toHaveBeenCalledWith(webAppAddress)
-    expect(replace).toHaveBeenCalledWith('/webapp-signin?redirect_url=%2Fworkflow%2Fshare-code')
+    expect(navigation.router.replace).toHaveBeenCalledWith(
+      '/webapp-signin?redirect_url=%2Fworkflow%2Fshare-code',
+    )
   })
 })

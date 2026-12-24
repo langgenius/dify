@@ -1,47 +1,74 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import type { CredentialDialogPayload } from '../handle'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import {
   createCredentialProvider,
+  credential,
   customModel,
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
-import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../../declarations'
+import { useModelProviderListExpanded } from '../../atoms'
+import { FormTypeEnum, ModelTypeEnum } from '../../declarations'
 import { modelCredentialDialog } from '../handle'
 
-const requests = vi.hoisted(() => ({ provider: vi.fn(), model: vi.fn() }))
+const requests = vi.hoisted(() => ({
+  provider: vi.fn(),
+  providerPut: vi.fn(),
+  providerGet: vi.fn(),
+  model: vi.fn(),
+  remove: vi.fn(),
+  activate: vi.fn(),
+  modelGet: vi.fn(),
+}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.get': requests.providerGet,
       'workspaces.current.modelProviders.byProvider.credentials.post': requests.provider,
+      'workspaces.current.modelProviders.byProvider.credentials.put': requests.providerPut,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': requests.model,
-      'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
-        credentials: {},
-        available_credentials: [],
-      }),
+      'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
+      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
+        requests.activate,
+      'workspaces.current.modelProviders.byProvider.models.credentials.get': requests.modelGet,
     }),
   }
 })
+beforeAll(async () => {
+  // Load the real lazy form before measuring its user interactions.
+  await import('../credential-form')
+})
 beforeEach(() => {
   requests.provider.mockResolvedValue({ result: 'success' })
+  requests.providerPut.mockResolvedValue({ result: 'success' })
+  requests.providerGet.mockResolvedValue({ credentials: {} })
   requests.model.mockResolvedValue({ result: 'success' })
+  requests.remove.mockResolvedValue(undefined)
+  requests.activate.mockResolvedValue({ result: 'success' })
+  requests.modelGet.mockResolvedValue({ credentials: {}, available_credentials: [] })
 })
+function ProviderModels() {
+  return useModelProviderListExpanded('openai') ? <p>Models of OpenAI</p> : null
+}
 function renderModal(
-  overrides: Partial<Parameters<typeof modelCredentialDialog.openWithPayload>[0]> = {},
+  payload: CredentialDialogPayload = {
+    type: 'provider-credential',
+    provider: createCredentialProvider(),
+  },
 ) {
-  const onSave = vi.fn()
-  renderCredentialComponent(<></>)
-  act(() => {
-    modelCredentialDialog.openWithPayload({
-      provider: createCredentialProvider(),
-      configurateMethod: ConfigurationMethodEnum.predefinedModel,
-      ...overrides,
-      onSave,
-    })
-  })
-  return onSave
+  // Like the app's client: a successful write refreshes the domains its policy names.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
+  renderCredentialComponent(<ProviderModels />, { queryClient })
+  act(() => modelCredentialDialog.openWithPayload(payload))
+  return { queryClient }
 }
 async function fill(user: ReturnType<typeof userEvent.setup>) {
   await user.type(
@@ -52,7 +79,8 @@ async function fill(user: ReturnType<typeof userEvent.setup>) {
 }
 it('blocks invalid credentials then saves the entered values through the real auth owner', async () => {
   const user = userEvent.setup()
-  const onSave = renderModal()
+  const onSave = vi.fn()
+  renderModal({ type: 'provider-credential', provider: createCredentialProvider(), onSave })
   await user.click(await screen.findByRole('button', { name: 'common.operation.save' }))
   expect(requests.provider).not.toHaveBeenCalled()
   await fill(user)
@@ -64,60 +92,34 @@ it('blocks invalid credentials then saves the entered values through the real au
     }),
   )
   expect(onSave).toHaveBeenCalledWith(undefined, {
-    __authorization_name__: 'My credential',
-    api_key: 'secret',
+    name: 'My credential',
+    credentials: { api_key: 'secret' },
   })
 })
-it.each(['model', 'fixed'] as const)(
-  'saves a credential using the %s model context',
-  async (context) => {
-    const user = userEvent.setup()
-    renderModal({
-      isModelCredential: true,
-      mode: ModelModalModeEnum.configModelCredential,
-      ...(context === 'model'
-        ? { model: customModel }
-        : {
-            currentCustomConfigurationModelFixedFields: {
-              __model_name: customModel.model,
-              __model_type: customModel.model_type,
-            },
-          }),
-    })
-    await fill(user)
-    await user.click(await screen.findByRole('button', { name: 'common.operation.save' }))
-    await waitFor(() =>
-      expect(requests.model).toHaveBeenCalledExactlyOnceWith({
-        params: { provider: 'openai' },
-        body: {
-          credential_id: undefined,
-          credentials: {
-            api_key: 'secret',
-            ...(context === 'model' ? { __model_name: 'gpt-4', __model_type: 'llm' } : {}),
-          },
-          name: 'My credential',
-          ...customModel,
-        },
-      }),
-    )
-    expect(requests.provider).not.toHaveBeenCalled()
-  },
-)
-it('does not save a model credential without model context', async () => {
+it('saves a credential for its model through the model endpoint', async () => {
   const user = userEvent.setup()
-  renderModal({ isModelCredential: true, mode: ModelModalModeEnum.configModelCredential })
+  renderModal({
+    type: 'model-credential',
+    provider: createCredentialProvider(),
+    model: customModel,
+  })
   await fill(user)
   await user.click(await screen.findByRole('button', { name: 'common.operation.save' }))
-  expect(requests.model).not.toHaveBeenCalled()
+  await waitFor(() =>
+    expect(requests.model).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'openai' },
+      body: {
+        credentials: { api_key: 'secret', __model_name: 'gpt-4', __model_type: 'llm' },
+        name: 'My credential',
+        ...customModel,
+      },
+    }),
+  )
   expect(requests.provider).not.toHaveBeenCalled()
 })
 it('validates the model name as well as credentials before adding a custom model', async () => {
   const user = userEvent.setup()
-  renderModal({
-    isModelCredential: true,
-    mode: ModelModalModeEnum.configCustomModel,
-    configurateMethod: ConfigurationMethodEnum.customizableModel,
-  })
+  renderModal({ type: 'new-model', provider: createCredentialProvider() })
   await fill(user)
   await user.click(screen.getByRole('button', { name: 'common.operation.add' }))
   expect(requests.model).not.toHaveBeenCalled()
@@ -139,6 +141,7 @@ it('validates the model name as well as credentials before adding a custom model
 })
 async function renderProtocolModal(provider: string) {
   renderModal({
+    type: 'provider-credential',
     provider: createCredentialProvider({
       provider,
       provider_credential_schema: {
@@ -174,4 +177,202 @@ it('hides Responses API guidance for Azure OpenAI providers', async () => {
   expect(
     screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
   ).not.toBeInTheDocument()
+})
+
+it('shows visible field labels as a skeleton without mounting form inputs while saved credentials load', async () => {
+  const pending = createDeferred<{ credentials: Record<string, string> }>()
+  requests.providerGet.mockReturnValueOnce(pending.promise)
+
+  renderModal({
+    type: 'provider-credential',
+    credential,
+    provider: createCredentialProvider({
+      provider_credential_schema: {
+        credential_form_schemas: [
+          {
+            name: 'mode',
+            variable: 'mode',
+            label: { en_US: 'Mode', zh_Hans: 'Mode' },
+            type: FormTypeEnum.select,
+            required: true,
+            default: 'cloud',
+            show_on: [],
+            options: [
+              { label: { en_US: 'Cloud', zh_Hans: 'Cloud' }, value: 'cloud', show_on: [] },
+              {
+                label: { en_US: 'Self-hosted', zh_Hans: 'Self-hosted' },
+                value: 'local',
+                show_on: [],
+              },
+            ],
+          },
+          {
+            name: 'api_key',
+            variable: 'api_key',
+            label: { en_US: 'Cloud API key', zh_Hans: 'Cloud API key' },
+            type: FormTypeEnum.secretInput,
+            required: true,
+            show_on: [{ variable: 'mode', value: 'cloud' }],
+          },
+          {
+            name: 'local_endpoint',
+            variable: 'local_endpoint',
+            label: { en_US: 'Local endpoint', zh_Hans: 'Local endpoint' },
+            type: FormTypeEnum.textInput,
+            required: false,
+            show_on: [{ variable: 'mode', value: 'local' }],
+          },
+        ],
+      },
+    }),
+  })
+
+  const status = await screen.findByRole('status', { name: 'common.loading' })
+  expect(within(status).getByText('plugin.auth.authorizationName')).toBeInTheDocument()
+  expect(within(status).getByText('Mode')).toBeInTheDocument()
+  expect(within(status).getByText('Cloud API key')).toBeInTheDocument()
+  expect(within(status).queryByText('Local endpoint')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+
+  await act(async () => {
+    pending.resolve({ credentials: { mode: 'cloud', api_key: 'masked' } })
+  })
+
+  expect(await screen.findByRole('textbox', { name: /authorizationName/ })).toHaveValue('Key 1')
+  expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+})
+
+it('shows a skeleton without a spinner while loading existing credentials for adding a custom model', async () => {
+  const pending = createDeferred<{
+    credentials: Record<string, string>
+    available_credentials: Array<typeof credential>
+  }>()
+  requests.modelGet.mockReturnValueOnce(pending.promise)
+
+  renderModal({ type: 'known-model', provider: createCredentialProvider(), model: customModel })
+
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /selectModelCredential/ })).not.toBeInTheDocument()
+
+  await act(async () => {
+    pending.resolve({ credentials: {}, available_credentials: [credential] })
+  })
+
+  expect(await screen.findByRole('button', { name: /selectModelCredential/ })).toBeEnabled()
+  expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+})
+
+const press = async (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
+  user.click(await screen.findByRole('button', { name }))
+
+it('adds a model with a new credential for that model, and says so', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
+  const user = userEvent.setup()
+  renderModal({ type: 'known-model', provider: createCredentialProvider(), model: customModel })
+  await press(user, /selectModelCredential/)
+  await press(user, /addNewModelCredential/)
+  await fill(user)
+  await press(user, 'common.operation.add')
+  await waitFor(() =>
+    expect(requests.model).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'openai' },
+      body: {
+        ...customModel,
+        name: 'My credential',
+        credentials: { api_key: 'secret', __model_name: 'gpt-4', __model_type: 'llm' },
+      },
+    }),
+  )
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledExactlyOnceWith('modelProvider.modelProvider.auth.modelAdded'),
+  )
+})
+
+it('says that a new credential was saved and shows the provider’s models', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
+  const user = userEvent.setup()
+  renderModal()
+  await fill(user)
+  expect(screen.queryByText('Models of OpenAI')).not.toBeInTheDocument()
+  await press(user, 'common.operation.save')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByText('Models of OpenAI')).toBeInTheDocument()
+  expect(success).toHaveBeenCalledExactlyOnceWith(
+    'modelProvider.modelProvider.auth.credentialSaved',
+  )
+})
+
+it('says that an edit was saved and leaves the provider’s models collapsed', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
+  requests.providerGet.mockResolvedValue({ credentials: { api_key: 'masked' } })
+  const user = userEvent.setup()
+  renderModal({ type: 'provider-credential', provider: createCredentialProvider(), credential })
+  await screen.findByLabelText(/API key/)
+  await press(user, 'common.operation.save')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(success).toHaveBeenCalledExactlyOnceWith(
+    'modelProvider.modelProvider.auth.credentialSaved',
+  )
+  expect(screen.queryByText('Models of OpenAI')).not.toBeInTheDocument()
+})
+
+it('offers a retry instead of an editable form when the saved credential fails to load', async () => {
+  requests.providerGet
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ credentials: { api_key: 'masked' } })
+  const user = userEvent.setup()
+  renderModal({ type: 'provider-credential', provider: createCredentialProvider(), credential })
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+  await press(user, 'common.operation.retry')
+  expect(await screen.findByLabelText(/API key/)).toHaveValue('masked')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+// The model lists belong to another cache domain than the credentials.
+it.each<{
+  write: string
+  payload: CredentialDialogPayload
+  act: (user: ReturnType<typeof userEvent.setup>) => Promise<void>
+}>([
+  {
+    write: 'a save',
+    payload: { type: 'provider-credential', provider: createCredentialProvider() },
+    act: async (user) => {
+      await fill(user)
+      await press(user, 'common.operation.save')
+    },
+  },
+  {
+    write: 'a deletion',
+    payload: { type: 'provider-credential', provider: createCredentialProvider(), credential },
+    act: async (user) => {
+      await press(user, 'common.operation.remove')
+      await press(user, 'common.operation.confirm')
+    },
+  },
+  {
+    write: 'an activation',
+    payload: { type: 'known-model', provider: createCredentialProvider(), model: customModel },
+    act: async (user) => {
+      await press(user, /selectModelCredential/)
+      await press(user, 'Key 1')
+      await press(user, 'common.operation.add')
+    },
+  },
+])('refreshes the model lists after $write', async ({ payload, act }) => {
+  requests.providerGet.mockResolvedValue({ credentials: { api_key: 'masked' } })
+  requests.modelGet.mockResolvedValue({ credentials: {}, available_credentials: [credential] })
+  const user = userEvent.setup()
+  const { queryClient } = renderModal(payload)
+  const key = consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+    input: { params: { model_type: ModelTypeEnum.textGeneration } },
+  })
+  queryClient.setQueryData(key, { data: [] })
+  await act(user)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true))
 })

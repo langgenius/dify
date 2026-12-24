@@ -1,4 +1,3 @@
-'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +30,7 @@ const FileUploader = ({
 
   const { batch_count_limit } = useFileUploadConfig(supportBatchUpload)
   const { addFiles, removeFile } = useFileItemsUpload({
+    source: 'datasets',
     fileList,
     batchCountLimit: batch_count_limit,
     prepareFileList,

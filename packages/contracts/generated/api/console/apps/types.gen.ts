@@ -70,6 +70,16 @@ export type AppImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
+  list_mode?:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
+    | null
   mode: string
   name?: string | null
   package_url?: string | null
@@ -89,6 +99,12 @@ export type Import = {
   permission_keys?: Array<string>
   status: ImportStatus
   warnings?: Array<DslImportWarning>
+}
+
+export type AppImportListModeMismatchError = ErrorResponse & {
+  code: 'app_import_list_mode_mismatch'
+  details?: AppImportListModeMismatchDetails
+  status: 400
 }
 
 export type InvalidRosterAgentPackageError = ErrorResponse & {
@@ -140,6 +156,16 @@ export type WorkflowOnlineUsersPayload = {
 
 export type WorkflowOnlineUsersResponse = {
   data: Array<WorkflowOnlineUsersByApp>
+}
+
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
 }
 
 export type UpdateAppPayload = {
@@ -507,11 +533,6 @@ export type NoAudioUploadedError = ErrorResponse & {
 
 export type ProviderNotInitializeError = ErrorResponse & {
   code: 'provider_not_initialize'
-  status: 400
-}
-
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
   status: 400
 }
 
@@ -1048,11 +1069,6 @@ export type TextToSpeechPayload = {
   voice?: string | null
 }
 
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
-}
-
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
 
 export type AppTraceResponse = {
@@ -1231,6 +1247,27 @@ export type AppTriggerNotFoundError = ErrorResponse & {
 
 export type WorkflowTriggerListResponse = {
   data: Array<WorkflowTriggerResponse>
+}
+
+export type WebAppAccessUpdatePayload = {
+  access_mode: WebAppAccessMode
+  group_ids?: Array<string>
+  member_ids?: Array<string>
+}
+
+export type WebappPublicAccessDisabledError = ErrorResponse & {
+  code: 'webapp_public_access_disabled'
+  status: 403
+}
+
+export type WebappAccessUnavailableError = ErrorResponse & {
+  code: 'webapp_access_unavailable'
+  status: 503
+}
+
+export type WebAppAllowedSubjectsResponse = {
+  groups: Array<WebAppAllowedGroupResponse>
+  members: Array<WebAppAllowedMemberResponse>
 }
 
 export type WorkflowAppLogPaginationResponse = {
@@ -1664,7 +1701,8 @@ export type AgentComposerImpactResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -2015,6 +2053,19 @@ export type DslImportWarning = {
   }
   message: string
   path: string
+}
+
+export type AppImportListModeMismatchDetails = {
+  app_mode: AppMode
+  list_mode:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
 }
 
 export type PluginDependency = {
@@ -2701,6 +2752,19 @@ export type TraceProviderSupportResponse = {
 
 export type TraceSourceKind = 'message' | 'node' | 'workflow'
 
+export type WebAppAllowedGroupResponse = {
+  id: string
+  name: string
+  size: number
+}
+
+export type WebAppAllowedMemberResponse = {
+  avatar: string
+  email: string
+  id: string
+  name: string
+}
+
 export type WorkflowAppLogPartialResponse = {
   created_at?: number | null
   created_by_account?: SimpleAccountResponse | null
@@ -3122,6 +3186,19 @@ export type AgentComposerImpactBindingResponse = {
 export type ComposerKnowledgePlaceholderResponse = {
   id: string
   placeholder_name: string
+}
+
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
 }
 
 export type ComposerValidationWarningResponse = {
@@ -4392,7 +4469,7 @@ export type AppMetadataConditionPayload = {
   id?: string
   metadata_id?: string
   name: string
-  value?: string | Array<string> | number | number | null
+  value?: string | number | number | Array<string> | null
   [key: string]:
     | AppConfigJsonValue
     | '<'
@@ -4415,9 +4492,9 @@ export type AppMetadataConditionPayload = {
     | '≥'
     | string
     | string
+    | number
+    | number
     | Array<string>
-    | number
-    | number
     | null
     | undefined
 }
@@ -4723,6 +4800,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -4935,6 +5014,26 @@ export type AgentSoulDifyToolCredentialRef = {
   id?: string | null
   provider?: string | null
   type?: 'provider' | 'tool'
+}
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
 }
 
 export type AgentModerationIoConfig = {
@@ -5359,6 +5458,15 @@ export type PostAppsImportsData = {
         icon?: string
         icon_background?: string
         icon_type?: string
+        list_mode?:
+          | 'advanced-chat'
+          | 'agent'
+          | 'agent-chat'
+          | 'all'
+          | 'channel'
+          | 'chat'
+          | 'completion'
+          | 'workflow'
         name?: string
       }
   path?: never
@@ -5367,7 +5475,7 @@ export type PostAppsImportsData = {
 }
 
 export type PostAppsImportsErrors = {
-  400: Import | InvalidRosterAgentPackageError | ErrorResponse
+  400: Import | AppImportListModeMismatchError | InvalidRosterAgentPackageError | ErrorResponse
   403: ErrorResponse
   404: RecommendedAppNotFoundError | ErrorResponse
   409: AgentNameConflictError | ErrorResponse
@@ -5526,6 +5634,8 @@ export type DeleteAppsByAppIdData = {
 
 export type DeleteAppsByAppIdErrors = {
   403: ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -6706,7 +6816,6 @@ export type PostAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -8130,7 +8239,6 @@ export type PostAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   404: AppNotFoundError | ErrorResponse
@@ -8141,9 +8249,7 @@ export type PostAppsByAppIdTextToAudioError =
   PostAppsByAppIdTextToAudioErrors[keyof PostAppsByAppIdTextToAudioErrors]
 
 export type PostAppsByAppIdTextToAudioResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: null | Blob | File
 }
 
 export type PostAppsByAppIdTextToAudioResponse =
@@ -8495,6 +8601,57 @@ export type GetAppsByAppIdTriggersResponses = {
 
 export type GetAppsByAppIdTriggersResponse =
   GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
+
+export type PutAppsByAppIdWebappAccessData = {
+  body: WebAppAccessUpdatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access'
+}
+
+export type PutAppsByAppIdWebappAccessErrors = {
+  403: WebappPublicAccessDisabledError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAppsByAppIdWebappAccessError =
+  PutAppsByAppIdWebappAccessErrors[keyof PutAppsByAppIdWebappAccessErrors]
+
+export type PutAppsByAppIdWebappAccessResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutAppsByAppIdWebappAccessResponse =
+  PutAppsByAppIdWebappAccessResponses[keyof PutAppsByAppIdWebappAccessResponses]
+
+export type GetAppsByAppIdWebappAccessSubjectsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access/subjects'
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsErrors = {
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsError =
+  GetAppsByAppIdWebappAccessSubjectsErrors[keyof GetAppsByAppIdWebappAccessSubjectsErrors]
+
+export type GetAppsByAppIdWebappAccessSubjectsResponses = {
+  200: WebAppAllowedSubjectsResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsResponse =
+  GetAppsByAppIdWebappAccessSubjectsResponses[keyof GetAppsByAppIdWebappAccessSubjectsResponses]
 
 export type GetAppsByAppIdWorkflowAppLogsData = {
   body?: never

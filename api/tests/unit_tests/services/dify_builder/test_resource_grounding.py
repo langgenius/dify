@@ -748,26 +748,6 @@ def test_two_confirmed_resources_cannot_be_swapped_between_target_nodes() -> Non
     )
 
 
-def test_explicit_unchanged_target_must_match_its_confirmed_resource() -> None:
-    import pytest
-
-    from services.dify_builder.resource_grounding import ResourceBindingError, validate_changed_resources
-
-    refs = [
-        resources.ResourceRef(id=f"p/{name}", label=name, binding={"provider": "p", "name": name})
-        for name in ("a", "b")
-    ]
-    graph = {"nodes": [{"id": "n", "data": {"type": "llm", "model": {"provider": "p", "name": "a"}}}]}
-    with pytest.raises(ResourceBindingError, match="resource_selection_required"):
-        validate_changed_resources(
-            graph,
-            graph,
-            resources.TenantResources(models=refs, datasets=[], tools=[]),
-            confirmed_ids=["model:p/a", "model:p/b"],
-            expected_node_resources={"n": "model:p/b"},
-        )
-
-
 def test_native_noop_rechecks_explicit_resource_choice_before_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
 

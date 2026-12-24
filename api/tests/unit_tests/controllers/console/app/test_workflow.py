@@ -1061,28 +1061,38 @@ class TestWorkflowCases:
         ]
 
     @staticmethod
-    def test_published_workflow_get_uses_session_aware_response_source(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        sqlite_session.add(_account())
-        sqlite_session.commit()
+    def test_published_workflow_get_uses_session_aware_response_source(sqlite_session: Session) -> None:
         workflow = _make_workflow()
-        monkeypatch.setattr(workflow_module.db, "session", lambda: sqlite_session)
-        monkeypatch.setattr(
-            workflow_module,
-            "WorkflowService",
-            lambda: SimpleNamespace(get_published_workflow=lambda **_kwargs: workflow),
-        )
+        app_model = _workflow_app()
+        app_model.workflow_id = workflow.id
+        sqlite_session.add_all([_account(), app_model, workflow])
+        sqlite_session.commit()
 
         api = workflow_module.PublishedWorkflowApi()
         handler = inspect.unwrap(api.get)
 
-        response = handler(api, app_model=SimpleNamespace(id="app"))
+        response = handler(api, sqlite_session, app_model=app_model)
 
         assert response["id"] == "workflow-1"
         assert response["created_by"] == {"id": "user-1", "name": "Alice", "email": "alice@example.com"}
         assert response["updated_by"] is None
         assert response["tool_published"] is False
+
+    @staticmethod
+    @pytest.mark.parametrize("workflow_id", [None, "missing-workflow"])
+    def test_published_workflow_get_returns_none_when_absent(
+        sqlite_session: Session,
+        workflow_id: str | None,
+    ) -> None:
+        app_model = _workflow_app()
+        app_model.workflow_id = workflow_id
+        sqlite_session.add(app_model)
+        sqlite_session.commit()
+
+        api = workflow_module.PublishedWorkflowApi()
+        handler = inspect.unwrap(api.get)
+
+        assert handler(api, sqlite_session, app_model=app_model) is None
 
     @staticmethod
     def test_pipeline_variable_response_accepts_legacy_file_field_names() -> None:

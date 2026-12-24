@@ -1,10 +1,10 @@
 import { act } from '@testing-library/react'
-import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import { createDefaultFormInputByType } from '@/app/components/workflow/nodes/human-input/types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNode } from './fixtures'
+import { renderWorkflowCanvasHook } from './workflow-test-env'
 
 // The node catalog reads KnowledgeFS availability from the console features query.
 const catalogQueryClient = ({ enabled = true } = {}) =>

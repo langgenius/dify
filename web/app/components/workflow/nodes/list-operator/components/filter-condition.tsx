@@ -1,14 +1,15 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -146,9 +147,10 @@ const ValueInput = ({
           aria-label={t(($) => $['nodes.listFilter.filterConditionComparisonValue'], {
             ns: 'workflow',
           })}
-          className="h-8 grow text-[13px]"
+          className="grow text-[13px]"
         >
-          {selectedOption?.name ?? 'Select value'}
+          <SelectValue>{selectedOption?.name ?? 'Select value'}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           {selectOptions.map((option) => (

@@ -1,12 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DatasetsLayout from './layout'
 
-const navigation = vi.hoisted(() => ({ replace: vi.fn(), pathname: '/datasets' }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
-  usePathname: () => navigation.pathname,
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -21,18 +19,18 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 beforeEach(() => {
-  navigation.replace.mockClear()
-  navigation.pathname = '/datasets'
+  navigation.router.replace.mockClear()
+  navigation.navigate('/datasets')
 })
 
 it.each([{ currentWorkspace: null }, { workspacePermissionKeys: null }])(
   'waits for access data before redirecting a creation route: %o',
   (options) => {
-    navigation.pathname = '/datasets/create'
+    navigation.navigate('/datasets/create')
     render(<DatasetsLayout>Datasets content</DatasetsLayout>, options)
     expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByText('Datasets content')).not.toBeInTheDocument()
-    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   },
 )
 
@@ -44,18 +42,18 @@ it.each([
 ])(
   'renders non-guarded routes immediately while workspace or permissions are pending: $pathname $options',
   ({ pathname, options }) => {
-    navigation.pathname = pathname
+    navigation.navigate(pathname)
     render(<DatasetsLayout>Datasets content</DatasetsLayout>, options)
     expect(screen.getByText('Datasets content')).toBeInTheDocument()
     expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
-    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   },
 )
 
 it('allows the dataset list without create or connect permissions', () => {
   render(<DatasetsLayout>Datasets content</DatasetsLayout>, { workspacePermissionKeys: [] })
   expect(screen.getByText('Datasets content')).toBeInTheDocument()
-  expect(navigation.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -67,7 +65,7 @@ it.each([
   ['/datasets/connect/', 'dataset.external.connect'],
   ['/datasets/connect/provider', 'dataset.external.connect'],
 ])('requires the matching permission for %s', async (pathname, permission) => {
-  navigation.pathname = pathname
+  navigation.navigate(pathname)
   const otherPermission =
     permission === 'dataset.external.connect'
       ? 'dataset.create_and_management'
@@ -76,19 +74,19 @@ it.each([
     workspacePermissionKeys: [otherPermission],
   })
   expect(screen.queryByText('Datasets content')).not.toBeInTheDocument()
-  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/datasets'))
+  await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/datasets'))
   unmount()
-  navigation.replace.mockClear()
+  navigation.router.replace.mockClear()
   render(<DatasetsLayout>Datasets content</DatasetsLayout>, {
     workspacePermissionKeys: [permission],
   })
   expect(screen.getByText('Datasets content')).toBeInTheDocument()
-  expect(navigation.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
 it('leaves New RAG source authorization to the knowledge-space route', () => {
-  navigation.pathname = '/datasets/new/space-1/sources/new'
+  navigation.navigate('/datasets/new/space-1/sources/new')
   render(<DatasetsLayout>Datasets content</DatasetsLayout>, { workspacePermissionKeys: [] })
   expect(screen.getByText('Datasets content')).toBeInTheDocument()
-  expect(navigation.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })

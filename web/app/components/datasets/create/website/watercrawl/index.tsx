@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
 import { memo, useCallback, useState } from 'react'
@@ -12,6 +11,7 @@ import { DataSourceProvider } from '@/models/common'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -110,7 +110,7 @@ const WaterCrawl = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<any> => {
+    async function pollCrawlStatus(jobId: string): Promise<any> {
       try {
         const res = (await consoleClient.website.crawl.status.byJobId.get({
           params: { job_id: jobId },
@@ -142,9 +142,9 @@ const WaterCrawl = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : ''
+        const errorMessage = getErrorMessage(error) ?? ''
         return {
           isError: true,
           errorMessage,
@@ -209,7 +209,7 @@ const WaterCrawl = ({
           <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0

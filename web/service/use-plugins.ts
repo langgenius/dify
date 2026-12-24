@@ -36,13 +36,14 @@ import { useCallback, useEffect, useRef } from 'react'
 import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleQuery } from '@/service/console'
+import { hasPermission } from '@/utils/permission'
+import { consoleQuery } from './console'
 import {
   pluginTaskListInput,
   rememberStartedTaskIcon,
   upsertStartedPluginTask,
-} from '@/service/console/plugin-task-cache'
-import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
+} from './console/plugin-task-cache'
+import { pluginTaskListQueryOptions } from './plugin-install-queries'
 import {
   getBoolean,
   getRecord,
@@ -55,10 +56,10 @@ import {
   normalizeTriggerCredentialSchema,
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
-} from '@/service/plugin-normalizers'
-import { refreshPluginList } from '@/service/plugin-refresh'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { hasPermission } from '@/utils/permission'
+} from './plugin-normalizers'
+import { refreshPluginList } from './plugin-refresh'
+import { invalidateQueryKeys } from './query-invalidation'
+import { keepPreviousDataForKey } from './query-placeholder'
 
 const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 
@@ -345,15 +346,22 @@ const getInstalledPluginCategoryListQueryKey = (
 
 export const useInstalledPluginList = (options: UseInstalledPluginListOptions = {}) => {
   const { category, enabled = true, filters, gcTime, pageSize = 100, staleTime } = options
+  const queryCategory = category ?? PluginCategoryEnum.tool
   const categoryQuery = useInfiniteQuery({
     ...getInstalledPluginCategoryListInfiniteOptions({
-      category: category ?? PluginCategoryEnum.tool,
+      category: queryCategory,
       filters,
       pageSize,
     }),
     enabled: enabled && !!category,
     gcTime,
     staleTime,
+    placeholderData: keepPreviousDataForKey(
+      consoleQuery.workspaces.current.plugin.byCategory.list.get.key({
+        input: { params: { category: queryCategory } },
+        type: 'infinite',
+      }),
+    ),
   })
   const legacyQuery = useInfiniteQuery({
     ...consoleQuery.workspaces.current.plugin.list.get.infiniteOptions({
@@ -371,8 +379,16 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
     gcTime,
     staleTime,
   })
-  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isSuccess } =
-    category ? categoryQuery : legacyQuery
+  const {
+    data,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+    isPlaceholderData,
+    isSuccess,
+  } = category ? categoryQuery : legacyQuery
 
   const categoryData = category
     ? (data as InfiniteData<PluginCategoryListResponse, number> | undefined)
@@ -402,6 +418,7 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
     },
     isLoading,
     isFetching: isFetchingNextPage,
+    isPlaceholderData,
     error,
     isSuccess,
   }

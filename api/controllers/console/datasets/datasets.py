@@ -45,6 +45,7 @@ from fields.dataset_fields import (
     NotionEstimateWorkspacePayload,
 )
 from fields.document_fields import DocumentStatusListResponse
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.external_api import error_responses
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from machinery.context import RequestContext
@@ -82,7 +83,6 @@ from services.knowledge.indexing.estimate import (
     UnsupportedEstimateSourceError,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSIdempotencyHeader,
     KnowledgeFSUpgradeDiscoveryResponse,
     KnowledgeFSUpgradeJobListResponse,
     KnowledgeFSUpgradeJobResponse,
@@ -554,7 +554,7 @@ class DatasetKnowledgeFSUpgradeJobsApi(Resource):
         "Recoverable upgrade jobs from the Classic Knowledge Base to an Agent Knowledge Base",
         console_ns.models[KnowledgeFSUpgradeJobListResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.DATASET_READONLY, Workspace()),))
+    @console_account_admission()
     def get(self, request_context: RequestContext):
         jobs = application_services().knowledge.upgrades.list_recoverable_jobs(request_context)
         return dump_response(KnowledgeFSUpgradeJobListResponse, {"data": [upgrade_job_response(job) for job in jobs]})

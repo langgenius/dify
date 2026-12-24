@@ -10,6 +10,7 @@ export type PlanInfo = {
   level: number
   price: number
   messageRequest: PlanQuota
+  appRuns: number | 'unlimited'
   teamMembers: number
   buildApps: number
   documents: number
@@ -17,10 +18,7 @@ export type PlanInfo = {
   documentsRequestQuota: number
   documentProcessingPriority: DocumentProcessingPriority
   triggerEvents: PlanQuota | 'unlimited'
-  startNodes: number | 'unlimited'
   workflowExecution: WorkflowExecutionSpeed
-  annotatedResponse: number
   logHistory: number | 'unlimited'
-  apiRateLimit: number | 'unlimited'
   appRequestRateLimit: number
 }

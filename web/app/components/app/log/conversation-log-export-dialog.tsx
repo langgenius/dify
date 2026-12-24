@@ -1,12 +1,15 @@
-import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppDetailWithSite,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { RefObject } from 'react'
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
 import { zConversationLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Field } from '@langgenius/dify-ui/field'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
@@ -17,7 +20,6 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
-import { defaultLogQueryParams } from './list-query'
 import { toLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
@@ -32,7 +34,7 @@ type ConversationLogExportDialogProps = {
   appMode: AppDetailWithSite['mode']
   currentQueryParams: QueryParam
   filterOptions: LogFilterOptions
-  identityOptions: LogIdentity[]
+  identityOptions: LogExportIdentityLabel[]
   planState: CloudSandboxPlanState
   timezone: string
 }
@@ -99,7 +101,7 @@ function ConversationLogExportSession({
         const status = task.filters.annotation_status
         const statusLabel =
           status === 'annotated'
-            ? t(($) => $['export.annotated'], { ns: 'appLog' })
+            ? t(($) => $['filter.annotated'], { ns: 'appLog' })
             : status === 'not_annotated'
               ? t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' })
               : undefined
@@ -123,33 +125,32 @@ function ConversationLogExportSession({
             variant="field"
             value={selection}
             options={filterOptions.periods}
-            clearedPeriod={defaultLogQueryParams.period}
             onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
             timezone={timezone}
             disabled={disabled}
             allowCustom={filterOptions.allowCustom}
           />
           <LogSelectField
-            label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
+            label={t(($) => $['filter.annotationStatus'], { ns: 'appLog' })}
             value={annotation_status ?? 'all'}
-            clearedValue="all"
             items={filterOptions.annotations}
             onChange={(nextStatus) =>
               setSelection((previous) => ({ ...previous, annotation_status: nextStatus }))
             }
             disabled={disabled || !filterOptions.hasAnnotationCount}
           />
-          <LogIdentityField
-            variant="field"
-            identityOptionsApi={identityOptionsApi}
-            params={params}
-            options={identityOptions}
-            value={identities ?? []}
-            onChange={(nextIdentities) =>
-              setSelection((previous) => ({ ...previous, identities: nextIdentities }))
-            }
-            disabled={disabled}
-          />
+          <Field disabled={disabled}>
+            <LogIdentityField
+              variant="field"
+              identityOptionsApi={identityOptionsApi}
+              params={params}
+              options={identityOptions}
+              value={identities ?? []}
+              onValueChange={(nextIdentities) =>
+                setSelection((previous) => ({ ...previous, identities: nextIdentities }))
+              }
+            />
+          </Field>
         </>
       )}
     </LogExportSession>

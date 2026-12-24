@@ -14,14 +14,21 @@ import { toast } from '@/app/notifications'
 import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { AppCard } from '../app-card'
 import { AppListDialogs } from '../app-list-dialogs'
 import { StarredAppCard } from '../starred-app-card'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   appDetail: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.get>(),
@@ -37,7 +44,10 @@ const api = vi.hoisted(() => ({
   >(),
   tags: vi.fn<typeof import('@/service/console').consoleClient.tags.get>(),
   bind: vi.fn<typeof import('@/service/console').consoleClient.tagBindings.post>(),
-  access: vi.fn<typeof import('@/service/share').getUserCanAccess>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
   installedRequest:
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
@@ -57,6 +67,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.export.get': api.export,
       'apps.byAppId.workflows.draft.environmentVariables.get': api.env,
       'tags.get': api.tags,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'tagBindings.post': api.bind,
@@ -67,13 +78,7 @@ vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: api.installedRequest,
 }))
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  getUserCanAccess: api.access,
-}))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true
@@ -332,7 +337,7 @@ describe('AppCard', () => {
         params: { app_id: mockApp.id },
       })
     })
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('should unstar the app from the filled star action', async () => {
@@ -745,7 +750,7 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await user.click(await screen.findByText('navigation.settings.resourceAccess'))
 
-    expect(mockPush).toHaveBeenCalledWith('/app/test-app-id/access-config')
+    expect(testNavigation.router.push).toHaveBeenCalledWith('/app/test-app-id/access-config')
   })
 
   it.each([
@@ -770,7 +775,7 @@ describe('AppCard', () => {
       expect(api.bind.mock.calls[0]![0]).toEqual({
         body: { tag_ids: ['tag1'], target_id: 'test-app-id', type: 'app' },
       })
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(testNavigation.router.push).not.toHaveBeenCalled()
     },
   )
 
@@ -888,7 +893,9 @@ describe('AppCard', () => {
     await user.clear(name)
     await user.type(name, 'Copied App')
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/new-app-id/configuration'))
+    await waitFor(() =>
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/app/new-app-id/configuration'),
+    )
     expect(api.copy).toHaveBeenCalledWith({
       params: { app_id: mockApp.id },
       body: { name: 'Copied App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -904,7 +911,7 @@ describe('AppCard', () => {
     const dialog = await screen.findByRole('dialog', { name: 'app.duplicateTitle' })
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Copy failed')
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it.each(['chat', 'completion'] as const)(
@@ -918,7 +925,9 @@ describe('AppCard', () => {
       await user.clear(name)
       await user.type(name, 'Converted App')
       await user.click(within(dialog).getByRole('button', { name: 'app.switchStart' }))
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/converted-app/workflow'))
+      await waitFor(() =>
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow'),
+      )
       expect(api.convert).toHaveBeenCalledWith({
         params: { app_id: mockApp.id },
         body: { name: 'Converted App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -1069,7 +1078,7 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await screen.findByRole('menu')
     expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
-    await waitFor(() => expect(api.access).toHaveBeenCalledWith(mockApp.id, true))
+    await waitFor(() => expect(api.access).toHaveBeenCalledWith({ query: { appId: mockApp.id } }))
     await act(async () => pending.resolve({ result }))
   }
 

@@ -7,8 +7,8 @@ crosses this boundary. A prepared capability is private server-to-server data.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Literal, cast
+from collections.abc import Callable, Sequence
+from typing import Literal, Protocol, cast
 from urllib.parse import quote, urlsplit
 from uuid import uuid4, uuid5
 
@@ -37,8 +37,8 @@ from services.knowledge_fs.product_dto import KnowledgeFSRetrievalQueryImageRefe
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.query_images import (
     QUERY_IMAGE_MAX_TOTAL_BYTES,
+    KnowledgeFSQueryImageMetadata,
     issue_workflow_query_image_reference,
-    validate_query_image_references,
 )
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 
@@ -58,6 +58,12 @@ _OPERATIONS = {
 }
 
 
+class QueryImageValidator(Protocol):
+    def __call__(
+        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool
+    ) -> Sequence[KnowledgeFSQueryImageMetadata]: ...
+
+
 class AgentKnowledgeGateway:
     def __init__(
         self,
@@ -65,11 +71,13 @@ class AgentKnowledgeGateway:
         contexts: AgentKnowledgeExecutionStore,
         configs: AgentConfigReader,
         load_runtime: Callable[[], KnowledgeFSRuntime],
+        validate_query_images: QueryImageValidator,
     ) -> None:
         """Use detached execution admission and config reads, loading KnowledgeFS only when needed."""
         self._contexts = contexts
         self._configs = configs
         self._load_runtime = load_runtime
+        self._validate_query_images = validate_query_images
 
     def _authorized_bindings(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFsBinding]:
         soul = self._authorize_context(request)
@@ -307,12 +315,11 @@ class AgentKnowledgeGateway:
             resource_id=resource_id,
         )
 
-    @staticmethod
-    def _query_images(request: KnowledgeFsPrepareRequest) -> list[KnowledgeFSRetrievalQueryImageReference]:
+    def _query_images(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFSRetrievalQueryImageReference]:
         context = request.execution_context
         preview = context.agent_config_version_kind != "snapshot" or context.invoke_from in {"debugger", "validation"}
         if preview:
-            metadata = validate_query_image_references(
+            metadata = self._validate_query_images(
                 tenant_id=context.tenant_id,
                 account_id=context.user_id or "",
                 upload_file_ids=[str(file_id) for file_id in request.command.image_file_ids],

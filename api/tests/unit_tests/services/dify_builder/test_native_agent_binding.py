@@ -1,33 +1,31 @@
 """Native bindings preserve confirmed snapshots and native output contracts."""
 
+import json
 import re
 
 import pytest
 import sqlalchemy.orm
 from pydantic import JsonValue, ValidationError
-from typing_extensions import TypedDict
+from sqlalchemy import select
 
-from core.dify_builder.models import Actor, Graph
+from core.dify_builder.models import Graph
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
-from services.dify_builder.agent_binding import AgentBindingSelection
+from models.agent import WorkflowAgentNodeBinding
+from models.agent_config_entities import WorkflowNodeJobConfig
+from runtime_contracts.builder.execution import BuilderExecutionPolicyError
+from services.dify_builder.agent.graph_translate import to_intents
+from services.dify_builder.agent_binding import (
+    AgentBindingSelection,
+    AgentBindingService,
+    AgentSnapshotChanged,
+    native_node_data,
+    require_selected_snapshot,
+)
 from tests.builder_agent_fixtures import AgentCase
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
-class ResolveSelection(TypedDict, closed=True):
-    tenant_id: str
-    app_id: str
-    workflow_id: str
-    node_id: str
-    builder_actor: Actor
-    selected_agent_id: str
-    selected_snapshot_id: str
-    conversation_id: str | None
-
-
 def test_active_roster_drift_requires_reconfirmation() -> None:
-    from services.dify_builder.agent_binding import AgentSnapshotChanged, require_selected_snapshot
-
     with pytest.raises(AgentSnapshotChanged) as error:
         require_selected_snapshot(selected_snapshot_id="snapshot-3", effective_snapshot_id="snapshot-4")
     assert error.value.effective_snapshot_id == "snapshot-4"
@@ -35,10 +33,7 @@ def test_active_roster_drift_requires_reconfirmation() -> None:
 
 
 def test_native_job_contract_survives_graph_translation_and_prompt() -> None:
-    from models.agent_config_entities import WorkflowNodeJobConfig
     from services.dify_builder.agent.graph_prompt import published_variables_of
-    from services.dify_builder.agent.graph_translate import to_intents
-    from services.dify_builder.agent_binding import native_node_data
 
     job = WorkflowNodeJobConfig.model_validate(
         {
@@ -103,7 +98,6 @@ def agent_case(sqlite_session: sqlalchemy.orm.Session, monkeypatch: pytest.Monke
 
 
 def _selection(case: AgentCase) -> AgentBindingSelection:
-    from services.dify_builder.agent_binding import AgentBindingSelection
     from services.dify_builder.agent_catalog import project_published_agent
 
     candidate = project_published_agent(agent=case.agent, snapshot=case.snapshot)
@@ -120,16 +114,11 @@ def test_builder_agent_draft_keeps_the_same_revision_after_editor_save(
 ) -> None:
     from uuid import UUID, uuid4
 
-    from sqlalchemy import select
-
     from models.account import Account
-    from models.agent import WorkflowAgentNodeBinding
-    from models.agent_config_entities import WorkflowNodeJobConfig
     from models.model import App
     from services.agent import session_policy
     from services.agent.workflow_publish_service import WorkflowAgentPublishService
     from services.dify_builder import dify_port
-    from services.dify_builder.agent_binding import native_node_data
     from services.dify_builder.revision import execution_revision
     from services.workflow_service import WorkflowService
 
@@ -214,14 +203,6 @@ def test_builder_agent_draft_keeps_the_same_revision_after_editor_save(
 def test_prepare_then_native_sync_share_one_rollback(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session
 ) -> None:
-    import json
-
-    from sqlalchemy import select
-
-    from models.agent import WorkflowAgentNodeBinding
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from services.dify_builder.agent_binding import AgentBindingService
-
     case = agent_case
     selection = _selection(case)
     graph_before = case.workflow.graph
@@ -264,8 +245,6 @@ def test_changed_start_snapshot_stops_before_native_sync(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session
 ) -> None:
     from models.agent import AgentConfigSnapshot
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from services.dify_builder.agent_binding import AgentBindingService, AgentSnapshotChanged
 
     case = agent_case
     selection = _selection(case)
@@ -310,9 +289,6 @@ def test_changed_start_snapshot_stops_before_native_sync(
 def test_prepare_uses_native_input_and_output_validators(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session, job: dict[str, JsonValue]
 ) -> None:
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from services.dify_builder.agent_binding import AgentBindingService
-
     if "declared_outputs" in job:
         reason = "Workflow Agent node review has duplicate output name summary."
     elif isinstance(job["workflow_prompt"], str) and "missing" in job["workflow_prompt"]:
@@ -336,9 +312,6 @@ def test_current_membership_revocation_blocks_apply(
     from sqlalchemy import delete
 
     from models.account import TenantAccountJoin
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-    from services.dify_builder.agent_binding import AgentBindingService
 
     sqlite_session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == agent_case.actor.account_id))
     with pytest.raises(BuilderExecutionPolicyError, match="agent_access_denied"):
@@ -355,9 +328,6 @@ def test_current_membership_revocation_blocks_apply(
 def test_sync_cannot_skip_native_selection_admission(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session
 ) -> None:
-    from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-    from services.dify_builder.agent_binding import AgentBindingService
-
     with pytest.raises(BuilderExecutionPolicyError, match="agent_binding_not_prepared"):
         AgentBindingService(sqlite_session).sync_prepared_bindings(
             actor=agent_case.actor, workflow=agent_case.workflow, selections={"review": _selection(agent_case)}
@@ -365,8 +335,6 @@ def test_sync_cannot_skip_native_selection_admission(
 
 
 def test_translation_rejects_invalid_native_declared_output_type() -> None:
-    from services.dify_builder.agent.graph_translate import to_intents
-
     data = {
         "type": "agent",
         "version": "2",
@@ -381,14 +349,6 @@ def test_translation_rejects_invalid_native_declared_output_type() -> None:
 def test_full_native_node_job_is_persisted_in_existing_binding_owner(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session
 ) -> None:
-    import json
-
-    from sqlalchemy import select
-
-    from models.agent import WorkflowAgentNodeBinding
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from services.dify_builder.agent_binding import AgentBindingService
-
     service = AgentBindingService(sqlite_session)
     selection = _selection(agent_case)
     job = WorkflowNodeJobConfig.model_validate(
@@ -416,16 +376,13 @@ def test_full_native_node_job_is_persisted_in_existing_binding_owner(
     )
     assert binding is not None
     assert binding.node_job_config_dict["mode"] == "let_agent_figure_it_out"
-    assert binding is not None
     assert binding.node_job_config_dict["human_contacts"][0]["contact_id"] == "contact-1"
 
 
 def test_native_authorization_rpc_precedes_draft_transaction(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from models.agent_config_entities import WorkflowNodeJobConfig
     from services.dify_builder import agent_access as access_service
-    from services.dify_builder.agent_binding import AgentBindingService
     from services.enterprise.rbac_service import RBACService
 
     app_id, agent_id = agent_case.workflow.app_id, agent_case.agent.id
@@ -462,18 +419,12 @@ def test_native_authorization_rpc_precedes_draft_transaction(
 def test_sync_requires_complete_graph_and_existing_binding_coverage(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session, omission: str
 ) -> None:
-    import json
-
     from models.agent import (
         AgentConfigRevision,
         AgentConfigRevisionOperation,
         AgentConfigSnapshot,
         WorkflowAgentBindingType,
-        WorkflowAgentNodeBinding,
     )
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-    from services.dify_builder.agent_binding import AgentBindingService, native_node_data
     from tests.builder_agent_fixtures import add_agent
 
     case = agent_case
@@ -536,7 +487,6 @@ def test_sync_requires_complete_graph_and_existing_binding_coverage(
         service.sync_prepared_bindings(
             actor=case.actor, workflow=case.workflow, selections={} if omission == "empty" else {"review": selection}
         )
-    from sqlalchemy import select
 
     bindings = sqlite_session.scalars(
         select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.workflow_id == case.workflow.id)
@@ -553,14 +503,6 @@ def test_sync_requires_complete_graph_and_existing_binding_coverage(
 def test_complete_prepared_multi_agent_graph_syncs_all_owned_bindings(
     agent_case: AgentCase, sqlite_session: sqlalchemy.orm.Session
 ) -> None:
-    import json
-
-    from sqlalchemy import select
-
-    from models.agent import WorkflowAgentNodeBinding
-    from models.agent_config_entities import WorkflowNodeJobConfig
-    from services.dify_builder.agent_binding import AgentBindingService
-
     service = AgentBindingService(sqlite_session)
     selection = _selection(agent_case)
     graph = agent_case.workflow.graph_dict

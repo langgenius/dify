@@ -6,7 +6,7 @@ import type { RenderOptions } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import type { DeepPartial } from '@/test/console/system-features'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { render as renderUI, screen, waitFor, within } from '@testing-library/react'
+import { render as renderUIWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -15,9 +15,9 @@ import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import Billing from '@/app/components/billing/billing-page'
 import { PlanComp } from '@/app/components/billing/plan'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import PriorityLabel from '@/app/components/billing/priority-label'
-import TriggerEventsLimitModal from '@/app/components/billing/trigger-events-limit-modal'
+import { TriggerEventsLimitDialogContent } from '@/app/components/billing/trigger-events-limit-modal'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import { consoleQuery } from '@/service/console'
@@ -26,6 +26,10 @@ import {
   createConsoleQueryWrapper,
   seedEducationStatus,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const renderUI = createRouterTestRenderer(renderUIWithoutRouter, navigation)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
@@ -33,7 +37,12 @@ let mockFeatures: DeepPartial<GetFeaturesResponse> = {}
 let mockVectorSpace: GetFeaturesVectorSpaceResponse = { size: 0, limit: 50, usage_unknown: false }
 let workspaceRole: 'owner' | 'normal' = 'owner'
 let workspacePermissionKeys: string[] = []
-let mockEducationStatus = { is_student: false, allow_refresh: false, expire_at: null }
+let mockEducationStatus = {
+  is_student: false,
+  allow_refresh: false,
+  can_redeem_discount: false,
+  expire_at: null,
+}
 
 const renderWithoutPricing = (
   ui: ReactElement,
@@ -65,13 +74,6 @@ vi.mock('@/context/i18n', () => ({
   useGetLanguage: () => 'en-US',
 }))
 
-const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockRouterPush }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
-
 type BillingOverrides = DeepPartial<GetFeaturesResponse> & {
   vectorSpace?: Partial<GetFeaturesVectorSpaceResponse>
 }
@@ -84,6 +86,7 @@ const setupBilling = (
   mockEducationStatus = {
     is_student: false,
     allow_refresh: false,
+    can_redeem_discount: false,
     expire_at: null,
     ...educationStatus,
   }
@@ -154,7 +157,7 @@ describe('Billing Page + Plan Integration', () => {
       expect(quotaValue).not.toHaveTextContent('< 50')
     })
 
-    it('should show "unlimited" for infinite quotas (professional App Runs)', () => {
+    it('should show the App Runs unlimited label for infinite quotas (professional App Runs)', () => {
       setupBilling({
         billing: { subscription: { plan: 'professional' } },
         app_runs: { usage: 0, limit: -1, reset_date: -1 },
@@ -165,8 +168,8 @@ describe('Billing Page + Plan Integration', () => {
       expect(
         within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByTestId(
           'billing-quota-value',
-        ),
-      ).toHaveTextContent('billing.plansCommon.unlimited')
+        ).textContent,
+      ).toBe('billing.pricing.runs.unlimited')
     })
   })
 
@@ -248,7 +251,7 @@ describe('Plan Type Display Integration', () => {
     setupBilling(
       { billing: { subscription: { plan: 'sandbox' } } },
       { enableEducationPlan: true },
-      { is_student: true },
+      { is_student: true, can_redeem_discount: true },
     )
     setupConsoleState({ role: 'owner', workspacePermissionKeys: [] })
 
@@ -261,7 +264,7 @@ describe('Plan Type Display Integration', () => {
     setupBilling(
       { billing: { subscription: { plan: 'sandbox' } } },
       { enableEducationPlan: true },
-      { is_student: true },
+      { is_student: true, can_redeem_discount: true },
     )
     setupConsoleState({
       role: 'normal',
@@ -308,7 +311,7 @@ describe('Upgrade Flow Integration', () => {
       )
     })
 
-    it('should use custom onClick when provided instead of opening pricing', async () => {
+    it('should invoke custom onClick while still opening pricing', async () => {
       const customOnClick = vi.fn()
       const user = userEvent.setup()
 
@@ -318,7 +321,9 @@ describe('Upgrade Flow Integration', () => {
       await user.click(badgeText)
 
       expect(customOnClick).toHaveBeenCalledTimes(1)
-      expect(onPricingUrlUpdate).not.toHaveBeenCalled()
+      await waitFor(() =>
+        expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+      )
     })
 
     it('should fire gtag event with loc parameter when clicked', async () => {
@@ -336,18 +341,15 @@ describe('Upgrade Flow Integration', () => {
     })
   })
 
-  describe('PlanUpgradeModal upgrade flow', () => {
+  describe('PlanUpgradeDialogContent upgrade flow', () => {
     it('should close the notice and open pricing when clicking upgrade button in modal', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
 
       render(
-        <PlanUpgradeModal
-          show={true}
-          onClose={onClose}
-          title="Upgrade Required"
-          description="You need a better plan"
-        />,
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <PlanUpgradeDialogContent title="Upgrade Required" description="You need a better plan" />
+        </Dialog>,
       )
 
       expect(screen.getByText('Upgrade Required')).toBeInTheDocument()
@@ -356,22 +358,28 @@ describe('Upgrade Flow Integration', () => {
       const upgradeText = screen.getByText(/triggerLimitModal\.upgrade/i)
       await user.click(upgradeText)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
       )
     })
 
-    it('should call onClose when clicking dismiss button', async () => {
+    it('should close when clicking dismiss button', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
 
-      render(<PlanUpgradeModal show={true} onClose={onClose} title="Test" description="Test" />)
+      render(
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <PlanUpgradeDialogContent title="Test" description="Test" />
+        </Dialog>,
+      )
 
       const dismissBtn = screen.getByText(/triggerLimitModal\.dismiss/i)
       await user.click(dismissBtn)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(onPricingUrlUpdate).not.toHaveBeenCalled()
     })
   })
@@ -454,16 +462,14 @@ describe('Capacity Full Components Integration', () => {
     })
   })
 
-  describe('TriggerEventsLimitModal integration', () => {
+  describe('TriggerEventsLimitDialogContent integration', () => {
     it('should display trigger limit title, usage info, and upgrade button', () => {
       setupBilling({ billing: { subscription: { plan: 'professional' } } })
 
       render(
-        <TriggerEventsLimitModal
-          show={true}
-          onClose={vi.fn()}
-          quota={{ usage: 18000, limit: 20000, resetInDays: 5 }}
-        />,
+        <Dialog defaultOpen>
+          <TriggerEventsLimitDialogContent quota={{ usage: 18000, limit: 20000, resetInDays: 5 }} />
+        </Dialog>,
       )
 
       expect(screen.getByText(/triggerLimitModal\.title/i)).toBeInTheDocument()
@@ -478,21 +484,20 @@ describe('Capacity Full Components Integration', () => {
 
     it('closes the quota notice and opens pricing when upgrading', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
       setupBilling({ billing: { subscription: { plan: 'professional' } } })
 
       render(
-        <TriggerEventsLimitModal
-          show={true}
-          onClose={onClose}
-          quota={{ usage: 20000, limit: 20000 }}
-        />,
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <TriggerEventsLimitDialogContent quota={{ usage: 20000, limit: 20000 }} />
+        </Dialog>,
       )
 
       const upgradeBtn = screen.getByText(/triggerLimitModal\.upgrade/i)
       await user.click(upgradeBtn)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
       )

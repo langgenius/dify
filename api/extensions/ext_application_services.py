@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
@@ -31,14 +30,24 @@ from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
     build_agent_app_services,
+    build_agent_difyctl_pat_service,
+    build_agent_file_request_service,
     build_agent_invite_options_service,
+    build_agent_llm_inner_service,
     build_agent_observability,
     build_agent_resource_collection_service,
+    build_agent_sandbox_usage_service,
+    build_agent_tool_inner_service,
     build_agent_version_service,
     build_workflow_composer,
+    build_workspace_skill_reader,
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
+from extensions.application_services.authorization_server import (
+    AuthorizationServerServices,
+    build_authorization_server_services,
+)
 from extensions.application_services.consumer import build_consumer_service
 from extensions.application_services.data_sources import (
     DataSourceServices,
@@ -61,10 +70,21 @@ from extensions.application_services.knowledge import (
     build_dataset_api_key_service,
     build_knowledge_services,
 )
+from extensions.application_services.knowledge_agent import (
+    KnowledgeAgentServices,
+    build_knowledge_agent_policy,
+    build_knowledge_agent_services,
+)
+from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
+from extensions.application_services.system import (
+    build_code_based_extension_service,
+    build_feature_queries,
+    build_version_service,
+)
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
@@ -79,7 +99,7 @@ from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
 from libs.passport import PassportService
-from models.model import EndUser
+from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -113,7 +133,7 @@ from repositories.installation_state_repository import InstallationStateReposito
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
@@ -148,28 +168,34 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
+from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
+from services.agent.llm_inner_service import AgentLLMInnerService
+from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.runtime_usage_service import SandboxUsageService
+from services.agent.statistics_service import AgentStatisticsService
+from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
-from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
 from services.annotation_reply_service import AnnotationReplyService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
+from services.api_moderation_adapters import request_inputs, request_outputs
+from services.api_moderation_service import APIModerationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
-from services.app_audio_adapters import AppAudioRuntime
-from services.app_audio_service import AppAudio
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
@@ -183,6 +209,7 @@ from services.app_task_service import AppTaskControlService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
+from services.code_based_extension_service import CodeBasedExtensionService
 from services.compliance_download_service import ComplianceDownloadService
 from services.consumer_service import ConsumerService
 from services.conversation_command_service import ConversationCommandService
@@ -194,6 +221,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -286,10 +314,11 @@ from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
     LogExportKind,
+    LogExportResults,
     LogExportTaskService,
     WorkflowLogExportTask,
 )
-from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.retention.log_export_task_cache import RedisLogExportResults, RedisLogExportTasks
 from services.retention.workflow_run.archive_download_adapters import (
     dispatch_workflow_run_archive_deletion_task,
     dispatch_workflow_run_archive_download_task,
@@ -313,6 +342,7 @@ from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
 from services.upload_file_delivery_service import UploadFileDeliveryService
+from services.version_service import VersionService
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
@@ -325,10 +355,7 @@ from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
 from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
-from services.web_passport_gateways import (
-    DeploymentWebPassportAuthGateway,
-    PassportTokenGateway,
-)
+from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
@@ -407,6 +434,7 @@ class AppScopedEndUserServices:
 class ApplicationServices:
     consumer: ConsumerService
     moderation: ModerationService
+    api_moderation: APIModerationService
     annotation_commands: AnnotationCommandService
     annotation_imports: AnnotationImportService
     annotation_queries: AnnotationQuery
@@ -415,7 +443,10 @@ class ApplicationServices:
     agent_apps: AgentAppServices
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
+    agent_file_requests: AgentFileRequestService
+    agent_llm: AgentLLMInnerService
     agent_tools: AgentToolInnerService
+    agent_sandbox_usage: SandboxUsageService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -426,10 +457,14 @@ class ApplicationServices:
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
+    agent_difyctl_pat: AgentDifyctlPatService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
+    agent_log_commands: AgentLogCommandService
+    agent_statistics: AgentStatisticsService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
+    code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
     workflow_test_credentials: WorkflowTestCredentialService
@@ -459,8 +494,12 @@ class ApplicationServices:
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
+    log_export_results: LogExportResults
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
+    knowledge_fs: KnowledgeFSServices
+    knowledge_agent: KnowledgeAgentServices
+    authorization_server: AuthorizationServerServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -468,6 +507,7 @@ class ApplicationServices:
     explore_banner_queries: ExploreBannerQueryService
     schema_definitions: SchemaDefinitionService
     setup: SetupService
+    versions: VersionService
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
@@ -494,7 +534,6 @@ class ApplicationServices:
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
     file_transfers: FileTransferService
-    app_audio: AppAudio
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
@@ -504,7 +543,7 @@ class ApplicationServices:
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_comments: WorkflowCommentService
     inner_mail: InnerMailService
-    web_passport: WebPassportService
+    web_passport: WebPassportService[tuple[App, EndUser]]
     web_identity: WebIdentityService
     web_login_handoff: WebLoginHandoffService
     connection_selections: ConnectionSelectionService
@@ -518,6 +557,18 @@ class ApplicationServices:
     workflow_statistics: WorkflowStatisticQueryService
     tracing: TracingServices
     external_agents: ExternalAgentServices
+
+
+def build_webapp_access(
+    *, webapp_access_repository: WebAppAccessQueryRepository, webapp_auth_enabled: bool
+) -> WebAppAccessQueryService:
+    return WebAppAccessQueryService(
+        access=webapp_access_repository,
+        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
+        webapp_auth_enabled=webapp_auth_enabled,
+        get_access_modes=_batch_get_enterprise_webapp_access_modes,
+        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    )
 
 
 def _build_oauth_server_service(
@@ -548,7 +599,6 @@ def _build_oauth_device_service(
             tokens=token_repository,
             ttl_policy=EnvironmentOAuthDeviceTokenTTLPolicy(),
         ),
-        sessions=token_repository,
         sso=EnterpriseOAuthDeviceSSOGateway(
             redis=redis,
             enterprise_service=EnterpriseService(),
@@ -646,12 +696,8 @@ def build_application_services(
     )
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
-    webapp_access = WebAppAccessQueryService(
-        access=webapp_access_repository,
-        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
-        webapp_auth_enabled=webapp_auth_enabled,
-        get_access_modes=_batch_get_enterprise_webapp_access_modes,
-        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    webapp_access = build_webapp_access(
+        webapp_access_repository=webapp_access_repository, webapp_auth_enabled=webapp_auth_enabled
     )
     app_preview_repository = AppPreviewQueryRepository(session_factory=database_client)
     feature_gateway = FeatureServiceGateway()
@@ -670,6 +716,7 @@ def build_application_services(
     workspace_repository = WorkspaceRepository(session_factory=database_client)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
+        database_client=database_client,
         workspaces=workspace_repository,
         accounts=accounts,
         invitation_tokens=invitation_tokens,
@@ -681,7 +728,10 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
+    workspace_skills = build_workspace_skill_reader(database_client=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(
+        storage_backend=storage, store=agent_roster_repository, workspace_skills=workspace_skills
+    )
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
@@ -714,18 +764,30 @@ def build_application_services(
         provider=tracing.provider_configs,
     )
     apps = build_app_services(
+        webapp_access=webapp_access,
+        definitions=app_definition_repository,
         database_client=database_client,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
+        workspace_skills=workspace_skills,
         agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
+        rbac_resources=rbac.queries,
         tracing_configs=tracing_configs,
     )
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
+    knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
+    knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
+    authorization_server = build_authorization_server_services(
+        database_client=database_client,
+        redis=redis,
+        knowledge_policy=knowledge_agent_policy,
+        workspaces=workspace_repository,
+    )
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
     workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
@@ -861,11 +923,7 @@ def build_application_services(
     )
     web_passport = WebPassportService(
         passports=web_passport_repository,
-        auth=DeploymentWebPassportAuthGateway(
-            webapp_auth_enabled=SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition),
-            get_app_access_mode=EnterpriseService.WebAppAuth.get_app_access_mode_by_id,
-            is_user_allowed=EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp,
-        ),
+        auth=webapp_access,
         tokens=web_passport_tokens,
         identities=web_identity,
         account_passports_enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
@@ -889,8 +947,13 @@ def build_application_services(
             include_evaluation=dify_config.ENABLE_EVALUATION,
         ),
     )
-    agent_observability = build_agent_observability(database_client=database_client)
+    agent_observability, agent_log_commands, agent_statistics = build_agent_observability(
+        database_client=database_client
+    )
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
+    personal_access_tokens = build_personal_access_token_service(
+        database_client=database_client, apps=apps.console, datasets=knowledge.datasets
+    )
     workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
     conversation_log_exports = LogExportTaskService(
@@ -922,6 +985,12 @@ def build_application_services(
             tokens=web_passport_tokens,
         ),
         moderation=build_moderation_service(database_client=database_client),
+        api_moderation=APIModerationService(
+            find_extension=APIBasedExtensionRepository(session_factory=database_client).find_extension,
+            decrypt_key=WorkspaceTokenCipher().decrypt,
+            request_inputs=request_inputs,
+            request_outputs=request_outputs,
+        ),
         annotation_commands=AnnotationCommandService(
             annotations=annotations,
             add_index=add_annotation_to_index_task.delay,
@@ -961,10 +1030,20 @@ def build_application_services(
         ),
         log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
         log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
+        log_export_results=RedisLogExportResults(redis=redis),
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
-        agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
+        agent_file_requests=build_agent_file_request_service(
+            database_client=database_client, workspaces=workspace_repository
+        ),
+        agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
+        agent_tools=build_agent_tool_inner_service(
+            apps=app_definition_repository,
+            database_client=database_client,
+            knowledge_retrieval=knowledge.retrieval,
+        ),
+        agent_sandbox_usage=build_agent_sandbox_usage_service(database_client=database_client),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,
@@ -1021,14 +1100,21 @@ def build_application_services(
             apps=agent_app_repository,
             app_generation=app_generation,
             config_files=file_grant_repository,
+            workspace_skills=workspace_skills,
         ),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
         agent_versions=build_agent_version_service(database_client=database_client),
+        agent_difyctl_pat=build_agent_difyctl_pat_service(
+            database_client=database_client,
+            personal_access_tokens=personal_access_tokens,
+        ),
         agent_invite_options=build_agent_invite_options_service(
             store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
+        agent_log_commands=agent_log_commands,
+        agent_statistics=agent_statistics,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
@@ -1060,9 +1146,7 @@ def build_application_services(
             dataset_access=dataset_dependencies.access,
         ),
         resource_access_tokens=build_resource_access_token_service(database_client=database_client),
-        personal_access_tokens=build_personal_access_token_service(
-            database_client=database_client, apps=apps.console, datasets=knowledge.datasets
-        ),
+        personal_access_tokens=personal_access_tokens,
         openapi_executions=OpenApiExecutionService(
             runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),
         ),
@@ -1089,6 +1173,18 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
+        knowledge_fs=knowledge_fs,
+        knowledge_agent=build_knowledge_agent_services(
+            database_client=database_client,
+            policy=knowledge_agent_policy,
+            accounts=accounts,
+            roles=workspace_repository,
+            authorization_server=authorization_server,
+            document_detail=knowledge_fs.document_detail,
+            documents=knowledge_fs.documents,
+            tidy=knowledge_fs.tidy,
+        ),
+        authorization_server=authorization_server,
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(
@@ -1128,14 +1224,13 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,
         ),
-        feature_queries=FeatureQueryService(
-            features=feature_gateway,
-            app_dsl_version=CURRENT_APP_DSL_VERSION,
-        ),
+        versions=build_version_service(),
+        feature_queries=build_feature_queries(feature_gateway),
         file_grants=_build_file_grant_service(repository=file_grant_repository, files=file_service),
         files=file_service,
         human_input_file_uploads=HumanInputFileUploadService(
@@ -1224,9 +1319,7 @@ def build_application_services(
             paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         ),
         file_transfers=_build_file_transfer_service(database_client=database_client),
-        app_audio=AppAudioRuntime(session_factory=database_client, agent_audio=agent_app_repository),
         trial_apps=build_trial_app_services(
-            database_client=database_client,
             trial_apps=trial_apps,
             app_generation=app_generation,
         ),
@@ -1290,6 +1383,7 @@ def build_application_services(
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,
         web_passport=web_passport,
+        code_based_extensions=build_code_based_extension_service(),
         api_based_extensions=APIBasedExtensionApplicationService(
             extensions=APIBasedExtensionRepository(session_factory=database_client),
             secrets=WorkspaceTokenCipher(),
@@ -1322,6 +1416,7 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
+    app.extensions["api_moderation"] = services.api_moderation
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation
     bind_tracing(app, scopes=StoredPolicyTraceScopes(services.tracing.scopes), hooks=services.tracing.hooks)

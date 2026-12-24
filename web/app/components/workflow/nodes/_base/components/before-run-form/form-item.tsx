@@ -1,4 +1,3 @@
-'use client'
 import type { InputVar } from '../../../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,6 +6,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -20,8 +20,8 @@ import { useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
-import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { VarBlockIcon } from '@/app/components/workflow/var-block-icon'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -230,8 +230,9 @@ const FormItem = ({
               onChange(nextValue)
             }}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger>
               <SelectValue placeholder={t(($) => $['placeholder.select'], { ns: 'common' })} />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {(payload.options || []).map((option) => (
@@ -246,7 +247,7 @@ const FormItem = ({
 
         {isBooleanType && (
           <BoolInput
-            name={payload.label as string}
+            name={typeof payload.label === 'object' ? nodeKey : payload.label}
             value={!!value}
             required={payload.required}
             onChange={onChange}
