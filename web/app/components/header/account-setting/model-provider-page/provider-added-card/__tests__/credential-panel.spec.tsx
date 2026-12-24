@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
@@ -62,19 +63,6 @@ vi.mock('../use-trial-credits', () => ({
   useTrialCredits: () => mockTrialCredits,
 }))
 
-// Credential editing is covered in the auth flow; retain the real dropdown and priority controls.
-vi.mock('../../model-auth/hooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model-auth/hooks')>()),
-  useAuth: () => ({
-    openConfirmDelete: vi.fn(),
-    closeConfirmDelete: vi.fn(),
-    doingAction: false,
-    handleConfirmDelete: vi.fn(),
-    deleteCredentialId: null,
-    handleOpenModal: vi.fn(),
-  }),
-}))
-
 const createProvider = (overrides: Partial<ModelProvider> = {}): ModelProvider =>
   ({
     provider: 'langgenius/openai/openai',
@@ -130,7 +118,10 @@ function CatalogConsumer() {
   )
 }
 const renderWithQueryClient = (provider: ModelProvider, observeCatalog = false) => {
-  const queryClient = createConsoleQueryClient()
+  // The catalogs refresh after a write through the invalidation fallback, as in the app.
+  const queryClient = createConsoleQueryClient(
+    observeCatalog ? { invalidation: createMutationInvalidation() } : undefined,
+  )
   if (observeCatalog) {
     queryClient.setQueryData(
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),

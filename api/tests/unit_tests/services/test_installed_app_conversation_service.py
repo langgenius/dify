@@ -20,7 +20,7 @@ from services.conversation_name_service import (
     ConversationNameService,
 )
 from services.conversation_query_service import ConversationQueryService
-from services.entities.conversation_entities import InstalledAppConversationRef
+from services.entities.conversation_entities import ConversationRecord, InstalledAppConversationRef
 from services.errors.conversation import ConversationNotExistsError
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_conversation_service import (
@@ -30,6 +30,10 @@ from services.installed_app_conversation_service import (
 from services.message_query_adapters import MessageFileResolver
 
 _TIME = datetime(2024, 1, 1)
+
+
+def _unexpected_agent_workspace_collection(*, tenant_id: str, agent_workspace_ids: tuple[str, ...]) -> None:
+    raise AssertionError(f"No Agent workspace collection expected: {tenant_id} {agent_workspace_ids}")
 
 
 @pytest.fixture
@@ -102,7 +106,23 @@ def _service(
             files=MessageFileResolver(), conversations=repository, restore_inputs=restore_input_files
         ),
         names=ConversationNameService(conversations=repository, generate_name=generate_name),
-        commands=ConversationCommandService(conversations=repository, enqueue_delete_cleanup=cleanup),
+        commands=ConversationCommandService(
+            conversations=repository,
+            enqueue_delete_cleanup=cleanup,
+            collect_agent_workspaces=_unexpected_agent_workspace_collection,
+        ),
+    )
+
+
+def _rename(
+    service: InstalledAppConversationService, ref: InstalledAppConversationRef, *, name: str | None, auto_generate: bool
+) -> ConversationRecord:
+    return service.rename(
+        installed_app=ref.installed_app,
+        account_id=ref.account_id,
+        conversation_id=ref.conversation_id,
+        name=name,
+        auto_generate=auto_generate,
     )
 
 
@@ -127,13 +147,7 @@ def test_auto_name_uses_actual_app_owner_and_releases_source_connection(
         return "Generated"
 
     service = _service(sqlite_session_factory, generate_name=generate_name, cleanup=_unexpected_cleanup)
-    result = service.rename(
-        installed_app=ref.installed_app,
-        account_id=ref.account_id,
-        conversation_id=ref.conversation_id,
-        name="Ignored",
-        auto_generate=True,
-    )
+    result = _rename(service, ref, name="Ignored", auto_generate=True)
     assert result.name == "Generated"
     assert result.inputs == {"count": 0}
     assert result.updated_at != _TIME
@@ -152,13 +166,7 @@ def test_generation_failure_returns_concurrently_updated_name(
         raise RuntimeError("Provider unavailable")
 
     service = _service(sqlite_session_factory, generate_name=generate_name, cleanup=_unexpected_cleanup)
-    result = service.rename(
-        installed_app=ref.installed_app,
-        account_id=ref.account_id,
-        conversation_id=ref.conversation_id,
-        name=None,
-        auto_generate=True,
-    )
+    result = _rename(service, ref, name=None, auto_generate=True)
     assert result.name == "Concurrent name"
     assert ConversationRepository(session_factory=sqlite_session_factory).get(ref=ref) == result
 
@@ -196,13 +204,7 @@ def test_auto_name_rechecks_installation_and_account_before_writing(
     service = _service(sqlite_session_factory, generate_name=generate_name, cleanup=_unexpected_cleanup)
     error = InstalledAppNotFoundError if change.startswith("installation") else ConversationNotExistsError
     with pytest.raises(error):
-        service.rename(
-            installed_app=ref.installed_app,
-            account_id=ref.account_id,
-            conversation_id=ref.conversation_id,
-            name=None,
-            auto_generate=True,
-        )
+        _rename(service, ref, name=None, auto_generate=True)
     with sqlite_session_factory() as session:
         assert session.scalar(select(Conversation.name).where(Conversation.id == ref.conversation_id)) == "Original"
 
@@ -211,13 +213,7 @@ def test_manual_name_is_committed_without_generation(
     sqlite_session_factory: sessionmaker[Session], ref: InstalledAppConversationRef
 ) -> None:
     service = _service(sqlite_session_factory, generate_name=_unexpected_generation, cleanup=_unexpected_cleanup)
-    result = service.rename(
-        installed_app=ref.installed_app,
-        account_id=ref.account_id,
-        conversation_id=ref.conversation_id,
-        name="Manual",
-        auto_generate=False,
-    )
+    result = _rename(service, ref, name="Manual", auto_generate=False)
     assert result.name == "Manual"
     assert result.updated_at is not None
     assert result.updated_at > _TIME
@@ -229,13 +225,7 @@ def test_missing_manual_name_does_not_modify_conversation(
 ) -> None:
     service = _service(sqlite_session_factory, generate_name=_unexpected_generation, cleanup=_unexpected_cleanup)
     with pytest.raises(ConversationNameRequiredError):
-        service.rename(
-            installed_app=ref.installed_app,
-            account_id=ref.account_id,
-            conversation_id=ref.conversation_id,
-            name=None,
-            auto_generate=False,
-        )
+        _rename(service, ref, name=None, auto_generate=False)
     stored = ConversationRepository(session_factory=sqlite_session_factory).get(ref=ref)
     assert stored.name == "Original"
     assert stored.updated_at == _TIME

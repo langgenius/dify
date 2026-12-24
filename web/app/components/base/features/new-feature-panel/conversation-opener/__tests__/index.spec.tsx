@@ -51,12 +51,12 @@ describe('ConversationOpener', () => {
     })
   })
 
-  it('discards unsaved edits when the modal is cancelled', async () => {
+  it.each(['cancel', 'close'])('discards unsaved edits on %s', async (action) => {
     const user = userEvent.setup({ skipHover: true })
     const { featuresStore } = renderOpener({ enabled: true, opening_statement: 'Hello' })
     const dialog = await openSettings(user)
     await replacePromptEditorText(within(dialog).getByRole('textbox'), 'Discard this')
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+    await user.click(within(dialog).getByRole('button', { name: `common.operation.${action}` }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await user.hover(screen.getByText('appDebug.feature.conversationOpener.title'))
     await user.unhover(screen.getByText('appDebug.feature.conversationOpener.title'))

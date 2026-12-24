@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { formatDateValue, getInitialMonth, requireDateValue } from '../internal/
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -36,11 +40,25 @@ type DatePickerChangeEventDetails = PickerChangeEventDetails
 
 type DatePickerProps = PickerFieldProps &
   Pick<CalendarPanelProps, 'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'> & {
-    /** A Gregorian YYYY-MM-DD civil date; null represents an empty field. */
+    /**
+     * The controlled value, a Gregorian `YYYY-MM-DD` civil date; `null` represents an empty field.
+     *
+     * To render an uncontrolled date picker, use the `defaultValue` prop instead.
+     */
     value?: string | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled date picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: string | null
     /** Called on day confirmation, clearing or form reset. */
     onValueChange?: (value: string | null, details: DatePickerChangeEventDetails) => void
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<DatePickerLabels>
   }
 type ContextValue = Omit<
@@ -52,8 +70,8 @@ type ContextValue = Omit<
   commit: (value: string | null, details: DatePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDatePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DatePicker parts require DatePicker.')
   return context
 }
@@ -69,6 +87,13 @@ const defaultLabels: DatePickerLabels = {
   unavailable: 'This date is unavailable.',
 }
 
+/**
+ * Groups all parts of a calendar date picker storing a Gregorian `YYYY-MM-DD` value.
+ * Doesn't render its own HTML element.
+ *
+ * Commits changes on day selection, clearing, or form reset; integrates with `Field` and native
+ * form validation.
+ */
 function DatePicker({
   value: valueProp,
   defaultValue = null,
@@ -99,7 +124,7 @@ function DatePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -123,7 +148,7 @@ function DatePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DatePickerTriggerProps = PickerTriggerProps
@@ -133,10 +158,20 @@ type DatePickerLabelProps = PickerLabelProps
 type DatePickerValueProps = PickerValueProps
 const DatePickerTrigger = PickerTrigger
 const DatePickerClear = PickerClear
+type DatePickerGroupProps = PickerGroupProps
+type DatePickerIconProps = PickerIconProps
+const DatePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DatePickerIcon(props: DatePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DatePickerLabel = PickerLabel
 const DatePickerValue = PickerValue
 function DatePickerContent(props: DatePickerContentProps) {
-  const { value, labels } = useContext()
+  const { value, labels } = useDatePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={value ?? ''} />
@@ -144,7 +179,15 @@ function DatePickerContent(props: DatePickerContentProps) {
   )
 }
 function Session() {
-  const { value, commit, locale = enUS, minDate, maxDate, isDateUnavailable, labels } = useContext()
+  const {
+    value,
+    commit,
+    locale = enUS,
+    minDate,
+    maxDate,
+    isDateUnavailable,
+    labels,
+  } = useDatePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [displayMonth, setDisplayMonth] = React.useState(() =>
     getInitialMonth(value ?? formatDateValue(new Date()), minDate, maxDate),
@@ -178,6 +221,8 @@ export {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -187,6 +232,8 @@ export type {
   DatePickerChangeEventReason,
   DatePickerClearProps,
   DatePickerContentProps,
+  DatePickerGroupProps,
+  DatePickerIconProps,
   DatePickerLabelProps,
   DatePickerProps,
   DatePickerTriggerProps,

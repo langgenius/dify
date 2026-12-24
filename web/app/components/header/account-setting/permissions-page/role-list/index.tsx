@@ -1,5 +1,3 @@
-'use client'
-
 import type { Role, RoleCategory } from '@/models/access-control'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
@@ -21,6 +19,7 @@ type RoleListProps = {
   isFetchingNextPage?: boolean
   onView?: (role: Role) => void
   onEdit?: (role: Role) => void
+  onDelete: (role: Role) => void
 }
 
 const RoleList = ({
@@ -30,6 +29,7 @@ const RoleList = ({
   isFetchingNextPage = false,
   onView,
   onEdit,
+  onDelete,
 }: RoleListProps) => {
   const { t } = useTranslation(['permission'])
 
@@ -61,6 +61,7 @@ const RoleList = ({
                 role={row}
                 onView={onView}
                 onEdit={onEdit}
+                onDelete={onDelete}
               />
             ))}
           </div>

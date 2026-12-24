@@ -60,7 +60,7 @@ const MetadataFilterSelector = ({
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="secondary" size="small" onClick={(e) => e.stopPropagation()} />}
+        render={<Button variant="secondary" size="sm" onClick={(e) => e.stopPropagation()} />}
       >
         {selectedOption.value}
         <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />
@@ -72,7 +72,7 @@ const MetadataFilterSelector = ({
               key={option.key}
               value={option.key}
               closeOnClick
-              className="h-auto items-start p-2 pr-3"
+              className="h-auto items-start p-2 pe-3"
             >
               <div className="w-4 shrink-0">
                 <MenuRadioItemIndicator />

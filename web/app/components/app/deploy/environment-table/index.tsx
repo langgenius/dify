@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
 import type { OpenUndeployDialog, UndeployHandler } from './types'
@@ -9,11 +7,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
+import dynamic from '@/next/dynamic'
 import {
   appEnvironmentDeploymentsAtom,
   appEnvironmentDeploymentsIsErrorAtom,
@@ -62,37 +60,25 @@ function EnvironmentTableHeader() {
       <tr className="sticky top-0 z-10 h-7 bg-background-section-burn">
         <th
           scope="col"
-          className="rounded-l-lg pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
+          className="rounded-s-lg ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary"
         >
           {t(($) => $['deployTab.col.environment'])}
         </th>
-        <th
-          scope="col"
-          className="pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.liveVersion'])}
         </th>
-        <th
-          scope="col"
-          className="pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['deployTab.col.status'])}
         </th>
-        <th
-          scope="col"
-          className="pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.lastActivity'])}
         </th>
-        <th
-          scope="col"
-          className="pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.accessPoints'])}
         </th>
         <th
           scope="col"
-          className="rounded-r-lg pr-2 pl-3 text-left system-xs-medium-uppercase text-text-tertiary"
+          className="rounded-e-lg ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary"
         >
           {t(($) => $['deployTab.col.actions'])}
         </th>
@@ -191,7 +177,7 @@ export const EnvironmentTable = memo(
               <AlertTitle>{t(($) => $['studio.latestVersionLoadFailed'])}</AlertTitle>
               <AlertActions>
                 <Button
-                  size="small"
+                  size="sm"
                   loading={latestVersionIsRetrying}
                   onClick={() => void refetchLatestVersion()}
                 >

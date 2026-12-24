@@ -1,9 +1,26 @@
+from dataclasses import dataclass
 from typing import override
 
 from Crypto.PublicKey import RSA
 
 from libs import rsa
 from libs.key_providers.base import BaseKeyProvider
+
+
+@dataclass(frozen=True, slots=True)
+class _TenantPublicKey:
+    """What the tenant row said when the encoding was prepared; a missing key fails on first use."""
+
+    tenant_id: str
+    tenant_exists: bool
+    public_key: str | None
+
+    def require(self) -> str:
+        if not self.tenant_exists:
+            raise ValueError(f"Tenant with id {self.tenant_id} not found")
+        if self.public_key is None:
+            raise ValueError(f"Tenant with id {self.tenant_id} has no encrypt_public_key")
+        return self.public_key
 
 
 class RSAKeyProvider(BaseKeyProvider):
@@ -21,14 +38,30 @@ class RSAKeyProvider(BaseKeyProvider):
 
     @override
     def encrypt(self, tenant_id: str, text: str) -> bytes:
-        from models.account import Tenant
-        from models.engine import db
+        """Encrypt with the persisted tenant key after closing the owned read session.
 
-        if not (tenant := db.session.get(Tenant, tenant_id)):
-            raise ValueError(f"Tenant with id {tenant_id} not found")
-        if tenant.encrypt_public_key is None:
-            raise ValueError(f"Tenant with id {tenant_id} has no encrypt_public_key")
-        return rsa.encrypt(text, tenant.encrypt_public_key)
+        The backend session factory must be configured. A missing tenant or key
+        raises ValueError. The read leaves the caller's session untouched.
+        """
+        return self.encrypt_with_encoding(text, self.get_encrypt_encoding(tenant_id))
+
+    @override
+    def get_encrypt_encoding(self, tenant_id: str) -> _TenantPublicKey:
+        """Read the tenant's public key on a session of its own, closed before this returns."""
+        from core.db.session_factory import session_factory
+        from models.account import Tenant
+
+        with session_factory.create_session() as session:
+            tenant = session.get(Tenant, tenant_id)
+            return _TenantPublicKey(
+                tenant_id=tenant_id,
+                tenant_exists=tenant is not None,
+                public_key=tenant.encrypt_public_key if tenant is not None else None,
+            )
+
+    @override
+    def encrypt_with_encoding(self, text: str, encoding: _TenantPublicKey) -> bytes:
+        return rsa.encrypt(text, encoding.require())
 
     @override
     def get_decrypt_decoding(self, tenant_id: str) -> tuple[RSA.RsaKey, object]:

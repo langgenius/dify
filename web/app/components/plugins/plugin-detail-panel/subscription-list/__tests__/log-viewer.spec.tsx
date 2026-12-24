@@ -1,7 +1,7 @@
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vite-plus/test'
+import { assert, describe, expect, it } from 'vite-plus/test'
 import LogViewer from '../log-viewer'
 
 const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity => ({
@@ -40,6 +40,17 @@ const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity 
   ...overrides,
 })
 
+async function expandLog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
+  )
+  return waitFor(() => {
+    const [request, response, ...others] = screen.getAllByRole<HTMLTextAreaElement>('textbox')
+    assert(request && response && others.length === 0, 'Expected both request and response editors')
+    return [request, response] as const
+  })
+}
+
 describe('LogViewer', () => {
   it('should render nothing when logs are empty', () => {
     const { container } = render(<LogViewer logs={[]} />)
@@ -51,17 +62,12 @@ describe('LogViewer', () => {
     const user = userEvent.setup()
     render(<LogViewer logs={[createLog()]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
-
-    const editors = screen.getAllByRole('textbox')
-    expect(editors.length).toBe(2)
-    expect(JSON.parse((editors[0] as HTMLTextAreaElement).value)).toEqual({
+    const editors = await expandLog(user)
+    expect(JSON.parse(editors[0].value)).toEqual({
       headers: createLog().request.headers,
       data: { foo: 'bar' },
     })
-    expect(JSON.parse((editors[1] as HTMLTextAreaElement).value)).toEqual(createLog().response)
+    expect(JSON.parse(editors[1].value)).toEqual(createLog().response)
     for (const editor of editors) expect(editor).toHaveAttribute('readonly')
     await user.click(
       screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
@@ -75,13 +81,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(
-      JSON.parse((screen.getAllByRole('textbox')[0] as HTMLTextAreaElement).value).data,
-    ).toEqual({ hello: 1 })
+    expect(JSON.parse(requestEditor.value).data).toEqual({ hello: 1 })
   })
 
   it('should fallback to raw payload when decoding fails', async () => {
@@ -90,13 +92,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(JSON.parse((screen.getAllByRole('textbox')[0] as HTMLTextAreaElement).value).data).toBe(
-      'payload=%E0%A4%A',
-    )
+    expect(JSON.parse(requestEditor.value).data).toBe('payload=%E0%A4%A')
   })
 
   it('should keep request data string when JSON parsing fails', async () => {
@@ -105,13 +103,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(JSON.parse((screen.getAllByRole('textbox')[0] as HTMLTextAreaElement).value).data).toBe(
-      '{invalid}',
-    )
+    expect(JSON.parse(requestEditor.value).data).toBe('{invalid}')
   })
 
   it('should render multiple log entries with distinct indices', () => {

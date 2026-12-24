@@ -39,14 +39,23 @@ from controllers.openapi import bp as openapi_bp
 from controllers.openapi import workspaces as workspaces_module
 from controllers.openapi._errors import (
     ErrorBody,
+    MemberLicenseExceeded,
+    MemberLimitExceeded,
     OpenApiErrorCode,
 )
-from controllers.openapi._models import MemberInvitePayload, MemberListQuery, MemberRoleUpdatePayload
+from controllers.openapi._models import (
+    MemberActionResponse,
+    MemberInvitePayload,
+    MemberInviteResponse,
+    MemberListQuery,
+    MemberListResponse,
+    MemberRoleUpdatePayload,
+)
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
-from libs.oauth_bearer import AuthContext
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
@@ -62,7 +71,7 @@ from services.errors.workspace import (
 )
 from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.model_factories import make_account, make_tenant
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
 
 if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
@@ -82,7 +91,7 @@ def openapi_app() -> Flask:
 
 
 @pytest.fixture
-def database_session(sqlite_session: Session):
+def database_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
@@ -103,7 +112,9 @@ def _context(session: Session, account_id: uuid.UUID, workspace_id: str) -> Cont
     subject, the request's session and its path params, plus the workspace and
     caller these routes' requirements load off the same rows.
     """
-    ctx = Context(AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id})
+    ctx = Context(
+        AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id}, grant_scopes=frozenset()
+    )
     load_workspace(ctx)
     load_caller(ctx)
     return ctx
@@ -165,17 +176,18 @@ def _assert_validation_422(resp: TestResponse) -> None:
 
 
 @pytest.mark.parametrize(
-    ("model", "payload"),
+    ("model", "payload_json", "invalid_field"),
     [
-        (MemberInvitePayload, {"email": "not-an-email", "role": TenantAccountRole.NORMAL}),
-        (MemberInvitePayload, {"email": "u@example.com", "role": TenantAccountRole.NORMAL, "extra": "x"}),
-        (MemberRoleUpdatePayload, {"role": TenantAccountRole.NORMAL, "extra": "x"}),
+        (MemberInvitePayload, '{"email":"not-an-email","role":"normal"}', "email"),
+        (MemberInvitePayload, '{"email":"u@example.com","role":"normal","extra":"x"}', "extra"),
+        (MemberRoleUpdatePayload, '{"role":"normal","extra":"x"}', "extra"),
     ],
     ids=["invite.bad_email", "invite.extra_field", "role.extra_field"],
 )
-def test_payload_models_reject(model: type[BaseModel], payload: dict[str, object]):
-    with pytest.raises(ValidationError):
-        model.model_validate(payload)
+def test_payload_models_reject(model: type[BaseModel], payload_json: str, invalid_field: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        model.model_validate_json(payload_json)
+    assert [error["loc"] for error in caught.value.errors()] == [(invalid_field,)]
 
 
 @pytest.mark.parametrize(
@@ -202,7 +214,7 @@ def test_payload_models_reject(model: type[BaseModel], payload: dict[str, object
 )
 def test_invalid_request_is_422_on_the_wire(
     admitted_bearer: AdmittedWorld, method: HTTPMethod, path: str, body: dict[str, object] | None
-):
+) -> None:
     """Owner is not assignable, query models are `extra='forbid'`, and the form
     submit needs an action: each surfaces as 422 from `@accepts` inside the guard.
     """
@@ -225,7 +237,7 @@ def test_invalid_request_is_422_on_the_wire(
 # ---------------------------------------------------------------------------
 
 
-def test_members_list_returns_normalized_rows(database_session: Session):
+def test_members_list_returns_normalized_rows(database_session: Session) -> None:
     ws_id = str(uuid.uuid4())
     acct_id = uuid.uuid4()
     member_id = str(uuid.uuid4())
@@ -239,13 +251,14 @@ def test_members_list_returns_normalized_rows(database_session: Session):
     members[0].name = "Mia"
     _persist_caller(database_session, acct_id)
 
-    result = api.get.__handler__(
+    result = openapi_handler(WorkspaceMembersApi.get)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(),
     )
 
+    assert isinstance(result, MemberListResponse)
     assert result.page == 1
     assert result.limit == 20
     assert result.total == 1
@@ -255,7 +268,7 @@ def test_members_list_returns_normalized_rows(database_session: Session):
     assert result.data[0].status == "active"
 
 
-def test_members_list_paginates_with_query_params(database_session: Session):
+def test_members_list_paginates_with_query_params(database_session: Session) -> None:
     """`page=2&limit=2` slices service output and reports total/has_more."""
     ws_id = str(uuid.uuid4())
     acct_id = uuid.uuid4()
@@ -266,13 +279,14 @@ def test_members_list_paginates_with_query_params(database_session: Session):
     _persist_workspace(database_session, ws_id, memberships)
     _persist_caller(database_session, acct_id)
 
-    result = api.get.__handler__(
+    result = openapi_handler(WorkspaceMembersApi.get)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(page=2, limit=2),
     )
 
+    assert isinstance(result, MemberListResponse)
     assert result.page == 2
     assert result.limit == 2
     assert result.total == 5
@@ -280,7 +294,9 @@ def test_members_list_paginates_with_query_params(database_session: Session):
     assert [d.id for d in result.data] == member_ids[2:4]
 
 
-def test_members_list_next_page_hint_reaches_the_wire(admitted_bearer: AdmittedWorld, database_session: Session):
+def test_members_list_next_page_hint_reaches_the_wire(
+    admitted_bearer: AdmittedWorld, database_session: Session
+) -> None:
     for i in range(4):
         member_id = str(uuid.uuid4())
         database_session.add_all(
@@ -336,22 +352,50 @@ def test_invite_happy_path_returns_invite_url_and_member_id(
         [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
     )
 
-    result = api.post.__handler__(
+    result = openapi_handler(WorkspaceMembersApi.post)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         body=_invite_body("NEW@example.com"),
     )
 
+    assert isinstance(result, MemberInviteResponse)
     assert result.result == "success"
     assert result.email == "new@example.com"
     assert result.role == "normal"
     invited = account_domain.repository.get(result.member_id)
     assert invited is not None
     assert invited.email == result.email
+    assert result.invite_url is not None
     assert "token=invitation-token" in result.invite_url
     assert "email=new%40example.com" in result.invite_url
     assert result.tenant_id == ws_id
+
+
+def test_invite_with_rbac_adds_an_existing_account_at_once_and_returns_no_link(
+    database_session: Session, account_domain: AccountDomain
+) -> None:
+    ws_id, acct_id, invited_id = str(uuid.uuid4()), uuid.uuid4(), str(uuid.uuid4())
+    _persist_workspace(
+        database_session,
+        ws_id,
+        [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
+    )
+    database_session.add(_account(account_id=invited_id, email="existing@example.com"))
+    database_session.commit()
+    account_domain.access.rbac_enabled = True
+    account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+    account_domain.access.builtin_role_id.return_value = "normal-role-id"
+
+    result = openapi_handler(WorkspaceMembersApi.post)(
+        WorkspaceMembersApi(),
+        _context(database_session, acct_id, ws_id),
+        workspace_id=ws_id,
+        body=_invite_body("existing@example.com"),
+    )
+
+    assert isinstance(result, MemberInviteResponse)
+    assert (result.member_id, result.invite_url) == (invited_id, None)
 
 
 @pytest.mark.parametrize(
@@ -378,6 +422,73 @@ def test_invitation_quota_admission_preserves_error_contract(
     assert response.status_code == 403
     assert ErrorBody.model_validate(response.get_json()).code == code
     account_domain.delivery.check_invitation_quota.assert_called_once_with(admitted_bearer.workspace_id)
+    assert account_domain.repository.find_by_email("new@example.com") is None
+    account_domain.delivery.send.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("service_error", "http_error"),
+    [
+        (WorkspaceInvitationQuotaError(), MemberLimitExceeded),
+        (WorkspaceMemberLicenseQuotaError(), MemberLicenseExceeded),
+    ],
+)
+def test_invitation_quota_race_preserves_error_contract_in_handler(
+    account_domain: AccountDomain,
+    database_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    service_error: WorkspaceInvitationQuotaError,
+    http_error: type[Exception],
+) -> None:
+    workspace_id = str(uuid.uuid4())
+    account_id = uuid.uuid4()
+    _persist_workspace(
+        database_session,
+        workspace_id,
+        [(str(account_id), "caller@example.com", TenantAccountRole.OWNER, True)],
+    )
+    account_domain.delivery.check_invitation_quota.return_value = None
+
+    def fail_invitation(_request_context: object, **_kwargs: object) -> None:
+        raise service_error
+
+    monkeypatch.setattr(account_domain.invitations, "invite", fail_invitation)
+
+    api = WorkspaceMembersApi()
+    with pytest.raises(http_error):
+        openapi_handler(WorkspaceMembersApi.post)(
+            api,
+            _context(database_session, account_id, workspace_id),
+            workspace_id=workspace_id,
+            body=_invite_body("new@example.com"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (WorkspaceInvitationQuotaError(), OpenApiErrorCode.MEMBER_LIMIT_EXCEEDED),
+        (WorkspaceMemberLicenseQuotaError(), OpenApiErrorCode.MEMBER_LICENSE_EXCEEDED),
+    ],
+)
+def test_invitation_counting_live_invitations_preserves_error_contract(
+    admitted_bearer: AdmittedWorld,
+    account_domain: AccountDomain,
+    error: WorkspaceInvitationQuotaError,
+    code: OpenApiErrorCode,
+) -> None:
+    account_domain.delivery.requires_capacity_check = True
+    account_domain.delivery.check_capacity.side_effect = error
+
+    response = admitted_bearer.client.post(
+        f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}/members",
+        headers=admitted_bearer.headers,
+        json={"email": "new@example.com", "role": "normal"},
+    )
+
+    assert response.status_code == 403
+    assert ErrorBody.model_validate(response.get_json()).code == code
+    account_domain.delivery.acquire.assert_called_once_with(admitted_bearer.workspace_id)
     assert account_domain.repository.find_by_email("new@example.com") is None
     account_domain.delivery.send.assert_not_called()
 
@@ -413,7 +524,9 @@ def test_invitation_permission_rejection_precedes_quota_lookup(
     ],
     ids=["already_in_tenant", "register_error", "invalid_role"],
 )
-def test_invite_400_on_registration_refusal(monkeypatch: pytest.MonkeyPatch, database_session: Session, exc: Exception):
+def test_invite_400_on_registration_refusal(
+    monkeypatch: pytest.MonkeyPatch, database_session: Session, exc: Exception
+) -> None:
     ws_id = str(uuid.uuid4())
     acct_id = uuid.uuid4()
     api = WorkspaceMembersApi()
@@ -429,7 +542,7 @@ def test_invite_400_on_registration_refusal(monkeypatch: pytest.MonkeyPatch, dat
     )
 
     with pytest.raises(BadRequest):
-        api.post.__handler__(
+        openapi_handler(WorkspaceMembersApi.post)(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,
@@ -460,10 +573,11 @@ def test_delete_member_happy_path(
     )
 
     path_member_id = _member_id_variant(member_id, member_id_format)
-    result = api.delete.__handler__(
+    result = openapi_handler(WorkspaceMemberApi.delete)(
         api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=path_member_id
     )
 
+    assert isinstance(result, MemberActionResponse)
     assert result.result == "success"
     assert account_domain.members.get_role(ws_id, member_id) is None
     assert account_domain.repository.get(member_id) is not None
@@ -478,7 +592,9 @@ def test_delete_member_happy_path(
         (AccountNotFoundError(), NotFound),
     ],
 )
-def test_delete_member_exception_mapping(monkeypatch, exc, expected, database_session: Session):
+def test_delete_member_exception_mapping(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception, expected: type[Exception], database_session: Session
+) -> None:
     ws_id, member_id = str(uuid.uuid4()), str(uuid.uuid4())
     acct_id = uuid.uuid4()
     api = WorkspaceMemberApi()
@@ -495,7 +611,9 @@ def test_delete_member_exception_mapping(monkeypatch, exc, expected, database_se
     monkeypatch.setattr(workspaces_module.application_services().workspaces.members, "remove", Mock(side_effect=exc))
 
     with pytest.raises(expected):
-        api.delete.__handler__(api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=member_id)
+        openapi_handler(WorkspaceMemberApi.delete)(
+            api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=member_id
+        )
 
 
 @pytest.mark.parametrize("method", ["delete", "patch"])
@@ -513,10 +631,10 @@ def test_member_mutation_404_when_account_missing(database_session: Session, met
     ctx = _context(database_session, acct_id, ws_id)
     if method == "delete":
         with pytest.raises(NotFound, match="member not found"):
-            api.delete.__handler__(api, ctx, workspace_id=ws_id, member_id=member_id)
+            openapi_handler(WorkspaceMemberApi.delete)(api, ctx, workspace_id=ws_id, member_id=member_id)
     else:
         with pytest.raises(NotFound, match="member not found"):
-            api.patch.__handler__(
+            openapi_handler(WorkspaceMemberApi.patch)(
                 api,
                 ctx,
                 workspace_id=ws_id,
@@ -547,7 +665,7 @@ def test_update_role_happy_path(
         ],
     )
 
-    result = api.patch.__handler__(
+    result = openapi_handler(WorkspaceMemberApi.patch)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -555,6 +673,7 @@ def test_update_role_happy_path(
         body=MemberRoleUpdatePayload(role="admin"),
     )
 
+    assert isinstance(result, MemberActionResponse)
     assert result.result == "success"
     assert account_domain.members.get_role(ws_id, member_id) == TenantAccountRole.ADMIN
 
@@ -642,7 +761,9 @@ def test_malformed_member_id_returns_404(admitted_bearer: AdmittedWorld, method:
         (AccountNotFoundError(), NotFound),
     ],
 )
-def test_update_role_exception_mapping(monkeypatch, exc, expected, database_session: Session):
+def test_update_role_exception_mapping(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception, expected: type[Exception], database_session: Session
+) -> None:
     ws_id, member_id = str(uuid.uuid4()), str(uuid.uuid4())
     acct_id = uuid.uuid4()
     api = WorkspaceMemberApi()
@@ -661,7 +782,7 @@ def test_update_role_exception_mapping(monkeypatch, exc, expected, database_sess
     )
 
     with pytest.raises(expected):
-        api.patch.__handler__(
+        openapi_handler(WorkspaceMemberApi.patch)(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,

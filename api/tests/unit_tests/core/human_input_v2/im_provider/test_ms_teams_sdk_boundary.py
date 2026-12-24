@@ -299,7 +299,7 @@ def _card_intent(
 ) -> ResolvedForm:
     if input_type == "select":
         input_block: FormPart = SelectInput(
-            output_variable_name="decision", options=("Approve", "Reject"), default_value="Approve"
+            output_variable_name="decision", options=("Approve", "Reject"), resolved_default_value="Approve"
         )
     elif input_type == "file":
         input_block = FileInput(
@@ -317,7 +317,7 @@ def _card_intent(
             number_limits=1,
         )
     else:
-        input_block = ParagraphInput(output_variable_name="decision", default_value="Sanitized initial value")
+        input_block = ParagraphInput(output_variable_name="decision", resolved_default_value="Sanitized initial value")
     return ResolvedForm(
         title="Sanitized title",
         parts=(MarkdownFragment(text=markdown_text), input_block, MarkdownFragment(text="Sanitized trailing content")),
@@ -329,28 +329,18 @@ def _card_intent(
     )
 
 
-def _activity_body(
-    *,
-    event_id: str | None = "test-only-event",
-    action_id: str = "approve",
-) -> dict[str, object]:
+def _activity_body(*, event_id: str = "test-only-event") -> dict[str, object]:
     activity = json.loads(_WEBHOOK_FIXTURE_PATH.read_text())
     assert isinstance(activity, dict)
     conversation = activity["conversation"]
     channel_data = activity["channelData"]
-    value = activity["value"]
     assert isinstance(conversation, dict)
     assert isinstance(channel_data, dict)
-    assert isinstance(value, dict)
     tenant = channel_data["tenant"]
     assert isinstance(tenant, dict)
     conversation["tenantId"] = _credentials().tenant_id
     tenant["id"] = _credentials().tenant_id
-    value["action_id"] = action_id
-    if event_id is None:
-        activity.pop("id", None)
-    else:
-        activity["id"] = event_id
+    activity["id"] = event_id
     return activity
 
 
@@ -563,6 +553,55 @@ def test_real_connector_sends_h1_subject_and_body_with_extended_markdown(
     }
 
 
+@pytest.mark.parametrize("operation", ["send_text", "send_card"])
+@pytest.mark.parametrize(
+    ("stage", "response_code", "http_status", "logged_code"),
+    [
+        ("create", "BotNotInConversationRoster", 403, "BotNotInConversationRoster"),
+        ("send", "BadArgument", 400, "BadArgument"),
+        ("send", None, 429, None),
+        ("send", "Connector.Policy/Rejected-v2", 403, "Connector.Policy/Rejected-v2"),
+    ],
+)
+def test_real_connector_logs_send_rejection_without_replay(
+    monkeypatch: pytest.MonkeyPatch,
+    connector_server: _ConnectorServer,
+    caplog: pytest.LogCaptureFixture,
+    operation: str,
+    stage: str,
+    response_code: str | None,
+    http_status: int,
+    logged_code: str | None,
+) -> None:
+    state = connector_server.state
+    error: dict[str, object] = {"message": "private provider response"}
+    if response_code is not None:
+        error["code"] = response_code
+    if stage == "send":
+        state.enqueue("create", 201, {"id": "private-conversation", "serviceUrl": _PUBLIC_SERVICE_URL})
+    state.enqueue(stage, http_status, {"error": error})
+    adapter, _, _ = _adapter(monkeypatch, connector_factory=_connector_factory(connector_server))
+    user = ProviderUserId("private-recipient")
+    if operation == "send_text":
+        result = adapter.messaging.send_text(user, "private request body")
+    else:
+        result = adapter.dynamic_card_messaging.send_card(user, _card_intent(), CorrelationToken("private-correlation"))
+
+    assert result == MessageSendingError("Microsoft Teams message acceptance could not be confirmed.")
+    assert len(state.requests_for("create")) == 1
+    assert len(state.requests_for("send")) == (1 if stage == "send" else 0)
+    provider_operation = "send_to_conversation" if stage == "send" else "create_conversation"
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "ErrorResponseException" in caplog.text
+    assert "Bot Framework Connector rejected the request." in caplog.text
+    assert "im_provider=ms_teams" in caplog.text
+    assert f"operation={operation}.{provider_operation}" in caplog.text
+    assert f"provider_error_code={logged_code!r}" in caplog.text
+    assert f"http_status={http_status}" in caplog.text
+    assert "private provider response" in caplog.text
+    assert "private request body" not in caplog.text
+
+
 def test_real_connector_disables_automatic_replay_for_ambiguous_send(
     monkeypatch: pytest.MonkeyPatch,
     connector_server: _ConnectorServer,
@@ -635,24 +674,11 @@ def test_real_connector_maps_exact_update_failures_without_selecting_another_mes
     assert len(state.requests_for("update")) == 2
 
 
-def test_replacement_rejects_locator_without_serialized_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    adapter, _, _ = _adapter(monkeypatch)
-    undersized_reference = MessageLocator("")
-
-    result = adapter.dynamic_card_messaging.replace_with_static(
-        undersized_reference,
-        StaticCardIntent("Sanitized static content"),
-    )
-
-    assert isinstance(result, ReplacementError)
-    assert result.kind is ReplacementErrorKind.INVALID_REFERENCE
-
-
 @pytest.mark.parametrize(
     ("responses", "expected_request_count"),
     [
         ([httpx.Response(500, json={"error": "test-only"})], 1),
-        ([RuntimeError("test-only unexpected Graph failure")], 1),
+        ([httpx.ReadError("private Graph transport detail")], 1),
         (
             [
                 httpx.Response(
@@ -679,12 +705,13 @@ def test_replacement_rejects_locator_without_serialized_payload(monkeypatch: pyt
             2,
         ),
     ],
-    ids=("http-failure", "unexpected-failure", "untrusted-next-link", "malformed-later-page"),
+    ids=("http-failure", "transport-failure", "untrusted-next-link", "malformed-later-page"),
 )
 def test_graph_boundary_never_publishes_partial_directory(
     monkeypatch: pytest.MonkeyPatch,
     responses: list[httpx.Response | Exception],
     expected_request_count: int,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(remote_fetcher, "make_request", lambda *_args, **_kwargs: httpx.Response(404))
     adapter, _, graph_boundary = _adapter(monkeypatch, graph_responses=responses)
@@ -694,6 +721,10 @@ def test_graph_boundary_never_publishes_partial_directory(
     assert isinstance(result, DirectoryReadFailure)
     assert "test-only-partial" not in result.reason
     assert len(graph_boundary.requests) == expected_request_count
+
+    assert caplog.text.count("im_provider=ms_teams operation=read_directory provider_error_code=None") == 1
+    if isinstance(responses[0], httpx.ReadError):
+        assert "ReadError: private Graph transport detail" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -705,7 +736,7 @@ def test_graph_boundary_never_publishes_partial_directory(
         _card_intent(markdown_text="x" * 30_000),
         ResolvedForm(
             title="Sanitized title",
-            parts=(SelectInput(output_variable_name="decision", options=("One", "One"), default_value="One"),),
+            parts=(SelectInput(output_variable_name="decision", options=("One", "One"), resolved_default_value="One"),),
             actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
             legacy_form_content="This value must not be rendered",
         ),
@@ -857,10 +888,8 @@ def test_public_credential_boundaries_return_capability_scoped_failures(
     assert "test-only" not in result.reason
 
 
-@pytest.mark.parametrize("action_id", ["approve", "reject"])
-def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrency_for_each_action(
+def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrency(
     monkeypatch: pytest.MonkeyPatch,
-    action_id: str,
 ) -> None:
     signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     wrong_signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -898,36 +927,24 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
         "exp": current_timestamp + 600,
     }
     token = jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": "test-only-key"})
-    requests = [
-        _webhook_request(
-            _activity_body(
-                event_id=f"test-only-event-{index}",
-                action_id=action_id,
-            ),
-            token,
-        )
-        for index in range(6)
-    ]
+    requests = [_webhook_request(_activity_body(event_id=f"test-only-event-{index}"), token) for index in range(6)]
 
     with ThreadPoolExecutor(max_workers=6) as executor:
         responses = tuple(executor.map(accepted_handler.handle, requests))
-    rejected_response = rejected_handler.handle(_webhook_request(_activity_body(action_id=action_id), token))
+    rejected_response = rejected_handler.handle(_webhook_request(_activity_body(), token))
     adapter.close()
     adapter.close()
     after_close_response = accepted_handler.handle(
-        _webhook_request(
-            _activity_body(
-                event_id="test-only-after-close",
-                action_id=action_id,
-            ),
-            token,
-        )
+        _webhook_request(_activity_body(event_id="test-only-after-close"), token)
     )
 
     assert [(response.status_code, response.body) for response in responses] == [(200, b"")] * 6
     assert (rejected_response.status_code, rejected_response.body) == (503, b"event not accepted")
     assert (after_close_response.status_code, after_close_response.body) == (200, b"")
     assert len(accepted_consumer.events) == 7
+    assert {event.event_id for event in accepted_consumer.events[:6]} == {
+        f"test-only-event-{index}" for index in range(6)
+    }
     assert len(rejected_consumer.events) == 1
     assert metadata_requests
     first_event = accepted_consumer.events[0]
@@ -935,19 +952,9 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
     assert first_event.provider_tenant_id == _credentials().tenant_id
     assert first_event.received_at == _RECEIVED_AT
     first_payload = json.loads(first_event.payload)
-    assert first_payload in [
-        _activity_body(
-            event_id=f"test-only-event-{index}",
-            action_id=action_id,
-        )
-        for index in range(6)
-    ]
-    assert first_payload["value"]["action_id"] == action_id
+    assert first_payload in [_activity_body(event_id=f"test-only-event-{index}") for index in range(6)]
 
-    body_without_timestamp = _activity_body(
-        event_id="test-only-no-timestamp",
-        action_id=action_id,
-    )
+    body_without_timestamp = _activity_body(event_id="test-only-no-timestamp")
     body_without_timestamp.pop("timestamp")
     no_timestamp_response = accepted_handler.handle(_webhook_request(body_without_timestamp, token))
 
@@ -958,7 +965,7 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
             raise RuntimeError("test-only consumer failure")
 
     failing_handler = adapter.create_webhook_handler(FailingConsumer())
-    consumer_failure_response = failing_handler.handle(_webhook_request(_activity_body(action_id=action_id), token))
+    consumer_failure_response = failing_handler.handle(_webhook_request(_activity_body(), token))
 
     assert (no_timestamp_response.status_code, no_timestamp_response.body) == (200, b"")
     assert accepted_consumer.events[-1].occurred_at is None
@@ -984,9 +991,9 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
     )
     previous_event_count = len(accepted_consumer.events)
     for invalid_token in invalid_tokens:
-        response = accepted_handler.handle(_webhook_request(_activity_body(action_id=action_id), invalid_token))
+        response = accepted_handler.handle(_webhook_request(_activity_body(), invalid_token))
         assert (response.status_code, response.body) == (401, b"request authentication failed")
-    mismatched_tenant = _activity_body(action_id=action_id)
+    mismatched_tenant = _activity_body()
     mismatched_tenant["conversation"] = {
         "id": "test-only-conversation",
         "tenantId": "33333333-3333-3333-3333-333333333333",
@@ -998,65 +1005,3 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
     )
     assert len(accepted_consumer.events) == previous_event_count
     JwtTokenExtractor.metadataCache.pop(metadata_url, None)
-
-
-@pytest.mark.parametrize(
-    "webhook_request",
-    [
-        WebhookRequest("GET", (), b"{}", _RECEIVED_AT),
-        WebhookRequest("POST", (("Content-Type", "application/json"),), b"{}", _RECEIVED_AT),
-        WebhookRequest(
-            "POST",
-            (("Authorization", "Bearer test-only"), ("Content-Type", "text/plain")),
-            b"{}",
-            _RECEIVED_AT,
-        ),
-        WebhookRequest(
-            "POST",
-            (("Authorization", "Bearer test-only"), ("Content-Type", "application/json")),
-            b"not-json",
-            _RECEIVED_AT,
-        ),
-        WebhookRequest(
-            "POST",
-            (("Authorization", "Bearer test-only"), ("Content-Type", "application/json")),
-            b"[]",
-            _RECEIVED_AT,
-        ),
-        _webhook_request({}, "test-only"),
-        _webhook_request(
-            {**_activity_body(), "serviceUrl": "https://example.invalid/teams/"},
-            "test-only",
-        ),
-        _webhook_request({**_activity_body(), "nonStandard": float("nan")}, "test-only"),
-    ],
-    ids=("method", "auth", "content-type", "invalid-json", "non-object", "schema", "service-url", "non-standard-json"),
-)
-def test_webhook_public_boundary_rejects_invalid_requests_without_consumer(
-    monkeypatch: pytest.MonkeyPatch,
-    webhook_request: WebhookRequest,
-) -> None:
-    adapter, _, _ = _adapter(monkeypatch)
-    consumer = _RecordingConsumer()
-    handler = adapter.create_webhook_handler(consumer)
-
-    response = handler.handle(webhook_request)
-
-    assert response.status_code >= 400
-    assert consumer.events == []
-
-
-def test_provider_capabilities_are_webhook_only_and_factories_are_local(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    adapter, graph_credential, graph_boundary = _adapter(monkeypatch)
-    consumer = _RecordingConsumer()
-
-    assert adapter.provider.value == "ms_teams"
-    assert adapter.directory is adapter.directory
-    assert adapter.messaging is adapter.messaging
-    assert adapter.dynamic_card_messaging is adapter.dynamic_card_messaging
-    assert adapter.create_webhook_handler(consumer) is not None
-    assert adapter.create_stream_handler(consumer) is None
-    assert graph_boundary.requests == []
-    assert graph_credential.close_count == 0

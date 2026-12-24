@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/client'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
   getAccessControlFailReason,
   getIpPolicyFailReason,
@@ -7,7 +7,7 @@ import {
   trackNetworkAccessEvent,
 } from '../analytics'
 
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 it('maps API scopes to the analytics vocabulary', () => {
   expect(getProtectedAccessPoints(['webapp', 'service_api', 'mcp', 'trigger'])).toEqual([
@@ -75,6 +75,10 @@ it.each([
 })
 
 it('recognizes fetch failures without labelling arbitrary exceptions as network errors', () => {
+  const unreachable = Object.assign(new Error('Request failed due to a network error'), {
+    name: 'NetworkError',
+  })
+  expect(getAccessControlFailReason(unreachable)).toBe('network')
   expect(getAccessControlFailReason(new TypeError('Failed to fetch'))).toBe('network')
   expect(getIpPolicyFailReason(new Error('Unexpected failure'))).toBe('other')
 })

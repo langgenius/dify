@@ -1,8 +1,8 @@
 import type { CustomActionsProps } from '@/app/components/base/form/components/form/actions'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 
 type ActionsProps = {
@@ -37,4 +37,4 @@ const Actions = ({ formParams, runDisabled, onBack }: ActionsProps) => {
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

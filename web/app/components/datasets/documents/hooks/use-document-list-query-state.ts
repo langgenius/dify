@@ -1,62 +1,13 @@
-import type { inferParserType } from 'nuqs'
-import type { SortType } from '@/service/datasets'
-import { createParser, parseAsString, throttle, useQueryStates } from 'nuqs'
+import type { DocumentListQuery } from '../route-query'
+import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useMemo } from 'react'
+import {
+  documentListParsers,
+  sanitizeLimitValue,
+  sanitizePageValue,
+  sanitizeSortValue,
+} from '../route-query'
 import { sanitizeStatusValue } from '../status-filter'
-
-const ALLOWED_SORT_VALUES: SortType[] = ['-created_at', 'created_at', '-hit_count', 'hit_count']
-
-const sanitizeSortValue = (value?: string | null): SortType => {
-  if (!value) return '-created_at'
-
-  return (ALLOWED_SORT_VALUES.includes(value as SortType) ? value : '-created_at') as SortType
-}
-
-const sanitizePageValue = (value: number): number => {
-  return Number.isInteger(value) && value > 0 ? value : 1
-}
-
-const sanitizeLimitValue = (value: number): number => {
-  return Number.isInteger(value) && value > 0 && value <= 100 ? value : 10
-}
-
-const parseAsPage = createParser<number>({
-  parse: (value) => {
-    const n = Number.parseInt(value, 10)
-    return Number.isNaN(n) || n <= 0 ? null : n
-  },
-  serialize: (value) => value.toString(),
-}).withDefault(1)
-
-const parseAsLimit = createParser<number>({
-  parse: (value) => {
-    const n = Number.parseInt(value, 10)
-    return Number.isNaN(n) || n <= 0 || n > 100 ? null : n
-  },
-  serialize: (value) => value.toString(),
-}).withDefault(10)
-
-const parseAsDocStatus = createParser<string>({
-  parse: (value) => sanitizeStatusValue(value),
-  serialize: (value) => value,
-}).withDefault('all')
-
-const parseAsDocSort = createParser<SortType>({
-  parse: (value) => sanitizeSortValue(value),
-  serialize: (value) => value,
-}).withDefault('-created_at' as SortType)
-
-const parseAsKeyword = parseAsString.withDefault('')
-
-const documentListParsers = {
-  page: parseAsPage,
-  limit: parseAsLimit,
-  keyword: parseAsKeyword,
-  status: parseAsDocStatus,
-  sort: parseAsDocSort,
-}
-
-export type DocumentListQuery = inferParserType<typeof documentListParsers>
 
 // Search input updates can be frequent; throttle URL writes to reduce history/api churn.
 const KEYWORD_URL_UPDATE_THROTTLE = throttle(300)

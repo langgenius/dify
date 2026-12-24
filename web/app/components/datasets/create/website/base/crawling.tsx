@@ -1,35 +1,34 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CrawledResultItemSkeleton } from './crawled-result-item'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   crawledNum: number
   totalNum: number
-}>
+}
 
-const Crawling: FC<Props> = ({ className = '', crawledNum, totalNum }) => {
+const Crawling = ({ className = '', crawledNum, totalNum }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   return (
-    <div className={className}>
-      <div className="flex h-8.5 items-center border-y-[0.5px] border-divider-regular px-4 text-xs text-text-tertiary shadow-xs shadow-shadow-shadow-3">
+    <div
+      className={cn(
+        className,
+        'border-t-[0.5px] border-divider-regular shadow-xs shadow-shadow-shadow-3',
+      )}
+    >
+      <div role="status" className="flex h-8.5 items-center px-4 text-xs text-text-tertiary">
         {t(($) => $['stepOne.website.totalPageScraped'], { ns: 'datasetCreation' })} {crawledNum}/
         {totalNum}
       </div>
-
       <div className="p-2">
-        {['', '', '', ''].map((item, index) => (
-          <div className="py-1.25" key={index}>
-            <span
-              aria-hidden
-              className="i-custom-public-other-row-struct h-12 w-156 text-text-quaternary"
-            />
-          </div>
+        {Array.from({ length: 4 }, (_, index) => (
+          <CrawledResultItemSkeleton key={index} />
         ))}
       </div>
     </div>
   )
 }
-export default React.memo(Crawling)
+export default memo(Crawling)

@@ -22,7 +22,8 @@ vi.mock('react-i18next', async () => {
   return {
     useTranslation: () => ({
       t: withSelectorKey((key: string, options?: Record<string, unknown>) => {
-        const fullKey = options?.ns ? `${options.ns}.${key}` : key
+        const ns = typeof options?.ns === 'string' ? options.ns : undefined
+        const fullKey = ns ? `${ns}.${key}` : key
         if (fullKey === 'workflow.nodes.common.errorHandle.partialSucceeded.tip')
           return 'There are {{num}} nodes in the process running abnormally, please go to TRACING to check the logs.'
 
@@ -121,7 +122,9 @@ describe('Status', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('appLog.status.succeeded')
     expect(screen.getByText('1.234s')).toBeInTheDocument()
-    expect(screen.getByText('8 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"8"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders stopped fallbacks when time and tokens are missing', () => {
@@ -129,7 +132,9 @@ describe('Status', () => {
 
     expect(screen.getByText('appLog.status.stopped')).toBeInTheDocument()
     expect(screen.getByText('-')).toBeInTheDocument()
-    expect(screen.getByText('0 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"0"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders failed details and the partial-success exception tip', () => {
@@ -159,7 +164,7 @@ describe('Status', () => {
     ).toHaveLength(2)
   })
 
-  it('opens the tracing tab when clicking the TRACING link', async () => {
+  it('opens the tracing tab when clicking the TRACING action', async () => {
     const user = userEvent.setup()
     const onOpenTracingTab = vi.fn()
 
@@ -167,7 +172,7 @@ describe('Status', () => {
       <Status status="partial-succeeded" exceptionCounts={3} onOpenTracingTab={onOpenTracingTab} />,
     )
 
-    await user.click(screen.getByRole('link', { name: 'TRACING' }))
+    await user.click(screen.getByRole('button', { name: 'TRACING' }))
 
     expect(onOpenTracingTab).toHaveBeenCalledTimes(1)
   })
@@ -175,7 +180,9 @@ describe('Status', () => {
   it('renders the exception learn-more link', () => {
     render(<Status status="exception" error="Bad request" />)
 
-    const learnMoreLink = screen.getByRole('link', { name: 'workflow.common.learnMore' })
+    const learnMoreLink = screen.getByRole('link', {
+      name: 'workflow.common.learnMore common.operation.opensInNewTab',
+    })
 
     expect(screen.getByText('workflow.tracing.status.exception')).toBeInTheDocument()
     expect(learnMoreLink).toHaveAttribute('href', resolveDocLink('/use-dify/debug/error-type'))
@@ -190,6 +197,22 @@ describe('Status', () => {
       expect(mockPauseDetails).toHaveBeenCalledWith({ params: { workflow_run_id: 'run-3' } }),
     )
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { name: 'fails', respond: () => Promise.reject(new Error('Unavailable')) },
+    { name: 'has no reason', respond: () => Promise.resolve(createPausedDetails()) },
+  ])('stops loading a paused run when its pause detail $name', async ({ respond }) => {
+    mockPauseDetails.mockImplementation(respond)
+    const { container } = render(
+      <Status status="paused" time={1.5} tokens={8} workflowRunId="run-3" />,
+    )
+    expect(container.querySelectorAll('[data-dify-skeleton]')).toHaveLength(1)
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument(),
+    )
+    expect(screen.getAllByText('-')).toHaveLength(3)
   })
 
   it('renders paused human-input reasons and backstage URLs', async () => {
@@ -221,7 +244,9 @@ describe('Status', () => {
     )
 
     render(<Status status="paused" workflowRunId="run-4" />)
-    await screen.findByRole('link', { name: 'https://example.com/form/legacy-token' })
+    await screen.findByRole('link', {
+      name: 'https://example.com/form/legacy-token common.operation.opensInNewTab',
+    })
 
     expect(
       screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -230,12 +255,15 @@ describe('Status', () => {
       screen.getByText('workflowHumanInput.nodes.humanInput.log.backstageInputURL'),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: 'https://example.com/form/legacy-token' }),
+      screen.getByRole('link', {
+        name: 'https://example.com/form/legacy-token common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/form/legacy-token')
-    expect(screen.getByRole('link', { name: '/dify/human-input/console-token' })).toHaveAttribute(
-      'href',
-      '/dify/human-input/console-token',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: '/dify/human-input/console-token common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', '/dify/human-input/console-token')
   })
 
   it.each<{ formVersion?: '1' | '2'; backstageURL: string; destination: string }>([
@@ -290,10 +318,9 @@ describe('Status', () => {
 
       render(<Status status="paused" workflowRunId="paused-run" />)
 
-      expect(await screen.findByRole('link', { name: destination })).toHaveAttribute(
-        'href',
-        destination,
-      )
+      expect(
+        await screen.findByRole('link', { name: `${destination} common.operation.opensInNewTab` }),
+      ).toHaveAttribute('href', destination)
     },
   )
   it('keeps legacy links but disables V2 approval links when the release gate is off', async () => {
@@ -326,7 +353,9 @@ describe('Status', () => {
     )
     render(<Status status="paused" workflowRunId="run" />)
     expect(
-      await screen.findByRole('link', { name: 'https://example.com/form/legacy' }),
+      await screen.findByRole('link', {
+        name: 'https://example.com/form/legacy common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/form/legacy')
     expect(screen.getByText('share.humanInputV2.unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /v2-token/ })).not.toBeInTheDocument()

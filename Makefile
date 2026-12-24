@@ -84,7 +84,17 @@ lint:
 	@uv run --project api python scripts/check_no_new_base_model.py
 	@uv run --project api python scripts/check_no_new_constructor_bypass.py
 	@uv run --project api python scripts/check_no_new_cast.py
+	@uv run --project api python scripts/check_no_new_multi_string_literal.py
+	@uv run --project api python scripts/check_no_new_deployment_edition.py
 	@uv run --directory api --dev lint-imports
+	@uv run --directory api --dev deptry .
+	@uv run --directory api --dev deptry . \
+		--exclude '^\.venv' \
+		--exclude '^providers/' \
+		--exclude '^migrations/versions/' \
+		--exclude '^tests/e2e_tests/external_agents/official_sdk_(server|gateway_smoke)\.py$$' \
+		--ignore DEP002,DEP004 \
+		--per-rule-ignores 'DEP003=elasticsearch|elastic_transport|qdrant_client|weaviate'
 	@uv run --project api --dev dotenv-linter ./api/.env.example ./web/.env.example
 	@echo "✅ Linting complete"
 
@@ -171,7 +181,7 @@ build-sandbox-runtime:
 	@echo "Building sandbox runtime Docker image: $(SANDBOX_RUNTIME_IMAGE):$(VERSION)..."
 	docker build -t $(SANDBOX_RUNTIME_IMAGE):$(VERSION) \
 		-f dify-agent-runtime/docker/Dockerfile \
-		dify-agent-runtime
+		.
 	@echo "Sandbox runtime Docker image built successfully: $(SANDBOX_RUNTIME_IMAGE):$(VERSION)"
 
 # Push Docker images

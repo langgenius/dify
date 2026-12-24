@@ -1,7 +1,9 @@
 import { userEvent } from 'vite-plus/test/browser'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { renderBillingSettings } from './billing-browser-fixture'
 
 it('keeps View Plan exposed when keyboard focus scrolls back from the bottom of Billing', async () => {
+  onTestFinished(guardUnexpectedFetch())
   const { dialog, viewPlan, viewport } = await renderBillingSettings()
 
   // Native scroll-on-focus previously placed View Plan underneath the sticky Billing heading.

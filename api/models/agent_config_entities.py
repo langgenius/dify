@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, NotRequired, Self, TypedDict
 from uuid import UUID
 
 from pydantic import (
@@ -12,15 +12,16 @@ from pydantic import (
     WithJsonSchema,
     field_validator,
     model_validator,
+    with_config,
 )
 
-from core.rag.entities.metadata_entities import (
-    ConditionValue,
-    SupportedComparisonOperator,
-)
 from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.file_reference import is_canonical_file_reference
 from graphon.file import FileTransferMethod, FileType
+from services.knowledge.entities.metadata import (
+    ConditionValue,
+    SupportedComparisonOperator,
+)
 
 
 class AgentKnowledgeQueryMode(StrEnum):
@@ -548,7 +549,7 @@ class AgentFeatureToggleConfig(AgentFlexibleConfig):
 class AgentTextToSpeechFeatureConfig(AgentFeatureToggleConfig):
     language: str | None = None
     voice: str | None = None
-    autoPlay: Literal["enabled", "disabled"] | None = None
+    autoPlay: Literal["enabled", "disabled"] | None = None  # noqa: N815  # Public field name.
 
 
 class AgentSuggestedQuestionsAfterAnswerModelConfig(AgentFlexibleConfig):
@@ -611,6 +612,14 @@ class AgentSoulAppFeaturesConfig(AgentFlexibleConfig):
     sensitive_word_avoidance: AgentSensitiveWordAvoidanceFeatureConfig | None = None
     file_upload: AgentFileUploadFeatureConfig = Field(default_factory=AgentFileUploadFeatureConfig)
 
+    @field_validator("speech_to_text", "text_to_speech", mode="before")
+    @classmethod
+    def _read_speech_switch(cls, value: object) -> object:
+        """Disable malformed persisted speech flags before Pydantic can coerce them to true."""
+        if isinstance(value, dict) and "enabled" in value and not isinstance(value["enabled"], bool):
+            return {**value, "enabled": False}
+        return value
+
 
 class WorkflowPreviousNodeOutputRef(AgentFlexibleConfig):
     selector: list[JsonPrimitive] | None = None
@@ -649,6 +658,50 @@ class AgentSoulDifyToolCredentialRef(BaseModel):
     provider: str | None = Field(default=None, max_length=255)
 
 
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolModelSelection(TypedDict):
+    provider: str
+    model: str
+    model_type: str
+    mode: NotRequired[str]
+    completion_params: NotRequired[dict[str, Any]]
+    voice: NotRequired[str]
+    language: NotRequired[str]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolAppSelection(TypedDict):
+    app_id: str
+    inputs: NotRequired[dict[str, Any]]
+    files: NotRequired[list[Any]]
+
+
+AgentToolParameterValue = RuntimeParameterValue | AgentToolModelSelection | AgentToolAppSelection
+
+
+def _check_selector_contents(value: object) -> None:
+    """Selector extensions are JSON data, never a source of credentials or trusted bindings."""
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = key.lower().replace("-", "").replace("_", "")
+            if normalized.endswith(
+                ("secret", "password", "apikey", "accesstoken", "refreshtoken", "privatekey")
+            ) or normalized in {
+                "authorization",
+                "credential",
+                "credentials",
+                "secretkey",
+                "secretcode",
+                "token",
+                "controlspaceid",
+            }:
+                raise ValueError("Tool selectors cannot contain secrets or workspace bindings")
+            _check_selector_contents(nested)
+    elif isinstance(value, list):
+        for entry in value:
+            _check_selector_contents(entry)
+
+
 class AgentSoulDifyToolConfig(BaseModel):
     """One Dify tool configured on Agent Soul.
 
@@ -658,7 +711,9 @@ class AgentSoulDifyToolConfig(BaseModel):
     ``dify.plugin.tools`` transport; ``builtin`` / ``api`` / ``workflow`` /
     ``mcp`` providers are prepared for ``dify.core.tools``. ``provider_id``
     keeps compatibility with existing Agent tool config payloads; new callers
-    should send ``plugin_id`` + ``provider`` when available.
+    should send ``plugin_id`` + ``provider`` when available. A per-run call
+    limit is either absent/unlimited or a strict positive integer for one
+    concrete operation; provider-wide entries cannot define a call limit.
     """
 
     # ``extra="ignore"`` (not ``"allow"``) so historical Agent Soul payloads
@@ -677,6 +732,14 @@ class AgentSoulDifyToolConfig(BaseModel):
     # entry into every tool the provider currently declares; ``credential_ref``
     # applies to all of them. Mention form: ``[§tool:<provider>/*§]``.
     tool_name: str | None = Field(default=None, min_length=1, max_length=255)
+    max_calls_per_run: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None,
+        description="Maximum dispatches of this operation per logical run; null or omitted means unlimited.",
+    )
+    last_max_calls_per_run: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None,
+        description="Last enabled limit retained by the editor; does not enforce a runtime quota.",
+    )
     credential_type: Literal["api-key", "oauth2", "unauthorized"] = "api-key"
     credential_ref: AgentSoulDifyToolCredentialRef | None = None
     # Reserved for a future user-rename UX. Accepted but currently rejected at
@@ -684,7 +747,31 @@ class AgentSoulDifyToolConfig(BaseModel):
     # (see :meth:`_validate_provider_and_credentials`).
     name: str | None = Field(default=None, max_length=255)
     description: str | None = None
-    runtime_parameters: dict[str, RuntimeParameterValue] = Field(default_factory=dict)
+    runtime_parameters: dict[str, AgentToolParameterValue] = Field(default_factory=dict)
+
+    def resolved_provider_id(self) -> str:
+        return self.provider_id or f"{self.plugin_id}/{self.provider}"
+
+    def is_research_tool(self, operation: str | None) -> bool:
+        return (
+            self.provider_type == ToolProviderType.BUILT_IN
+            and self.resolved_provider_id() == "knowledge_fs"
+            and operation == "create_research_task"
+        )
+
+    @field_validator("runtime_parameters", mode="before")
+    @classmethod
+    def _normalize_selectors(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        normalized = dict(value)
+        for name, item in value.items():
+            if isinstance(item, dict):
+                _check_selector_contents(item)
+                marker = item.get("type")
+                if marker == ("app-selector" if "app_id" in item else "model-selector"):
+                    normalized[name] = {key: child for key, child in item.items() if key != "type"}
+        return normalized
 
     @model_validator(mode="before")
     @classmethod
@@ -706,8 +793,20 @@ class AgentSoulDifyToolConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_provider_and_credentials(self) -> AgentSoulDifyToolConfig:
+        """Validate a tool entry without changing its persisted quota or identity.
+
+        Requires a decoded tool configuration. Returns it unchanged when its
+        provider, credential, operation-level quota and name are valid; raises
+        ValueError before persistence or runtime preparation otherwise.
+        """
         if not self.provider_id and not (self.plugin_id and self.provider):
             raise ValueError("Dify tool requires provider_id or plugin_id + provider")
+        if self.is_research_tool(self.tool_name) and isinstance(self.runtime_parameters.get("resource"), dict):
+            raise ValueError("Tool resource must come from an Agent Knowledge Base binding")
+        if self.max_calls_per_run is not None and self.tool_name is None:
+            raise ValueError(
+                "max_calls_per_run requires a concrete tool_name; provider-wide call limits are unsupported"
+            )
         if self.credential_type != "unauthorized" and (self.credential_ref is None or not self.credential_ref.id):
             # credential resolved by provider_id, see ``ToolManager``
             if self.provider_type not in {ToolProviderType.API, ToolProviderType.WORKFLOW}:
@@ -768,6 +867,18 @@ class AgentSoulKnowledgeConfig(BaseModel):
 
     spaces: list[AgentKnowledgeSpaceConfig] = Field(default_factory=list, max_length=10)
     sets: list[AgentKnowledgeSetConfig] = Field(default_factory=list)
+
+    def dataset_ids(self) -> list[str]:
+        """Return the nonblank Classic Knowledge dataset IDs, trimmed and deduplicated in config order."""
+        dataset_ids: list[str] = []
+        seen: set[str] = set()
+        for knowledge_set in self.sets:
+            for dataset in knowledge_set.datasets:
+                dataset_id = (dataset.id or "").strip()
+                if dataset_id and dataset_id not in seen:
+                    seen.add(dataset_id)
+                    dataset_ids.append(dataset_id)
+        return dataset_ids
 
     @model_validator(mode="after")
     def validate_unique_bindings(self) -> Self:
@@ -1183,6 +1294,18 @@ class WorkflowNodeJobConfig(BaseModel):
     schema_version: int = 1
     mode: WorkflowNodeJobMode = WorkflowNodeJobMode.TELL_AGENT_WHAT_TO_DO
     workflow_prompt: str = ""
+    continue_agent_session: bool = Field(
+        default=True,
+        strict=True,
+        description="Reuse this node's Agent history and working resources across messages in the same Chatflow chat.",
+    )
+    session_generation: str = Field(
+        default="",
+        max_length=36,
+        pattern=r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$",
+        json_schema_extra={"readOnly": True},
+        description="Server-managed session generation. Empty preserves the scope of legacy Chatflow nodes.",
+    )
     previous_node_output_refs: list[WorkflowPreviousNodeOutputRef] = Field(default_factory=list)
     declared_outputs: list[DeclaredOutputConfig] = Field(default_factory=list)
     output_routes: WorkflowOutputRoutes = Field(default_factory=WorkflowOutputRoutes)

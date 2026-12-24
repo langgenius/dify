@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { ScheduleTriggerNodeType } from './types'
 import { BlockEnum } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { getDefaultScheduleConfig } from './constants'
 import { isValidCronExpression } from './utils/cron-parser'
 import { getNextExecutionTimes } from './utils/execution-time-calculator'
@@ -148,7 +148,7 @@ const nodeDefault: NodeDefault<ScheduleTriggerNodeType> = {
   defaultValue: {
     ...getDefaultScheduleConfig(),
     cron_expression: '',
-  } as ScheduleTriggerNodeType,
+  },
   checkValid(payload: ScheduleTriggerNodeType, t: TFunction<['workflow']>) {
     const i18nPrefix = 'errorMsg'
     let errorMessages = ''
@@ -161,8 +161,8 @@ const nodeDefault: NodeDefault<ScheduleTriggerNodeType> = {
     // Validate timezone format if provided (timezone will be auto-filled by use-config.ts if undefined)
     if (!errorMessages && payload.timezone) {
       try {
-        // oxlint-disable-next-line no-new
-        new Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
+        // Per ECMA-402, calling Intl.DateTimeFormat without `new` validates timeZone and throws RangeError on invalid values.
+        Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
       } catch {
         errorMessages = t(($) => $['nodes.triggerSchedule.invalidTimezone'], { ns: 'workflow' })
       }

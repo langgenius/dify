@@ -1,5 +1,3 @@
-'use client'
-
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useLayoutEffect } from 'react'
@@ -7,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { documentsKnowledgeSpaceIdAtom } from '../state/inputs'
 import { documentTaskPermissionGuardFactsAtom } from '../state/recovery'
 import { documentTaskRuntimeBridgeAtom } from '../state/runtime'
@@ -43,22 +42,21 @@ export function DocumentTaskRuntimeController() {
 
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
+      invalidateQueryKeys(
+        queryClient,
+        [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
+        ],
+        {
+          predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
+        },
+      ),
       ...(deploymentEdition === 'CLOUD'
         ? [
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.get.key() },
-              { cancelRefetch: false },
-            ),
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.vectorSpace.get.key() },
+            invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
               { cancelRefetch: false },
             ),
           ]
