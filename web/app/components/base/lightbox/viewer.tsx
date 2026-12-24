@@ -201,7 +201,9 @@ export function LightboxViewer() {
                     {`${result.size.width} × ${result.size.height}`}
                   </span>
                 )}
-                {!!item.size && <span className="shrink-0">{formatFileSize(item.size)}</span>}
+                {!!item.size && item.size > 0 && (
+                  <span className="shrink-0">{formatFileSize(item.size)}</span>
+                )}
               </div>
             </div>
           )}

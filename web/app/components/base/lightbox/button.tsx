@@ -1,10 +1,10 @@
-import type { ComponentProps } from 'react'
+import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 
 type LightboxButtonProps = Omit<
-  ComponentProps<typeof IconButton>,
+  IconButtonProps,
   'aria-label' | 'aria-labelledby' | 'children' | 'className' | 'size' | 'variant' | 'tone'
 > & {
   label: string

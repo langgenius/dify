@@ -33,18 +33,20 @@ const ImageList = ({ images, size, limit = 9, className, onImageError }: ImageLi
 
   return (
     <Lightbox
-      items={limitedImages.map(({ sourceUrl, name, size: fileSize }) => ({
-        value: sourceUrl,
+      items={limitedImages.map(({ sourceUrl, name, size: fileSize }, index) => ({
+        // A refetch signs every URL again, so only the position identifies an image.
+        value: `${index}`,
         src: sourceUrl,
         name,
         size: fileSize,
       }))}
     >
       <div className={cn('flex flex-wrap gap-1', className)}>
-        {limitedImages.map((image) => (
+        {limitedImages.map((image, index) => (
           <LightboxTrigger
-            key={image.sourceUrl}
-            value={image.sourceUrl}
+            // oxlint-disable-next-line react/no-array-index-key -- The list never reorders, and a key from the signed URL would remount the thumbnail that focus returns to.
+            key={index}
+            value={`${index}`}
             onClick={(event) => event.stopPropagation()}
             render={<FileThumb file={image} size={size} onError={onImageError} />}
           />

@@ -29,10 +29,10 @@ export const FileList = ({
   disabled = false,
 }: FileListProps) => {
   const images = files
-    .filter((file) => file.supportFileType === SupportUploadFileTypes.image)
-    .map(({ id, name, size, base64Url, url }) => ({
-      value: id,
-      src: base64Url || url || '',
+    // Files from a remote URL have no ID, and one file can be listed twice.
+    .map(({ name, size, base64Url, url, supportFileType }, index) => ({
+      value: `${index}`,
+      src: supportFileType === SupportUploadFileTypes.image ? base64Url || url || '' : '',
       name,
       size,
     }))
@@ -41,17 +41,17 @@ export const FileList = ({
   return (
     <Lightbox items={images}>
       <div className={cn('flex flex-wrap gap-2', className)} data-testid="file-list">
-        {files.map((file) => {
+        {files.map((file, index) => {
           if (file.supportFileType === SupportUploadFileTypes.image) {
             return (
               <FileImageItem
                 key={file.id}
+                previewValue={canPreview ? `${index}` : undefined}
                 file={file}
                 showDeleteAction={showDeleteAction}
                 showDownloadAction={showDownloadAction}
                 onRemove={onRemove}
                 onReUpload={onReUpload}
-                canPreview={canPreview}
                 disabled={disabled}
               />
             )

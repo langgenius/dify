@@ -7,7 +7,20 @@ const ZOOM_STEP = 1.5
 const DRAG_THRESHOLD = 4
 
 /** Safari reports a trackpad pinch through these events instead of `wheel` with `ctrlKey`. */
-type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number }
+type SafariGestureEvent = UIEvent & { scale: number; clientX: number; clientY: number }
+
+declare global {
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- Declaration merging needs an interface.
+  interface HTMLElementEventMap {
+    gesturestart: SafariGestureEvent
+    gesturechange: SafariGestureEvent
+  }
+}
+
+function getCenter(element: HTMLElement): Point {
+  const { left, top, width, height } = element.getBoundingClientRect()
+  return { x: left + width / 2, y: top + height / 2 }
+}
 
 /**
  * Zoom writes the image's width and leaves panning to the scroll container, so wheel, trackpad and
@@ -54,15 +67,12 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     }
   }
 
-  const getCenter = (): Point => {
-    const rect = scrollerRef.current!.getBoundingClientRect()
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-  }
-
-  const zoomTo = (target: number, anchor: Point, animated: boolean) => {
+  /** Zooms around `point`, or around the middle of the window without one. */
+  const zoomTo = (target: number, point: Point | null, animated: boolean) => {
     const current = measure()
     if (!current) return
     const { scroller, image, natural, fitWidth } = current
+    const anchor = point ?? getCenter(scroller)
     const max = getMaxScale(natural, fitWidth)
     const clamped = Math.min(max, target)
     const next = clamped < 1.01 ? 1 : clamped
@@ -92,7 +102,7 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     )
   }
 
-  const zoomBy = (factor: number, anchor: Point, animated: boolean) => {
+  const zoomBy = (factor: number, anchor: Point | null, animated: boolean) => {
     const current = measure()
     if (current) zoomTo(current.scale * factor, anchor, animated)
   }
@@ -113,7 +123,7 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     zoomTo(target, anchor, false),
   )
   const handleResize = useEffectEvent(() => {
-    if (scale !== 1) zoomTo(scale, getCenter(), false)
+    if (scale !== 1) zoomTo(scale, null, false)
   })
 
   useEffect(() => {
@@ -121,14 +131,13 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     if (!popup) return
     let pinchStart = 1
     const onWheel = (event: WheelEvent) => handleWheel(event)
-    const onGestureStart = (event: Event) => {
+    const onGestureStart = (event: SafariGestureEvent) => {
       event.preventDefault()
       pinchStart = getScale()
     }
-    const onGestureChange = (event: Event) => {
+    const onGestureChange = (event: SafariGestureEvent) => {
       event.preventDefault()
-      const gesture = event as SafariGestureEvent
-      handlePinch(pinchStart * gesture.scale, { x: gesture.clientX, y: gesture.clientY })
+      handlePinch(pinchStart * event.scale, { x: event.clientX, y: event.clientY })
     }
     const onResize = () => handleResize()
     popup.addEventListener('wheel', onWheel, { passive: false })
@@ -148,14 +157,15 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     imageRef,
     isZoomed: scale !== 1,
     canZoomIn: !isMax,
-    zoomIn: () => zoomBy(ZOOM_STEP, getCenter(), true),
-    zoomOut: () => zoomBy(1 / ZOOM_STEP, getCenter(), true),
-    reset: () => zoomTo(1, getCenter(), true),
+    zoomIn: () => zoomBy(ZOOM_STEP, null, true),
+    zoomOut: () => zoomBy(1 / ZOOM_STEP, null, true),
+    reset: () => zoomTo(1, null, true),
     /** Opens a strip at its top, already wide enough to read. */
     openStrip: () => {
       const current = measure()
       if (!current || !isStrip(current.natural)) return
-      zoomToPreset({ x: getCenter().x, y: current.image.getBoundingClientRect().top }, false)
+      const { left, top, width } = current.image.getBoundingClientRect()
+      zoomToPreset({ x: left + width / 2, y: top }, false)
     },
     /** Scrolls a zoomed image. Returns false when it has no room to move along that axis. */
     pan: (axis: 'x' | 'y', distance: number) => {
@@ -178,8 +188,15 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
       onPointerDown: (event: PointerEvent) => {
         dragRef.current = null
         if (event.pointerType !== 'mouse' || event.button !== 0 || scale === 1) return
-        const { scrollLeft: left, scrollTop: top } = scrollerRef.current!
-        dragRef.current = { x: event.clientX, y: event.clientY, left, top, moved: false }
+        const scroller = scrollerRef.current
+        if (!scroller) return
+        dragRef.current = {
+          x: event.clientX,
+          y: event.clientY,
+          left: scroller.scrollLeft,
+          top: scroller.scrollTop,
+          moved: false,
+        }
         event.currentTarget.setPointerCapture(event.pointerId)
       },
       onPointerMove: (event: PointerEvent) => {

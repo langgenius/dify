@@ -10,16 +10,20 @@ export type LightboxItem = {
   size?: number
 }
 
-export type LightboxValueChangeDetails = {
-  reason: 'trigger-press' | 'previous-press' | 'next-press' | 'keyboard'
-  event: Event
-}
+type LightboxValueChangeDetails =
+  | { reason: 'trigger-press' | 'previous-press' | 'next-press'; event: MouseEvent }
+  | { reason: 'keyboard'; event: KeyboardEvent }
 
-type LightboxContextValue = {
+export type LightboxValueChangeHandler = (
+  value: LightboxItem['value'],
+  eventDetails: LightboxValueChangeDetails,
+) => void
+
+export type LightboxContextValue = {
   items: LightboxItem[]
   /** The position of the image on show, or -1 when there is none. */
   index: number
-  setValue: (value: string, eventDetails: LightboxValueChangeDetails) => void
+  setValue: LightboxValueChangeHandler
   close: () => void
 }
 

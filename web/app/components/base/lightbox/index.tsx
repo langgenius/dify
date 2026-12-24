@@ -1,6 +1,6 @@
 import type { DialogActions, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
-import type { LightboxItem, LightboxValueChangeDetails } from './context'
+import type { LightboxContextValue, LightboxItem, LightboxValueChangeHandler } from './context'
 import { Dialog, DialogBackdrop, DialogPortal, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMemo, useRef, useState } from 'react'
 import { LightboxContext, useLightboxContext } from './context'
@@ -12,13 +12,13 @@ type LightboxProps = Pick<
 > & {
   items: LightboxItem[]
   /** The image on show. Use it with `onValueChange` when another owner must observe it. */
-  value?: string
+  value?: LightboxItem['value']
   /**
    * The image shown first when no `LightboxTrigger` opened the lightbox.
    * Defaults to the first item.
    */
-  defaultValue?: string
-  onValueChange?: (value: string, eventDetails: LightboxValueChangeDetails) => void
+  defaultValue?: LightboxItem['value']
+  onValueChange?: LightboxValueChangeHandler
   children: ReactNode
 }
 
@@ -40,11 +40,11 @@ function Lightbox({
   const selectedIndex = items.findIndex((item) => item.value === value)
   const index = selectedIndex === -1 && items.length > 0 ? 0 : selectedIndex
 
-  const context = useMemo(
+  const context = useMemo<LightboxContextValue>(
     () => ({
       items,
       index,
-      setValue: (nextValue: string, eventDetails: LightboxValueChangeDetails) => {
+      setValue: (nextValue, eventDetails) => {
         setUncontrolledValue(nextValue)
         onValueChange?.(nextValue, eventDetails)
       },
@@ -64,7 +64,7 @@ function Lightbox({
 
 type LightboxTriggerProps = Omit<DialogTriggerProps, 'handle' | 'payload' | 'value'> & {
   /** The `value` of the item to open. */
-  value: string
+  value: LightboxItem['value']
 }
 
 /**
@@ -97,3 +97,4 @@ function LightboxContent() {
 }
 
 export { Lightbox, LightboxContent, LightboxTrigger }
+export type { LightboxTriggerProps }

@@ -45,4 +45,19 @@ describe('FileImageItem pointer interaction', () => {
     await expect.element(page.getByRole('dialog', { name: 'chart.png' })).toBeVisible()
     await expect.element(page.getByRole('button', { name: 'common.lightbox.next' })).toBeDisabled()
   })
+
+  it('opens the pressed image when remote files arrive without an ID', async () => {
+    // The API sends `related_id: null` for a file built from an external URL.
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const remote = ['first.png', 'second.png'].map((name) => ({
+      ...file,
+      name,
+      id: null as unknown as string,
+      size: -1,
+    }))
+    await render(<FileList files={remote} />)
+    await page.getByRole('button', { name: 'common.operation.view second.png' }).click()
+    await expect.element(page.getByRole('dialog', { name: 'second.png' })).toBeVisible()
+    await expect.element(page.getByText(/bytes/)).not.toBeInTheDocument()
+  })
 })
