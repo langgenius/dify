@@ -285,16 +285,42 @@ class _LazySqliteEngineHolder:
             self._temp_dir = None
 
 
+class _LazyBindDict(dict[str, object]):  # noqa: FURB189
+    """Dictionary for sessionmaker.kw that materializes the SQLite engine on first 'bind' lookup."""
+
+    def __init__(self, holder: _LazySqliteEngineHolder, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self._holder = holder
+
+    def _ensure_bind(self) -> Engine:
+        bind = super().get("bind")
+        if bind is None:
+            bind = self._holder.ensure_engine()
+            super().__setitem__("bind", bind)
+        assert isinstance(bind, Engine)
+        return bind
+
+    def __getitem__(self, key: str) -> object:
+        if key == "bind":
+            return self._ensure_bind()
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: object = None) -> object:
+        if key == "bind":
+            return self._ensure_bind()
+        return super().get(key, default)
+
+
 class _LazySqliteSessionMaker(sessionmaker[Session]):
     """Sessionmaker that binds to the per-test SQLite engine only on first use."""
 
     def __init__(self, holder: _LazySqliteEngineHolder, *, expire_on_commit: bool = False) -> None:
         super().__init__(expire_on_commit=expire_on_commit)
         self._holder = holder
+        self.kw = _LazyBindDict(holder, self.kw)
 
     def _ensure_bound(self) -> None:
-        if "bind" not in self.kw or self.kw["bind"] is None:
-            self.kw["bind"] = self._holder.ensure_engine()
+        self.kw["bind"]
 
     def __call__(self, **local_kw: object) -> Session:
         if "bind" not in local_kw:

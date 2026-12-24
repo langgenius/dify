@@ -1,11 +1,14 @@
 from collections.abc import Generator
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
-from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.model_runtime.entities.message_entities import PromptMessageRole, PromptMessageTool
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    PromptMessageRole,
+    PromptMessageTool,
+)
 from graphon.model_runtime.entities.model_entities import ModelType
 from services.knowledge.retrieval.multi_dataset_react_route import ReactMultiDatasetRouter
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
@@ -111,8 +114,11 @@ class TestReactMultiDatasetRouter:
     def test_invoke_llm_and_handle_result(self) -> None:
         router = ReactMultiDatasetRouter()
         usage = LLMUsage.empty_usage()
-        delta = SimpleNamespace(message=SimpleNamespace(content="part"), usage=usage)
-        chunk = SimpleNamespace(model="m1", prompt_messages=[], delta=delta)
+        chunk = LLMResultChunk(
+            model="m1",
+            prompt_messages=[],
+            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="part"), usage=usage),
+        )
         model_instance = Mock()
         model_instance.invoke_llm.return_value = iter([chunk])
 
@@ -139,10 +145,13 @@ class TestReactMultiDatasetRouter:
 
     def test_handle_invoke_result_with_empty_usage(self) -> None:
         router = ReactMultiDatasetRouter()
-        delta = SimpleNamespace(message=SimpleNamespace(content="part"), usage=None)
-        chunk = SimpleNamespace(model="m1", prompt_messages=[], delta=delta)
+        chunk = LLMResultChunk(
+            model="m1",
+            prompt_messages=[],
+            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="part"), usage=None),
+        )
 
-        def stream() -> Generator[SimpleNamespace]:
+        def stream() -> Generator[LLMResultChunk]:
             yield chunk
 
         text, usage = router._handle_invoke_result(stream())

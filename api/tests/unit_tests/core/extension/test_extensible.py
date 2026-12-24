@@ -76,6 +76,7 @@ class TestExtensible:
                 encoding="utf-8",
             )
 
+            importlib.invalidate_caches()
             results = base_cls.scan_extensions()
 
             assert set(results.keys()) == {"ext_b", "ext_a"}
@@ -110,6 +111,7 @@ class TestExtensible:
                 return real_find_spec(name, package)
 
             with patch("core.extension.extensible.importlib.util.find_spec", side_effect=fake_find_spec):
+                importlib.invalidate_caches()
                 with pytest.raises(ImportError, match="Failed to load module"):
                     base_cls.scan_extensions()
         finally:

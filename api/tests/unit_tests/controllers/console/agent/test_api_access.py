@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -251,7 +252,7 @@ class Harness:
         )
 
 
-@pytest.fixture(scope="module")
+@cache
 def _agent_console_app() -> Flask:
     app = Flask(__name__)
     app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
@@ -330,7 +331,6 @@ def _agent_console_app() -> Flask:
 
 @pytest.fixture
 def harness(
-    _agent_console_app: Flask,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     log_export_redis: LogExportRedisIo,
@@ -346,7 +346,7 @@ def harness(
         CONSOLE_WEB_URL="",
         SERVICE_API_URL="https://api.example.test/v1",
     ):
-        app = _agent_console_app
+        app = _agent_console_app()
         monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(sqlite_engine.url))
         monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         services = build_application_services(

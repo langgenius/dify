@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import Unpack, override
 from uuid import uuid4
 
@@ -159,17 +160,17 @@ _DOMAIN_MODELS = (
 _DOMAIN_TABLES = tuple(TypeBase.metadata.tables[model.__tablename__] for model in _DOMAIN_MODELS)
 
 
-@pytest.fixture(scope="module")
-def _runtime_engine() -> Iterator[Engine]:
+@cache
+def _get_runtime_engine() -> Engine:
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     TypeBase.metadata.create_all(engine, tables=list(_DOMAIN_TABLES))
-    yield engine
-    engine.dispose()
+    return engine
 
 
 @pytest.fixture
-def domain(_runtime_engine: Engine) -> Iterator[Domain]:
-    sessions = sessionmaker(_runtime_engine, expire_on_commit=False)
+def domain() -> Iterator[Domain]:
+    engine = _get_runtime_engine()
+    sessions = sessionmaker(engine, expire_on_commit=False)
     with sessions.begin() as session:
         tenant, account = Tenant(name="workspace"), Account(name="owner", email="runtime@example.com")
         session.add_all((tenant, account))
@@ -209,9 +210,15 @@ def domain(_runtime_engine: Engine) -> Iterator[Domain]:
     try:
         yield ExternalRuntimeRepository(sessions, RuntimeSettings()), sessions, scope, agent.id, revision.id
     finally:
-        with _runtime_engine.begin() as conn:
-            for table in reversed(_DOMAIN_TABLES):
-                conn.execute(table.delete())
+        with engine.begin() as conn:
+            table_names = [
+                row[0]
+                for row in conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                )
+            ]
+            for name in reversed(table_names):
+                conn.exec_driver_sql(f'DELETE FROM "{name}"')
 
 
 def draft(agent_id: str, **changes: Unpack[DraftChanges]) -> InvocationDraft:

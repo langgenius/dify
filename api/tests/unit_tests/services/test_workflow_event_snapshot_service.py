@@ -742,24 +742,6 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
         assert all(finished[key] is None for key in ("inputs", "process_data", "outputs", "execution_metadata"))
 
 
-def _stub_stream_repos(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    pause_entity: WorkflowPauseEntity | None = None,
-    pause_side_effect: Any = None,
-    node_snapshots: Sequence[WorkflowNodeExecutionSnapshot] = (),
-) -> tuple[SimpleNamespace, SimpleNamespace]:
-    get_pause = MagicMock(side_effect=pause_side_effect) if pause_side_effect else MagicMock(return_value=pause_entity)
-    workflow_run_repo = SimpleNamespace(get_workflow_pause=get_pause)
-    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=list(node_snapshots)))
-    factory = SimpleNamespace(
-        create_api_workflow_run_repository=lambda _sm: workflow_run_repo,
-        create_api_workflow_node_execution_repository=lambda _sm: node_repo,
-    )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    return workflow_run_repo, node_repo
-
-
 def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_event(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
@@ -770,18 +752,28 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
     pause_entity = _PauseEntity(state=b"state")
     resumption_context = _build_advanced_chat_resumption_context(conversation_id="conv-1")
     call_order: list[str] = []
-    _, node_repo = _stub_stream_repos(
-        monkeypatch, pause_side_effect=lambda _run_id: call_order.append("pause") or pause_entity
+    workflow_run_repo = SimpleNamespace(
+        get_workflow_pause=MagicMock(side_effect=lambda _run_id: call_order.append("pause") or pause_entity)
     )
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", lambda *_args: topic)
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
+    )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     message_context_lookup = MagicMock(side_effect=lambda *_args, **_kwargs: call_order.append("message") or None)
     app_lookup = MagicMock(return_value=None)
-    monkeypatch.setattr(service_module, "_get_message_context_by_conversation", message_context_lookup)
+    monkeypatch.setattr(
+        service_module,
+        "_get_message_context_by_conversation",
+        message_context_lookup,
+    )
     monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
     monkeypatch.setattr(
         service_module,
         "_load_resumption_context",
-        lambda _pause_entity: call_order.append("state") or resumption_context,
+        MagicMock(side_effect=lambda _pause_entity: call_order.append("state") or resumption_context),
     )
     buffer_state = BufferState(
         queue=queue.Queue(),
@@ -790,12 +782,12 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", lambda _sub: buffer_state)
-    monkeypatch.setattr(service_module, "_resolve_task_id", lambda *_args, **_kwargs: "task-1")
+    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
+    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
     monkeypatch.setattr(
         service_module,
         "_build_snapshot_events",
-        lambda *_args, **_kwargs: [{"event": StreamEvent.WORKFLOW_FINISHED, "task_id": "task-1"}],
+        MagicMock(return_value=[{"event": StreamEvent.WORKFLOW_FINISHED, "task_id": "task-1"}]),
     )
     session_maker = unbound_session_factory
 
@@ -852,11 +844,22 @@ def test_build_advanced_chat_snapshot_requires_conversation_context(
 ) -> None:
     # Arrange
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.PAUSED)
-    _stub_stream_repos(monkeypatch, pause_entity=_PauseEntity(state=b"state"))
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _p: resumption_context)
+    pause_entity = _PauseEntity(state=b"state")
+    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock(return_value=pause_entity))
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
+    )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=resumption_context))
     conversation_lookup = MagicMock(return_value=None)
     app_lookup = MagicMock(return_value=None)
-    monkeypatch.setattr(service_module, "_get_message_context_by_conversation", conversation_lookup)
+    monkeypatch.setattr(
+        service_module,
+        "_get_message_context_by_conversation",
+        conversation_lookup,
+    )
     monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
 
     # Act / Assert
@@ -879,12 +882,22 @@ def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
 ) -> None:
     # Arrange
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
-    workflow_run_repo, _ = _stub_stream_repos(monkeypatch)
+    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock())
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
+    )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     load_resumption_context = MagicMock(return_value=None)
     monkeypatch.setattr(service_module, "_load_resumption_context", load_resumption_context)
     conversation_lookup = MagicMock(return_value=None)
     app_lookup = MagicMock(return_value=MessageContext("conv-1", "msg-1", 1700000000))
-    monkeypatch.setattr(service_module, "_get_message_context_by_conversation", conversation_lookup)
+    monkeypatch.setattr(
+        service_module,
+        "_get_message_context_by_conversation",
+        conversation_lookup,
+    )
     monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
     session_maker = unbound_session_factory
 
@@ -917,11 +930,17 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
     # Arrange
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
     topic = _Topic(_StaticSubscription())
-    _stub_stream_repos(monkeypatch)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", lambda *_args: topic)
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _p: None)
-    monkeypatch.setattr(service_module, "_build_snapshot_events", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(service_module, "_resolve_task_id", lambda *_args, **_kwargs: "task-1")
+    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock())
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
+    )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
+    monkeypatch.setattr(service_module, "_build_snapshot_events", MagicMock(return_value=[]))
+    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
 
     class AlwaysEmptyQueue:
         def empty(self) -> bool:
@@ -937,7 +956,7 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", lambda _sub: buffer_state)
+    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
     time_values = cycle([0.0, 6.0, 21.0, 26.0])
     monkeypatch.setattr(service_module.time, "time", lambda: next(time_values))
 
@@ -967,15 +986,18 @@ def test_build_workflow_event_stream_should_continue_when_pause_loading_fails(
     # Arrange
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.PAUSED)
     topic = _Topic(_StaticSubscription())
-    _stub_stream_repos(monkeypatch, pause_side_effect=RuntimeError("boom"))
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", lambda *_args: topic)
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _p: None)
-    monkeypatch.setattr(service_module, "_resolve_task_id", lambda *_args, **_kwargs: "task-1")
-    monkeypatch.setattr(
-        service_module,
-        "_build_snapshot_events",
-        lambda *_args, **_kwargs: [{"event": StreamEvent.WORKFLOW_FINISHED}],
+    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock(side_effect=RuntimeError("boom")))
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
+    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
+    snapshot_builder = MagicMock(return_value=[{"event": StreamEvent.WORKFLOW_FINISHED}])
+    monkeypatch.setattr(service_module, "_build_snapshot_events", snapshot_builder)
     buffer_state = BufferState(
         queue=queue.Queue(),
         stop_event=Event(),
@@ -983,7 +1005,7 @@ def test_build_workflow_event_stream_should_continue_when_pause_loading_fails(
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", lambda _sub: buffer_state)
+    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
 
     # Act
     events = list(
@@ -1183,9 +1205,17 @@ def test_build_workflow_event_stream_loads_pause_tokens_without_flask_app_contex
         workflow_run_id="run-1",
         paused_at_value=datetime(2024, 1, 1, tzinfo=UTC),
     )
-    _stub_stream_repos(monkeypatch, pause_entity=pause_entity)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", lambda *_args: topic)
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _p: _build_resumption_context("task-1"))
+    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock(return_value=pause_entity))
+    node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
+    factory = SimpleNamespace(
+        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
+    )
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(
+        service_module, "_load_resumption_context", MagicMock(return_value=_build_resumption_context("task-1"))
+    )
     monkeypatch.setattr(
         service_module,
         "load_form_dispositions_by_form_id",

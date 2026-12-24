@@ -222,6 +222,47 @@ def _shared_trigger_oauth_app(_module_name: str) -> Flask:
         assert all(not session.in_transaction() and not session.identity_map for session in observed)
         return response
 
+    orig_add_url_rule = app.add_url_rule
+    orig_register_blueprint = app.register_blueprint
+
+    def _idempotent_add_url_rule(
+        rule: str,
+        endpoint: str | None = None,
+        view_func: Callable[..., object] | None = None,
+        provide_automatic_options: bool | None = None,
+        **options: object,
+    ) -> None:
+        resolved_endpoint = endpoint or (view_func.__name__ if view_func is not None else None)
+        if resolved_endpoint is not None and resolved_endpoint in app.view_functions:
+            if view_func is not None:
+                app.view_functions[resolved_endpoint] = view_func
+            return
+        was_started = app._got_first_request
+        app._got_first_request = False
+        try:
+            orig_add_url_rule(
+                rule,
+                endpoint=endpoint,
+                view_func=view_func,
+                provide_automatic_options=provide_automatic_options,
+                **options,
+            )
+        finally:
+            app._got_first_request = was_started
+
+    def _idempotent_register_blueprint(bp: Blueprint, **options: object) -> None:
+        if bp.name in app.blueprints:
+            return
+        was_started = app._got_first_request
+        app._got_first_request = False
+        try:
+            orig_register_blueprint(bp, **options)
+        finally:
+            app._got_first_request = was_started
+
+    app.add_url_rule = _idempotent_add_url_rule  # type: ignore[method-assign]
+    app.register_blueprint = _idempotent_register_blueprint  # type: ignore[method-assign]
+
     return app
 
 
