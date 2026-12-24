@@ -46,7 +46,7 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {t(($) => $['role.copyMembersTitle'], { ns: 'permission' })}
+                {t(($) => $['role.duplicateTitle'], { ns: 'permission', name: role.name })}
               </AlertDialogTitle>
               {members && (
                 <AlertDialogDescription>
@@ -68,18 +68,18 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
                 variant="secondary"
                 tone="default"
                 disabled={duplication.isPending}
-                loading={duplication.isPending && !isCopyingMembers}
-                onClick={() => duplicate(role, false)}
-              >
-                {t(($) => $['role.copyPermissionsOnly'], { ns: 'permission' })}
-              </AlertDialogConfirmButton>
-              <AlertDialogConfirmButton
-                tone="default"
-                disabled={duplication.isPending}
                 loading={duplication.isPending && isCopyingMembers}
                 onClick={() => duplicate(role, true)}
               >
                 {t(($) => $['role.copyWithMembers'], { ns: 'permission' })}
+              </AlertDialogConfirmButton>
+              <AlertDialogConfirmButton
+                tone="default"
+                disabled={duplication.isPending}
+                loading={duplication.isPending && !isCopyingMembers}
+                onClick={() => duplicate(role, false)}
+              >
+                {t(($) => $['role.copyPermissionsOnly'], { ns: 'permission' })}
               </AlertDialogConfirmButton>
             </AlertDialogFooter>
           </AlertDialogContent>

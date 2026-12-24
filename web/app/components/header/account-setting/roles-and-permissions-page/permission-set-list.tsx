@@ -6,6 +6,7 @@ import type {
 import type { SheetHandle } from '@langgenius/dify-ui/sheet'
 import type { RefObject } from 'react'
 import type { PermissionSetEditorTarget } from './permission-set-editor'
+import type { PermissionSetViewerTarget } from './permission-set-viewer'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
@@ -19,23 +20,28 @@ import { consoleQuery } from '@/service/console'
 import { getAccessLevels } from './access-levels'
 import { DeleteDialog } from './delete-dialog'
 import { ItemMenu } from './item-menu'
-import { permissionSetListOptions } from './queries'
+import { permissionSetListOptions, roleListOptions } from './queries'
 
 export function PermissionSetList({
   resourceType,
   editorHandle,
+  viewerHandle,
   addSetRef,
+  onDuplicate,
 }: {
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
+  viewerHandle: SheetHandle<PermissionSetViewerTarget>
   addSetRef: RefObject<HTMLButtonElement | null>
+  onDuplicate: (policy: AccessPolicy) => void
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
+  // A binding can name a role that the workspace does not list.
+  const { data: roleList } = useSuspenseQuery(roleListOptions(language))
   const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
   const accessPolicies = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
-  const duplication = useMutation(accessPolicies.copy.post.mutationOptions())
   const deletion = useMutation(
     accessPolicies.delete.mutationOptions({ meta: { errorToast: false } }),
   )
@@ -51,13 +57,14 @@ export function PermissionSetList({
               <PermissionSetRow
                 key={policy.id}
                 policy={policy}
-                roles={roles}
+                roles={roles?.filter(({ role_id }) =>
+                  roleList.data?.some(({ id }) => id === role_id),
+                )}
                 permissionCount={permissionCount}
                 resourceType={resourceType}
                 editorHandle={editorHandle}
-                onDuplicate={() =>
-                  duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
-                }
+                viewerHandle={viewerHandle}
+                onDuplicate={() => onDuplicate(policy)}
                 onDelete={() => deleteHandle.openWithPayload(policy)}
               />
             ),
@@ -82,6 +89,7 @@ function PermissionSetRow({
   permissionCount,
   resourceType,
   editorHandle,
+  viewerHandle,
   onDuplicate,
   onDelete,
 }: Pick<AccessMatrixItem, 'roles'> & {
@@ -89,6 +97,7 @@ function PermissionSetRow({
   permissionCount?: number
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
+  viewerHandle: SheetHandle<PermissionSetViewerTarget>
   onDuplicate: () => void
   onDelete: () => void
 }) {
@@ -98,16 +107,25 @@ function PermissionSetRow({
   const target = { resourceType, policy }
 
   return (
-    <li className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle">
-      <SheetTrigger<PermissionSetEditorTarget>
-        handle={editorHandle}
-        payload={target}
-        aria-labelledby={nameId}
-        className="absolute inset-0 rounded-lg -outline-offset-2"
-      />
+    <li className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle">
+      {policy.is_builtin ? (
+        <SheetTrigger<PermissionSetViewerTarget>
+          handle={viewerHandle}
+          payload={target}
+          aria-labelledby={nameId}
+          className="absolute inset-0 rounded-lg -outline-offset-2"
+        />
+      ) : (
+        <SheetTrigger<PermissionSetEditorTarget>
+          handle={editorHandle}
+          payload={target}
+          aria-labelledby={nameId}
+          className="absolute inset-0 rounded-lg -outline-offset-2"
+        />
+      )}
       <div className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span id={nameId} className="truncate system-sm-semibold text-text-primary">
+          <span id={nameId} aria-hidden className="truncate system-sm-semibold text-text-primary">
             {policy.name}
           </span>
           {policy.is_builtin && (
@@ -137,7 +155,7 @@ function PermissionSetRow({
         <ItemMenu
           name={policy.name}
           isBuiltin={policy.is_builtin ?? false}
-          onOpen={() => editorHandle.openWithPayload(target)}
+          onOpen={() => (policy.is_builtin ? viewerHandle : editorHandle).openWithPayload(target)}
           onDuplicate={onDuplicate}
           onDelete={onDelete}
         />
