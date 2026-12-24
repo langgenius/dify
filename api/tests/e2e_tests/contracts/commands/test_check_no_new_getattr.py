@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import types
 from pathlib import Path
@@ -62,10 +65,23 @@ def commit_all(repo: Path, message: str) -> None:
     git(repo, "commit", "-m", message)
 
 
+_TEMPLATE_REPO: Path | None = None
+
+
+def _get_template_repo() -> Path:
+    global _TEMPLATE_REPO
+    if _TEMPLATE_REPO is None or not _TEMPLATE_REPO.exists():
+        repo = Path(tempfile.mkdtemp(prefix="guard-getattr-template-"))
+        atexit.register(shutil.rmtree, repo, ignore_errors=True)
+        git(repo, "init", "-b", "main")
+        git(repo, "config", "user.name", "Tester")
+        git(repo, "config", "user.email", "tester@example.com")
+        _TEMPLATE_REPO = repo
+    return _TEMPLATE_REPO
+
+
 def init_repo(repo: Path) -> None:
-    git(repo, "init", "-b", "main")
-    git(repo, "config", "user.name", "Tester")
-    git(repo, "config", "user.email", "tester@example.com")
+    shutil.copytree(_get_template_repo() / ".git", repo / ".git")
 
 
 def checkout_feature_branch(repo: Path) -> None:

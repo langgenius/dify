@@ -86,10 +86,15 @@ def documents(monkeypatch):
     return documents
 
 
-def test_document_processing_only_registers_static_handlers() -> None:
+@pytest.fixture(scope="module")
+def console_route_app() -> Flask:
     route_app = Flask(__name__)
     route_app.register_blueprint(console_blueprint)
-    adapter = route_app.url_map.bind("")
+    return route_app
+
+
+def test_document_processing_only_registers_static_handlers(console_route_app: Flask) -> None:
+    adapter = console_route_app.url_map.bind("")
     base_path = f"/console/api/datasets/{DS}/documents/{DOC}/processing"
 
     for action, expected_endpoint in (

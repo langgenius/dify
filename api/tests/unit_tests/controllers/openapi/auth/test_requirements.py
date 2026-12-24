@@ -113,7 +113,7 @@ from services.entities.feature_entities import (
 from services.errors.enterprise import EnterpriseServiceError
 from services.system_feature_service import SystemFeatureService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
-from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -3537,15 +3537,15 @@ class TestAuthMatrixCases:
         assert [*map(_canonical, spec.requirements)] == [*map(_canonical, DECLARED[route.id])]
 
     @staticmethod
-    @pytest.fixture
-    def openapi_document(config_overrides: Callable[..., None]) -> dict[str, object]:
-        config_overrides(SWAGGER_UI_ENABLED=True)
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        response = app.test_client().get("/openapi/v1/openapi.json")
-        assert response.status_code == 200
-        return response.get_json()
+    @pytest.fixture(scope="module")
+    def openapi_document() -> dict[str, object]:
+        with config_overrides_context(SWAGGER_UI_ENABLED=True):
+            app = Flask(__name__)
+            app.config["TESTING"] = True
+            app.register_blueprint(openapi_bp)
+            response = app.test_client().get("/openapi/v1/openapi.json")
+            assert response.status_code == 200
+            return response.get_json()
 
     @staticmethod
     def test_file_bearing_bodies_are_documented_as_multipart(openapi_document: dict[str, object]) -> None:

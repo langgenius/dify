@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import textwrap
 from pathlib import Path
@@ -57,16 +58,24 @@ def commit_all(repo: Path, message: str) -> None:
     git(repo, "commit", "-m", message)
 
 
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("guard-template")
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Tester")
+    git(repo, "config", "user.email", "tester@example.com")
+    write_repo_file(repo, "api/core/legacy.py", LEGACY_SOURCE)
+    commit_all(repo, "baseline")
+    git(repo, "checkout", "-b", "feature/test-branch")
+    return repo
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(_template_repo: Path, tmp_path: Path) -> Path:
     """A repository whose main branch holds one legacy use, checked out on a feature branch."""
-    git(tmp_path, "init", "-b", "main")
-    git(tmp_path, "config", "user.name", "Tester")
-    git(tmp_path, "config", "user.email", "tester@example.com")
-    write_repo_file(tmp_path, "api/core/legacy.py", LEGACY_SOURCE)
-    commit_all(tmp_path, "baseline")
-    git(tmp_path, "checkout", "-b", "feature/test-branch")
-    return tmp_path
+    dest = tmp_path / "repo"
+    shutil.copytree(_template_repo, dest)
+    return dest
 
 
 def violations(result: subprocess.CompletedProcess[str]) -> list[str]:

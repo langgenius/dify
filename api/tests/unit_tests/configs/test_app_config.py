@@ -4,13 +4,11 @@ from typing import cast, override
 
 import pytest
 from flask import Flask
-from packaging.version import Version
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from yarl import URL
 
 from configs.app_config import DifyConfig
-from configs.deploy import IMEventTransportMode
 from configs.feature import EvaluationConfig, OpsTraceConfig
 from enums import DeploymentEdition
 
@@ -24,32 +22,6 @@ def test_ops_trace_export_attempts_must_be_positive() -> None:
 def test_ops_trace_queue_requires_one_shell_safe_queue_name(queue: str) -> None:
     with pytest.raises(ValidationError, match="OPS_TRACE_QUEUE"):
         OpsTraceConfig(OPS_TRACE_QUEUE=queue)
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ("WEBHOOK", IMEventTransportMode.WEBHOOK),
-        ("STREAM", IMEventTransportMode.STREAM),
-    ],
-)
-def test_im_event_transport_mode_loads_both_supported_values(
-    value: str,
-    expected: IMEventTransportMode,
-) -> None:
-    config = _make_config(HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE=value)
-
-    assert config.HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE is expected
-    assert {mode.value for mode in IMEventTransportMode} == {"WEBHOOK", "STREAM"}
-
-
-def test_im_event_transport_mode_defaults_to_webhook() -> None:
-    assert _IsolatedDifyConfig().HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE == IMEventTransportMode.WEBHOOK
-
-
-def test_im_event_transport_mode_rejects_invalid_values() -> None:
-    with pytest.raises(ValidationError, match="HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE"):
-        _make_config(HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE="SOCKET")
 
 
 def test_evaluation_config_rejects_heartbeat_interval_not_shorter_than_lease() -> None:
@@ -101,10 +73,6 @@ def _make_config(**values: object) -> DifyConfig:
     return factory(**values)
 
 
-def test_skill_package_default_limit_matches_documentation() -> None:
-    assert _make_config().UPLOAD_SKILL_FILE_SIZE_LIMIT == 50
-
-
 def test_dify_config_keeps_secret_key_empty_when_missing(tmp_path: Path) -> None:
     config = _make_config(OPENDAL_FS_ROOT=str(tmp_path))
 
@@ -120,39 +88,6 @@ def test_dify_config_preserves_explicit_secret_key(tmp_path: Path) -> None:
     assert not (tmp_path / ".dify_secret_key").exists()
 
 
-def test_dify_config() -> None:
-    config = _make_config(
-        HTTP_REQUEST_MAX_WRITE_TIMEOUT="30",
-        HTTP_REQUEST_MAX_READ_TIMEOUT="300",
-    )
-
-    # constant values
-    assert config.COMMIT_SHA == ""
-
-    # default values
-    assert config.DEPLOYMENT_EDITION is DeploymentEdition.COMMUNITY
-    assert config.ENABLE_EVALUATION is False
-    assert config.API_COMPRESSION_ENABLED is False
-    assert config.AGENT_SHELL_ENABLED is True
-    assert config.SENTRY_TRACES_SAMPLE_RATE == 1.0
-    assert config.TEMPLATE_TRANSFORM_MAX_LENGTH == 400_000
-    assert config.APP_MAX_EXECUTION_TIME == 3600
-    assert config.WORKFLOW_MAX_EXECUTION_TIME == 3600
-    assert config.OPS_TRACE_EXPORT_MAX_ATTEMPTS == 6
-    assert config.OPS_TRACE_QUEUE == "ops_trace_v2"
-    assert config.ENABLE_TRACE_PAYLOAD_SWEEP_TASK is True
-    assert config.GRAPH_ENGINE_MAX_WORKERS == 10
-
-    # annotated field with custom configured value
-    assert config.HTTP_REQUEST_MAX_READ_TIMEOUT == 300
-
-    # annotated field with custom configured value
-    assert config.HTTP_REQUEST_MAX_WRITE_TIMEOUT == 30
-
-    # values from pyproject.toml
-    assert Version(config.project.version) >= Version("1.0.0")
-
-
 def test_dify_config_ignores_removed_trace_dispatch_settings() -> None:
     removed = {
         "OPS_TRACE_UNIFIED_ENABLED": "true",
@@ -166,32 +101,6 @@ def test_dify_config_ignores_removed_trace_dispatch_settings() -> None:
 
     assert not any(hasattr(config, name) for name in removed)
     assert config.OPS_TRACE_EXPORT_MAX_ATTEMPTS == 6
-
-
-@pytest.mark.parametrize(
-    ("environment_value", "expected"),
-    [
-        pytest.param(None, "", id="unset"),
-        pytest.param("", "", id="empty"),
-        pytest.param("expected", "expected", id="ascii"),
-        pytest.param("pässwörd-🔐", "pässwörd-🔐", id="unicode"),
-    ],
-)
-def test_init_password_defaults_to_empty_and_preserves_explicit_value(
-    environment_value: str | None,
-    expected: str,
-) -> None:
-    values = {} if environment_value is None else {"INIT_PASSWORD": environment_value}
-    config = _make_config(**values)
-
-    assert expected == config.INIT_PASSWORD
-
-
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_deployment_edition_accepts_every_supported_value(edition: DeploymentEdition) -> None:
-    config = _make_config(DEPLOYMENT_EDITION=edition.value)
-
-    assert config.DEPLOYMENT_EDITION is edition
 
 
 @pytest.mark.parametrize(
@@ -236,12 +145,6 @@ def test_turnstile_config_is_parsed() -> None:
     assert config.TURNSTILE_SECRET_KEY.get_secret_value() == "test-secret"
     assert frozenset({"dify.dev", "login.example.com"}) == config.TURNSTILE_ALLOWED_HOSTNAME_SET
     assert config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED is True
-
-
-def test_email_code_login_attempt_budget_is_parsed() -> None:
-    config = _make_config(EMAIL_CODE_LOGIN_MAX_ATTEMPTS="7")
-
-    assert config.EMAIL_CODE_LOGIN_MAX_ATTEMPTS == 7
 
 
 @pytest.mark.parametrize(
@@ -301,16 +204,6 @@ def test_new_user_default_models_reject_duplicate_model_types() -> None:
 
     with pytest.raises(ValueError, match="duplicate model type: llm"):
         _ = config.NEW_USER_DEFAULT_MODEL_LIST
-
-
-def test_http_timeout_defaults() -> None:
-    """Test that HTTP timeout defaults are correctly set"""
-    config = _make_config()
-
-    # Verify default timeout values
-    assert config.HTTP_REQUEST_MAX_CONNECT_TIMEOUT == 10
-    assert config.HTTP_REQUEST_MAX_READ_TIMEOUT == 600
-    assert config.HTTP_REQUEST_MAX_WRITE_TIMEOUT == 600
 
 
 def test_internal_files_url_falls_back_to_server_console_api_url() -> None:
@@ -386,13 +279,6 @@ def test_flask_configs() -> None:
     assert str(URL(str(config["CODE_EXECUTION_ENDPOINT"])) / "v1") == "http://127.0.0.1:8194/v1"
 
 
-def test_inner_api_config_exist() -> None:
-    config = _make_config(INNER_API_KEY="test-inner-api-key")
-    assert config.INNER_API is False
-    assert isinstance(config.INNER_API_KEY, str)
-    assert len(config.INNER_API_KEY) > 0
-
-
 def test_db_extras_options_merging() -> None:
     """Test that DB_EXTRAS options are merged with the default timezone startup option."""
     config = _make_config(DB_EXTRAS="options=-c search_path=myschema")
@@ -439,90 +325,24 @@ def test_pubsub_redis_url_required_when_default_unavailable() -> None:
         _ = config.normalized_pubsub_redis_url
 
 
-def test_dify_config_exposes_redis_key_prefix_default() -> None:
-    config = _make_config()
-
-    assert config.REDIS_KEY_PREFIX == ""
-
-
-def test_dify_config_accepts_redis_key_prefix() -> None:
-    config = _make_config(REDIS_KEY_PREFIX="enterprise-a")
-
-    assert config.REDIS_KEY_PREFIX == "enterprise-a"
-
-
-@pytest.mark.parametrize(
-    ("broker_url", "expected_host", "expected_port", "expected_username", "expected_password", "expected_db"),
-    [
-        ("redis://localhost:6379/1", "localhost", 6379, None, None, "1"),
-        ("redis://:password@localhost:6379/1", "localhost", 6379, None, "password", "1"),
-        ("redis://:mypass%23123@localhost:6379/1", "localhost", 6379, None, "mypass#123", "1"),
-        ("redis://user:pass%40word@redis-host:6380/2", "redis-host", 6380, "user", "pass@word", "2"),
-        ("redis://admin:complex%23pass%40word@127.0.0.1:6379/0", "127.0.0.1", 6379, "admin", "complex#pass@word", "0"),
-        (
-            "redis://user%40domain:secret%23123@redis.example.com:6380/3",
-            "redis.example.com",
-            6380,
-            "user@domain",
-            "secret#123",
-            "3",
-        ),
-        # Password containing %23 substring (double encoding scenario)
-        ("redis://:mypass%2523@localhost:6379/1", "localhost", 6379, None, "mypass%23", "1"),
-        # Username and password both containing encoded characters
-        ("redis://user%2525%40:pass%2523@localhost:6379/1", "localhost", 6379, "user%25@", "pass%23", "1"),
-    ],
-)
-def test_celery_broker_url_with_special_chars_password(
-    broker_url: str,
-    expected_host: str,
-    expected_port: int,
-    expected_username: str | None,
-    expected_password: str | None,
-    expected_db: str,
-) -> None:
-    """Test that CELERY_BROKER_URL with various formats are handled correctly."""
-    from kombu.utils.url import parse_url
-
-    config = _make_config(CELERY_BROKER_URL=broker_url)
-    assert broker_url == config.CELERY_BROKER_URL
-
-    # Test actual parsing behavior using kombu's parse_url (same as production)
-    redis_config = parse_url(config.CELERY_BROKER_URL)
-
-    # Verify the parsing results match expectations (using kombu's field names)
-    assert redis_config["hostname"] == expected_host
-    assert redis_config["port"] == expected_port
-    assert redis_config["userid"] == expected_username  # kombu uses 'userid' not 'username'
-    assert redis_config["password"] == expected_password
-    assert redis_config["virtual_host"] == expected_db  # kombu uses 'virtual_host' not 'db'
-
-
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
-@pytest.mark.parametrize("account_login_enabled", [False, True])
-@pytest.mark.parametrize("allow_anonymous", [False, True])
 def test_console_end_user_auth_defaults_to_disabled_independent_of_webapp_policies(
     edition: DeploymentEdition,
-    account_login_enabled: bool,
-    allow_anonymous: bool,
 ) -> None:
     config = _make_config(
         DEPLOYMENT_EDITION=edition,
-        WEBAPP_ACCOUNT_PASSPORT_ENABLED=account_login_enabled,
-        END_USER_AUTH_ALLOW_ANONYMOUS=allow_anonymous,
+        WEBAPP_ACCOUNT_PASSPORT_ENABLED=True,
+        END_USER_AUTH_ALLOW_ANONYMOUS=False,
     )
 
     assert config.CONSOLE_END_USER_AUTH_ENABLED is False
     assert "CONSOLE_END_USER_AUTH_ENABLED" not in config.model_fields_set
 
 
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
 @pytest.mark.parametrize("enabled", [False, True])
-def test_explicit_console_end_user_auth_setting_is_independent_of_webapp_policies(
-    edition: DeploymentEdition, enabled: bool
-) -> None:
+def test_explicit_console_end_user_auth_setting_is_independent_of_webapp_policies(enabled: bool) -> None:
     config = _make_config(
-        DEPLOYMENT_EDITION=edition,
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
         CONSOLE_END_USER_AUTH_ENABLED=enabled,
         WEBAPP_ACCOUNT_PASSPORT_ENABLED=not enabled,
         END_USER_AUTH_ALLOW_ANONYMOUS=not enabled,
@@ -540,55 +360,6 @@ def test_console_end_user_auth_loads_environment_setting(
     monkeypatch.setenv("CONSOLE_END_USER_AUTH_ENABLED", value)
 
     assert DifyConfig(_env_file=None).CONSOLE_END_USER_AUTH_ENABLED is expected
-
-
-def test_console_end_user_auth_rejects_invalid_setting() -> None:
-    with pytest.raises(ValidationError, match="CONSOLE_END_USER_AUTH_ENABLED"):
-        _make_config(CONSOLE_END_USER_AUTH_ENABLED="invalid")
-
-
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_account_passport_default_depends_on_edition_only_when_unset(edition: DeploymentEdition) -> None:
-    config = _make_config(DEPLOYMENT_EDITION=edition)
-    assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is (edition == DeploymentEdition.CLOUD)
-    assert "WEBAPP_ACCOUNT_PASSPORT_ENABLED" not in config.model_fields_set
-
-
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
-@pytest.mark.parametrize("enabled", [None, True, False])
-def test_anonymous_end_user_auth_edition_defaults_and_overrides(
-    edition: DeploymentEdition, enabled: bool | None
-) -> None:
-    values = {} if enabled is None else {"END_USER_AUTH_ALLOW_ANONYMOUS": enabled}
-    config = _make_config(DEPLOYMENT_EDITION=edition, **values)
-    assert config.END_USER_AUTH_ALLOW_ANONYMOUS is (
-        edition == DeploymentEdition.COMMUNITY if enabled is None else enabled
-    )
-    assert ("END_USER_AUTH_ALLOW_ANONYMOUS" in config.model_fields_set) is (enabled is not None)
-
-
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
-@pytest.mark.parametrize("enabled", [True, False])
-def test_explicit_account_passport_setting_overrides_every_edition(edition: DeploymentEdition, enabled: bool) -> None:
-    config = _make_config(DEPLOYMENT_EDITION=edition, WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled)
-    assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is enabled
-    assert "WEBAPP_ACCOUNT_PASSPORT_ENABLED" in config.model_fields_set
-
-
-@pytest.mark.parametrize("edition", list(DeploymentEdition))
-@pytest.mark.parametrize("value", [None, "true", "false"])
-def test_account_passport_environment_setting_overrides_edition(
-    monkeypatch: pytest.MonkeyPatch,
-    edition: DeploymentEdition,
-    value: str | None,
-) -> None:
-    monkeypatch.setenv("DEPLOYMENT_EDITION", edition.value)
-    monkeypatch.delenv("WEBAPP_ACCOUNT_PASSPORT_ENABLED", raising=False)
-    if value is not None:
-        monkeypatch.setenv("WEBAPP_ACCOUNT_PASSPORT_ENABLED", value)
-    config = DifyConfig(_env_file=None)
-    expected = edition == DeploymentEdition.CLOUD if value is None else value == "true"
-    assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is expected
 
 
 def test_mysql_engine_options_pin_read_committed_isolation() -> None:

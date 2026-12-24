@@ -729,19 +729,11 @@ def test_uncutover_workspace_cannot_issue_a_product_capability(
 
 
 @pytest.mark.parametrize("caller", ["interactive", "service", "agent", "workflow"])
-@pytest.mark.parametrize(
-    "operation_id",
-    ["createQuery", "retrieveEvidence", "createResearchTask", "createQualityReplay", "matchGoldenQuestionEvidence"],
-)
 @pytest.mark.parametrize("job_status", list(KnowledgeFSUpgradeJobStatus))
 def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
-    sqlite_session: Session, caller: str, job_status: KnowledgeFSUpgradeJobStatus, operation_id: str
+    sqlite_session: Session, caller: str, job_status: KnowledgeFSUpgradeJobStatus
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
-    operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
-    action = capability_action(operation)
-    assert action is not None
-    app_profile = app_profile._replace(action=action)
     if caller == "workflow":
         join = sqlite_session.get(AppKnowledgeFSSpaceJoin, app_profile.join_id)
         assert join is not None
@@ -779,21 +771,33 @@ def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
         issuer=issuer,  # type: ignore[arg-type]
     )
 
-    def issue() -> None:
+    operation_ids = (
+        "createQuery",
+        "retrieveEvidence",
+        "createResearchTask",
+        "createQualityReplay",
+        "matchGoldenQuestionEvidence",
+    )
+
+    def issue(op_id: str) -> None:
+        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[op_id]
+        action = capability_action(operation)
+        assert action is not None
         if caller == "interactive":
             broker.issue_interactive(
                 tenant_id=space.tenant_id,
                 account_id=space.owner_account_id,
                 control_space_id=space.id,
-                operation_id=operation_id,
+                operation_id=op_id,
             )
         elif caller == "service":
-            broker.issue_service(profile=service_profile, operation_id=operation_id)
+            broker.issue_service(profile=service_profile, operation_id=op_id)
         else:
-            broker.issue_app(profile=app_profile, operation_id=operation_id)
+            broker.issue_app(profile=app_profile._replace(action=action), operation_id=op_id)
 
-    with pytest.raises(KnowledgeFSOperationUnavailableError, match="availability is still pending"):
-        issue()
+    for operation_id in operation_ids:
+        with pytest.raises(KnowledgeFSOperationUnavailableError, match="availability is still pending"):
+            issue(operation_id)
     assert issuer.requests == []
     assert sqlite_session.scalar(sa.select(sa.func.count(KnowledgeFSCapabilityIssuanceReservation.id))) == 0
 
@@ -806,8 +810,10 @@ def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
     )
     document.availability_reconciled_at = naive_utc_now()
     sqlite_session.commit()
-    issue()
-    assert issuer.requests[-1].operation_id == operation.capability_operation_id
+    for operation_id in operation_ids:
+        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
+        issue(operation_id)
+        assert issuer.requests[-1].operation_id == operation.capability_operation_id
     assert document.state_reconciled_at is None  # Metadata is not a retrieval gate.
 
 
