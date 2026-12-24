@@ -38,7 +38,8 @@ _OTHER_STEPS = yaml.safe_load("""
 """)
 
 _BRANCHES = [
-    {"source": "send_order", "sourceHandle": handle, "target": "parse"} for handle in ("source", "fail-branch")
+    {"source": "send_order", "sourceHandle": "source", "target": "parse"},
+    {"source": "send_order", "sourceHandle": "fail-branch", "target": "urgent"},
 ]
 
 
