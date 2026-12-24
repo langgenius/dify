@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreateResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeFsTaskFailureMessageKey } from '../knowledge-fs-task-error'
 import type { NewKnowledgeStartMode } from '../routes'
@@ -40,11 +38,11 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { datasetDefaultPermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -123,8 +121,8 @@ function CreateKnowledgeSession() {
   const describeRequestError = useRequestErrorDescriber()
   const supportBatchUpload = useKnowledgeBatchUpload()
   useDocumentTitle(t(($) => $.createTitle, { ns: 'knowledgeCreate' }))
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const dialogTitleId = useId()
   const modelCostNoticeId = useId()
@@ -315,10 +313,11 @@ function CreateKnowledgeSession() {
       if (upload.stagedUploadId)
         void discardKnowledgeFsStagedUpload(upload.stagedUploadId).catch(() => undefined)
     }
-    router.replace(
+    void navigate(
       createdKnowledge
         ? newKnowledgeDetailPath(createdKnowledge.control_space_id)
         : newKnowledgeListPath,
+      { replace: true },
     )
   }
 
@@ -457,7 +456,7 @@ function CreateKnowledgeSession() {
         }
       }
 
-      router.replace(
+      void navigate(
         startMode === 'upload'
           ? newKnowledgeDocumentsPath(created.control_space_id)
           : `${newKnowledgeDetailPath(created.control_space_id)}${
@@ -465,6 +464,7 @@ function CreateKnowledgeSession() {
                 ? `?awaitInitialSource=${encodeURIComponent(created.operation_id)}`
                 : ''
             }`,
+        { replace: true },
       )
     } catch (error) {
       if (
@@ -763,7 +763,9 @@ function CreateKnowledgeSession() {
           onConfigure={() => {
             modelSetupDialog.close()
             if (createdKnowledge)
-              router.replace(newKnowledgeSettingsPath(createdKnowledge.control_space_id))
+              void navigate(newKnowledgeSettingsPath(createdKnowledge.control_space_id), {
+                replace: true,
+              })
           }}
         />
       </Dialog>

@@ -9,7 +9,7 @@ describe('buildReturnUrl', () => {
   it('prefixes the current origin', () => {
     vi.stubGlobal('location', { origin: 'https://dify.test' })
 
-    expect(buildReturnUrl('/account/oauth/authorize', '?a=1')).toBe(
+    expect(buildReturnUrl('/account/oauth/authorize', new URLSearchParams('a=1'))).toBe(
       'https://dify.test/account/oauth/authorize?a=1',
     )
   })
@@ -17,7 +17,9 @@ describe('buildReturnUrl', () => {
   it('falls back to a relative URL when location is unavailable', () => {
     vi.stubGlobal('location', undefined)
 
-    expect(buildReturnUrl('/account/oauth/authorize', '?a=1')).toBe('/account/oauth/authorize?a=1')
+    expect(buildReturnUrl('/account/oauth/authorize', new URLSearchParams('a=1'))).toBe(
+      '/account/oauth/authorize?a=1',
+    )
   })
 })
 

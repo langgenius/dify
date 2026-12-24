@@ -1,4 +1,3 @@
-'use client'
 import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import {
   AlertDialogBody,

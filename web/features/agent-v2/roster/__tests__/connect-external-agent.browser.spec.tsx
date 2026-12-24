@@ -14,7 +14,7 @@ import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import {
   ConnectExternalAgent,
   ConnectExternalAgentTrigger,

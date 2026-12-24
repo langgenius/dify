@@ -17,6 +17,7 @@ import { noop } from 'es-toolkit/function'
 import { produce, setAutoFreeze } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useParams } from 'react-router'
 import { v4 as uuidV4 } from 'uuid'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import {
@@ -34,7 +35,6 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useParams, usePathname } from '@/next/navigation'
 import { streamEvents } from '@/service/event-stream'
 import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -47,6 +47,7 @@ import {
   updateHumanInputFormTimeout,
   updatePendingHumanInputForm,
 } from './answer/human-input-content/form-state'
+import { snapshotResponseItem } from './snapshot-response-item'
 import { getProcessedInputs, processOpeningStatement } from './utils'
 
 type GetAbortController = (abortController: AbortController) => void
@@ -309,7 +310,7 @@ export const useChat = (
     ((workflowRunId: string, options: StreamCallbacks) => void) | null
   >(null)
   const params = useParams<{ appId?: string; token?: string }>()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
 
   const prevChatTree = history?.length ? history : emptyChatTree
   const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
@@ -1144,7 +1145,10 @@ export const useChat = (
       questionItem: ChatItem
     }) => {
       let nextState: ChatItemInTree[]
-      const currentQA = { ...questionItem, children: [{ ...responseItem, children: [] }] }
+      const currentQA = {
+        ...questionItem,
+        children: [{ ...snapshotResponseItem(responseItem), children: [] }],
+      }
       if (
         !parentId &&
         !chatTree.some((item) => [placeholderQuestionId, questionItem.id].includes(item.id))

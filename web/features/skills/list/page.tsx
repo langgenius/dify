@@ -1,17 +1,15 @@
-'use client'
-
 import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState } from 'nuqs'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
@@ -26,7 +24,7 @@ export default function SkillsPage() {
   const titleId = useId()
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { canDelete, canEdit } = useSkillPermissions()
   const [importHandle] = useState(() => createDialogHandle())
   const [tagManagementHandle] = useState(() => createDialogHandle())
@@ -44,14 +42,17 @@ export default function SkillsPage() {
       meta: { errorToast: false },
     }),
   )
-  const skillsQuery = useInfiniteQuery(
-    skillsListInfiniteOptions({
+  const skillsQuery = useInfiniteQuery({
+    ...skillsListInfiniteOptions({
       keyword: debouncedKeyword,
       selectedTags,
     }),
-  )
+    placeholderData: keepPreviousData,
+  })
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
-  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } = skillsQuery
+  // An old empty result says nothing about the new filter.
+  const isPending = skillsQuery.isPending || (isPlaceholderData && skills.length === 0)
 
   useDocumentTitle(t(($) => $['skillManagement.title']))
 
@@ -64,7 +65,7 @@ export default function SkillsPage() {
       },
       {
         onSuccess: (skill) => {
-          router.push(`/skills/${skill.id}`)
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           toast.error(
@@ -92,7 +93,7 @@ export default function SkillsPage() {
       {
         onSuccess: (skill) => {
           importHandle.close()
-          router.push(`/skills/${skill.id}`)
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           const errorCode = getSkillErrorCode(error)
@@ -134,6 +135,10 @@ export default function SkillsPage() {
     )
       void fetchNextPage()
   }
+
+  useLayoutEffect(() => {
+    if (isPlaceholderData && listViewportRef.current) listViewportRef.current.scrollTop = 0
+  }, [isPlaceholderData])
 
   useEffect(() => {
     const viewport = listViewportRef.current

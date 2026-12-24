@@ -24,7 +24,7 @@ from extensions.ext_database import db
 from factories import file_factory
 from graphon.file import FileTransferMethod
 from graphon.file.constants import FILE_MODEL_IDENTITY
-from libs.orjson import orjson_dumps
+from libs.sse import encode_sse_data
 from libs.stream import close_stream
 from models.model import AppMode, AppModelConfigDict
 from models.utils.file_input_compat import build_file_from_stored_mapping
@@ -53,7 +53,7 @@ class _MoreLikeThisEventStream:
         try:
             event = next(self._source)
             if isinstance(event, Mapping):
-                return f"data: {orjson_dumps(event)}\n\n"
+                return encode_sse_data(event)
             return f"event: {event}\n\n"
         except BaseException:
             self.close()

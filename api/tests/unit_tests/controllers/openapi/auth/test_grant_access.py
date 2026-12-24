@@ -87,8 +87,18 @@ def tokens(world: World) -> dict[str, str]:
     return issue_tokens(world)
 
 
+@pytest.fixture(scope="module")
+def _grant_access_app() -> Flask:
+    built = create_flask_app_with_configs()
+    built.config["TESTING"] = True
+    built.register_blueprint(openapi_bp)
+    mount_probe(built)
+    return built
+
+
 @pytest.fixture
 def app(
+    _grant_access_app: Flask,
     world: World,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -102,6 +112,15 @@ def app(
     monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(world.verifier))
     monkeypatch.setattr(MOUNT, lambda _user: None)
     monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
+    return _grant_access_app
+
+
+@pytest.fixture
+def fresh_app(
+    app: Flask,
+) -> Flask:
+    """A fresh Flask app for tests that register extra dynamic URL rules."""
+    del app
     built = create_flask_app_with_configs()
     built.config["TESTING"] = True
     built.register_blueprint(openapi_bp)
@@ -221,14 +240,16 @@ def _lowered(*, ctx: Context) -> dict[str, bool]:
     return {"reached": Scope.OPENAPI_WRITE in ctx.grant_scopes}
 
 
-def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(app: Flask) -> None:
+def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(fresh_app: Flask) -> None:
     spec = EndpointSpec(
         requirements=(),
         catalog=CatalogMeta(op="test.lowered", kind=Kind.OBJECT, summary="lowered"),
         grant_scope=Scope.OPENAPI_READ,
     )
-    app.add_url_rule(LOWERED, "lowered", subject_router.guard(spec)(_lowered), methods=["DELETE"])
-    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_id=None), method="DELETE", path=LOWERED)
+    fresh_app.add_url_rule(LOWERED, "lowered", subject_router.guard(spec)(_lowered), methods=["DELETE"])
+    response = call_route(
+        fresh_app, auth=grant_auth(scopes={"openapi:read"}, tenant_id=None), method="DELETE", path=LOWERED
+    )
     assert response.status_code == 403
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
@@ -259,12 +280,12 @@ def _mount(app: Flask, *requirements: Requirement) -> None:
 @pytest.mark.parametrize("scopes", [{"openapi:read"}, {"openapi:read", "openapi:write"}], ids=["read", "write"])
 # spec: openapi-auth/sign-in-for-one-workspace
 def test_a_workspace_the_grant_does_not_reach_is_refused_before_the_routes_own_checks(
-    app: Flask, scopes: set[str]
+    fresh_app: Flask, scopes: set[str]
 ) -> None:
     """Neither the route's refusal nor a prompt for write access hides that the grant does not reach it."""
-    _mount(app, _RouteRefuses())
+    _mount(fresh_app, _RouteRefuses())
     auth = grant_auth(scopes=scopes, tenant_id=TENANT_ID)
-    response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{OTHER_TENANT_ID}")
+    response = call_route(fresh_app, auth=auth, method="DELETE", path=f"{FENCED}/{OTHER_TENANT_ID}")
     assert response.status_code == 403
     assert "workspace_not_granted" in response.get_data(as_text=True)
     assert "WWW-Authenticate" not in response.headers
@@ -272,15 +293,15 @@ def test_a_workspace_the_grant_does_not_reach_is_refused_before_the_routes_own_c
 
 # spec: openapi-auth/read-only-sign-in-calls-a-write-operation
 def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
+    fresh_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spent: list[str] = []
     monkeypatch.setattr(FeatureService, "has_knowledge_subscription_limits", staticmethod(lambda: True))
     monkeypatch.setattr("controllers.openapi.auth.requirements.enforce_knowledge_rate_limit", spent.append)
-    _mount(app, CheckKnowledgeRateLimit())
+    _mount(fresh_app, CheckKnowledgeRateLimit())
     auth = grant_auth(scopes={"openapi:read"}, tenant_id=TENANT_ID)
 
-    response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
+    response = call_route(fresh_app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
 
     assert response.status_code == 403
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]

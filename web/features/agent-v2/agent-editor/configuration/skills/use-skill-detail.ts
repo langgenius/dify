@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigSkillFileResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkillDetail, AgentSkillDetailDownloadAction } from './detail-dialog'
@@ -362,21 +360,18 @@ export function useAgentSkillDetail({
           queryFn: skipToken,
         },
   )
+  const skillMd = inspectQuery.data?.skill_md
   const handleDownloadFile = useCallback(
     async (action: AgentSkillDetailDownloadAction) => {
       if (!selectedFile) return
 
       const file = selectedFile
       const path = file.configName ?? file.id
-      const isSkillMdFile = path === inspectQuery.data?.skill_md.path || file.name === 'SKILL.md'
+      const isSkillMdFile = path === skillMd?.path || file.name === 'SKILL.md'
 
-      if (
-        isSkillMdFile &&
-        !inspectQuery.data?.skill_md.truncated &&
-        inspectQuery.data?.skill_md.text !== undefined
-      ) {
+      if (isSkillMdFile && !skillMd?.truncated && skillMd?.text !== undefined) {
         downloadBlob({
-          data: new Blob([inspectQuery.data.skill_md.text], {
+          data: new Blob([skillMd.text], {
             type: 'text/markdown;charset=utf-8',
           }),
           fileName: file.name,
@@ -458,9 +453,7 @@ export function useAgentSkillDetail({
     },
     [
       apiContext,
-      inspectQuery.data?.skill_md.path,
-      inspectQuery.data?.skill_md.text,
-      inspectQuery.data?.skill_md.truncated,
+      skillMd,
       fileContentQuery.data,
       fileContentQuery.isFetching,
       fileContentQuery.isSuccess,

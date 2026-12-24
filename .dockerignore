@@ -1,7 +1,7 @@
 **/node_modules
 **/.pnpm-store
 **/dist
-**/.next
+**/.cloudflare
 **/.turbo
 **/.cache
 **/__pycache__

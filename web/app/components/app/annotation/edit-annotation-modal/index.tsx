@@ -1,5 +1,3 @@
-'use client'
-
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {

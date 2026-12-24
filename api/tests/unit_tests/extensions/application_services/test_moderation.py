@@ -12,13 +12,14 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.llm.quota import ModelQuotaReservationState
-from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit
+from core.entities.provider_entities import QuotaConfiguration, QuotaUnit
 from core.helper import ssrf_proxy as ssrf_module
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_manager
 from core.workflow.node_runtime import DifyPreparedPollingLLM
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions.application_services.agent import build_agent_llm_inner_service
 from extensions.application_services.moderation import (
     build_llm_moderation_guard,

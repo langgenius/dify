@@ -1,5 +1,3 @@
-'use client'
-
 import type { Plugin } from '@/app/components/plugins/types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 // oxlint-disable-next-line no-restricted-imports -- Mobile GotoAnything uses a swipe-down bottom sheet with virtual-keyboard insets.
@@ -74,11 +72,7 @@ export function GotoAnything() {
   return (
     <>
       <Dialog handle={gotoAnythingDialogHandle}>
-        <DialogContent
-          initialFocus={dialogInputRef}
-          className="w-140 data-open:transition-none"
-          backdropProps={{ className: 'bg-background-overlay-alt data-open:transition-none' }}
-        >
+        <DialogContent initialFocus={dialogInputRef} className="w-140 data-open:transition-none">
           <DialogTitle className="sr-only">{searchTitle}</DialogTitle>
           <SearchSession
             surface="dialog"
@@ -100,7 +94,7 @@ export function GotoAnything() {
       >
         <DrawerVirtualKeyboardProvider>
           <DrawerPortal>
-            <DrawerBackdrop className="bg-background-overlay-alt" />
+            <DrawerBackdrop />
             <DrawerViewport>
               <DrawerPopup
                 initialFocus={drawerInputRef}

@@ -1,27 +1,25 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { storeOAuthRegistrationSignal } from '@/app/components/base/amplitude/registration-session-state'
 import * as registrationTracking from '@/app/components/base/amplitude/registration-tracking'
 import * as amplitudeUtils from '@/app/components/base/amplitude/utils'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import OAuthAuthorizeLayout from '../layout'
 import OAuthAuthorize from '../page'
+
+const navigation = createTestNavigation({ url: '/account/oauth/authorize' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   profileLoggedIn: true,
   logoutError: false,
   replaceDocument: vi.fn(),
-  push: vi.fn(),
-  replace: vi.fn(),
   request: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
-  useSearchParams: () => mocks.searchParams,
 }))
 
 vi.mock('@/service/base', () => ({
@@ -50,7 +48,9 @@ function renderPage() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <OAuthAuthorize />
+      <OAuthAuthorizeLayout>
+        <OAuthAuthorize />
+      </OAuthAuthorizeLayout>
     </QueryClientProvider>,
   )
 }
@@ -94,11 +94,13 @@ describe('OAuthAuthorize', () => {
     vi.clearAllMocks()
     mocks.profileLoggedIn = true
     mocks.logoutError = false
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'client-1',
-      redirect_uri: 'https://client.example.com/callback',
-      state: 'state-1',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'client-1',
+        redirect_uri: 'https://client.example.com/callback',
+        state: 'state-1',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: false })
     vi.stubGlobal('location', {
       href: 'https://dify.test/account/oauth/authorize',
@@ -118,11 +120,11 @@ describe('OAuthAuthorize', () => {
     await user.click(await screen.findByRole('button', { name: 'oauth.switchAccount' }))
     await waitFor(() =>
       expect(mocks.replaceDocument).toHaveBeenCalledExactlyOnceWith(
-        `/signin?redirect_url=${encodeURIComponent(`https://dify.test/account/oauth/authorize?${mocks.searchParams.toString()}`)}`,
+        `/signin?redirect_url=${encodeURIComponent(`https://dify.test${navigation.url()}`)}`,
       ),
     )
     expect(findRequest('/logout')).toBeDefined()
-    expect(mocks.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('stays on the authorization page if switching accounts cannot log out', async () => {
@@ -133,7 +135,7 @@ describe('OAuthAuthorize', () => {
     await user.click(await screen.findByRole('button', { name: 'oauth.switchAccount' }))
     await waitFor(() => expect(error).toHaveBeenCalled())
     expect(mocks.replaceDocument).not.toHaveBeenCalled()
-    expect(mocks.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('authorizes the displayed app and redirects with the returned code and state', async () => {
@@ -164,11 +166,13 @@ describe('OAuthAuthorize', () => {
   })
 
   it('preserves an encoded redirect URI when requesting the OAuth app', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'client-1',
-      redirect_uri: 'https://client.example.com/callback?next=%2Fplugins',
-      state: 'state-1',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'client-1',
+        redirect_uri: 'https://client.example.com/callback?next=%2Fplugins',
+        state: 'state-1',
+      })}`,
+    )
 
     renderPage()
 
@@ -182,12 +186,14 @@ describe('OAuthAuthorize', () => {
   })
 
   it('silently authorizes an app flagged with auto_authorize without rendering consent', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
 
     renderPage()
@@ -201,15 +207,19 @@ describe('OAuthAuthorize', () => {
     expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument()
   })
 
-  it('still returns to marketplace after a new-user registration with utm_source', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-      oauth_new_user: 'true',
-      utm_source: 'dify_marketplace',
-    })
+  it('reports a new account before it returns to marketplace', async () => {
+    const gtag = vi.fn(() => countRequests('/oauth/provider/authorize'))
+    vi.stubGlobal('gtag', gtag)
+    storeOAuthRegistrationSignal('?client_id=marketplace-client&utm_source=dify_marketplace')
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+        utm_source: 'dify_marketplace',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
 
     renderPage()
@@ -219,15 +229,23 @@ describe('OAuthAuthorize', () => {
         'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
       ),
     )
+    expect(gtag).toHaveBeenCalledExactlyOnceWith('event', 'user_registration_success_with_utm', {
+      method: 'oauth',
+      entry_mode: 'console',
+      utm_source: 'dify_marketplace',
+    })
+    expect(gtag).toHaveReturnedWith(0)
   })
 
   it('redirects after a bounded wait when analytics flushing hangs', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     const authorizeDeferred = createDeferred<Response>()
     mocks.request.mockImplementation(async (url: string) => {
       if (url.endsWith('/oauth/provider/authorize')) return authorizeDeferred.promise
@@ -270,12 +288,14 @@ describe('OAuthAuthorize', () => {
   })
 
   it('still redirects to the callback URL when analytics flushing throws or rejects', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
     vi.spyOn(registrationTracking, 'flushRegistrationSuccess').mockImplementationOnce(() =>
       Promise.reject(new Error('registration flush failed')),
@@ -295,12 +315,14 @@ describe('OAuthAuthorize', () => {
   })
 
   it('still redirects when flushEvents returns a rejected promise', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
     vi.spyOn(amplitudeUtils, 'flushEvents').mockImplementationOnce(() => ({
       promise: Promise.reject(new Error('network error')),
@@ -318,18 +340,20 @@ describe('OAuthAuthorize', () => {
 
   it('sends an anonymous user of an auto_authorize app to signin with the full authorize URL', async () => {
     mocks.profileLoggedIn = false
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
 
     renderPage()
 
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith(
+      expect(navigation.router.replace).toHaveBeenCalledWith(
         `/signin?redirect_url=${encodeURIComponent(
           'https://dify.test/account/oauth/authorize?client_id=marketplace-client&redirect_uri=https%3A%2F%2Fapi.marketplace.example.com%2Fapi%2Fv1%2Fauth%2Fcallback%2Fdify&response_type=code&state=marketplace-state',
         )}`,
@@ -341,19 +365,21 @@ describe('OAuthAuthorize', () => {
 
   it('keeps marketplace utm_source on the signin return URL', async () => {
     mocks.profileLoggedIn = false
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-      utm_source: 'dify_marketplace',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+        utm_source: 'dify_marketplace',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
 
     renderPage()
 
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith(
+      expect(navigation.router.replace).toHaveBeenCalledWith(
         `/signin?redirect_url=${encodeURIComponent(
           'https://dify.test/account/oauth/authorize?client_id=marketplace-client&redirect_uri=https%3A%2F%2Fapi.marketplace.example.com%2Fapi%2Fv1%2Fauth%2Fcallback%2Fdify&response_type=code&state=marketplace-state&utm_source=dify_marketplace',
         )}`,
@@ -362,9 +388,11 @@ describe('OAuthAuthorize', () => {
   })
 
   it('does not auto-authorize with incomplete OAuth parameters', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+      })}`,
+    )
     mockProviderResponses({ autoAuthorize: true })
 
     renderPage()
@@ -375,12 +403,14 @@ describe('OAuthAuthorize', () => {
   })
 
   it('retries app info loading and resumes auto-authorization', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     let providerAttempts = 0
     mocks.request.mockImplementation(async (url: string) => {
       if (url.endsWith('/oauth/provider/authorize')) return jsonResponse({ code: 'oauth-code' })
@@ -412,12 +442,14 @@ describe('OAuthAuthorize', () => {
   })
 
   it('falls back to manual confirmation when silent authorization fails', async () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: 'marketplace-client',
-      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
-      response_type: 'code',
-      state: 'marketplace-state',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        client_id: 'marketplace-client',
+        redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+        response_type: 'code',
+        state: 'marketplace-state',
+      })}`,
+    )
     let authorizeAttempts = 0
     mocks.request.mockImplementation(async (url: string) => {
       if (url.endsWith('/oauth/provider/authorize')) {

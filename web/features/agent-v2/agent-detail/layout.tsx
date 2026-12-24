@@ -1,14 +1,12 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAgentDefaultSection, getAgentSectionAccess } from '@/features/agent-v2/acl'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { usePathname, useRouter } from '@/next/navigation'
 import { isNotFoundError } from '@/service/http-error'
 
 type AgentDetailLayoutProps = {
@@ -18,8 +16,8 @@ type AgentDetailLayoutProps = {
 
 export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
-  const pathname = usePathname()
-  const router = useRouter()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const { t: tCommon } = useTranslation(['common'])
   const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
   const shouldRedirectToRoster = isNotFoundError(agentQuery.error)
@@ -49,8 +47,8 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
   useDocumentTitle(`${sectionTitle} · ${agentTitle}`)
 
   useEffect(() => {
-    if (redirectPath) router.replace(redirectPath)
-  }, [router, redirectPath])
+    if (redirectPath) void navigate(redirectPath, { replace: true })
+  }, [navigate, redirectPath])
 
   if (agentQuery.isPending) return <LoadingPlaceholder className="h-full" />
   if (redirectPath) return null

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValueRawSync } from 'jotai'

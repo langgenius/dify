@@ -8,6 +8,7 @@ import {
   createFileTabSkillDetail,
   createSkillDetail,
   createSkillVersion,
+  detailNavigation,
   getFileTreeButton,
   getMocks,
   getSourceEditor,
@@ -32,7 +33,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     expect(
-      await screen.findByRole('combobox', { name: 'common.tag.selectorPlaceholder' }),
+      await screen.findByRole('searchbox', { name: 'common.tag.selectorPlaceholder' }),
     ).toHaveFocus()
     await user.click(screen.getByRole('option', { name: 'Search' }))
 
@@ -114,7 +115,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     await user.type(
-      await screen.findByRole('combobox', {
+      await screen.findByRole('searchbox', {
         name: 'common.tag.selectorPlaceholder',
       }),
       'BrandNew',
@@ -202,7 +203,11 @@ describe('SkillDetailPage metadata', () => {
       resolveMutation(nextDetail)
     })
 
-    expect(await screen.findByText('Search')).toBeInTheDocument()
+    expect(
+      await within(
+        screen.getByRole('region', { name: /skillManagement\.detail\.fileCount/ }),
+      ).findByText('Search'),
+    ).toBeInTheDocument()
     expect(addTagButton).toBeEnabled()
   })
 
@@ -499,7 +504,7 @@ describe('SkillDetailPage metadata', () => {
           expect.anything(),
         )
       })
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
     },
   )
 
@@ -518,7 +523,7 @@ describe('SkillDetailPage metadata', () => {
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith('Duplicate failed')
     })
-    expect(mocks.routerPush).not.toHaveBeenCalled()
+    expect(detailNavigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'common.operation.rename' })).toHaveTextContent(
       'Untitled skill',
     )
@@ -668,7 +673,7 @@ describe('SkillDetailPage metadata', () => {
         },
         expect.anything(),
       )
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills')
     })
   })
 

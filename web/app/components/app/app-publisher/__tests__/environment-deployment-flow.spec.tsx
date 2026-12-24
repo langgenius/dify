@@ -17,8 +17,9 @@ import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { PublisherEnvironmentFlow } from '../environment-deployment-flow'
 import { useRefreshAppEnvironmentsAfterPublisherDeploymentPolling } from '../hooks/use-refresh-app-environments-after-deployment-polling'
 import {
@@ -28,6 +29,8 @@ import {
   publisherEnvironmentDeploymentPollingAtom,
   selectedPublisherEnvironmentIdAtom,
 } from '../state'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Node } from '../types'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -9,14 +10,16 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { createDefaultModelFixture } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { Workflow } from '..'
 import DatasetsDetailProvider from '../datasets-detail-store/provider'
+import ScrollToSelectedNodeButton from '../header/scroll-to-selected-node-button'
 import codeNode from '../nodes/code/default'
 import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
 import { BlockEnum, ControlMode, PromptRole } from '../types'
-import { createNode } from './fixtures'
+import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
+import { createNode, createStartNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
 
 const fake = setupFakeApi({
@@ -63,6 +66,7 @@ async function renderEditor({
   viewportWidth = docked ? 1240 : 1400,
   nodes = [],
   queryClient,
+  children,
 }: {
   queryClient?: ReturnType<typeof createConsoleQueryWrapper>['queryClient']
   mode?: 'workflow' | 'advanced-chat'
@@ -70,6 +74,7 @@ async function renderEditor({
   withLayout?: boolean
   viewportWidth?: number
   nodes?: Node[]
+  children?: ReactNode
 } = {}) {
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
   await page.viewport(viewportWidth, 760)
@@ -94,7 +99,9 @@ async function renderEditor({
             }}
           />
         }
-      />
+      >
+        {children}
+      </Workflow>
     </DatasetsDetailProvider>
   )
   const screen = await renderWorkflowBrowserComponent(
@@ -210,6 +217,31 @@ it.each(['workflow', 'advanced-chat'] as const)(
   },
 )
 
+it('scrolls to a node added outside the viewport after the canvas loads', async () => {
+  const screen = await renderEditor({
+    // Leave the Start node visible at the right edge so its successor lands off-screen.
+    viewportWidth: 1200,
+    nodes: [createStartNode({ position: { x: 930, y: 160 }, data: { variables: [] } })],
+    children: (
+      <div className="absolute top-4 left-1/2">
+        <CanvasNodesCatalogProbe />
+        <ScrollToSelectedNodeButton />
+      </div>
+    ),
+  })
+  const canvas = screen.getByRole('region', { name: 'app.types.workflow' })
+  const add = canvas.getByRole('button', { name: 'workflow.common.addBlock' })
+  await expect.element(add).toBeInTheDocument()
+  add.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await screen.getByRole('button', { name: 'workflow.blocks.code' }).click()
+
+  const target = canvas.getByText('workflow.blocks.code', { exact: true })
+  await expect.element(target).toBeInTheDocument()
+  await expect.element(target).not.toBeInViewport()
+  await screen.getByRole('button', { name: 'workflow.panel.scrollToSelectedNode' }).click()
+  await expect.element(target).toBeInViewport({ ratio: 1 })
+})
 it('keeps the debug controls next to the Builder dock as it widens and the window narrows', async () => {
   window.localStorage.removeItem('dify-builder-panel-width')
   const screen = await renderEditor({ docked: true })

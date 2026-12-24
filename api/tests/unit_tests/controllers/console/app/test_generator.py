@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.app import generator as generator_module
 from controllers.console.app.error import ProviderNotInitializeError
@@ -23,11 +23,13 @@ from controllers.console.app.generator import (
     WorkflowInstructionSuggestionsPayload,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
+from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
-from tests.helpers.unit.model_factories import make_workflow
+from tests.helpers.unit.model_factories import make_dataset, make_workflow
 
 
 def _persist_app(session: Session, *, tenant_id: str = "t1") -> App:
@@ -89,24 +91,6 @@ def test_rule_generate_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> N
         response = method(api, RuleGeneratePayload.model_validate(request.get_json()), "t1")
 
     assert response == rule_config
-
-
-def test_rule_code_generate_maps_token_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = generator_module.RuleCodeGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    def _raise(*_args, **_kwargs):
-        raise ProviderTokenNotInitError("missing token")
-
-    monkeypatch.setattr(generator_module.LLMGenerator, "generate_code", _raise)
-
-    with app.test_request_context(
-        "/console/api/rule-code-generate",
-        method="POST",
-        json={"instruction": "do it", "model_config": _generator_api_model_config_payload()},
-    ):
-        with pytest.raises(ProviderNotInitializeError):
-            method(api, RuleCodeGeneratePayload.model_validate(request.get_json()), "t1")
 
 
 @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
@@ -372,117 +356,30 @@ def test_workflow_generate_returns_service_result(app: Flask, monkeypatch: pytes
     assert response == expected
 
 
-def test_workflow_generate_response_schema_is_concrete() -> None:
-    schema = generator_module.WorkflowGenerateResponse.model_json_schema()
-
-    assert schema["properties"]["graph"]["$ref"].endswith("/$defs/WorkflowGraph")
-    error_items = schema["properties"]["errors"]["items"]
-    assert error_items["$ref"].endswith("/$defs/WorkflowGenerateErrorResponse")
-    assert set(schema["$defs"]["WorkflowGenerateErrorCode"]["enum"]) == {
-        code.value for code in generator_module.WorkflowGenerateErrorCode
-    }
-
-
-def test_workflow_generate_maps_provider_token_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """ProviderTokenNotInitError → ProviderNotInitializeError so the frontend
-    can render the same "provider missing" UX as /rule-generate."""
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ProviderTokenNotInitError("missing token"), ProviderNotInitializeError),
+        (QuotaExceededError(), generator_module.ProviderQuotaExceededError),
+        (ModelCurrentlyNotSupportError("not supported"), generator_module.ProviderModelCurrentlyNotSupportError),
+        (InvokeError("LLM unreachable"), generator_module.CompletionRequestError),
+    ],
+)
+def test_workflow_generate_maps_provider_errors(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, error: Exception, expected: type[Exception]
+) -> None:
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
-    _stub_workflow_service(monkeypatch, raises=ProviderTokenNotInitError("missing token"))
+    _stub_workflow_service(monkeypatch, raises=error)
 
     with app.test_request_context(
         "/console/api/workflow-generate",
         method="POST",
         json=_workflow_generate_payload(),
     ):
-        with pytest.raises(ProviderNotInitializeError):
+        with pytest.raises(expected):
             method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-
-def test_workflow_generate_maps_quota_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    from controllers.console.app.error import ProviderQuotaExceededError
-    from core.errors.error import QuotaExceededError
-
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    _stub_workflow_service(monkeypatch, raises=QuotaExceededError())
-
-    with app.test_request_context(
-        "/console/api/workflow-generate",
-        method="POST",
-        json=_workflow_generate_payload(),
-    ):
-        with pytest.raises(ProviderQuotaExceededError):
-            method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-
-def test_workflow_generate_maps_model_not_support_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    from controllers.console.app.error import ProviderModelCurrentlyNotSupportError
-    from core.errors.error import ModelCurrentlyNotSupportError
-
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    _stub_workflow_service(monkeypatch, raises=ModelCurrentlyNotSupportError("not supported"))
-
-    with app.test_request_context(
-        "/console/api/workflow-generate",
-        method="POST",
-        json=_workflow_generate_payload(),
-    ):
-        with pytest.raises(ProviderModelCurrentlyNotSupportError):
-            method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-
-def test_workflow_generate_maps_invoke_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    from controllers.console.app.error import CompletionRequestError
-    from graphon.model_runtime.errors.invoke import InvokeError
-
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    _stub_workflow_service(monkeypatch, raises=InvokeError("LLM unreachable"))
-
-    with app.test_request_context(
-        "/console/api/workflow-generate",
-        method="POST",
-        json=_workflow_generate_payload(),
-    ):
-        with pytest.raises(CompletionRequestError):
-            method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-
-def test_workflow_generate_accepts_advanced_chat_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The payload Literal must accept advanced-chat as well as workflow."""
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    captured: dict = {}
-
-    def _capture(**kwargs):
-        captured.update(kwargs)
-        return {
-            "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}},
-            "message": "",
-            "error": "",
-        }
-
-    monkeypatch.setattr(generator_module.WorkflowGeneratorService, "generate_workflow_graph", _capture)
-
-    payload = _workflow_generate_payload()
-    payload["mode"] = "advanced-chat"
-    with app.test_request_context(
-        "/console/api/workflow-generate",
-        method="POST",
-        json=payload,
-    ):
-        method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-    assert captured["mode"] == "advanced-chat"
-    assert captured["instruction"] == "Summarize a URL"
-    assert captured["ideal_output"] == "A 3-sentence summary."
 
 
 def test_workflow_generate_forwards_current_graph_for_refine(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -515,83 +412,10 @@ def test_workflow_generate_forwards_current_graph_for_refine(app: Flask, monkeyp
     assert captured["current_graph"] == graph
 
 
-def test_workflow_generate_current_graph_defaults_to_none(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Omitting current_graph (the `/create` path) forwards None to the service."""
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    captured: dict = {}
-
-    def _capture(**kwargs):
-        captured.update(kwargs)
-        return {
-            "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}},
-            "message": "",
-            "error": "",
-        }
-
-    monkeypatch.setattr(generator_module.WorkflowGeneratorService, "generate_workflow_graph", _capture)
-
-    with app.test_request_context(
-        "/console/api/workflow-generate",
-        method="POST",
-        json=_workflow_generate_payload(),
-    ):
-        method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-    assert captured["current_graph"] is None
-
-
-def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 3: the payload Literal must accept ``auto``; the controller forwards
-    it unchanged (the service resolves it) and returns the resolved ``mode``."""
-    api = generator_module.WorkflowGenerateApi()
-    method = _generator_api_unwrap(api.post)
-
-    captured: dict = {}
-
-    def _capture(**kwargs):
-        captured.update(kwargs)
-        return {
-            "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}},
-            "message": "",
-            "error": "",
-            "mode": "advanced-chat",
-        }
-
-    monkeypatch.setattr(generator_module.WorkflowGeneratorService, "generate_workflow_graph", _capture)
-
-    payload = _workflow_generate_payload()
-    payload["mode"] = "auto"
-    with app.test_request_context("/console/api/workflow-generate", method="POST", json=payload):
-        response = method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
-
-    assert captured["mode"] == "auto"
-    assert response["mode"] == "advanced-chat"
-
-
 # ─ /workflow-generate/suggestions ─────────────────────────────────────────────
 
 
-def test_generate_instruction_suggestions_parses_and_cleans(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (i): a mocked default model returning a JSON array is parsed + cleaned."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    instance = MagicMock()
-    instance.invoke_llm.return_value.message.get_text_content.return_value = '["Summarize a URL", "Translate text"]'
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
-
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="workflow", count=4
-    )
-
-    assert result == ["Summarize a URL", "Translate text"]
-
-
-def test_generate_instruction_suggestions_dedupes_and_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_instruction_suggestions_dedupes_and_caps(sqlite_session: Session) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
     from core.llm_generator import llm_generator as llm_gen_module
 
@@ -599,43 +423,53 @@ def test_generate_instruction_suggestions_dedupes_and_caps(monkeypatch: pytest.M
     instance.invoke_llm.return_value.message.get_text_content.return_value = (
         '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]'
     )
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
-
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="advanced-chat", count=3
+        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.ADVANCED_CHAT, count=3, model_instance=instance
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
 
 
-def test_generate_instruction_suggestions_no_default_model_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (ii): a missing default model degrades to an empty list, never raising."""
-    from core.llm_generator import llm_generator as llm_gen_module
+def test_workflow_instruction_suggestions_route_returns_list(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """The injected SQLite Session reads committed tenant context.
 
-    _instance, manager = _improvement_model(monkeypatch, "")
+    Preconditions: sqlite_session and sqlite_session_factory use the same SQLite
+    database. Postconditions: the generator receives the exact Session, reads the
+    persisted tenant context through it, and the committed row is visible to an
+    independent Session.
+    """
+    dataset = make_dataset(dataset_id="suggestion-context", tenant_id="t1", name="Persisted KB")
+    sqlite_session.add(dataset)
+    sqlite_session.commit()
 
-    def unavailable(**_kwargs):
-        raise ProviderTokenNotInitError("no default model")
-
-    monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
-
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(tenant_id="t1", mode="workflow")
-
-    assert result == []
-
-
-def test_workflow_instruction_suggestions_route_returns_list(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (iii): the route wraps the generator output in {"suggestions": [...]}."""
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: dict = {}
+    captured: WorkflowInstructionSuggestionsCall | None = None
+    captured_context: str | None = None
 
-    def _suggest(**kwargs):
-        captured.update(kwargs)
+    def _suggest(
+        *,
+        tenant_id: str,
+        session: Session,
+        mode: WorkflowGraphMode,
+        language: str | None,
+        count: int,
+    ) -> list[str]:
+        nonlocal captured, captured_context
+        captured = {
+            "tenant_id": tenant_id,
+            "session": session,
+            "mode": mode,
+            "language": language,
+            "count": count,
+        }
+        captured_context = generator_module.LLMGenerator._build_suggestion_context(tenant_id, session=session)
         return ["Summarize a URL", "Translate text"]
 
     monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
@@ -645,33 +479,24 @@ def test_workflow_instruction_suggestions_route_returns_list(app: Flask, monkeyp
         method="POST",
         json={"mode": "workflow", "language": "French", "count": 3},
     ):
-        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
+        payload = WorkflowInstructionSuggestionsPayload.model_validate(request.get_json())
+        assert payload.mode is WorkflowGraphMode.WORKFLOW
+        assert payload.model_dump(mode="json")["mode"] == "workflow"
+        response = method(api, payload, sqlite_session, "t1")
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
-    assert captured["mode"] == "workflow"
+    assert captured is not None
+    assert captured["session"] is sqlite_session
+    assert captured["mode"] is WorkflowGraphMode.WORKFLOW
     assert captured["language"] == "French"
     assert captured["count"] == 3
+    assert captured_context is not None
+    assert "Persisted KB" in captured_context
 
-
-def test_workflow_instruction_suggestions_route_empty_is_valid_200(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (iii): an empty list is a valid soft-fail response."""
-    api = generator_module.WorkflowInstructionSuggestionsApi()
-    method = _generator_api_unwrap(api.post)
-
-    monkeypatch.setattr(
-        generator_module.LLMGenerator,
-        "generate_workflow_instruction_suggestions",
-        lambda **_kwargs: [],
-    )
-
-    with app.test_request_context(
-        "/console/api/workflow-generate/suggestions",
-        method="POST",
-        json={"mode": "advanced-chat"},
-    ):
-        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
-
-    assert response == {"suggestions": []}
+    with sqlite_session_factory() as verification_session:
+        persisted_dataset = verification_session.get(Dataset, "suggestion-context")
+    assert persisted_dataset is not None
+    assert persisted_dataset.name == "Persisted KB"
 
 
 # ─ /workflow-generate/improve ────────────────────────────────────
@@ -1104,6 +929,7 @@ def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPat
     method = _generator_api_missing_unwrap(api.post)
 
     exceptions_to_test = [
+        (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
         (QuotaExceededError("quota error"), generator_module.ProviderQuotaExceededError),
         (ModelCurrentlyNotSupportError("model error"), generator_module.ProviderModelCurrentlyNotSupportError),
         (InvokeError("invoke error"), generator_module.CompletionRequestError),

@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Le traitement du document a échoué avant la création d’une révision utilisable. Relancez la tâche ; si elle échoue encore, contactez un administrateur.",
   "taskFailure.documentSourceMissing": "Le fichier d’origine n’est plus disponible. Importez à nouveau le document.",
   "taskFailure.embeddingDimension": "La taille des vecteurs du modèle d'embedding ne correspond plus à l'index de cette base de connaissances Agent. Rétablissez le modèle d'embedding précédent ou reconstruisez l'index pour le nouveau modèle.",
+  "taskFailure.embeddingModelChanged": "Le modèle d’embedding a changé pendant le traitement du document. Réessayez pour régénérer les vecteurs avec le modèle actuel.",
   "taskFailure.failedAtStage": "Échec à l'étape : {{stage}}",
   "taskFailure.internal": "Une erreur interne de la base de connaissances Agent a arrêté cette tâche. Réessayez ; si elle échoue encore, contactez un administrateur.",
   "taskFailure.invalid": "Les données de la tâche n’ont pas pu être traitées. Vérifiez le fichier ou les paramètres et réessayez.",

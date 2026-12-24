@@ -1,11 +1,9 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
-import Link from '@/next/link'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 
@@ -53,7 +51,7 @@ export default function BuildAppLink({ entryPoint, variant = 'sidebar' }: BuildA
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       onClick={() =>

@@ -13,38 +13,6 @@ def _dataset() -> Dataset:
     return make_dataset()
 
 
-class _KeywordThatRaises(BaseKeyword):
-    @override
-    def create(self, texts: list[Document], session: Session, **kwargs: object) -> BaseKeyword:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.create(self, texts, session, **kwargs)
-
-    @override
-    def add_texts(self, texts: list[Document], session: Session, **kwargs: object) -> None:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.add_texts(self, texts, session, **kwargs)
-
-    @override
-    def text_exists(self, id: str, *, session: Session) -> bool:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.text_exists(self, id, session=session)
-
-    @override
-    def delete_by_ids(self, ids: list[str], session: Session, **kwargs: object) -> None:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.delete_by_ids(self, ids, session, **kwargs)
-
-    @override
-    def delete(self, *, session: Session) -> None:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.delete(self, session=session)
-
-    @override
-    def search(self, query: str, *, session: Session, **kwargs: object) -> list[Document]:
-        """Given the declared arguments, call the base stub and propagate NotImplementedError."""
-        return BaseKeyword.search(self, query, session=session, **kwargs)
-
-
 class _KeywordForHelpers(BaseKeyword):
     def __init__(self, dataset: Dataset, existing_ids: set[str] | None = None) -> None:
         super().__init__(dataset)
@@ -76,26 +44,26 @@ class _KeywordForHelpers(BaseKeyword):
 
 
 def test_abstract_methods_raise_not_implemented(unbound_session: Session) -> None:
-    keyword = _KeywordThatRaises(_dataset())
+    keyword = _KeywordForHelpers(_dataset())
     session = unbound_session
 
     with pytest.raises(NotImplementedError):
-        keyword.create([], session)
+        BaseKeyword.create(keyword, [], session)
 
     with pytest.raises(NotImplementedError):
-        keyword.add_texts([], session)
+        BaseKeyword.add_texts(keyword, [], session)
 
     with pytest.raises(NotImplementedError):
-        keyword.text_exists("doc-1", session=session)
+        BaseKeyword.text_exists(keyword, "doc-1", session=session)
 
     with pytest.raises(NotImplementedError):
-        keyword.delete_by_ids(["doc-1"], session)
+        BaseKeyword.delete_by_ids(keyword, ["doc-1"], session)
 
     with pytest.raises(NotImplementedError):
-        keyword.delete(session=session)
+        BaseKeyword.delete(keyword, session=session)
 
     with pytest.raises(NotImplementedError):
-        keyword.search("query", session=session)
+        BaseKeyword.search(keyword, "query", session=session)
 
 
 def test_filter_duplicate_texts_removes_existing_doc_ids(unbound_session: Session) -> None:

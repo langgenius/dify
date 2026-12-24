@@ -11,6 +11,8 @@ const isSuccessResult = (data: unknown) =>
 // Model selectors list models by type, with their providers' status.
 const modelTypeLists = 'workspaces.current.models.modelTypes'
 
+const refreshesModelTypeLists = { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } }
+
 // Tool pickers and the tools page list custom and workflow tools from the `tools` catalogs.
 const customToolCatalog = 'workspaces.current.tools.api'
 const workflowToolCatalog = 'workspaces.current.tools.workflow'
@@ -34,8 +36,8 @@ export function workspacePluginPolicies(
     ])
 
   return {
-    // Switching or re-prioritizing credentials changes the provider summaries and the
-    // per-model-type lists. Both wait for the provider list.
+    // Credentials decide which models are available, so every write to them changes the
+    // per-model-type lists. Switching or re-prioritizing also waits for the provider list.
     modelProviders: {
       byProvider: {
         preferredProviderType: {
@@ -50,6 +52,9 @@ export function workspacePluginPolicies(
           },
         },
         credentials: {
+          post: refreshesModelTypeLists,
+          put: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
           switch: {
             post: {
               mutationOptions: {
@@ -63,8 +68,16 @@ export function workspacePluginPolicies(
           },
         },
         models: {
-          enable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
-          disable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
+          post: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
+          enable: { patch: refreshesModelTypeLists },
+          disable: { patch: refreshesModelTypeLists },
+          credentials: {
+            post: refreshesModelTypeLists,
+            put: refreshesModelTypeLists,
+            delete: refreshesModelTypeLists,
+            switch: { post: refreshesModelTypeLists },
+          },
         },
       },
     },

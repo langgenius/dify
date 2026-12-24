@@ -34,8 +34,8 @@ export default function TemplateCategoryNavigation({
         return (
           <MarketplaceFilterTrackLink
             key={category}
-            href={href}
-            scroll={false}
+            to={href}
+            preventScrollReset
             aria-current={category === activeCategory ? 'page' : undefined}
             filterType="category"
             filterValue={category}

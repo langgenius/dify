@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvVarValueSource } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { LLMEnvironmentVariableValue } from '@/app/components/workflow/types'
 import { useCallback, useRef } from 'react'

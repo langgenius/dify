@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-react'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType } from '@/app/components/workflow/types'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import LoadedFormContent from '../loaded-form-content'
+import LoadedFormContent, { WorkflowHumanInputForm } from '../loaded-form-content'
 import { normalizeLegacyHumanInputForm } from '../normalize-legacy-definition'
 
 // Load the real code-split renderer before assertions start their interaction deadlines.
@@ -76,6 +76,39 @@ describe('LoadedFormContent', () => {
       await expect.element(page.getByText('share.chat.poweredBy')).toBeInTheDocument()
     },
   )
+
+  it('sets the standalone paragraph answer in the 15px body text size', async () => {
+    await render(
+      <LoadedFormContent definition={v2Definition} isSubmitting={false} onSubmit={vi.fn()} />,
+    )
+    const style = getComputedStyle(page.getByRole('textbox', { name: 'response' }).element())
+
+    expect(style.fontSize).toBe('15px')
+    expect(style.lineHeight).toBe('24px')
+  })
+
+  it('sets the workflow paragraph answer in the 14px body text size', async () => {
+    await render(
+      <WorkflowHumanInputForm
+        formData={{
+          form_id: 'form',
+          node_id: 'node',
+          node_title: 'Review',
+          form_content: '{{#$output.response#}}',
+          inputs,
+          actions,
+          form_token: 'token',
+          resolved_default_values: {},
+          display_in_ui: true,
+          expiration_time: 1_900_000_000,
+        }}
+      />,
+    )
+    const style = getComputedStyle(page.getByRole('textbox', { name: 'response' }).element())
+
+    expect(style.fontSize).toBe('14px')
+    expect(style.lineHeight).toBe('20px')
+  })
 
   it('blocks repeated submissions until the pending action resolves', async () => {
     let finishSubmission: (() => void) | undefined

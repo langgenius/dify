@@ -116,8 +116,18 @@ def account_proof(signer: PassportService, account_id: str, *, expired: bool = F
     )
 
 
+@pytest.fixture(scope="module")
+def _migration_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    app.register_blueprint(console_bp)
+    return app
+
+
 @pytest.fixture
 def harness(
+    _migration_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -225,12 +235,8 @@ def harness(
         monkeypatch.setattr(module, "application_services", lambda: services)
     monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
     guest_token = passports.issue(WebPassportRequest(oauth.app_code, guest_session, None)).access_token
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
-    app.register_blueprint(console_bp)
     assert account.account_id is not None
-    with app.test_client() as client:
+    with _migration_app.test_client() as client:
         yield ClaimHarness(
             oauth, account, services, signer, account_proof(signer, account.account_id), guest_token, client
         )

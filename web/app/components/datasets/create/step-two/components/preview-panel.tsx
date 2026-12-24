@@ -1,22 +1,20 @@
-'use client'
-
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps } from 'react'
+import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { DataSourceType } from '@/models/datasets'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useTranslation } from 'react-i18next'
-import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
-  SkeletonContainer,
-  SkeletonPoint,
-  SkeletonRectangle,
-  SkeletonRow,
-} from '@/app/components/base/skeleton'
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useTranslation } from 'react-i18next'
 import { FULL_DOC_PREVIEW_LENGTH } from '@/config'
 import { ChunkingMode } from '@/models/datasets'
-import { ChunkContainer, QAPreview } from '../../../chunk'
+import { ChunkContainer, ChunkListSkeleton, QAPreview } from '../../../chunk'
 import PreviewDocumentPicker from '../../../common/document-picker/preview-document-picker'
 import SummaryLabel from '../../../documents/detail/completed/common/summary-label'
 import { PreviewSlice } from '../../../formatted-text/flavours/preview-slice'
@@ -28,7 +26,7 @@ type PreviewPanelProps = {
   isBelowSm: boolean
   isOpen: boolean
   onClose: () => void
-  finalFocus?: ComponentProps<typeof FloatRightContainer>['finalFocus']
+  finalFocus?: SheetContentProps['finalFocus']
   dataSourceType: DataSourceType
   currentDocForm: ChunkingMode
   estimate?: IndexingEstimateResponse
@@ -62,15 +60,8 @@ export const PreviewPanel = ({
 }: PreviewPanelProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
 
-  return (
-    <FloatRightContainer
-      presentation={isBelowSm ? 'drawer' : 'inline'}
-      isOpen={!isBelowSm || isOpen}
-      onClose={onClose}
-      showClose
-      title={t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}
-      finalFocus={finalFocus}
-    >
+  const previewContent = (
+    <>
       <div role="status" aria-atomic="true" className="sr-only">
         {isPending
           ? t(($) => $.loading, { ns: 'common' })
@@ -107,10 +98,10 @@ export const PreviewPanel = ({
           </div>
         }
         className={cn(
-          'relative flex min-w-0 shrink-0 p-4',
-          isBelowSm ? 'min-h-0 w-full flex-1' : 'h-full w-1/2 pe-0',
+          'relative flex min-w-0',
+          isBelowSm ? 'min-h-0 w-full flex-1 px-4 pt-2 pb-4' : 'h-full w-1/2 shrink-0 p-4 pe-0',
         )}
-        mainClassName="space-y-6 wrap-break-word"
+        mainClassName={cn('space-y-6 wrap-break-word', isBelowSm && 'overscroll-contain')}
       >
         {/* QA Preview */}
         {currentDocForm === ChunkingMode.qa &&
@@ -190,23 +181,29 @@ export const PreviewPanel = ({
         )}
 
         {/* Loading State */}
-        {isPending && (
-          <div className="space-y-6">
-            {Array.from({ length: 10 }, (_, i) => (
-              <SkeletonContainer key={i}>
-                <SkeletonRow>
-                  <SkeletonRectangle className="w-20" />
-                  <SkeletonPoint />
-                  <SkeletonRectangle className="w-24" />
-                </SkeletonRow>
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-full max-w-105.5" />
-              </SkeletonContainer>
-            ))}
-          </div>
-        )}
+        {isPending && <ChunkListSkeleton />}
       </PreviewContainer>
-    </FloatRightContainer>
+    </>
   )
+
+  if (isBelowSm) {
+    return (
+      <Sheet
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) onClose()
+        }}
+      >
+        <SheetContent finalFocus={finalFocus} className="w-96">
+          <SheetHeader>
+            <SheetTitle>{t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}</SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col">{previewContent}</div>
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  return previewContent
 }

@@ -3,20 +3,17 @@ import type { ReactElement } from 'react'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { mockEmojiData } from '@/test/emoji-picker'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { SwitchAppDialogContent } from '../index'
 import { useSwitchAppMutation } from '../use-switch-app-mutation'
 
-const mockPush = vi.fn()
-const mockReplace = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-  }),
-  useParams: () => ({}),
-}))
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 // Use real store - global zustand mock will auto-reset between tests
 
@@ -276,8 +273,8 @@ describe('SwitchAppDialogContent', () => {
           },
         })
         expect(onClose).toHaveBeenCalledTimes(1)
-        expect(mockPush).toHaveBeenCalledWith('/app/new-app-001/workflow')
-        expect(mockReplace).not.toHaveBeenCalled()
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/new-app-001/workflow')
+        expect(testNavigation.router.replace).not.toHaveBeenCalled()
       })
     })
 
@@ -360,8 +357,8 @@ describe('SwitchAppDialogContent', () => {
           params: { app_id: appDetail.id },
         })
       })
-      expect(mockReplace).toHaveBeenCalledWith('/app/new-app-002/workflow')
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/app/new-app-002/workflow')
+      expect(testNavigation.router.push).not.toHaveBeenCalled()
     })
 
     it('keeps conversion pending until original deletion settles and navigates to the created app if deletion fails', async () => {
@@ -391,7 +388,9 @@ describe('SwitchAppDialogContent', () => {
       await user.click(screen.getByRole('button', { name: 'app.switchStart' }))
       expect(mockConvertToWorkflow).toHaveBeenCalledTimes(1)
       await act(async () => rejectDeletion(new Error('Failed to delete original')))
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/converted-app/workflow'))
+      await waitFor(() =>
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow'),
+      )
       expect(notify).toHaveBeenCalledWith({ type: 'error', message: 'Failed to delete original' })
       expect(mockConvertToWorkflow).toHaveBeenCalledTimes(1)
     })

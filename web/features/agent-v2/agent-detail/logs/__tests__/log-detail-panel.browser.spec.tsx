@@ -7,13 +7,7 @@ import type {
   AgentThought,
   AgentToolActivity,
 } from '@dify/contracts/api/console/agent/types.gen'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -153,17 +147,11 @@ async function renderDetailPanel(messages: AgentLogMessageListResponse) {
   return render(
     <QueryClientTestProvider queryClient={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <Drawer open>
-          <DrawerPortal>
-            <DrawerViewport>
-              <DrawerPopup className="h-200 w-150">
-                <DrawerContent>
-                  <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} />
-                </DrawerContent>
-              </DrawerPopup>
-            </DrawerViewport>
-          </DrawerPortal>
-        </Drawer>
+        <Sheet open>
+          <SheetContent className="w-150">
+            <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} />
+          </SheetContent>
+        </Sheet>
       </I18nextProvider>
     </QueryClientTestProvider>,
   )

@@ -31,9 +31,21 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
     return make_oauth_harness(sqlite_session_factory, monkeypatch)
 
 
+@pytest.fixture(scope="module")
+def _oauth_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    app.register_blueprint(console_bp)
+    return app
+
+
 @pytest.fixture
 def client(
-    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+    _oauth_app: Flask,
+    harness: OAuthHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
     def identity() -> tuple[App, EndUser]:
         with harness.base.sessions() as session:
@@ -66,11 +78,7 @@ def client(
     monkeypatch.setattr(dify_config, "CONSOLE_API_URL", "https://console-api.example")
     monkeypatch.setattr(dify_config, "APP_WEB_URL", "https://web.example")
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
-    app.register_blueprint(console_bp)
-    with app.test_client() as client:
+    with _oauth_app.test_client() as client:
         yield client
 
 

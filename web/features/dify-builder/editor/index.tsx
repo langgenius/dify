@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { SessionRunEvents } from '../session/types'
 import type { DifyBuilderCanvasSnapshot } from './initial-draft'

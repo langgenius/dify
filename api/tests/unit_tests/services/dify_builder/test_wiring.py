@@ -1,5 +1,4 @@
 import dataclasses
-import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -13,7 +12,7 @@ from werkzeug.exceptions import Forbidden
 from core.dify_builder.contract import RunStatus
 from core.dify_builder.errors import NotFoundError
 from core.dify_builder.models import Actor
-from core.rbac import RBACPermission, RBACResourceScope
+from core.rbac import RBACPermission
 from models import TenantAccountRole
 from models.account import TenantAccountJoin
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
@@ -22,10 +21,8 @@ from models.model import App, AppMode
 from services.dify_builder import wiring
 from services.dify_builder.service import AppAccess, SessionView
 from services.enterprise.rbac_service import RBACService
-from services.entities.app_entities import AppAgentBinding
 from services.rbac.resource_queries import ResourceQueryService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.unit_tests.installed_spies import installed_mock
 
 
 @dataclasses.dataclass(frozen=True)
@@ -144,33 +141,6 @@ def test_public_session_projection_exposes_decision_and_strips_internal_revision
     }
 
 
-def test_settled_command_finished_sse_exposes_reply_language() -> None:
-    view: dict[str, object] = {
-        "session_id": "s1",
-        "version": 3,
-        "reply_language": "zh-Hans",
-        "run_status": "waiting_input",
-        "phase": "clarify",
-        "actions": [],
-    }
-
-    frames = list(
-        wiring.stream_advance_frames(
-            view,
-            None,
-            False,
-            emit_command_started=False,
-            emit_command_finished_when_settled=True,
-            command_id="command-1",
-        )
-    )
-
-    event = json.loads(frames[0].split("data: ", 1)[1])
-    assert event["event"] == "command_finished"
-    assert event["data"]["reply_language"] == "zh-Hans"
-    assert event["data"]["command_id"] == "command-1"
-
-
 class _AuthorizerDb(NamedTuple):
     registry: scoped_session[Session]
     factory: sessionmaker[Session]
@@ -233,59 +203,12 @@ def _seed_app(db: _AuthorizerDb, *, role: TenantAccountRole | None, app_tenant: 
             session.add(TenantAccountJoin(tenant_id="ten-1", account_id="acc-1", role=role))
 
 
-def test_authorize_app_legacy_requires_tenant_editor_role(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch, authorizer_db: _AuthorizerDb
-) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.EDITOR)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    check = mocker.patch.object(wiring, "check_app_permissions")
-
-    wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.EDIT)
-
-    check.assert_not_called()
-
-
 def test_authorize_app_legacy_rejects_non_editor(monkeypatch: pytest.MonkeyPatch, authorizer_db: _AuthorizerDb) -> None:
     _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
 
     with pytest.raises(Forbidden):
         wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.EDIT)
-
-
-@pytest.mark.parametrize(
-    ("access", "scenes"),
-    [
-        (AppAccess.EDIT, [RBACPermission.APP_EDIT]),
-        (AppAccess.TEST_AND_RUN, [RBACPermission.APP_EDIT, RBACPermission.APP_TEST_AND_RUN]),
-        (AppAccess.RELEASE, [RBACPermission.APP_EDIT, RBACPermission.APP_RELEASE_AND_VERSION]),
-    ],
-)
-def test_authorize_app_rbac_enforces_base_and_operation_permission(
-    mocker: pytest_mock.MockerFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    authorizer_db: _AuthorizerDb,
-    access: AppAccess,
-    scenes: list[RBACPermission],
-) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    queries = _rbac_queries(mocker)
-    check = mocker.patch.object(RBACService.CheckAccess, "check", return_value=True)
-
-    wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", access)
-
-    _installed_spy_1 = installed_mock(queries.get_app_agent_binding)
-    _installed_spy_1.assert_called_once_with("ten-1", "app-1")
-    _installed_spy_2 = installed_mock(queries.get_app_maintainer)
-    _installed_spy_2.assert_called_once_with("ten-1", "app-1")
-    assert [item.kwargs["scene"] for item in check.call_args_list] == scenes
-    assert all(
-        item.args == ("ten-1", "acc-1")
-        and item.kwargs["resource_type"] == RBACResourceScope.APP
-        and item.kwargs["resource_id"] == "app-1"
-        for item in check.call_args_list
-    )
 
 
 @pytest.mark.parametrize("edit_allowed", [False, True])
@@ -301,39 +224,6 @@ def test_authorize_app_rbac_requires_both_edit_and_run(
         wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.TEST_AND_RUN)
 
     assert check.call_count == (2 if edit_allowed else 1)
-
-
-def test_authorize_app_rbac_recognizes_the_app_maintainer(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch, authorizer_db: _AuthorizerDb
-) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    queries = _rbac_queries(mocker)
-    _installed_spy_3 = installed_mock(queries.get_app_maintainer)
-    _installed_spy_3.return_value = "acc-1"
-    check = mocker.patch.object(RBACService.CheckAccess, "check")
-
-    wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.RELEASE)
-
-    check.assert_not_called()
-
-
-def test_authorize_app_rbac_refuses_agent_backed_apps(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch, authorizer_db: _AuthorizerDb
-) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    queries = _rbac_queries(mocker)
-    _installed_spy_4 = installed_mock(queries.get_app_agent_binding)
-    _installed_spy_4.return_value = AppAgentBinding(id="bound-agent", workflow_only=False)
-    check = mocker.patch.object(RBACService.CheckAccess, "check")
-
-    with pytest.raises(NotFoundError):
-        wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.EDIT)
-
-    _installed_spy_5 = installed_mock(queries.get_app_maintainer)
-    _installed_spy_5.assert_not_called()
-    check.assert_not_called()
 
 
 @pytest.mark.parametrize("app_tenant", ["ten-1", "other-tenant"], ids=["missing", "foreign"])

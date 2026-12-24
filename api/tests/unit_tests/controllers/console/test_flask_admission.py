@@ -35,8 +35,17 @@ PROFILE_PATH = "/console/api/account/profile"
 PASSWORD = "Example-password-2026"
 
 
+@pytest.fixture(scope="module")
+def _console_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.register_blueprint(bp)
+    ext_login.init_app(app)
+    return app
+
+
 @pytest.fixture
 def cloud_console(
+    _console_app: DifyApp,
     account_domain: AccountDomain,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
@@ -73,13 +82,10 @@ def cloud_console(
         initialization_password="",
         redis=redis_transport[0],
     )
-    app = DifyApp(__name__)
-    app.extensions["application_services"] = services
-    app.register_blueprint(bp)
-    ext_login.init_app(app)
-    ext_login.bind_account_loader(app, services.accounts.identity.load_user)
-    ext_login.bind_account_only_loader(app, services.accounts.identity.load_account)
-    return app, account_domain
+    monkeypatch.setitem(_console_app.extensions, "application_services", services)
+    ext_login.bind_account_loader(_console_app, services.accounts.identity.load_user)
+    ext_login.bind_account_only_loader(_console_app, services.accounts.identity.load_account)
+    return _console_app, account_domain
 
 
 def _browser_session(app: DifyApp, account_id: str) -> FlaskClient:

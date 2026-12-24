@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EdgeChange, NodeChange, Viewport } from 'reactflow'
 import type { Edge, Node } from '@/app/components/workflow/types'

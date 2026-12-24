@@ -1,5 +1,3 @@
-'use client'
-
 import { useEffect, useRef, useState } from 'react'
 import PluginIdentityIcon from './plugin-identity-icon'
 

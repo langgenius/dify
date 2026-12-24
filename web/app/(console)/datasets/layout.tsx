@@ -1,14 +1,12 @@
-'use client'
-
 import { useAtomValue } from 'jotai'
 import { useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
 import { currentWorkspaceIdAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { usePathname, useRouter } from '@/next/navigation'
 import { hasPermission } from '@/utils/permission'
 
 const isDatasetCreatePath = (pathname: string) => {
@@ -30,8 +28,8 @@ export default function DatasetsLayout({ children }: { children: React.ReactNode
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const requiresCreatePermission = isDatasetCreatePath(pathname)
   const requiresExternalConnectPermission = isDatasetExternalConnectPath(pathname)
   const requiresPermissionGuard = requiresCreatePermission || requiresExternalConnectPermission
@@ -49,8 +47,8 @@ export default function DatasetsLayout({ children }: { children: React.ReactNode
       (requiresExternalConnectPermission && !canConnectExternalDataset))
 
   useEffect(() => {
-    if (shouldRedirectToDatasets) router.replace('/datasets')
-  }, [shouldRedirectToDatasets, router])
+    if (shouldRedirectToDatasets) void navigate('/datasets', { replace: true })
+  }, [shouldRedirectToDatasets, navigate])
 
   if (requiresPermissionGuard && (isLoadingAccess || !currentWorkspaceId))
     return <LoadingPlaceholder className="h-full" />

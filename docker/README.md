@@ -11,7 +11,6 @@ workers, and supporting services load automatically; additional files are option
 - [Run middleware for development](#run-middleware-for-development)
 - [Configure HTTPS and telemetry](#configure-https-and-telemetry)
 - [Configure worker queues and webhooks](#configure-worker-queues-and-webhooks)
-- [Enable the KnowledgeFS integration](#enable-the-knowledgefs-integration)
 - [Configure client IP and trusted proxies](#client-ip-and-trusted-proxies)
 
 ## Start Dify
@@ -90,7 +89,7 @@ Find settings in:
   common API, worker, and Beat settings, grouped by function. API process options
   live in `api.defaults`; worker autoscaling lives in `worker.defaults`.
   [urls.defaults](envs/core-services/urls.defaults) contains public console and app
-  URLs shared by web, API, and workers, including Beat and KnowledgeFS workers.
+  URLs shared by the web, API, worker, and Beat services.
 - [Databases](envs/databases/): PostgreSQL, MySQL, and Redis.
 - [Vector stores](envs/vectorstores/): bundled and external vector databases,
   including their API/worker client settings. Providers without a dedicated
@@ -183,7 +182,7 @@ same values:
 | Root `.env` setting | Used by |
 | --- | --- |
 | `PLUGIN_DAEMON_KEY` | Plugin daemon authentication and its API, worker, and Agent clients |
-| `PLUGIN_DIFY_INNER_API_KEY` | API inner-endpoint authentication and its plugin daemon, worker, Agent, and KnowledgeFS clients |
+| `PLUGIN_DIFY_INNER_API_KEY` | API inner-endpoint authentication and its plugin daemon, worker, and Agent clients |
 
 Generate a separate value for each key with `openssl rand -hex 32`, then add the two
 assignments to `.env`. If you previously set these keys in a service `.env` file,
@@ -289,15 +288,9 @@ native container variables do not inherit this precedence: for example, put
 Weaviate's `ASYNC_INDEXING` in `envs/vectorstores/weaviate.env`; adding it to root
 `.env` alone does not configure the Weaviate container.
 
-The `knowledge_fs_unstructured` parser loads its defaults followed by
-`envs/core-services/knowledge-fs-unstructured.env`, without loading root `.env`.
-Set its parsing options in that service file.
-
 Shell variables take precedence when Compose interpolates `${...}` expressions.
 An explicit Compose `environment` entry also takes precedence over service env
 files; [trusted-proxy settings](#client-ip-and-trusted-proxies) are one example.
-The [KnowledgeFS section](#enable-the-knowledgefs-integration) describes its
-restricted root overrides separately.
 
 The API, workers, and plugin daemon also read the database and Redis override
 files, so shared connection settings reach both the bundled server and its clients.
@@ -467,187 +460,6 @@ Keep an old tracing worker pool on `ops_trace` until old producers stop and thei
 retry tasks finish. To return to `ops_trace`, first remove old workers, have new workers consume
 both queues, then change `OPS_TRACE_QUEUE` on all new processes and drain `ops_trace_v2` before
 removing its consumers. See the [complete rollout sequence](../api/providers/trace/README.md#rolling-upgrade-from-the-previous-pipeline).
-
-## Enable the KnowledgeFS integration
-
-The optional `knowledge-fs` Compose profile starts the internal KnowledgeFS API service and the
-dedicated Dataset upgrade worker. The API service publishes no host port and has no nginx route.
-Model, datasource, and object-storage calls go through Dify's inner API.
-Dify resolves active Workspace/plugin configuration and remains the only owner of object
-storage credentials. `KNOWLEDGE_FS_ENABLED` remains `false`, so starting the container does not
-enable product traffic.
-
-Copy the dedicated service template if the local file does not already exist:
-
-```bash
-cp envs/core-services/knowledge-fs.env.example envs/core-services/knowledge-fs.env
-```
-
-Fill in the operator-owned inputs described in `knowledge-fs.env` before starting
-the services. The default image is the CI-published deployment-branch image; set
-`KNOWLEDGE_FS_API_IMAGE` to pin another tag or immutable SHA tag. If the image
-repository is private, authenticate with `docker login` before pulling:
-
-```bash
-docker compose --profile knowledge-fs --profile knowledge-fs-unstructured config --quiet
-docker compose --profile knowledge-fs --profile knowledge-fs-unstructured pull knowledge_fs knowledge_fs_unstructured
-docker compose --profile knowledge-fs --profile knowledge-fs-unstructured up -d
-```
-
-The service env file intentionally contains only operator-owned inputs: the dedicated database,
-durable compilation switch, Capability v2 public verification material, and optional Unstructured
-endpoint. Compose injects the Dify inner API connection and integrated mode. KnowledgeFS stores
-objects below an internal namespace in Dify's configured `STORAGE_TYPE`; do not duplicate Dify's
-bucket, endpoint, or provider credentials in `knowledge-fs.env`. Feature-specific rollout flags
-and capacity tunables should be added only when deliberately overriding their safe runtime
-defaults.
-
-### Configure the KnowledgeFS vector store
-
-Set `VECTOR_STORE` in `docker/.env`. Compose defaults to `weaviate`. KnowledgeFS uses
-the same endpoint and client credentials as Dify for `weaviate`, `qdrant`,
-`elasticsearch` and `pgvector`. Allow network access from both the KnowledgeFS API and
-its Celery workers. Deploy compatible API and worker images together before writing shared
-collections. Keep Dify's inner API reachable for existing indexes and for
-`tidb_on_qdrant`, where Dify retains tenant credentials, provisioning and quota checks.
-Selecting another Dify provider does not add KnowledgeFS support for it.
-
-For direct connections, move any client settings held only in
-`envs/core-services/api-worker.env` to `envs/vectorstores/<provider>.env` or
-`docker/.env` before upgrading. The root file takes precedence. Keep unrelated
-secrets out of the provider file, which is shared with the KnowledgeFS API. The
-bundled Node worker inherits only the selected vector client's settings from Celery.
-Preserve the relative directory links under `envs/knowledge-fs-vectorstores/` when
-copying the deployment. They select the direct provider files and exclude other
-stores from the standalone API environment. Recreate the services after changes.
-
-To use the bundled PostgreSQL vector database, set `VECTOR_STORE=pgvector` and
-include `pgvector` in `COMPOSE_PROFILES`. The `pgvector/pgvector:pg16` service listens
-on `pgvector:5432`. Its credentials provide defaults for `PGVECTOR_USER`,
-`PGVECTOR_PASSWORD` and `PGVECTOR_DATABASE`. For a dedicated client role, configure
-those three explicitly. KnowledgeFS uses `PGVECTOR_MAX_CONNECTION` (default 5)
-and `PGVECTOR_SSLMODE` (`disable` by default, or `verify-full` for TLS with a trusted
-certificate matching `PGVECTOR_HOST`). The KnowledgeFS metadata database continues
-to use its own `DATABASE_URL`.
-
-The first write creates the `vector` extension if absent. Preinstall it in the
-selected database when the client role lacks extension creation privileges.
-For optional bigram search, set `PGVECTOR_PG_BIGM=true` and make the `pg_bigm`
-extension available on the server. The bundled entrypoint installs its server
-files at startup. External PostgreSQL deployments must supply them separately.
-
-### Enable native full-text indexes
-
-Deploy the Dify API with raw text support before switching KnowledgeFS writers to
-`database-fts@2`. This version requires `text_format="raw"` on every inner API operation.
-The previous version uses separate collections and remains readable. After upgrading every
-KnowledgeFS reader and writer, optionally rebuild the native indexes from the currently
-published chunks, preserving manual edits. Preview one page inside the KnowledgeFS API image
-with the target tenant and knowledge space IDs.
-
-```bash
-TEXT_MIGRATION_TENANT_ID=TENANT_UUID TEXT_MIGRATION_SPACE_ID=SPACE_UUID \
-  node /workspace/migrate-texts.mjs --native
-```
-
-Add `--apply` to the same command to write the migration. Keep the compatible Dify API
-running while any published documents have v2 indexes.
-
-- For Weaviate, recreate the service with the updated Compose configuration. It enables
-  `ENABLE_TOKENIZER_GSE_CH` and sets the working directory to `/go/pkg/mod` so the bundled
-  1.39.13 image can load its Chinese dictionaries. External deployments must also load them.
-  Verify that the startup log has no dictionary errors and that searching for `退款` finds
-  `如何申请退款`. Each raw value is indexed in two properties for native word and Chinese
-  search. Mixed Han and Latin or numeric queries use stricter matching to limit accidental
-  single-letter matches. Extra words and punctuation may therefore reduce lexical recall.
-- For Qdrant, use a build that supports Chinese in the multilingual text index, such as the
-  bundled `langgenius/qdrant:v1.8.3`. Test the same Chinese query on custom images.
-  This provider returns authorized IDs without scores for KnowledgeFS to rerank.
-- Elasticsearch uses its built-in CJK analyzer. TiDB on Qdrant requires the native
-  multilingual full-text index and a ready TiFlash replica.
-
-### Configure document parsing
-
-The optional `knowledge-fs-unstructured` profile starts one isolated parser service named
-`knowledge_fs_unstructured` for every KnowledgeFS remote format. Its tracked
-`knowledge-fs-unstructured-service.defaults` additionally enables bounded page parallelism for
-PDFs and a 25-million-pixel pre-allocation limit per page at the pinned 350 DPI; an optional copied
-`knowledge-fs-unstructured.env` can override those service values. Do not raise the DPI or pixel
-limit, or disable the guard: the KnowledgeFS client estimates page rasters at 350 DPI and rejects
-oversized or unverifiable page geometry before sending it to the parser. Oversized pages need
-smaller page dimensions or tiling before import; reducing compressed file size alone does not
-help. Existing installations need the new KnowledgeFS image and a recreated parser service to
-activate both guards. The existing `unstructured` profile remains unchanged for Dify's legacy
-ETL, so KnowledgeFS tuning cannot alter its PDF or Office parsing behavior. The copied
-`knowledge-fs.env` pairs every PDF and structurally/byte-heavy remote document with the longer
-deadline and narrower admission gate; ordinary formats retain two concurrent requests and a
-600-second timeout, while heavy work uses one concurrent request and a 2,400-second timeout. The
-remote input cap defaults to 15 MiB so the parser accepts the complete product upload envelope. The
-legacy `UNSTRUCTURED_PDF_*` names remain lower-precedence compatibility aliases. The isolated
-service is available to KnowledgeFS at `http://knowledge_fs_unstructured:8000`; it does not
-publish a host port.
-
-### Configure PDF image rendering
-
-The KnowledgeFS API image includes Poppler and enables its `pdftoppm` PDF image rasterizer with
-bounded defaults (144 DPI, 48 DPI thumbnails, a 30-second timeout, at most 500 assets per document,
-and two concurrent Poppler page batches per replica). Canonical settings live in the dedicated
-`knowledge-fs.env`; whitelisted `DIFY_ROOT_*_OVERRIDE` proxies let explicitly set values in
-`docker/.env` take precedence without injecting the complete root environment. When a root value
-is unset, the service env or image default remains authoritative. Set
-`KNOWLEDGE_PDF_RASTERIZER=off` in either operator env as an emergency or low-resource kill switch. Existing
-documents whose parse artifacts lack image asset references must be ingested again after rollout.
-
-### Check storage and readiness before enabling traffic
-
-Use a dedicated KnowledgeFS database. Do not point `DATABASE_URL` at Dify's application database,
-reuse Dataset/Document tables, or run a data migration as part of this service. KnowledgeFS
-migrations remain a separate controlled operator step. The selected Dify storage backend must
-support recursive `scan`; the currently verified paths are S3 and OpenDAL/local.
-
-The production entrypoint supports the explicitly selected Capability v2 verifier and accepts only
-public JWKS material. The `knowledge_fs` container can still return `200` from
-`/health` while `/ready` returns `503` when the verifier or another durable dependency is missing;
-this is intentional fail-closed behavior. Do not add a proxy route, set
-`KNOWLEDGE_FS_ENABLED=true`, or send product traffic until readiness returns `200` and the migration
-and per-Workspace cutover gates are complete.
-
-### Run lifecycle and upgrade workers
-
-The standard Dify worker consumes `knowledge_fs_lifecycle` for provisioning, deletion, initial
-source imports, and staged-upload cleanup. Deployments overriding `CELERY_QUEUES` or
-`CELERY_WORKER_QUEUES` must include this queue in a worker pool. Enable the lifecycle rollout gates
-on the API, workers, and Beat before creating spaces.
-
-Classic Dataset upgrades use the separate `worker_knowledge_fs_upgrade` service. It starts with
-the `knowledge-fs` Compose profile, so enable that profile before submitting an upgrade. This
-worker must use `CELERY_WORKER_POOL=prefork`; for local development, run
-`./dev/start-worker --queues knowledge_fs_upgrade --pool prefork` from the repository root.
-Each checkpoint has a 570-second
-soft limit and a 600-second hard limit. Do not override these task limits: recovery relies on the
-child having stopped before reclaiming its execution window. Beat checks for abandoned running
-jobs and publication claims every minute after the lifecycle gates are ready. Claims without
-progress for 11 minutes can be recovered automatically or through the upgrade retry endpoint.
-Stop existing upgrade workers before deploying this recovery change, then recreate the API,
-worker, upgrade worker, and Beat with the new image and pool configuration.
-
-Document reconciliation has its own durable delivery lease after the parent upgrade succeeds.
-Beat also scans successful upgrades with unfinished document checkpoints, so a failed publication
-or interrupted reconciliation is retried without restarting the upgrade. Unclaimed successful jobs
-are eligible immediately; lost deliveries are reclaimed after the 11-minute lease expires, and
-completed attempts with unfinished work become eligible again after one minute. Apply the
-`b9d3f7a5c102` migration before starting the updated processes; existing successful upgrades receive
-NULL leases and are picked up automatically. Reconciliation uses the same prefork pool and
-570/600-second task limits. Keep Beat running with the lifecycle rollout gates enabled.
-
-Upgrade uploads retain their logical document identity before compilation finishes, so pending
-or failed documents can have their legacy disabled state restored without an active revision.
-Reconciliation releases a deleted document's checkpoint only after verifying a completed durable
-deletion receipt for that identity; a missing document or upstream error alone is not sufficient.
-Custom metadata is restored from the snapshot's field definitions, converting Classic UTC epoch
-seconds to ISO timestamps for time fields. Classic built-in fields are omitted because KnowledgeFS
-owns its system metadata. These corrections also apply when retrying existing unfinished
-checkpoints and require no additional migration.
 
 ## Client IP and trusted proxies
 

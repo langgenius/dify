@@ -24,8 +24,15 @@ import {
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import { AgentConfigurePage } from '../roster-page'
+
+const navigation = createTestNavigation({
+  url: '/agents/agent-1/configure',
+  params: { agentId: 'agent-1' },
+})
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
@@ -46,13 +53,11 @@ const api = vi.hoisted(() => ({
   track: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  dismiss: vi.fn(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ agentId: 'agent-1' }),
-  usePathname: () => '/agents/agent-1/configure',
+vi.mock('@/app/notifications', () => ({
+  toast: { error: api.error, success: api.success, dismiss: api.dismiss },
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')

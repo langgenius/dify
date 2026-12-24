@@ -9,10 +9,25 @@ import type { SegmentImportStatus } from '@/types/dataset'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { ChunkingMode as ChunkingModeEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  createConsoleQueryWrapper as createConsoleQueryWrapperWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestWrapper, createTestNavigation } from '@/test/navigation'
 import { segmentImportStatus } from '@/types/dataset'
 import { useSegmentListData } from '../use-segment-list-data'
+
+const navigation = createTestNavigation({ url: '/datasets/test/documents/test' })
+
+const createConsoleQueryWrapper = (
+  options?: Parameters<typeof createConsoleQueryWrapperWithoutRouter>[0],
+) => ({
+  wrapper: createRouterTestWrapper(
+    createConsoleQueryWrapperWithoutRouter(options).wrapper,
+    navigation,
+  ),
+})
 
 // Mock file entity factory
 const createMockFileEntity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
@@ -42,7 +57,6 @@ const {
   mockDisableSegment,
   mockDeleteSegment,
   mockUpdateSegment,
-  mockPathname,
 } = vi.hoisted(() => {
   const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
   const mockSegmentListData: { current: ConsoleSegmentListResponse | undefined } = {
@@ -67,13 +81,8 @@ const {
     mockDisableSegment: vi.fn(),
     mockDeleteSegment: vi.fn(),
     mockUpdateSegment: vi.fn(),
-    mockPathname: { current: '/datasets/test/documents/test' },
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mockPathname.current,
-}))
 
 vi.mock('../../../context', () => ({
   useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {
@@ -206,7 +215,7 @@ describe('useSegmentListData', () => {
       limit: 20,
       page: 1,
     }
-    mockPathname.current = '/datasets/test/documents/test'
+    navigation.navigate('/datasets/test/documents/test')
   })
 
   describe('totalText computation', () => {
@@ -1055,7 +1064,7 @@ describe('useSegmentListData', () => {
       )
       clearSelection.mockClear()
       mockQueryClient.invalidateQueries.mockClear()
-      mockPathname.current = '/datasets/test/documents/another'
+      act(() => navigation.navigate('/datasets/test/documents/another'))
       rerender()
       expect(clearSelection).toHaveBeenCalledTimes(1)
       expectSegmentListsRefetched()

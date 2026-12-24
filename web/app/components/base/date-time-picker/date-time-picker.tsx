@@ -1,5 +1,3 @@
-'use client'
-
 import type { DateTimePickerProps } from '@langgenius/dify-ui/date-time-picker'
 import { DateTimePicker as BaseDateTimePicker } from '@langgenius/dify-ui/date-time-picker'
 import { useCalendarLocale } from './calendar-locales'

@@ -94,7 +94,7 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+      <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
             {mode === 'edit'
