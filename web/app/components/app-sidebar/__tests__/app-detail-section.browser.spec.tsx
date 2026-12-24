@@ -177,27 +177,18 @@ describe('AppDetailSection', () => {
   })
 
   it.each([
-    { enabled: false, deployPermission: true },
-    { enabled: true, deployPermission: false },
-  ])(
-    'keeps Access Point without Deploy (enabled: $enabled, permission: $deployPermission)',
-    async ({ enabled, deployPermission }) => {
-      const screen = await renderSection({
-        mode: 'advanced-chat',
-        enableAppDeploy: enabled,
-        permissions: [
-          AppACLPermission.AccessPointView,
-          ...(deployPermission ? [AppACLPermission.Deploy] : []),
-        ],
-      })
-      await expect
-        .element(screen.getByRole('link', { name: 'common.appMenus.accessPoint' }))
-        .toBeVisible()
-      await expect
-        .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
-        .not.toBeInTheDocument()
+    {
+      enableAppDeploy: false,
+      permissions: [AppACLPermission.AccessPointView, AppACLPermission.Deploy],
     },
-  )
+    { enableAppDeploy: true, permissions: [AppACLPermission.AccessPointView] },
+  ])('keeps Access Point without Deploy (enabled: $enableAppDeploy)', async (options) => {
+    const screen = await renderSection({ mode: 'advanced-chat', ...options })
+    const accessPoint = screen.getByRole('link', { name: 'common.appMenus.accessPoint' })
+    const deploy = screen.getByRole('link', { name: 'common.appMenus.deploy' })
+    await expect.element(accessPoint).toBeVisible()
+    await expect.element(deploy).not.toBeInTheDocument()
+  })
 
   it('does not grant destinations from an unrelated permission or app mode', async () => {
     const screen = await renderSection({
