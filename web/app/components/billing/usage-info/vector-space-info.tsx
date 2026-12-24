@@ -1,18 +1,52 @@
-import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { consoleQuery } from '@/service/console'
 import { getVectorSpaceQuota } from '../quota'
 import { UsageInfo } from '../usage-info'
-import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
+import {
+  UsageCard,
+  UsageCardHeader,
+  UsageCardHelp,
+  UsageCardIcon,
+  UsageCardLabel,
+  UsageCardTrack,
+  UsageCardValue,
+} from './usage-card'
 
 type Props = {
   className?: string
   isSandboxPlan: boolean
-  vectorSpace: VectorSpaceLimitationModel | undefined
 }
 
-export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props) {
+export function VectorSpaceInfo({ className, isSandboxPlan }: Props) {
   const { t } = useTranslation(['billing'])
   const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
+  const tooltip = t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' })
+  const {
+    data: vectorSpace,
+    isLoading,
+    isFetched,
+  } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }))
+
+  // A refetch after a failure is loading again, but keeps the message on screen.
+  if (isLoading && !isFetched) {
+    return (
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>{name}</UsageCardLabel>
+          <UsageCardHelp>
+            <p>{tooltip}</p>
+          </UsageCardHelp>
+        </UsageCardHeader>
+        <UsageCardValue>
+          <SkeletonText className="w-20 system-md-semibold" />
+        </UsageCardValue>
+        <UsageCardTrack />
+      </UsageCard>
+    )
+  }
 
   if (!vectorSpace) {
     return (
@@ -33,7 +67,7 @@ export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props
       className={className}
       iconClassName="i-ri-hard-drive-3-line"
       name={name}
-      tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
+      tooltip={tooltip}
       quota={getVectorSpaceQuota(vectorSpace)}
       unit="MB"
       storageMode
