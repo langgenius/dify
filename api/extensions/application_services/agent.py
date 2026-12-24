@@ -67,6 +67,7 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.statistics_service import AgentStatisticsService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
@@ -75,11 +76,12 @@ from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, W
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
-    inherit_agent_webapp_access,
     notify_agent_app_updated,
     notify_app_created,
     notify_app_deleted,
+    require_undeployed_app,
 )
+from services.app.initial_access import start_like_source
 from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
@@ -239,7 +241,9 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    deletion_service = AgentAppDeletionService(
+        store=apps, require_undeployed=require_undeployed_app, notify_deleted=notify_app_deleted
+    )
     detail = AgentAppDetailService(
         store=apps,
         presentation=AgentAppDetailPresentationGateway(members=rbac_members),
@@ -261,7 +265,7 @@ def build_agent_app_services(
             ),
             notify_created=notify_app_created,
             detail=detail,
-            inherit_webapp_access=inherit_agent_webapp_access,
+            inherit_webapp_access=start_like_source,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
         runtime=AgentConsoleRuntime(
@@ -376,10 +380,10 @@ def build_agent_invite_options_service(
 
 def build_agent_observability(
     *, database_client: sessionmaker[Session]
-) -> tuple[AgentObservability, AgentLogCommandService]:
-    """Wire separate Agent log queries and commands using the supplied session factory."""
+) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
+    """Share the workspace-scoped repository across log queries, read receipts and statistics."""
     repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
-    return repository, AgentLogCommandService(store=repository)
+    return repository, AgentLogCommandService(store=repository), AgentStatisticsService(store=repository)
 
 
 def build_agent_difyctl_pat_service(

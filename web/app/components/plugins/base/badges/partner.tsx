@@ -1,5 +1,3 @@
-'use client'
-
 import IconWithTooltip from './icon-with-tooltip'
 
 type PartnerProps = {

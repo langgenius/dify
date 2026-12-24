@@ -1,9 +1,7 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AppType } from './app-type'
-import dynamic from 'next/dynamic'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
+import dynamic from '@/next/dynamic'
 
 const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialog'), {
   ssr: false,

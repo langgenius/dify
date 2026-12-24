@@ -205,13 +205,55 @@ it('returns to Create token if a refresh removes the row while deletion is open'
   await expect.element(screen.getByRole('button', { name: 'Create token' })).toHaveFocus()
 })
 
-it('reports that the saved token could not load', async () => {
-  fake.console.account.personalAccessTokens.byTokenId.get.mockRejectedValue(
-    apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Token storage unavailable' }),
-  )
+it('keeps focus on Close when the saved token could not load', async () => {
+  const request = hold(fake.console.account.personalAccessTokens.byTokenId.get)
   const { screen } = await renderTokenPage()
   await screen.getByRole('button', { name: 'Edit', exact: true }).click()
-  await expect
-    .element(screen.getByRole('dialog').getByRole('alert'))
-    .toMatchTextContent(/Could not load access tokens/)
+  const dialog = screen.getByRole('dialog', { name: 'Edit personal access token' })
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  await expect.element(close).toHaveFocus()
+  request.reject(
+    apiError({ status: 404, code: 'not_found', message: 'Personal access token not found' }),
+  )
+  await expect.element(dialog.getByRole('alert')).toMatchTextContent(/Could not load access tokens/)
+  await expect.element(dialog.getByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+  await expect.element(close).toHaveFocus()
+})
+
+it('saves the token opened while the previous edit dialog is still closing', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => void vi.unstubAllGlobals())
+  const other = { ...saved.token, id: '019a0000-0000-7000-8000-000000000002', name: 'other-token' }
+  tokens = [saved.token, other]
+  fake.console.account.personalAccessTokens.byTokenId.get.mockImplementation(({ params }) => ({
+    ...saved,
+    token: params.token_id === other.id ? other : saved.token,
+  }))
+  const { screen } = await renderTokenPage()
+  const editButton = (row: RegExp) =>
+    screen.getByRole('row', { name: row }).getByRole('button', { name: 'Edit', exact: true })
+  await expect.element(editButton(/other-token/)).toBeVisible()
+  const openOther = editButton(/other-token/).element() as HTMLElement
+  await editButton(/release-pipeline/).click()
+  const dialog = screen.getByRole('dialog', { name: 'Edit personal access token' })
+  const name = dialog.getByRole('textbox', { name: 'Name' })
+  await expect.element(name).toBeEnabled()
+  await expect.element(name).toHaveValue(token.name)
+  const popup = dialog.element() as HTMLElement
+  popup.style.transition = 'opacity 1s'
+
+  await userEvent.keyboard('{Escape}')
+  openOther.focus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(name).toHaveValue(other.name)
+  expect(popup.isConnected).toBe(true)
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await vi.waitFor(() =>
+    expect(fake.console.account.personalAccessTokens.byTokenId.patch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: { token_id: other.id },
+        body: expect.objectContaining({ name: other.name }),
+      }),
+    ),
+  )
 })

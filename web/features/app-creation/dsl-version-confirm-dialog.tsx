@@ -1,4 +1,4 @@
-import type { AlertDialogContentProps, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -25,22 +25,19 @@ type DSLConfirmModalProps<Payload extends DSLVersionConfirmPayload = DSLVersionC
     versions?: DSLVersionConfirmPayload['versions']
     onConfirm: (payload?: Payload) => void
     confirmLoading?: boolean
-    backdropProps?: AlertDialogContentProps['backdropProps']
   }
 
 export function DSLConfirmModalContent({
   versions,
   onConfirm,
   confirmLoading = false,
-  backdropProps,
 }: {
   versions?: DSLVersionConfirmPayload['versions']
   onConfirm: () => void
   confirmLoading?: boolean
-  backdropProps?: AlertDialogContentProps['backdropProps']
 }) {
   return (
-    <AlertDialogContent backdropProps={backdropProps}>
+    <AlertDialogContent>
       <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
         <VersionConfirmBody
           versions={versions}
@@ -60,7 +57,6 @@ function DSLConfirmModal<Payload extends DSLVersionConfirmPayload = DSLVersionCo
   versions,
   onConfirm,
   confirmLoading = false,
-  backdropProps,
 }: DSLConfirmModalProps<Payload>) {
   return (
     <AlertDialog<Payload>
@@ -80,7 +76,6 @@ function DSLConfirmModal<Payload extends DSLVersionConfirmPayload = DSLVersionCo
           versions={payload?.versions ?? versions}
           onConfirm={() => onConfirm(payload)}
           confirmLoading={confirmLoading}
-          backdropProps={backdropProps}
         />
       )}
     </AlertDialog>

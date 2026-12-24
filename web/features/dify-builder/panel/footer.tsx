@@ -1,10 +1,10 @@
 import type { ReactNode, RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { Suspense, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import DifyBuilderComposer from '../composer'
 import { useDifyBuilderLocale } from '../i18n/use-builder-locale'
 import { useBuilderText } from '../i18n/use-builder-text'
@@ -153,7 +153,7 @@ export const DifyBuilderPanelFooter = ({
       : 'composer'
 
   return (
-    <footer className="relative z-10 shrink-0 pb-2">
+    <footer className="relative shrink-0 pb-2">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-linear-to-t from-background-gradient-bg-fill-chat-bg-2 to-transparent"
@@ -199,11 +199,9 @@ export const DifyBuilderPanelFooter = ({
         <div className="mx-4 mb-2 flex justify-end">
           <Suspense
             fallback={
-              <SkeletonRectangle
-                role="status"
-                aria-label={t(($) => $.loading, { ns: 'common' })}
-                className="my-0 h-7 w-28 rounded-md"
-              />
+              <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+                <Skeleton className="h-6 w-28 rounded-md" />
+              </div>
             }
           >
             <CanvasSyncRetryButton />
@@ -213,14 +211,19 @@ export const DifyBuilderPanelFooter = ({
       <div className="relative">
         <Suspense
           fallback={
-            <SkeletonContainer
+            <div
               role="status"
               aria-label={t(($) => $.loading, { ns: 'common' })}
-              className="mx-4 gap-3 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4"
+              className="mx-4 rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur p-1.5 shadow-lg"
             >
-              <SkeletonRectangle aria-hidden className="h-4 w-1/2" />
-              <SkeletonRectangle aria-hidden className="h-18 w-full rounded-lg" />
-            </SkeletonContainer>
+              <div className="h-12 px-2 py-1">
+                <SkeletonText className="w-1/2 text-sm leading-5" />
+              </div>
+              <div className="flex h-8 items-center justify-between ps-1">
+                <SkeletonText className="mx-1 w-24 system-xs-regular" />
+                <Skeleton className="size-8 rounded-lg" />
+              </div>
+            </div>
           }
         >
           {interactionPending && (

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -163,11 +161,18 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     shouldRedirectUnauthorizedRoute
   const documentTitleOwnedByChild = isDocumentDetailPath(pathname) && !shouldShowLoading
   const content = shouldShowLoading ? (
-    <LoadingPlaceholder className="h-full" />
+    <LoadingPlaceholder
+      className={cn(
+        'grow',
+        !isPipelinePage &&
+          !isHitTestingPath &&
+          'my-1 me-1 h-auto w-auto rounded-lg bg-components-panel-bg',
+      )}
+    />
   ) : (
     <div
       className={cn(
-        'relative flex h-0 min-h-0 min-w-0 grow overflow-hidden',
+        'relative flex h-0 min-h-0 min-w-0 grow overflow-clip',
         !isPipelinePage && 'pe-1 pt-1 pb-1',
       )}
     >
@@ -181,7 +186,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
       >
         <div
           className={cn(
-            'min-w-0 grow overflow-hidden bg-components-panel-bg',
+            'min-w-0 grow overflow-clip bg-components-panel-bg',
             !isPipelinePage && 'rounded-lg shadow-xs shadow-shadow-shadow-3',
           )}
         >
@@ -192,7 +197,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background-body">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-background-body">
       {!documentTitleOwnedByChild && <DatasetDetailPageTitle title={documentTitle} />}
       {content}
     </div>

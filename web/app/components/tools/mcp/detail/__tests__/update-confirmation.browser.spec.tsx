@@ -57,7 +57,8 @@ async function setup() {
         onUpdate={onUpdate}
         onFirstCreate={vi.fn()}
         onEdit={vi.fn()}
-        onDelete={vi.fn()}
+        onDeleted={vi.fn()}
+        getAdjacentCards={() => []}
         onHide={onHide}
       />
     </Wrapper>

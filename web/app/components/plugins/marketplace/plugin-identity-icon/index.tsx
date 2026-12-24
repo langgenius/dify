@@ -1,5 +1,3 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useIsClient } from 'foxact/use-is-client'

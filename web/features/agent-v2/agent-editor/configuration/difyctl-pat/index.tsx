@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentDifyctlPatResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { BadgeTone } from '@langgenius/dify-ui/badge'
 import { Badge } from '@langgenius/dify-ui/badge'

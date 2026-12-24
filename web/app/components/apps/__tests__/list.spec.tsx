@@ -16,6 +16,7 @@ import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/st
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -23,6 +24,7 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
+import { getStudioRouteQueries } from '../queries'
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -113,12 +115,12 @@ async function setup(
   searchParams = '',
   {
     waitForResults = true,
+    queryClient = createConsoleQueryClient(),
     ...options
   }: ConsoleQueryTestOptions & { waitForResults?: boolean } = {},
   tour?: StepByStepTourSessionState,
 ) {
   api.searchParams = new URLSearchParams(searchParams)
-  const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(consoleQuery.workspaces.current.members.get.queryKey({ input: {} }), {
     accounts: [
       {
@@ -175,7 +177,7 @@ async function setup(
     queryClient,
     onCreateLearnDify,
     onTryLearnDify,
-    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop />),
+    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop expand onToggle={vi.fn()} />),
     showList: (href: string) => navigate(href, list),
   }
 }
@@ -204,6 +206,12 @@ it('renders real starred links before the workspace catalog', async () => {
   const lists = within(catalog()).getAllByRole('list')
   expect(lists[0]).toHaveAccessibleName('app.studio.starred')
   expect(lists[1]).toHaveAccessibleName('app.studio.allApps')
+  expect(
+    within(catalog())
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent),
+  ).toEqual(['app.studio.starred', 'app.studio.allApps'])
+  expect(within(catalog()).getByRole('heading', { name: 'Starred app', level: 3 })).toBeVisible()
   const starredLink = within(lists[0]!).getByRole('link', { name: 'Starred app' })
   expect(starredLink).toHaveAttribute('href', '/app/starred/workflow')
   expect(starredLink).toHaveAccessibleDescription('workflow.common.unpublished')
@@ -448,6 +456,54 @@ it('keeps previous main and starred cards while search resolves and announces em
   expect(screen.queryByRole('link', { name: 'Starred app' })).not.toBeInTheDocument()
 })
 
+it.each([
+  { name: 'the default view', searchParams: '' },
+  {
+    name: 'a filtered address',
+    searchParams:
+      '?category=workflow&keywords=chat&tagIDs=tag-1&creatorIDs=creator-1&sort_by=recently_created&published=unpublished',
+  },
+])('shows what the route requested for $name without asking again', async ({ searchParams }) => {
+  const queryClient = createConsoleQueryClient()
+  await Promise.all(
+    getStudioRouteQueries(new URLSearchParams(searchParams)).map((query) =>
+      prefetchQuery(queryClient, query, {}),
+    ),
+  )
+
+  await setup(searchParams, { queryClient, waitForResults: false })
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+  expect(api.apps).toHaveBeenCalledOnce()
+  expect(api.starred).toHaveBeenCalledOnce()
+})
+
+it('keeps the apps when only the starred apps fail to load', async () => {
+  api.starred.mockRejectedValue(new Error('Unavailable'))
+  await setup()
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+})
+
+it('shows the starred apps when their request fails once after the apps load', async () => {
+  let fail!: (error: Error) => void
+  api.starred
+    .mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+    )
+    .mockResolvedValue(page([app({ id: 'starred', name: 'Starred app' })]))
+  const { queryClient } = await setup('', { waitForResults: false })
+  await waitFor(() =>
+    expect(queryClient.isFetching({ queryKey: consoleQuery.apps.get.key() })).toBe(0),
+  )
+
+  await act(async () => fail(new Error('Unavailable')))
+
+  expect(await screen.findByRole('list', { name: 'app.studio.starred' })).toBeInTheDocument()
+})
+
 it('keeps a settled empty announcement during background refresh', async () => {
   api.apps.mockResolvedValue(page([]))
   const { queryClient } = await setup('?keywords=missing')
@@ -504,37 +560,43 @@ it('clears category selection back to all apps', async () => {
   })
 })
 
-it.each([
-  ['published', 'workflow.common.published'],
-  ['unpublished', 'workflow.common.unpublished'],
-])('filters apps by %s publish status', async (publishStatus, label) => {
+it('filters to unpublished apps', async () => {
   const { user, onUrlUpdate } = await setup()
-  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
-  await user.click(await screen.findByRole('option', { name: label }))
+  const unpublished = screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })
+  expect(unpublished).not.toBeChecked()
+
+  await user.click(unpublished)
   await waitFor(() =>
     expect(api.apps).toHaveBeenLastCalledWith({
-      query: expect.objectContaining({ published: publishStatus === 'published' }),
+      query: expect.objectContaining({ published: false }),
     }),
   )
-  expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('published')).toBe(publishStatus)
+  expect(api.starred).toHaveBeenLastCalledWith({
+    query: expect.objectContaining({ published: false }),
+  })
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('published')).toBe('unpublished')
+  expect(unpublished).toBeChecked()
 })
 
-it('clears the publish status filter back to all apps', async () => {
+it('clears the unpublished filter back to all apps', async () => {
   const { user, onUrlUpdate } = await setup('?published=unpublished')
-  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
-  await user.click(screen.getByRole('option', { name: 'app.types.all' }))
+  const unpublished = screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })
+  expect(unpublished).toBeChecked()
+
+  await user.click(unpublished)
   await waitFor(() =>
-    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+    expect(api.apps).toHaveBeenLastCalledWith({
+      query: expect.not.objectContaining({ published: expect.anything() }),
+    }),
   )
-  expect(api.apps).toHaveBeenLastCalledWith({
-    query: expect.not.objectContaining({ published: expect.anything() }),
-  })
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
+  expect(unpublished).not.toBeChecked()
 })
 
 it('ignores an incompatible publish filter in a direct link and on the next category change', async () => {
   const { user, onUrlUpdate } = await setup('?category=chat&published=unpublished')
   expect(
-    screen.queryByRole('combobox', { name: 'app.studio.filters.publishStatus' }),
+    screen.queryByRole('checkbox', { name: 'workflow.common.unpublished' }),
   ).not.toBeInTheDocument()
   expect(api.apps).toHaveBeenLastCalledWith({
     query: expect.not.objectContaining({ published: expect.anything() }),
@@ -545,6 +607,7 @@ it('ignores an incompatible publish filter in a direct link and on the next cate
     expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('category')).toBe('workflow'),
   )
   expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
+  expect(screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })).not.toBeChecked()
 })
 
 it('drops the publish status filter when switching to a non-versioned category', async () => {

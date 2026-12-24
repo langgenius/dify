@@ -1,5 +1,3 @@
-'use client'
-
 import type { RuntimeState as RuntimeStateValue } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'

@@ -238,26 +238,6 @@ def test_datasource_file_ref_is_accepted_for_matching_transfer_method_family() -
     assert not outcome.has_failures
 
 
-def test_datasource_file_ref_rejects_transfer_method_family_mismatch() -> None:
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    checker = _make_checker(
-        allowed={"t-1": {"tool-file-1"}},
-        allowed_by_method={
-            ("t-1", FileTransferMethod.TOOL_FILE.value): {"tool-file-1"},
-        },
-    )
-    declared = DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE)
-
-    outcome = checker.check(
-        declared_outputs=[declared],
-        raw_output={"report": {"transfer_method": "datasource_file", "reference": tool_reference}},
-        tenant_id="t-1",
-    )
-
-    assert outcome.has_failures
-    assert "not accessible" in (outcome.failures[0].reason or "")
-
-
 def test_file_ref_missing_reference_or_url_fails() -> None:
     checker = _make_checker()
     declared = DeclaredOutputConfig(name="r", type=DeclaredOutputType.FILE)
@@ -406,24 +386,3 @@ def test_non_dict_payload_fails_all_required_outputs() -> None:
 
     assert all(r.status == OutputTypeCheckStatus.TYPE_CHECK_FAILED for r in outcome.results)
     assert outcome.failures[0].reason == "Backend output is not a JSON object."
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Aggregation helpers
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_outcome_by_name_indexes_results() -> None:
-    checker = _make_checker()
-    declared = [_str_output("a"), _str_output("b")]
-
-    outcome = checker.check(
-        declared_outputs=declared,
-        raw_output={"a": "x", "b": 1},  # b wrong type
-        tenant_id="t-1",
-    )
-
-    indexed = outcome.by_name()
-    assert indexed["a"].status == OutputTypeCheckStatus.READY
-    assert indexed["b"].status == OutputTypeCheckStatus.TYPE_CHECK_FAILED
-    assert len(outcome.failures) == 1

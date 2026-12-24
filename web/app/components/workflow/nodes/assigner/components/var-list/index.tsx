@@ -1,4 +1,3 @@
-'use client'
 import type { AssignerNodeOperation } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

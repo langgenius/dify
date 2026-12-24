@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -44,11 +43,7 @@ const InstallFromMarketplace = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
+      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
         <InstallFromMarketplaceContent
           uniqueIdentifier={uniqueIdentifier}
           manifest={manifest}

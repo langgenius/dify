@@ -301,6 +301,13 @@ export const zSetContactImOverrideRequest = z.object({
 })
 
 /**
+ * WorkspaceMemberContactCountResponse
+ */
+export const zWorkspaceMemberContactCountResponse = z.object({
+  total: z.int().gte(0),
+})
+
+/**
  * ForbiddenError
  *
  * You don't have the permission to access the requested resource.
@@ -7377,6 +7384,12 @@ export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery = z.o
 export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   zListLatestImSyncRunResultsResponse
 
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  zWorkspaceMemberContactCountResponse
+
 export const zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody = zNodeDataMigrationPayload
 
 /**
@@ -7487,6 +7500,10 @@ export const zPostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailResponse 
 
 export const zDeleteWorkspacesCurrentMembersByMemberIdPath = z.object({
   member_id: z.uuid(),
+})
+
+export const zDeleteWorkspacesCurrentMembersByMemberIdQuery = z.object({
+  keep_as_platform_contact: z.boolean().optional().default(false),
 })
 
 /**
@@ -8225,6 +8242,10 @@ export const zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse = zAccess
 
 export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath = z.object({
   policy_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery = z.object({
+  language: z.enum(['en', 'ja', 'zh']).optional(),
 })
 
 /**

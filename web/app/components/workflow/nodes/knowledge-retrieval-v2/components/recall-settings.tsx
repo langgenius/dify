@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeRetrievalV2Mode, KnowledgeRetrievalV2RerankingModel } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'

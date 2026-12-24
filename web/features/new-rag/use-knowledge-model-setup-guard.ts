@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeModelCapability } from './routes'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'

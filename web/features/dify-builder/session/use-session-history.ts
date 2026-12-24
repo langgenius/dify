@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConversationItem } from '../types'
 import type { SessionControllerContext } from './controller-types'
 import type { ConversationPageQueryData } from './queries'

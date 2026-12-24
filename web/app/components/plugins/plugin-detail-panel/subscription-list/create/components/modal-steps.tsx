@@ -1,4 +1,3 @@
-'use client'
 import type { RefObject } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type {

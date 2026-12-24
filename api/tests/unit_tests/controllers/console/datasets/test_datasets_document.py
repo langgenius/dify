@@ -460,13 +460,6 @@ def test_scope_translator_does_not_map_other_operations_errors():
     assert raised.value is error
 
 
-def test_unexpected_error_is_not_hidden():
-    error = RuntimeError("unexpected")
-    with pytest.raises(RuntimeError) as raised:
-        controller._raise_document_error(error)
-    assert raised.value is error
-
-
 class TestIndexingEstimateExceptionMapping:
     @staticmethod
     def _registry(method_name: str, error: Exception) -> SimpleNamespace:

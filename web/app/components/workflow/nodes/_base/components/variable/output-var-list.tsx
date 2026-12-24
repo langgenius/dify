@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import type { OutputVar } from '../../../code/types'
 import { Field, FieldError } from '@langgenius/dify-ui/field'

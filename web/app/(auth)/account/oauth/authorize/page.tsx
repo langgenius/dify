@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
@@ -17,6 +15,7 @@ import { useRouter, useSearchParams } from '@/next/navigation'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
 import { buildOAuthCallbackUrl, buildReturnUrl, useSilentAuthorize } from './use-silent-authorize'
 
 const OAUTH_SCOPE_ICON_VARIANTS = {
@@ -91,7 +90,7 @@ export default function OAuthAuthorize() {
       meta: { errorToast: false },
     }),
   )
-  const returnUrl = buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`)
+  const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
   const signInUrl = `/signin?redirect_url=${encodeURIComponent(returnUrl)}`
   const { mutateAsync: logout } = useMutation(logoutMutationOptions({ redirectTo: signInUrl }))
   const { isAutoAuthorizing } = useSilentAuthorize({
@@ -133,7 +132,7 @@ export default function OAuthAuthorize() {
       const { code } = await authorize({ body: { client_id: clientId } })
       globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
     }
   }

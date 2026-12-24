@@ -1,5 +1,3 @@
-'use client'
-
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
@@ -102,7 +100,7 @@ function AgentSkillPackageUploader({
               {t(($) => $['agentDetail.configure.skills.upload.dropzone'])}
               <FileDropTrigger
                 aria-describedby={sizeLimitId}
-                className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+                className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
               >
                 {t(($) => $['agentDetail.configure.skills.upload.browse'])}
               </FileDropTrigger>
@@ -320,7 +318,7 @@ export function AgentSkillUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <AgentSkillUploadPanel
           isError={uploadSkillMutation.isError}
           isPending={uploadSkillMutation.isPending}

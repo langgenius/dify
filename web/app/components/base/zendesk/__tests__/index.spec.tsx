@@ -1,16 +1,13 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { Zendesk } from '../index'
 
-// Shared state for mocks
-let mockDeploymentEdition: DeploymentEdition = 'CLOUD'
 let mockZendeskWidgetKey: string | undefined = 'test-key'
 let mockIsProd = false
-let mockNonce: string | null = 'test-nonce'
 const mocks = vi.hoisted(() => ({
-  getOptionalSystemFeatures: vi.fn(),
-  headers: vi.fn(),
   scriptProps: vi.fn(),
 }))
 
@@ -21,15 +18,6 @@ vi.mock('@/config', () => ({
   get IS_PROD() {
     return mockIsProd
   },
-}))
-
-vi.mock('@/features/system-features/server', () => ({
-  getOptionalSystemFeatures: mocks.getOptionalSystemFeatures,
-}))
-
-// Mock next/headers
-vi.mock('@/next/headers', () => ({
-  headers: mocks.headers,
 }))
 
 type ZendeskScriptProps = {
@@ -43,62 +31,72 @@ vi.mock('../script', () => ({
   },
 }))
 
+function renderZendesk(edition?: DeploymentEdition) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  if (edition) {
+    queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, {
+      deployment_edition: edition,
+    } as never)
+  } else {
+    queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, undefined)
+  }
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <Zendesk />
+    </QueryClientProvider>,
+  )
+}
+
 describe('Zendesk', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockDeploymentEdition = 'CLOUD'
     mockZendeskWidgetKey = 'test-key'
     mockIsProd = false
-    mockNonce = 'test-nonce'
-    mocks.getOptionalSystemFeatures.mockImplementation(async () => ({
-      deployment_edition: mockDeploymentEdition,
-    }))
-    mocks.headers.mockImplementation(async () => {
-      const requestHeaders = new Headers()
-      if (mockNonce !== null) requestHeaders.set('x-nonce', mockNonce)
-      return requestHeaders
-    })
+    delete document.documentElement.dataset.cspNonce
   })
 
   it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
     'should render nothing when deployment edition is %s',
-    async (deploymentEdition) => {
-      mockDeploymentEdition = deploymentEdition
-      const result = await Zendesk()
-      expect(result).toBeNull()
+    (deploymentEdition) => {
+      const { container } = renderZendesk(deploymentEdition)
+      expect(container).toBeEmptyDOMElement()
+      expect(mocks.scriptProps).not.toHaveBeenCalled()
     },
   )
 
-  it('should render nothing when ZENDESK_WIDGET_KEY is missing', async () => {
+  it('should render nothing when ZENDESK_WIDGET_KEY is missing', () => {
     mockZendeskWidgetKey = undefined
-    const result = await Zendesk()
-    expect(result).toBeNull()
-    expect(mocks.headers).not.toHaveBeenCalled()
-    expect(mocks.getOptionalSystemFeatures).not.toHaveBeenCalled()
+    const { container } = renderZendesk('CLOUD')
+    expect(container).toBeEmptyDOMElement()
+    expect(mocks.scriptProps).not.toHaveBeenCalled()
   })
 
-  it('should render nothing when System Features is unavailable', async () => {
-    mocks.getOptionalSystemFeatures.mockResolvedValue(undefined)
-
-    const result = await Zendesk()
-
-    expect(result).toBeNull()
+  it('should render nothing when System Features is unavailable', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { enabled: false, retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <Zendesk />
+      </QueryClientProvider>,
+    )
+    expect(container).toBeEmptyDOMElement()
+    expect(mocks.scriptProps).not.toHaveBeenCalled()
   })
 
   it.each([
-    { production: false, header: 'test-nonce', expectedNonce: '' },
-    { production: true, header: 'prod-nonce', expectedNonce: 'prod-nonce' },
-    { production: true, header: null, expectedNonce: '' },
-  ])(
-    'passes the CSP nonce to the widget runtime: %j',
-    async ({ production, header, expectedNonce }) => {
-      mockIsProd = production
-      mockNonce = header
-      render(await Zendesk())
-      expect(mocks.scriptProps).toHaveBeenCalledWith({
-        nonce: expectedNonce,
-        widgetKey: 'test-key',
-      })
-    },
-  )
+    { production: false, nonce: 'test-nonce', expectedNonce: '' },
+    { production: true, nonce: 'prod-nonce', expectedNonce: 'prod-nonce' },
+    { production: true, nonce: null, expectedNonce: '' },
+  ])('passes the CSP nonce to the widget runtime: %j', ({ production, nonce, expectedNonce }) => {
+    mockIsProd = production
+    if (nonce) document.documentElement.dataset.cspNonce = nonce
+    renderZendesk('CLOUD')
+    expect(mocks.scriptProps).toHaveBeenCalledWith({
+      nonce: expectedNonce,
+      widgetKey: 'test-key',
+    })
+  })
 })

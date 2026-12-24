@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { Role } from '@/models/access-control'
 import {
@@ -31,7 +29,7 @@ export function CopyMembersConfirmDialog({
 }: CopyMembersConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         <CopyMembersConfirmDialogContent
           role={role}
           isCopyingRole={isCopyingRole}

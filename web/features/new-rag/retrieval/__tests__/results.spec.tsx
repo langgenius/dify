@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react'
 import { render } from '@/test/console/render'
-import { ResearchAnswer } from '../results'
+import { EvidenceCard, ResearchAnswer } from '../results'
 
 describe('ResearchAnswer', () => {
   it('keeps a later thought active after an earlier thought completes', async () => {
@@ -67,4 +67,23 @@ describe('ResearchAnswer', () => {
     )
     expect(screen.queryByText(/chat\.thought/)).not.toBeInTheDocument()
   })
+})
+
+it('leaves out the source of evidence that is no longer available', () => {
+  render(
+    <EvidenceCard
+      evidence={{
+        availability: 'unavailable',
+        id: 'evidence-1',
+        images: [],
+        text: '',
+        title: 'Refund policy',
+      }}
+      index={0}
+    />,
+  )
+
+  expect(screen.getByRole('article')).toBeInTheDocument()
+  expect(screen.queryByText('Refund policy')).not.toBeInTheDocument()
+  expect(screen.getByRole('article').querySelector('footer')).not.toBeInTheDocument()
 })

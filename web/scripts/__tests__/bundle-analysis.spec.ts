@@ -50,10 +50,10 @@ async function fixture(analysis = graph()) {
   const root = await mkdtemp(join(tmpdir(), 'vinext-analysis-test-'))
   dirs.push(root)
   const client = join(root, 'dist/client')
-  await mkdir(join(client, '_next/static/css'), { recursive: true })
-  await mkdir(join(root, 'node_modules/vinext'), { recursive: true })
+  await mkdir(join(client, 'assets'), { recursive: true })
+  await mkdir(join(root, 'node_modules/vite-plus'), { recursive: true })
   await writeFile(
-    join(root, 'node_modules/vinext/package.json'),
+    join(root, 'node_modules/vite-plus/package.json'),
     JSON.stringify({ version: '1.0.0' }),
   )
   await writeFile(join(client, 'bundle-analysis.json'), JSON.stringify(analysis))
@@ -61,7 +61,7 @@ async function fixture(analysis = graph()) {
     'entry.js': 'entry',
     'shared.js': 'shared',
     'lazy.js': 'lazy',
-    '_next/static/css/app.css': 'css',
+    'assets/app.css': 'css',
   }))
     await writeFile(join(client, name), data)
   return root
