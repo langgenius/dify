@@ -1,5 +1,7 @@
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -12,8 +14,7 @@ type EnvironmentServiceApiCardProps = {
   canManageAccessPoint: boolean
   highlighted?: boolean
   paused?: boolean
-  // The serving version starts from triggers, which rules this access point out, as in Built-in.
-  servesTriggers?: boolean
+  availability?: AccessPointAvailability
 }
 
 export function EnvironmentServiceApiCard({
@@ -22,7 +23,7 @@ export function EnvironmentServiceApiCard({
   canManageAccessPoint,
   highlighted,
   paused = false,
-  servesTriggers = false,
+  availability = 'available',
 }: EnvironmentServiceApiCardProps) {
   const { t } = useTranslation(['common'])
   const { data: appMode } = useSuspenseQuery(
@@ -58,17 +59,13 @@ export function EnvironmentServiceApiCard({
   const pendingEnabled = apiMutation.variables?.body.enabled
   const optimisticEnabled =
     apiMutation.isPending && pendingEnabled !== undefined ? pendingEnabled : Boolean(api?.enabled)
-  const available = apiQuery.isSuccess && !servesTriggers
-  const running = available && optimisticEnabled
-  const status = apiQuery.isPending
+  const apiAvailability = apiQuery.isPending
     ? 'loading'
-    : !available
+    : apiQuery.isError
       ? 'unavailable'
-      : running
-        ? paused
-          ? 'paused'
-          : 'inService'
-        : 'disabled'
+      : availability
+  const available = apiAvailability === 'available'
+  const status = getAccessPointStatus(apiAvailability, optimisticEnabled, paused)
 
   const handleEnabledChange = (enabled: boolean) => {
     if (!canManageAccessPoint) return

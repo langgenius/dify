@@ -11,12 +11,13 @@ import { seedAppNetworkAccessGroup, seedNetworkAccessGroups } from '@/test/conso
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createTestQueryClient } from '@/test/query-client'
 import { render } from '@/test/render-with-router'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
+import { DeployedEnvironmentAccessPoints } from '../deployed-environment-access-points'
 import { EnvironmentWebAppCard } from '../deployed-environment-access-points/environment-web-app-card'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
@@ -25,6 +26,9 @@ const fake = setupFakeApi({
   console: {
     enterprise: {
       appDeploy: {
+        accessService: {
+          getEnvironmentMcpServer: () => ({ trigger_workflow: false }),
+        },
         deploymentService: {
           listAppEnvironments: () => ({ data: [] }),
         },
@@ -148,6 +152,48 @@ it.each(['CLOUD', 'COMMUNITY'] as const)(
   },
 )
 
+it('blocks Web App and API while the workflow mode query is pending or failed', async () => {
+  const client = createTestQueryClient()
+  seedSystemFeatures(client, { webapp_auth: { enabled: true } })
+  seedAccessPointQueries(client, TEST_APP_ID, ['staging'])
+  const input = { params: { app_id: TEST_APP_ID, environment_id: 'staging' } }
+  const access = consoleQuery.enterprise.appDeploy.accessService
+  client.removeQueries({ queryKey: access.getEnvironmentMcpServer.queryKey({ input }) })
+  client.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: TEST_APP_ID } } }),
+    createAppDetailFixture({ id: TEST_APP_ID, mode: 'workflow', site: createAppSiteFixture() }),
+  )
+  const metadata = hold(fake.console.enterprise.appDeploy.accessService.getEnvironmentMcpServer)
+  const screen = await render(
+    <QueryClientTestProvider queryClient={client}>
+      <NuqsTestingAdapter>
+        <DeployedEnvironmentAccessPoints
+          appId={TEST_APP_ID}
+          environmentId="staging"
+          canManageAccessPoint
+        />
+      </NuqsTestingAdapter>
+    </QueryClientTestProvider>,
+  )
+  await metadata.arrived
+  const permissions = screen.getByRole('button', {
+    name: /app\.accessControlDialog\.accessItems\.specific/,
+  })
+  const api = screen.getByRole('switch', { name: 'appOverview.overview.apiInfo.title' })
+  const webApp = screen.getByRole('region', { name: 'agentV2.agentDetail.access.webApp.title' })
+  await expect.element(webApp).toHaveAttribute('aria-busy', 'true')
+  await expect.element(permissions).not.toBeInTheDocument()
+  await expect.element(api).not.toBeInTheDocument()
+
+  metadata.reject(networkError())
+  await expect.element(webApp).not.toHaveAttribute('aria-busy', 'true')
+  await expect.element(permissions).not.toBeInTheDocument()
+  await expect.element(api).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByText('deployments.studio.accessPoint.triggerExclusiveNotice'))
+    .not.toBeInTheDocument()
+})
+
 it('rules out access control for trigger-only Web Apps without treating suspension as unavailability', async () => {
   const queryClient = createTestQueryClient()
   seedSystemFeatures(queryClient, { webapp_auth: { enabled: true } })
@@ -163,7 +209,7 @@ it('rules out access control for trigger-only Web Apps without treating suspensi
         environmentId="staging"
         canManageAccessPoint
         paused
-        servesTriggers={servesTriggers}
+        availability={servesTriggers ? 'unavailable' : 'available'}
       />
     </QueryClientTestProvider>
   )
