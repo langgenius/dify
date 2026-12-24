@@ -220,6 +220,41 @@ def outputs(node: DraftNode) -> dict[str, str]:
         }
     if node.kind == "iteration":
         return {"output": data.get("output_type") or "array[string]"}
+    if node.kind == "template-transform":
+        return {"output": "string"}
+    if node.kind == "knowledge-retrieval":
+        return {"result": "array[object]"}
+    if node.kind == "variable-aggregator":
+        adv = data.get("advanced_settings")
+        if isinstance(adv, dict) and adv.get("group_enabled") and isinstance(adv.get("groups"), list):
+            return {
+                str(g["group_name"]): str(g.get("output_type") or "any")
+                for g in adv["groups"]
+                if isinstance(g, dict) and g.get("group_name")
+            }
+        return {"output": str(data.get("output_type") or "any")}
+    if node.kind == "question-classifier":
+        return {"class_name": "string", "usage": "object"}
+    if node.kind == "parameter-extractor":
+        extracted = {
+            str(p["name"]): str(p.get("type") or "string")
+            for p in data.get("parameters") or []
+            if isinstance(p, dict) and p.get("name")
+        }
+        return {**extracted, "__is_success": "number", "__reason": "string"}
+    if node.kind == "http-request":
+        return {"body": "string", "status_code": "number", "headers": "object", "files": "array[file]"}
+    if node.kind == "document-extractor":
+        return {"text": "string"}
+    if node.kind == "list-operator":
+        return {"result": "array[any]", "first_record": "any", "last_record": "any"}
+    if node.kind in {"human-input", "human-input-v2"}:
+        fields = {
+            str(item["output_variable_name"]): "string"
+            for item in data.get("inputs") or []
+            if isinstance(item, dict) and item.get("output_variable_name")
+        }
+        return {**fields, "__action_id": "string", "__rendered_content": "string"}
     return dict.fromkeys(node.outputs, "")
 
 
@@ -764,15 +799,6 @@ class DraftEditor:
                 "outputs": {"result": {"type": "string", "children": None}},
                 "code": f"def main():\n    raise ValueError({json.dumps(op.prompt or 'Rejected')})",
             }
-        if len(values) != len(variables):
-            raise EditError("Use variable bindings instead of literals.")
-        if op.kind == "code":
-            return {
-                "variables": variables,
-                "code_language": "python3",
-                "code": op.code,
-                "outputs": {k: {**v, "children": None} for k, v in fields.items()},
-            }
         if op.kind == "answer":
             if op.prompt:
                 remaining = values.copy()
@@ -799,6 +825,19 @@ class DraftEditor:
             if not answer_text:
                 raise EditError("Answer output requires a binding or prompt text.")
             return {"answer": answer_text}
+        if len(values) != len(variables):
+            literal_names = ", ".join(k for k in values if k not in selectors)
+            raise EditError(
+                f"Use variable bindings (source + output) instead of literals for {op.kind} inputs: {literal_names}. "
+                "Put constant strings inside code or a template-transform node."
+            )
+        if op.kind == "code":
+            return {
+                "variables": variables,
+                "code_language": "python3",
+                "code": op.code,
+                "outputs": {k: {**v, "children": None} for k, v in fields.items()},
+            }
         if not variables:
             raise EditError(
                 "End output requires a binding in inputs, "
@@ -1040,20 +1079,32 @@ class DraftEditor:
             )
         )
 
+        primary_outputs = {
+            "template-transform": "output",
+            "variable-aggregator": "output",
+            "iteration": "output",
+            "knowledge-retrieval": "result",
+            "question-classifier": "class_name",
+            "http-request": "body",
+        }
+
         def _normalize_selector(path: list[str]) -> list[str]:
             owner = self.resolve(path[0])
             rest = path[1:]
             producer = self.nodes.get(owner)
-            if (
-                producer is not None
-                and producer.kind == "llm"
-                and producer.data.get("structured_output_enabled")
-                and rest
-                and rest[0] not in {"text", "structured_output", "reasoning_content", "usage", "finish_reason", "files"}
-            ):
-                props = (producer.data.get("structured_output") or {}).get("schema", {}).get("properties", {})
-                if isinstance(props, dict) and rest[0] in props:
-                    return [owner, "structured_output", *rest]
+            if producer is not None and rest:
+                if (
+                    producer.kind == "llm"
+                    and producer.data.get("structured_output_enabled")
+                    and rest[0]
+                    not in {"text", "structured_output", "reasoning_content", "usage", "finish_reason", "files"}
+                ):
+                    props = (producer.data.get("structured_output") or {}).get("schema", {}).get("properties", {})
+                    if isinstance(props, dict) and rest[0] in props:
+                        return [owner, "structured_output", *rest]
+                primary = primary_outputs.get(producer.kind)
+                if primary and rest == ["text"] and primary in outputs(producer):
+                    return [owner, primary]
             return [owner, *rest]
 
         for key in self.created | self.edited:
@@ -1270,7 +1321,8 @@ class DraftEditor:
                         and field not in names
                         and (names or producer.kind in {"start", "llm", "code", "loop", "iteration"})
                     ):
-                        yield f"{key}: unknown output {'.'.join(path)}."
+                        available = f" Available outputs on {owner}: {', '.join(sorted(names))}." if names else ""
+                        yield f"{key}: unknown output {'.'.join(path)}.{available}"
                     if field == "structured_output" and producer.kind == "llm":
                         schema = (producer.data.get("structured_output") or {}).get("schema", {})
                         for part in path[2:]:

@@ -2171,3 +2171,53 @@ def test_structured_output_selector_shorthand_and_end_token_are_normalized() -> 
     end_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "end"]
     selector = end_nodes[-1].data["outputs"][0]["value_selector"]
     assert selector[1:] == ["structured_output", "risk_level"]
+
+
+# spec: workflow-point-and-talk/bind-variables-inside-a-prompt
+def test_builtin_node_primary_output_normalizes_text_to_output() -> None:
+    """Default text output on template-transform normalizes to output instead of creating Invalid variable."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [{"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}}],
+            "links": [],
+        }
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            (
+                "apply_edits",
+                json.dumps(
+                    {
+                        "operations": [
+                            {
+                                "kind": "node",
+                                "id": "tpl",
+                                "node_type": "template-transform",
+                                "config": {
+                                    "variables": [{"variable": "q", "value_selector": ["s", "q"]}],
+                                    "template": "Report: {{ q }}",
+                                },
+                            },
+                            {
+                                "kind": "end",
+                                "id": "done",
+                                "inputs": [{"name": "report", "source": "tpl", "output": "text"}],
+                            },
+                            {"kind": "link", "id": "s", "target": "tpl"},
+                            {"kind": "link", "id": "tpl", "target": "done"},
+                        ]
+                    }
+                ),
+            ),
+            ("final_result", "{}"),
+        )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Format report", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    end_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "end"]
+    assert end_nodes[-1].data["outputs"][0]["value_selector"][1:] == ["output"]
