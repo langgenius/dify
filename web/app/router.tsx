@@ -4,6 +4,7 @@ import { env } from '@/env'
 import { searchParamsToRecord } from '@/utils/url-path'
 import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
+import { captureOAuthRegistrationSignal } from './oauth-registration-signal'
 import { setPreloadableRoutes } from './route-code'
 import { redirectRoute } from './route-redirect'
 import {
@@ -839,6 +840,7 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
 ])
 
 export function createAppRouter() {
+  captureOAuthRegistrationSignal()
   setPreloadableRoutes(appRoutes)
   return createBrowserRouter(appRoutes, {
     basename: env.NEXT_PUBLIC_BASE_PATH || '/',

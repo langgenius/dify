@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import AccountAvatar from '@/app/account/avatar'
 import {
-  OAUTH_REGISTRATION_GA_SENT_KEY,
+  OAUTH_REGISTRATION_SIGNAL_KEY,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import EndUserAccountMenu from '@/app/components/end-user/layout/account-menu'
@@ -46,7 +46,7 @@ function seedSession() {
       attribution: {},
     }),
   )
-  window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
+  window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
 }
 
 vi.mock('next-themes', () => ({
@@ -217,7 +217,7 @@ describe('AccountMenu', () => {
       await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/signin'))
       expect(logout).toHaveBeenCalledOnce()
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
+      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_SIGNAL_KEY)).toBeNull()
     },
   )
 })
