@@ -135,9 +135,10 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'forgot-password',
-        ...redirectRoute(({ searchParams }) =>
-          searchParams.size ? `/reset-password?${searchParams}` : '/reset-password',
-        ),
+        ...redirectRoute(({ searchParams }) => {
+          const query = searchParams.toString()
+          return query ? `/reset-password?${query}` : '/reset-password'
+        }),
       },
       {
         path: 'init',
@@ -392,7 +393,7 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'explore/installed/:appId',
-        ...redirectRoute(({ params }) => `/installed/${params.appId}`),
+        ...redirectRoute(({ params }) => `/installed/${encodeURIComponent(params.appId!)}`),
       },
       {
         path: 'installed/:appId',
@@ -494,7 +495,9 @@ const rootChildren: RouteObject[] = [
             children: [
               {
                 index: true,
-                ...redirectRoute(({ params }) => `/snippets/${params.snippetId}/orchestrate`),
+                ...redirectRoute(
+                  ({ params }) => `/snippets/${encodeURIComponent(params.snippetId!)}/orchestrate`,
+                ),
               },
               {
                 path: 'evaluation',
@@ -578,7 +581,9 @@ const rootChildren: RouteObject[] = [
             children: [
               {
                 index: true,
-                ...redirectRoute(({ params }) => `/agents/${params.agentId}/configure`),
+                ...redirectRoute(
+                  ({ params }) => `/agents/${encodeURIComponent(params.agentId!)}/configure`,
+                ),
               },
               {
                 path: 'access',

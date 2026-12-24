@@ -58,6 +58,7 @@ it.each([
   ['/explore/installed/installed-1', '/installed/installed-1'],
   ['/snippets/snippet-1', '/snippets/snippet-1/orchestrate'],
   ['/agents/agent-1', '/agents/agent-1/configure'],
+  ['/agents/%E4%BD%A0', '/agents/%E4%BD%A0/configure'],
   ['/tools', '/integrations/tools/built-in'],
   ['/tools?category=mcp&q=search', '/integrations/tools/mcp?q=search'],
   ['/plugins', '/integrations'],
@@ -66,15 +67,18 @@ it.each([
 })
 
 describe('history', () => {
-  it('leaves the old URL out when the visit starts there, so that Back does not return to it', async () => {
-    window.history.replaceState(null, '', '/forgot-password')
-    const entries = window.history.length
+  it.each(['/forgot-password', '/forgot-password?', '/forgot-password#top'])(
+    'leaves %s out when the visit starts there, so that Back does not return to it',
+    async (url) => {
+      window.history.replaceState(null, '', url)
+      const entries = window.history.length
 
-    await visit('/forgot-password')
+      await visit(url)
 
-    expect(currentUrl()).toBe('/reset-password')
-    expect(window.history.length).toBe(entries)
-  })
+      expect(currentUrl()).toBe('/reset-password')
+      expect(window.history.length).toBe(entries)
+    },
+  )
 
   it('leaves the old URL out below a base path', async () => {
     window.history.replaceState(null, '', '/console/forgot-password?email=a')
