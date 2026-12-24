@@ -111,7 +111,7 @@ export function DocumentPicker({ datasetId, currentDocument, parentMode }: Docum
           align="start"
           sideOffset={0}
           aria-label={t(($) => $['operation.search'], { ns: 'common' })}
-          className="w-90 max-w-(--available-width)"
+          className="w-90"
         >
           <MenuInputGroup>
             <span
