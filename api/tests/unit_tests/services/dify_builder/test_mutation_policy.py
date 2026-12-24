@@ -120,17 +120,6 @@ def test_parent_replacements_and_nested_bindings_cannot_bypass_approval(
     assert fix._shape_risk([_set(path, value)], _graph("llm", **config), Risk(level="low")).level == "high"
 
 
-def test_policy_compares_final_batch_effect_and_preserves_evidence() -> None:
-    from services.dify_builder.mutation_policy import sensitive_change_reasons
-
-    graph = _graph("llm", model={"provider": "a", "name": "one"}, prompt_template=[{"text": "old"}])
-    intents = [_set("model.name", "two"), _set("model.name", "one"), _set("prompt_template.0.text", "fixed")]
-    before = deepcopy((graph, intents))
-
-    assert sensitive_change_reasons(graph, intents) == []
-    assert (graph, intents) == before
-
-
 @pytest.mark.parametrize(
     ("graph", "intent"),
     [

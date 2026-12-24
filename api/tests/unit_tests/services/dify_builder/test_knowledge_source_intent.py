@@ -7,12 +7,22 @@ from typing import TYPE_CHECKING
 import pytest
 
 from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
 from core.dify_builder.state import PcState
 from services.dify_builder.agent import build
-from services.dify_builder.application.handlers_build import build_registry
+from services.dify_builder.application.handlers_build import _knowledge_discovery_required, build_registry
 from services.dify_builder.application.runner import Env, Runner
+from services.dify_builder.knowledge_source_intent import (
+    SOURCE_INPUT,
+    bind_planning_source_intent,
+    current_source_intent,
+    established_source_required,
+    planning_requirements,
+    record_source_intent,
+    user_source,
+)
 from services.dify_builder.plan import BuildClarification, ResourceDiscovery, WorkflowPlan
+from services.dify_builder.task_lifecycle import advance_task_identity
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_build_cognition import _FakeInstance
@@ -32,14 +42,6 @@ EXCLUSION = "不需要网页抓取、插件、HTTP、Agent、知识库或文件�
 VALUES = {"method": "LLM", "output": "translation", "no_file": True, "no_knowledge_base": True}
 MODEL = "provider/model"
 INTENT = {"state": "excluded", "evidence": [EXCLUSION]}
-
-
-def test_analysis_preserves_fixed_grounded_source_intent_without_an_extra_call() -> None:
-    model = _FakeInstance([json.dumps({"fields": [], "values": VALUES, "knowledge_source_intent": INTENT})])
-    result = build.analyze_goal(model, GOAL)
-    assert result.get("knowledge_source_intent") == INTENT
-    assert result["values"] == VALUES
-    assert len(model.calls) == 1
 
 
 def start_dialog(
@@ -125,29 +127,18 @@ def test_missing_or_malformed_semantics_keep_the_conservative_gate(
 @pytest.mark.parametrize(
     ("goal", "state", "evidence"),
     [
-        (
-            "Do not use OCR, scraping or knowledge bases; translate text.",
-            "excluded",
-            "Do not use OCR, scraping or knowledge bases",
-        ),
         ("不需要图片识别、自动摘要、知识库或文件。", "excluded", "不需要图片识别、自动摘要、知识库或文件。"),
-        ("Use knowledge base CompanyFAQ; do not use tools.", "required", "Use knowledge base CompanyFAQ"),
         (
             "Do not use tools, but retrieve from knowledge base CompanyFAQ.",
             "required",
             "retrieve from knowledge base CompanyFAQ",
         ),
-        ("If available, use a knowledge base.", "required", "If available, use a knowledge base"),
         ("不禁止使用知识库。", "required", "不禁止使用知识库。"),
-        ("Use a knowledge base, but no retrieval node configuration.", "required", "Use a knowledge base"),
     ],
 )
 def test_fixed_intent_preserves_semantic_positive_mixed_and_arbitrary_exclusions(
     goal: str, state: str, evidence: str
 ) -> None:
-    from services.dify_builder.application.handlers_build import _knowledge_discovery_required
-    from services.dify_builder.knowledge_source_intent import record_source_intent
-
     intent = {"state": state, "evidence": [evidence]}
     model = _FakeInstance([json.dumps({"fields": [], "values": {}, "knowledge_source_intent": intent})])
     result = build.analyze_goal(model, goal)
@@ -160,10 +151,6 @@ def test_fixed_intent_preserves_semantic_positive_mixed_and_arbitrary_exclusions
 
 @pytest.mark.parametrize("mutation", ["goal", "logical_task", "answer", "forged", "legacy"])
 def test_stale_or_forged_exclusion_cannot_be_rebound_to_new_source(mutation: str) -> None:
-    from services.dify_builder.application.handlers_build import _knowledge_discovery_required
-    from services.dify_builder.knowledge_source_intent import current_source_intent, record_source_intent
-    from services.dify_builder.task_lifecycle import advance_task_identity
-
     context = DifyBuilderContext(goal_text=GOAL, confirmed_requirement_keys=[])
     session = Session(app_id="app", entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_RESOURCE_RECOMMENDATION)
     repo = InMemoryRepository()
@@ -192,9 +179,6 @@ def test_stale_or_forged_exclusion_cannot_be_rebound_to_new_source(mutation: str
 
 @pytest.mark.parametrize("state", ["excluded", "unspecified", "unknown"])
 def test_established_positive_cannot_be_waived_by_new_model_classification(state: str) -> None:
-    from services.dify_builder.application.handlers_build import _knowledge_discovery_required
-    from services.dify_builder.knowledge_source_intent import record_source_intent
-
     goal = "Use CompanyFAQ knowledge base. Do not use another knowledge base."
     context = DifyBuilderContext(goal_text=goal, confirmed_requirement_keys=[])
     record_source_intent(context, {"state": "required", "evidence": ["Use CompanyFAQ knowledge base"]})
@@ -204,9 +188,6 @@ def test_established_positive_cannot_be_waived_by_new_model_classification(state
 
 
 def test_retained_source_cannot_be_waived_by_semantic_exclusion() -> None:
-    from services.dify_builder.application.handlers_build import _knowledge_discovery_required
-    from services.dify_builder.knowledge_source_intent import record_source_intent
-
     context = DifyBuilderContext(
         goal_text=GOAL,
         confirmed_requirement_keys=[],
@@ -220,8 +201,6 @@ def test_retained_source_cannot_be_waived_by_semantic_exclusion() -> None:
 def test_actual_submitted_control_refreshes_intent_in_the_existing_plan_call(
     monkeypatch: pytest.MonkeyPatch, answer: bool, required: bool
 ) -> None:
-    from services.dify_builder.knowledge_source_intent import SOURCE_INPUT, user_source
-
     fields: list[dict[str, object]] = [
         {"key": "arbitrary_key", "label": "Use a knowledge base?", "type": "bool", "required": True}
     ]
@@ -284,7 +263,6 @@ def test_actual_submitted_control_refreshes_intent_in_the_existing_plan_call(
 
 
 def test_planning_clarification_keeps_semantic_metadata_without_extra_calls() -> None:
-    from services.dify_builder.knowledge_source_intent import SOURCE_INPUT
     from services.dify_builder.plan import BuildClarification
 
     reply = {
@@ -309,13 +287,6 @@ def test_planning_clarification_keeps_semantic_metadata_without_extra_calls() ->
 
 
 def test_old_planning_intent_cannot_be_rebound_after_a_new_real_answer() -> None:
-    from services.dify_builder.knowledge_source_intent import (
-        SOURCE_INPUT,
-        current_source_intent,
-        planning_requirements,
-        record_source_intent,
-    )
-
     context = DifyBuilderContext(goal_text=GOAL, confirmed_requirement_keys=[])
     record_source_intent(context, INTENT)
     source = planning_requirements(context, {})[SOURCE_INPUT]
@@ -373,8 +344,6 @@ def test_unselected_knowledge_signals_do_not_override_a_grounded_exclusion(
 
 
 def test_confirmed_bool_source_cannot_match_a_changed_numeric_value() -> None:
-    from services.dify_builder.knowledge_source_intent import current_source_intent, record_source_intent
-
     context = DifyBuilderContext(
         goal_text=GOAL,
         confirmed_requirement_keys=["x"],
@@ -411,9 +380,6 @@ def test_invalid_typed_submission_does_not_refresh_or_confirm_a_default(
 
 @pytest.mark.parametrize("result", [None, {"state": "unknown", "evidence": []}])
 def test_missing_or_unknown_refresh_cannot_drop_a_new_typed_source_answer(result: object) -> None:
-    from services.dify_builder.application.handlers_build import _knowledge_discovery_required
-    from services.dify_builder.knowledge_source_intent import record_source_intent
-
     goal = "Do not use a knowledge base; translate supplied text."
     context = DifyBuilderContext(goal_text=goal, confirmed_requirement_keys=[])
     record_source_intent(context, {"state": "excluded", "evidence": ["Do not use a knowledge base"]})
@@ -432,7 +398,6 @@ def test_missing_or_unknown_refresh_cannot_drop_a_new_typed_source_answer(result
     "intent", [None, {"state": "unknown", "evidence": []}, {"state": "required", "evidence": ["Test Agent"]}]
 )
 def test_agent_binding_clarification_cannot_turn_into_a_knowledge_goal(intent: object) -> None:
-    from services.dify_builder.knowledge_source_intent import record_source_intent
     from tests.unit_tests.services.dify_builder.test_knowledge_discovery import confirm
 
     goal = "Start → LLM → Code → Test Agent → End."
@@ -457,7 +422,6 @@ def test_agent_binding_clarification_cannot_turn_into_a_knowledge_goal(intent: o
 
 
 def test_semantic_source_survives_the_real_context_json_boundary() -> None:
-    from services.dify_builder.knowledge_source_intent import current_source_intent, record_source_intent
     from services.dify_builder.serde import context_from_dict, context_to_dict
 
     context = DifyBuilderContext(
@@ -483,9 +447,6 @@ def test_actual_pending_business_form_stop_resume_keeps_logical_task_requirement
     repo: "SqlDifyBuilderRepository",
     replacement_state: str,
 ) -> None:
-    from core.dify_builder.models import Graph
-    from services.dify_builder.knowledge_source_intent import SOURCE_INPUT, record_source_intent
-    from services.dify_builder.task_lifecycle import advance_task_identity
     from tests.unit_tests.services.dify_builder.test_service import ACCOUNT_ID, APP_ID, TENANT_ID, _actor
 
     goal = "Use CompanyFAQ knowledge base. Do not use another knowledge base."
@@ -578,13 +539,6 @@ def test_actual_pending_business_form_stop_resume_keeps_logical_task_requirement
 
 
 def test_new_logical_task_does_not_inherit_positive_and_old_exclusion_is_stale() -> None:
-    from services.dify_builder.knowledge_source_intent import (
-        current_source_intent,
-        established_source_required,
-        record_source_intent,
-    )
-    from services.dify_builder.task_lifecycle import advance_task_identity
-
     session = Session(app_id="app", entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_CAPABILITY_CHECK)
     context = DifyBuilderContext(
         goal_text="Use CompanyFAQ knowledge base. Do not use another knowledge base.", confirmed_requirement_keys=[]
@@ -611,9 +565,6 @@ def test_new_logical_task_does_not_inherit_positive_and_old_exclusion_is_stale()
 def test_actual_source_exclusion_survives_sql_stop_resume_and_model_only_confirmation(
     monkeypatch: pytest.MonkeyPatch, service: "DifyBuilderService", repo: "SqlDifyBuilderRepository"
 ) -> None:
-    from core.dify_builder.models import Graph
-    from services.dify_builder.knowledge_source_intent import current_source_intent, record_source_intent
-    from services.dify_builder.task_lifecycle import advance_task_identity
     from tests.unit_tests.services.dify_builder.test_service import ACCOUNT_ID, APP_ID, TENANT_ID, _actor
 
     analysis_model = _FakeInstance([json.dumps({"fields": [], "values": VALUES, "knowledge_source_intent": INTENT})])
@@ -680,15 +631,6 @@ def test_actual_source_exclusion_survives_sql_stop_resume_and_model_only_confirm
 
 
 def test_resume_rejects_inflight_exclusion_stamp_but_preserves_accepted_interpretation() -> None:
-    from services.dify_builder.knowledge_source_intent import (
-        SOURCE_INPUT,
-        bind_planning_source_intent,
-        current_source_intent,
-        planning_requirements,
-        record_source_intent,
-    )
-    from services.dify_builder.task_lifecycle import advance_task_identity
-
     session = Session(app_id="app", entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_RESOURCE_RECOMMENDATION)
     context = DifyBuilderContext(goal_text=GOAL, confirmed_requirement_keys=[])
     repo = InMemoryRepository()

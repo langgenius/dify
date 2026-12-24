@@ -19,10 +19,13 @@ const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
-  useSearchParams: () => mocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mocks.push, replace: mocks.replace }),
+    searchParams: () => mocks.searchParams,
+  })
+})
 
 vi.mock('@/service/base', () => ({
   request: async (url: string, ...args: unknown[]) => {

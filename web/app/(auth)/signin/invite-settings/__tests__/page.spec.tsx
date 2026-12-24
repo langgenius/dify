@@ -28,10 +28,13 @@ vi.mock('#i18n', async (importOriginal) => ({
   useLocale: vi.fn(() => 'zh-Hans'),
 }))
 vi.mock('@/i18n/client', () => ({ setLocaleOnClient: vi.fn().mockResolvedValue(undefined) }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace }),
-  useSearchParams: () => searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: mocks.replace }),
+    searchParams: () => searchParams,
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -53,8 +56,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/utils/timezone', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/timezone')>()),
+vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: () => 'Asia/Shanghai',
 }))
 
@@ -215,9 +217,9 @@ describe('Invitation activation', () => {
       expected: 'common.api.actionFailed',
     },
     {
-      name: 'a generic message',
+      name: 'the network reason without a connection',
       error: new TypeError('Failed to fetch'),
-      expected: 'common.api.actionFailed',
+      expected: 'requestErrors.generic.network',
     },
   ])('reports an activation failure with $name', async ({ error, expected }) => {
     const toastError = vi.spyOn(toast, 'error')

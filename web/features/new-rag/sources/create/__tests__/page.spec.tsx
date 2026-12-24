@@ -39,7 +39,12 @@ const openMock = vi.hoisted(() => vi.fn())
 
 const connectFirecrawlButtonName = 'knowledgeSources.connectProvider:{"provider":"Firecrawl"}'
 
-vi.mock('@/next/navigation', () => ({ useRouter: () => routerMock }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => routerMock,
+  })
+})
 
 const toastInfoMock = vi.hoisted(() => vi.fn())
 const toastErrorMock = vi.hoisted(() => vi.fn())

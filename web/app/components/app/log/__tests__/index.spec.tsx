@@ -1,5 +1,5 @@
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -75,7 +75,7 @@ describe('Logs', () => {
       screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:| )/ }),
     ).toHaveAttribute('href', 'https://docs.example.com/use-dify/monitor/logs')
     expect(screen.getByText('retention-upgrade-notice')).toBeInTheDocument()
-    expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
   })
 
   it('should render the empty state for completion apps without logs', async () => {
@@ -95,7 +95,7 @@ describe('Logs', () => {
       }),
     )
     expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
   })
 
   it('syncs the page with the URL and resets it when the page size changes', async () => {
@@ -354,9 +354,11 @@ describe('Logs', () => {
 
     // Page 1 rows must stay rendered (no skeleton flash) while page 2 is pending.
     expect(screen.getByText('Page 1 conversation')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
     const tbody = screen.getByRole('table').querySelector('tbody')
     expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(
+      within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+    ).toHaveLength(1)
     expect(tbody).toHaveClass('opacity-60')
     expect(screen.getByRole('button', { name: 'Go to page 1' })).toBeInTheDocument()
 
@@ -427,7 +429,9 @@ describe('Logs', () => {
       ),
     )
     expect(screen.getByText('Initial chat log')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+    ).toHaveLength(1)
 
     await act(async () => {
       searchDeferred.resolve({
@@ -537,7 +541,7 @@ describe('Logs', () => {
     await user.click(screen.getByRole('button', { name: 'Switch app' }))
 
     await waitFor(() => expect(screen.queryByText('App 1 private log')).not.toBeInTheDocument())
-    expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
   })
 })
 

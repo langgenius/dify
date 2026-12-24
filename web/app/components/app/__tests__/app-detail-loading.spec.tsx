@@ -17,7 +17,12 @@ function deferredResponse() {
 
 let pathname = '/app/app-1/overview'
 const request = vi.fn<(url: string) => Promise<Response>>()
-vi.mock('@/next/navigation', () => ({ usePathname: () => pathname }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => pathname,
+  })
+})
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: (url: string) => request(url),

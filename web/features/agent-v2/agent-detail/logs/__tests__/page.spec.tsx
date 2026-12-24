@@ -16,6 +16,11 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const mocks = vi.hoisted(() => ({
   logsQueryFn: vi.fn(),
   logSourcesQueryFn: vi.fn(),
@@ -430,7 +435,7 @@ describe('AgentLogsPage', () => {
       ).toBeInTheDocument()
     })
 
-    it('shows a loading row instead of a previous empty result while refetching', async () => {
+    it('shows loading rows instead of a previous empty result while refetching', async () => {
       const user = userEvent.setup()
       const nextLogs = createDeferred<AgentLogListResponse>()
       mocks.logsQueryFn
@@ -442,12 +447,12 @@ describe('AgentLogsPage', () => {
       const empty = await screen.findByText('appLog.table.empty.element.title')
       await user.click(screen.getByRole('button', { name: 'common.sorting.ascending' }))
 
-      expect(await screen.findByRole('row', { busy: true })).toBeInTheDocument()
+      expect(await screen.findByRole('rowgroup', { busy: true })).toBeInTheDocument()
       expect(empty).not.toBeInTheDocument()
 
       nextLogs.resolve(populatedLogsResponse)
       expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
-      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
 
     it('should keep existing log rows visible while filter changes refetch', async () => {

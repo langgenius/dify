@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable
+from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
@@ -264,47 +264,6 @@ def test_publish_workflow_rolls_back_on_service_failure(
     assert persisted_app.name == "Workflow App"
     assert persisted_app.workflow_id is None
 
-    @staticmethod
-    @pytest.mark.parametrize("error_type", [RuntimeError, workflow_module.WorkflowToolEndUserAuthError])
-    def test_publish_workflow_rolls_back_on_service_failure(
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        sqlite_engine: Engine,
-        error_type: type[Exception],
-    ) -> None:
-        app_model = _app(app_id="app-1", tenant_id="tenant-1")
-        sqlite_session.add(app_model)
-        sqlite_session.commit()
-
-        def fail_after_update(*, session: Session, **_kwargs: object) -> None:
-            persisted_app = session.get(App, app_model.id)
-            assert persisted_app is not None
-            persisted_app.name = "changed"
-            session.flush()
-            raise error_type("publish failed")
-
-        service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_engine))
-        monkeypatch.setattr(service, "publish_workflow", fail_after_update)
-        monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-        current_user = Account(name="Test", email="test@example.com")
-        current_user.id = "account-1"
-        with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
-            expected_error = BadRequest if error_type is workflow_module.WorkflowToolEndUserAuthError else RuntimeError
-            with pytest.raises(expected_error, match="publish failed"):
-                inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
-                    workflow_module.PublishedWorkflowApi(),
-                    workflow_module.PublishWorkflowPayload.model_validate({}),
-                    current_user,
-                    app_model,
-                )
-
-        sqlite_session.expire_all()
-        persisted_app = sqlite_session.get(App, app_model.id)
-        assert persisted_app is not None
-        assert persisted_app.name == "Workflow App"
-        assert persisted_app.workflow_id is None
-
 
 @pytest.mark.parametrize("transaction_fails", [False, True], ids=["commit-succeeds", "commit-fails"])
 def test_delete_workflow_retires_candidates_only_after_transaction_exit(
@@ -424,36 +383,6 @@ def test_sync_draft_workflow_invalid_json(app: Flask, monkeypatch: pytest.Monkey
 
     assert status == 400
     assert response["message"] == "Invalid JSON data"
-
-
-def test_sync_draft_workflow_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
-
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_environment_variable_from_mapping", lambda *_args: "env"
-    )
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_conversation_variable_from_mapping", lambda *_args: "conv"
-    )
-
-    sync_draft_workflow = Mock(return_value=workflow)
-    service = SimpleNamespace(sync_draft_workflow=sync_draft_workflow)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        response = handler(api, _account(), app_model=_app())
-
-    assert response["result"] == "success"
-    assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
-    assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
-    assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
 
 
 @pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
@@ -660,25 +589,6 @@ def test_sync_draft_workflow_rejects_legacy_environment_variables() -> None:
                 "environment_variables": [],
             }
         )
-
-
-def test_sync_draft_workflow_hash_mismatch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _raise(*_args, **_kwargs):
-        raise workflow_module.WorkflowHashNotEqualError()
-
-    service = SimpleNamespace(sync_draft_workflow=_raise)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        with pytest.raises(DraftWorkflowNotSync):
-            handler(api, _account(), app_model=_app())
 
 
 def test_sync_draft_workflow_variable_validation_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

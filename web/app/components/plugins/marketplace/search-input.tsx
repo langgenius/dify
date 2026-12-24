@@ -1,5 +1,3 @@
-'use client'
-
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from '#i18n'

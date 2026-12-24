@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo, useCallback } from 'react'

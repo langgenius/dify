@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'

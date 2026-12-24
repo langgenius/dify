@@ -152,6 +152,32 @@ it('keeps cached rows visible while the current search refreshes', async () => {
   await act(async () => pending.resolve(page([{ ...snippet, name: 'Updated review' }])))
   expect(await screen.findByRole('button', { name: /Updated review/ })).toBeInTheDocument()
 })
+it('keeps the previous results while a new search loads and the skeleton when there were none', async () => {
+  const user = userEvent.setup()
+  const first = createDeferred<ReturnType<typeof page>>()
+  const second = createDeferred<ReturnType<typeof page>>()
+  function Caller() {
+    const [searchText, setSearchText] = useState('')
+    return <Snippets searchText={searchText} onSearchTextChange={setSearchText} />
+  }
+  renderSnippets(<Caller />)
+  const input = screen.getByRole('searchbox', { name: 'workflow.tabs.searchSnippets' })
+  await screen.findByRole('button', { name: /Customer Review/ })
+
+  requests.list.mockReturnValueOnce(first.promise)
+  await user.type(input, 'x')
+  await waitFor(() => expect(requests.list).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('button', { name: /Customer Review/ })).toBeInTheDocument()
+  expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+  await act(async () => first.resolve(page([])))
+  expect(await screen.findByText('workflow.tabs.noSnippetsFound')).toBeInTheDocument()
+
+  requests.list.mockReturnValueOnce(second.promise)
+  await user.type(input, 'y')
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  await act(async () => second.resolve(page()))
+  expect(await screen.findByRole('button', { name: /Customer Review/ })).toBeInTheDocument()
+})
 it('filters the displayed snippets using the selected tag', async () => {
   const user = userEvent.setup()
   requests.list.mockResolvedValueOnce(page()).mockResolvedValue(page([]))

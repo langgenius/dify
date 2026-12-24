@@ -3,8 +3,9 @@ import type { ChatConfig } from '../../types'
 import type { Theme } from '../theme/theme'
 import type { AppData, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { vi } from 'vite-plus/test'
+import { createStore, useStore } from 'zustand'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { useEmbeddedChatbot } from '../hooks'
 import EmbeddedChatbot from '../index'
@@ -123,16 +124,14 @@ describe('EmbeddedChatbot index', () => {
 
   describe('Loading and chat content', () => {
     it('should show loading state before chat content', () => {
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(
-        createHookReturn({ appChatListDataLoading: true }),
-      )
+      const hookReturn = createStore(() => createHookReturn({ appChatListDataLoading: true }))
+      vi.mocked(useEmbeddedChatbot).mockImplementation(() => useStore(hookReturn))
 
-      const { rerender } = render(<EmbeddedChatbot />)
+      render(<EmbeddedChatbot />)
 
       expect(screen.getByRole('progressbar')).toBeInTheDocument()
       expect(screen.queryByText('chat area')).not.toBeInTheDocument()
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn())
-      rerender(<EmbeddedChatbot />)
+      act(() => hookReturn.setState({ appChatListDataLoading: false }))
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
       expect(screen.getByText('chat area')).toBeInTheDocument()
     })
@@ -165,21 +164,13 @@ describe('EmbeddedChatbot index', () => {
     })
 
     it('renders a new theme when site configuration changes', () => {
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(
-        createHookReturn({
-          appData: createAppData('#123456'),
-        }),
-      )
-      const { rerender } = render(<EmbeddedChatbot />)
+      const hookReturn = createStore(() => createHookReturn({ appData: createAppData('#123456') }))
+      vi.mocked(useEmbeddedChatbot).mockImplementation(() => useStore(hookReturn))
+      render(<EmbeddedChatbot />)
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('#123456:false')
 
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(
-        createHookReturn({
-          appData: createAppData('#654321', true),
-        }),
-      )
-      rerender(<EmbeddedChatbot />)
+      act(() => hookReturn.setState({ appData: createAppData('#654321', true) }))
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('#654321:true')
     })

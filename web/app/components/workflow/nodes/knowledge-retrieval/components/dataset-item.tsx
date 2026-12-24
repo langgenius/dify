@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { MouseEvent } from 'react'

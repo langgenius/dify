@@ -11,10 +11,12 @@ import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-confi
 import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
 import StepOneContent from '../step-one-content'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'dataset-1' }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

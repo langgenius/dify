@@ -46,7 +46,7 @@ const resolvedTargets = inputTargets.map((target) => {
 
 const sourceExtensions = new Set(['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'])
 const jsxExtensions = new Set(['.jsx', '.tsx'])
-const ignoredDirectories = new Set(['.next', '.vinext', 'coverage', 'dist', 'node_modules'])
+const ignoredDirectories = new Set(['.cloudflare', 'coverage', 'dist', 'node_modules'])
 
 function isWithinWebRoot(filePath: string) {
   const relativePath = path.relative(webRoot, filePath)

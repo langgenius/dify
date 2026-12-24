@@ -72,7 +72,7 @@ it.each(['job', 'post', 'poll'] as const)(
       expect(toggle).toBeChecked()
       expect(
         screen.getAllByRole('dialog', {
-          name: failure === 'job' ? 'Vector index unavailable' : /network error/,
+          name: failure === 'job' ? 'Vector index unavailable' : 'requestErrors.generic.network',
         }),
       ).toHaveLength(1)
     } finally {

@@ -29,10 +29,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/app/test-app-id/configuration',
+  })
+})
 
 const defaultFeatures: Features = {
   moreLikeThis: { enabled: false },

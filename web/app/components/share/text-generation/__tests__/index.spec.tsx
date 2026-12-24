@@ -16,12 +16,15 @@ const { searchParams } = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => searchParams,
-  usePathname: () => '/completion/share-code',
-  useParams: () => ({ token: 'share-code' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: () => searchParams,
+    pathname: () => '/completion/share-code',
+    params: () => ({ token: 'share-code' }),
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 
 vi.mock('@/i18n/client', () => ({ changeLanguage: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))

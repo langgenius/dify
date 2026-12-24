@@ -71,11 +71,14 @@ vi.mock('@/context/i18n', () => ({
 }))
 
 const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockRouterPush }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockRouterPush }),
+    pathname: () => '/billing',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 type BillingOverrides = DeepPartial<GetFeaturesResponse> & {
   vectorSpace?: Partial<GetFeaturesVectorSpaceResponse>

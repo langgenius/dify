@@ -29,14 +29,16 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   }),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.pathname,
-  useSelectedLayoutSegment: () => mocks.pathname.split('/').at(-1),
-  useRouter: () => ({
-    back: vi.fn(),
-    replace: mocks.replace,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mocks.pathname,
+    navigation: () => ({
+      back: vi.fn(),
+      replace: mocks.replace,
+    }),
+  })
+})
 
 vi.mock('@/app/components/app-sidebar/nav-link', () => ({
   default: ({ disabled, href, name }: { disabled?: boolean; href: string; name: string }) =>
@@ -287,14 +289,12 @@ describe('AgentDetailTop', () => {
     vi.clearAllMocks()
   })
 
-  it('links the combined home control to home', () => {
-    render(<AgentDetailTop />)
+  it('returns to the agent list', () => {
+    render(<AgentDetailTop expand onToggle={vi.fn()} />)
 
-    expect(screen.getByRole('link', { name: 'navigation.mainNav.home' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'agentRoster.roster.title' })).toHaveAttribute(
       'href',
-      '/',
+      '/agents',
     )
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/agents')
-    expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
 })

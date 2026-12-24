@@ -1,7 +1,9 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactElement } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
+import { MemoryRouter } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -17,22 +19,35 @@ let mockPathname = '/app/app-1/workflow'
 let mockIsRbacEnabled = true
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
-const mockNavigation = vi.hoisted(() => ({
-  usePathname: vi.fn(),
-  // Like Next.js, a redirect stops rendering the current route.
-  redirect: vi.fn((): never => {
-    // oxlint-disable-next-line typescript/only-throw-error -- Mocked redirect throws a pending Promise so Suspense absorbs it without hitting an error boundary.
-    throw new Promise(() => {})
-  }),
-}))
+const mockUsePathname = vi.hoisted(() => vi.fn())
+
+const mockRedirect = vi.fn()
+const { useLocation: useRouterLocation } =
+  await vi.importActual<typeof import('react-router')>('react-router')
+
+/** Reports where a redirect lands. The mounted layout keeps its own mocked pathname. */
+function RedirectProbe() {
+  const { pathname, search } = useRouterLocation()
+  useEffect(() => {
+    if (pathname !== '/test-origin') mockRedirect(`${pathname}${search}`)
+  }, [pathname, search])
+  return null
+}
+
+const withRouter = (ui: ReactElement) => (
+  <MemoryRouter initialEntries={['/test-origin']}>
+    {ui}
+    <RedirectProbe />
+  </MemoryRouter>
+)
 
 const render = (
-  ui: Parameters<typeof renderWithConsoleQuery>[0],
+  ui: ReactElement,
   { cachedAppDetail }: { cachedAppDetail?: AppDetailWithSite } = {},
 ) => {
   const queryClient = createConsoleQueryClient()
   if (cachedAppDetail) seedAppDetail(queryClient, cachedAppDetail)
-  return renderWithConsoleQuery(ui, {
+  const view = renderWithConsoleQuery(withRouter(ui), {
     queryClient,
     currentWorkspace: { id: 'workspace-1' },
     accountProfile: { id: 'user-1' },
@@ -41,12 +56,15 @@ const render = (
       rbac_enabled: mockIsRbacEnabled,
     },
   })
+  return { ...view, rerender: (next: ReactElement) => view.rerender(withRouter(next)) }
 }
 
-vi.mock('@/next/navigation', () => mockNavigation)
-
-const mockUsePathname = mockNavigation.usePathname
-const mockRedirect = mockNavigation.redirect
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: mockUsePathname,
+  })
+})
 
 const createAppDetail = (overrides: Partial<AppDetailWithSite> = {}) =>
   createAppDetailFixture({

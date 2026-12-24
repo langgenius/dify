@@ -1,4 +1,3 @@
-import type { ReadonlyURLSearchParams } from '@/next/navigation'
 import { MCP_AUTHORIZATION_PARAMS } from '@/features/mcp-authorize/authorization-params'
 import { getClientLoginFallback, resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
@@ -89,7 +88,7 @@ function getDeviceRedirect(): string | null {
   }
 }
 
-export function resolvePostLoginRedirect(searchParams?: ReadonlyURLSearchParams) {
+export function resolvePostLoginRedirect(searchParams?: URLSearchParams) {
   const currentOrigin = typeof window === 'undefined' ? undefined : window.location.origin
   const fallback = getClientLoginFallback()
   const endUserSignIn = searchParams && getEndUserSignInUrl(searchParams)

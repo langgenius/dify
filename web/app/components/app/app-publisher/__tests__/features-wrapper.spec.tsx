@@ -18,6 +18,11 @@ import {
 import { Resolution, TransferMethod } from '@/types/app'
 import FeaturesWrappedAppPublisher from '../features-wrapper'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const mockOnPublish = vi.fn()
 const mockFeatures = {
   moreLikeThis: { enabled: false },

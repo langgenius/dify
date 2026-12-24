@@ -1,4 +1,3 @@
-'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

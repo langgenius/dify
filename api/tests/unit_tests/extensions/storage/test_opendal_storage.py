@@ -15,54 +15,31 @@ from tests.helpers.unit.oss.__mock.base import (
 class TestOpenDALFsDefaultRoot:
     """Test that OpenDALStorage with scheme='fs' works correctly when no root is provided."""
 
-    def test_fs_without_root_uses_default(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """When no root is specified, the default 'storage' should be used and passed to the Operator."""
-        # Change to tmp_path so the default "storage" dir is created there
+    @pytest.mark.parametrize(
+        ("source", "directory"),
+        [("default", "storage"), ("explicit", "custom_storage"), ("environment", "env_storage")],
+    )
+    def test_fs_root_selection(
+        self, source: str, directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A missing root directory is created from the argument, the environment or the default."""
+        # The default root is relative, and a .env file in the working directory would be read.
         monkeypatch.chdir(tmp_path)
-        # Ensure no OPENDAL_FS_ROOT env var is set
-        monkeypatch.delenv("OPENDAL_FS_ROOT", raising=False)
+        root = tmp_path / directory
+        if source == "default":
+            monkeypatch.delenv("OPENDAL_FS_ROOT", raising=False)
+        else:
+            # An explicit root takes precedence over the configured one.
+            monkeypatch.setenv("OPENDAL_FS_ROOT", str(tmp_path / "env_storage"))
 
-        storage = OpenDALStorage(scheme="fs")
+        storage = OpenDALStorage(scheme="fs", root=str(root)) if source == "explicit" else OpenDALStorage(scheme="fs")
 
-        # The default directory should have been created
-        assert (tmp_path / "storage").is_dir()
-        # The storage should be functional
-        storage.save("test_default_root.txt", b"hello")
-        assert storage.exists("test_default_root.txt")
-        assert storage.load_once("test_default_root.txt") == b"hello"
-
-        # Cleanup
-        storage.delete("test_default_root.txt")
-
-    def test_fs_with_explicit_root(self, tmp_path: Path) -> None:
-        """When root is explicitly provided, it should be used."""
-        custom_root = str(tmp_path / "custom_storage")
-        storage = OpenDALStorage(scheme="fs", root=custom_root)
-
-        assert Path(custom_root).is_dir()
-        storage.save("test_explicit_root.txt", b"world")
-        assert storage.exists("test_explicit_root.txt")
-        assert storage.load_once("test_explicit_root.txt") == b"world"
-
-        # Cleanup
-        storage.delete("test_explicit_root.txt")
-
-    def test_fs_with_env_var_root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """When OPENDAL_FS_ROOT env var is set, it should be picked up via _get_opendal_kwargs."""
-        env_root = str(tmp_path / "env_storage")
-        monkeypatch.setenv("OPENDAL_FS_ROOT", env_root)
-        # Ensure .env file doesn't interfere
-        monkeypatch.chdir(tmp_path)
-
-        storage = OpenDALStorage(scheme="fs")
-
-        assert Path(env_root).is_dir()
-        storage.save("test_env_root.txt", b"env_data")
-        assert storage.exists("test_env_root.txt")
-        assert storage.load_once("test_env_root.txt") == b"env_data"
-
-        # Cleanup
-        storage.delete("test_env_root.txt")
+        assert root.is_dir()
+        content = f"{source} data".encode()
+        storage.save("test_root.txt", content)
+        assert (root / "test_root.txt").read_bytes() == content
+        assert storage.exists("test_root.txt")
+        assert storage.load_once("test_root.txt") == content
 
     def test_atomic_creation_preserves_existing_bytes(self, tmp_path: Path) -> None:
         storage = OpenDALStorage("fs", root=str(tmp_path))
@@ -87,23 +64,19 @@ class TestOpenDAL:
             root=str(self.storage_root),
         )
 
-    def test_save_and_exists(self) -> None:
-        """Test saving data and checking existence."""
+    def test_object_lifecycle(self) -> None:
+        """An object exists with its saved bytes until it is deleted; repeated delete succeeds."""
         filename = get_example_filename()
         data = get_example_data()
 
         assert not self.storage.exists(filename)
         self.storage.save(filename, data)
         assert self.storage.exists(filename)
+        assert self.storage.load_once(filename) == data
 
-    def test_load_once(self) -> None:
-        """Test loading data once."""
-        filename = get_example_filename()
-        data = get_example_data()
-
-        self.storage.save(filename, data)
-        loaded_data = self.storage.load_once(filename)
-        assert loaded_data == data
+        self.storage.delete(filename)
+        assert not self.storage.exists(filename)
+        self.storage.delete(filename)
 
     def test_load_stream(self) -> None:
         """Test loading data as a stream."""
@@ -122,22 +95,23 @@ class TestOpenDAL:
         with pytest.raises(StopIteration):
             next(generator)
 
-    def test_download(self) -> None:
-        """Test downloading data to a file."""
+    def test_download(self, tmp_path_factory: pytest.TempPathFactory) -> None:
+        """Test downloading data to a file outside the storage root."""
         filename = get_example_filename()
-        filepath = str(self.storage_root / filename)
+        target = tmp_path_factory.mktemp("downloads") / "downloaded.txt"
         data = get_example_data()
 
         self.storage.save(filename, data)
-        self.storage.download(filename, filepath)
+        self.storage.download(filename, str(target))
+        assert target.read_bytes() == data
 
-    def test_delete(self) -> None:
-        """Test deleting a file."""
-        filename = get_example_filename()
-        data = get_example_data()
+    def test_reading_a_missing_file_raises_file_not_found(self, tmp_path_factory: pytest.TempPathFactory) -> None:
+        target = tmp_path_factory.mktemp("downloads") / "downloaded.txt"
 
-        self.storage.save(filename, data)
-        assert self.storage.exists(filename)
-
-        self.storage.delete(filename)
-        assert not self.storage.exists(filename)
+        with pytest.raises(FileNotFoundError, match="^File not found$"):
+            self.storage.load_once("missing.txt")
+        with pytest.raises(FileNotFoundError, match="^File not found$"):
+            next(self.storage.load_stream("missing.txt"))
+        with pytest.raises(FileNotFoundError, match="^File not found$"):
+            self.storage.download("missing.txt", str(target))
+        assert not target.exists()

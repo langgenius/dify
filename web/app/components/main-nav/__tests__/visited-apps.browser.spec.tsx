@@ -1,6 +1,6 @@
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { MainNavFooter } from '../index'
 

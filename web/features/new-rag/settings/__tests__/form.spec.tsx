@@ -69,10 +69,13 @@ const knowledgeQueryMock = vi.hoisted(() => ({
 
 const membersQueryMock = vi.hoisted(() => ({ accounts: [] as AccountWithRoleResponse[] }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => routerMock,
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => routerMock,
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -1587,6 +1590,46 @@ describe('KnowledgeSettingsPage workflows', () => {
         params: { control_space_id: 'space-1' },
       }),
     )
+  })
+
+  // spec: knowledge-space-settings/score-threshold
+  it('adjusts Top K and the score threshold with their sliders', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+
+    const topKSlider = screen.getByRole('slider', { name: 'knowledgeSpace.settings.topKLabel' })
+    const thresholdSlider = screen.getByRole('slider', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    const topKInput = screen.getByRole('textbox', { name: 'knowledgeSpace.settings.topKLabel' })
+    const thresholdInput = screen.getByRole('textbox', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    expect(topKInput).toHaveValue('3')
+    expect(thresholdInput).toHaveValue('0.5')
+    expect(thresholdSlider).toBeDisabled()
+
+    act(() => topKSlider.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(topKInput).toHaveValue('4')
+
+    const thresholdSwitch = screen.getByRole('switch', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    await user.click(thresholdSwitch)
+    expect(thresholdSlider).toBeEnabled()
+    act(() => thresholdSlider.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(thresholdInput).toHaveValue('0.51')
+    await user.keyboard('{PageUp}')
+    expect(thresholdInput).toHaveValue('0.61')
+    await user.click(thresholdSwitch)
+    expect(thresholdSlider).toBeDisabled()
+
+    await user.clear(topKInput)
+    await user.type(topKInput, '8')
+    await user.tab()
+    expect(topKSlider).toHaveValue('8')
   })
 
   // spec: knowledge-space-settings/confirmed-change-is-only-staged

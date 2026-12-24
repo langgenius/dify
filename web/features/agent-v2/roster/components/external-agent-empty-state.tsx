@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 
 const placeholderCardIds = Array.from({ length: 16 }, (_, index) => `empty-card-${index}`)
 
@@ -21,7 +21,7 @@ export function ExternalAgentEmptyState({
         aria-hidden
         className={cn(
           'pointer-events-none absolute inset-x-2 inset-y-2 grid-rows-4 gap-3 sm:inset-x-8',
-          MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
+          RESOURCE_CARD_GRID_CLASS_NAME,
         )}
       >
         {placeholderCardIds.map((id) => (

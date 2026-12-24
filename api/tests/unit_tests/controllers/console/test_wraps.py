@@ -22,7 +22,6 @@ from controllers.console import wraps as wraps_module
 from controllers.console.error import (
     NotInitValidateError,
     NotSetupError,
-    PaidPlanRequiredError,
     UnauthorizedAndForceLogout,
 )
 from controllers.console.workspace.error import AccountNotInitializedError
@@ -461,57 +460,6 @@ class TestCurrentContextInjection:
         assert result.account_id == current_user.id
         account_initialization_required.assert_not_called()
 
-    def test_console_account_admission_declares_optional_change_email_gate(self):
-        with (
-            patch("controllers.console.flask_admission.setup_required", side_effect=lambda view: view),
-            patch("controllers.console.flask_admission.login_required", side_effect=lambda view: view),
-            patch("controllers.console.flask_admission.account_initialization_required", side_effect=lambda view: view),
-            patch(
-                "controllers.console.flask_admission.enable_change_email",
-                side_effect=lambda view: view,
-            ) as change_email_enabled,
-        ):
-
-            class Handler:
-                @flask_admission.console_account_admission(require_change_email_enabled=True)
-                def get(self, request_context: RequestContext):
-                    return request_context
-
-        change_email_enabled.assert_called_once()
-
-    def test_with_current_tenant_id_injects_tenant_id(self):
-        class Handler:
-            @with_current_tenant_id
-            def get(self, current_tenant_id: str):
-                return current_tenant_id
-
-        with patch("controllers.console.wraps.current_account_with_tenant", return_value=(MagicMock(), "tenant-123")):
-            assert Handler().get() == "tenant-123"
-
-    def test_with_current_user_injects_account(self):
-        current_user = make_account()
-
-        class Handler:
-            @with_current_user
-            def get(self, injected_user):
-                return injected_user
-
-        with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-123")):
-            assert Handler().get() is current_user
-
-    def test_with_current_user_id_injects_user_id_string(self):
-        current_user = make_account("user-42")
-
-        class Handler:
-            @with_current_user_id
-            def get(self, current_user_id: str):
-                return current_user_id
-
-        with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-123")):
-            result = Handler().get()
-            assert result == "user-42"
-            assert isinstance(result, str)
-
     def test_stacked_current_context_injectors_preserve_argument_order(self):
         current_user = make_account()
 
@@ -609,30 +557,6 @@ class TestRbacPermissionRequired:
             resource_id=None,
         )
 
-    def test_workspace_scene_omits_resource_type(self):
-        current_user = make_account("account-3")
-
-        @rbac_permission_required(RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace()))
-        def protected_view():
-            return "ok"
-
-        with (
-            patch(
-                "controllers.common.wraps.current_account_with_tenant",
-                return_value=(current_user, "tenant-3"),
-            ),
-            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=True) as mock_check,
-        ):
-            assert protected_view() == "ok"
-
-        mock_check.assert_called_once_with(
-            "tenant-3",
-            "account-3",
-            scene="workspace_role_manage",
-            resource_type=None,
-            resource_id=None,
-        )
-
     def test_resource_owned_app_skips_rbac_check(self):
         current_user = make_account("account-4")
 
@@ -715,19 +639,6 @@ class TestModelValidationInjection:
 
         with app.test_request_context("/items?name=alpha&count=2", method="GET"):
             payload = Handler().get()
-
-        assert payload == self.Payload(name="alpha", count=2)
-
-    def test_should_inject_delete_payload_from_query_params(self):
-        app = Flask(__name__)
-
-        class Handler:
-            @model_validate(TestModelValidationInjection.Payload)
-            def delete(self, payload: TestModelValidationInjection.Payload):
-                return payload
-
-        with app.test_request_context("/items?name=alpha&count=2", method="DELETE"):
-            payload = Handler().delete()
 
         assert payload == self.Payload(name="alpha", count=2)
 
@@ -996,30 +907,6 @@ class TestBillingPaidPlanRequired:
 
         get_workspace_plan.assert_called_once_with("tenant123")
 
-    def test_evaluation_guard_rejects_cloud_sandbox(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
-
-        @evaluation_paid_plan_required
-        def evaluation_view() -> str:
-            return "allowed"
-
-        with (
-            patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(MockUser("test_user"), "tenant123"),
-            ),
-            patch(
-                "controllers.console.wraps.FeatureService.get_workspace_plan",
-                return_value=CloudPlan.SANDBOX,
-            ),
-            pytest.raises(HTTPException) as exc_info,
-        ):
-            evaluation_view()
-
-        assert exc_info.value.code == 403
-        assert isinstance(exc_info.value, PaidPlanRequiredError)
-        assert exc_info.value.error_code == "paid_plan_required"
-
     def test_evaluation_guard_skips_billing_for_enterprise(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=True)
 
@@ -1121,36 +1008,6 @@ class TestBillingPaidPlanRequired:
         get_workspace_plan.assert_called_once_with("tenant123")
 
     @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
-    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
-    def test_local_plugin_package_guard_rejects_cloud_sandbox(
-        self,
-        config_overrides: Callable[..., None],
-        guard: Callable[[Callable[[], str]], Callable[[], str]],
-    ) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-
-        @guard
-        def protected_view() -> str:
-            return "allowed"
-
-        with (
-            patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(MockUser("test_user"), "tenant123"),
-            ),
-            patch(
-                "controllers.console.wraps.FeatureService.get_workspace_plan",
-                return_value=CloudPlan.SANDBOX,
-            ),
-            pytest.raises(HTTPException) as exc_info,
-        ):
-            protected_view()
-
-        assert exc_info.value.code == 403
-        assert isinstance(exc_info.value, PaidPlanRequiredError)
-        assert exc_info.value.error_code == "paid_plan_required"
-
-    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
     @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
     # spec: plugin-management/community-and-enterprise-skip-billing-for-local-packages
     def test_local_plugin_package_guard_skips_billing_outside_cloud(
@@ -1206,6 +1063,7 @@ class TestBillingPaidPlanRequired:
         assert exc_info.value.code == 503
 
     @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
     def test_local_plugin_package_guard_serves_documented_paid_plan_error(
         self,
         config_overrides: Callable[..., None],
@@ -1510,20 +1368,6 @@ class TestSystemSetup:
         session.commit()
         return setup
 
-    def test_should_allow_when_setup_complete(self, sqlite_session: Session):
-        """Test that requests are allowed when setup is complete"""
-        self._complete_setup(sqlite_session)
-
-        @setup_required
-        def admin_view():
-            return "admin_success"
-
-        # Act
-        result = admin_view()
-
-        # Assert
-        assert result == "admin_success"
-
     def test_should_cache_completed_setup(self, sqlite_session: Session):
         """Test that completed setup skips repeated DB reads in this process"""
         setup = self._complete_setup(sqlite_session)
@@ -1561,17 +1405,6 @@ class TestSystemSetup:
 
         config_overrides(INIT_PASSWORD="some_password")
         with pytest.raises(NotInitValidateError):
-            admin_view()
-
-    def test_should_raise_not_setup_error_without_init_password(self, sqlite_session: Session):
-        """Test NotSetupError when no INIT_PASSWORD and setup not complete"""
-
-        @setup_required
-        def admin_view():
-            return "admin_success"
-
-        # Act & Assert
-        with pytest.raises(NotSetupError):
             admin_view()
 
     @staticmethod

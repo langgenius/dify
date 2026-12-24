@@ -1,8 +1,9 @@
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AppData, AppMeta, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createStore, useStore } from 'zustand'
 import ChatWithHistory from '@/app/components/base/chat/chat-with-history'
 import { useChatWithHistoryContext } from '@/app/components/base/chat/chat-with-history/context'
 import { useChatWithHistory } from '@/app/components/base/chat/chat-with-history/hooks'
@@ -30,16 +31,19 @@ vi.mock('@langgenius/dify-ui/use-media-query', () => ({
   useMediaQuery: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-  useParams: vi.fn(() => ({})),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: vi.fn(() => ({
+      push: vi.fn(),
+      replace: vi.fn(),
+      prefetch: vi.fn(),
+    })),
+    pathname: vi.fn(() => '/'),
+    searchParams: vi.fn(() => new URLSearchParams()),
+    params: vi.fn(() => ({})),
+  })
+})
 
 type HookReturn = ReturnType<typeof useChatWithHistory>
 
@@ -119,22 +123,24 @@ describe('Base Chat Flow', () => {
     })
 
     it('renders a new theme when site configuration changes', () => {
-      const { rerender } = render(<ChatWithHistory />)
+      const hookReturn = createStore(() => defaultHookReturn)
+      vi.mocked(useChatWithHistory).mockImplementation(() => useStore(hookReturn))
+      render(<ChatWithHistory />)
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('blue:false')
 
-      vi.mocked(useChatWithHistory).mockReturnValue({
-        ...defaultHookReturn,
-        appData: {
-          ...mockAppData,
-          site: {
-            ...mockAppData.site,
-            chat_color_theme: '#654321',
-            chat_color_theme_inverted: true,
+      act(() =>
+        hookReturn.setState({
+          appData: {
+            ...mockAppData,
+            site: {
+              ...mockAppData.site,
+              chat_color_theme: '#654321',
+              chat_color_theme_inverted: true,
+            },
           },
-        },
-      })
-      rerender(<ChatWithHistory />)
+        }),
+      )
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('#654321:true')
     })

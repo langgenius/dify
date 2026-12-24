@@ -190,6 +190,7 @@
   "generic.server": "Na strežniku je prišlo do težave. Poskusite znova pozneje.",
   "generic.timeout": "Zahteva je potekla. Poskusite znova.",
   "generic.unknown": "Prišlo je do napake. Poskusite znova.",
+  "offline.paused": "Niste povezani. Dejanje se bo nadaljevalo, ko bo povezava znova vzpostavljena.",
   "planLimit.annotation": "Dosežena je kvota opomb vašega paketa. Nadgradite paket, če želite dodati več.",
   "planLimit.apps": "Dosežena je omejitev aplikacij vašega paketa. Nadgradite paket, če želite ustvariti več.",
   "planLimit.documents": "Dosežena je omejitev dokumentov vašega paketa. Nadgradite paket, če želite naložiti več.",

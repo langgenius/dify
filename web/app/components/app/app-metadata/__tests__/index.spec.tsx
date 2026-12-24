@@ -11,7 +11,12 @@ import { mockEmojiData } from '@/test/emoji-picker'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AppMetadataForm } from '../index'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 
 const app: ComponentProps<typeof AppMetadataForm>['appDetail'] = {
   name: 'Test App',

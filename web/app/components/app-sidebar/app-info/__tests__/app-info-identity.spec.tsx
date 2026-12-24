@@ -20,11 +20,13 @@ vi.mock('@/context/permission-state', async () => {
   return createPermissionStateModuleMock(() => mockConsoleState.current)
 })
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => pathname,
-  useSelectedLayoutSegment: () => pathname.split('/').at(-1),
-  useRouter: () => ({ replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => pathname,
+    navigation: () => ({ replace: vi.fn() }),
+  })
+})
 
 vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({ exportAppDsl: vi.fn(), isExporting: false }),

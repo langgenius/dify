@@ -7,7 +7,12 @@ import DetailPanel from '../detail'
 import { createLogRun } from './run-fixture'
 
 const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockRouterPush }),
+  })
+})
 const { fetchRunDetail, fetchTracingList } = vi.hoisted(() => ({
   fetchRunDetail: vi.fn(),
   fetchTracingList: vi.fn(),

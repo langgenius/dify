@@ -9,10 +9,13 @@ import { AgentDetailLayout } from '../layout'
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 const location = vi.hoisted(() => ({ pathname: '/agents/agent-1/configure' }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => location.pathname,
-  useRouter: () => router,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => location.pathname,
+    navigation: () => router,
+  })
+})
 
 const detailRequest = vi.hoisted(() => vi.fn())
 vi.mock('@/service/console', async (importOriginal) => {

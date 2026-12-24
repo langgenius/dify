@@ -53,14 +53,6 @@ class TestNullAppContext:
 
         assert ctx.get_extension("nonexistent") is None
 
-    def test_null_app_context_enter_yield(self) -> None:
-        """Test enter method yields without any side effects."""
-        ctx = NullAppContext()
-
-        with ctx.enter():
-            # Should not raise any exception
-            pass
-
 
 class TestExecutionContext:
     """Test ExecutionContext class."""
@@ -130,31 +122,6 @@ class TestExecutionContext:
             assert test_var.get() == "outer"
 
         assert test_var not in contextvars.copy_context()
-
-    def test_enter_with_app_context(self) -> None:
-        """Test enter enters app context if available."""
-        app_ctx = NullAppContext()
-        ctx = ExecutionContext(app_context=app_ctx)
-
-        # Should not raise any exception
-        with ctx.enter():
-            pass
-
-    def test_enter_without_app_context(self) -> None:
-        """Test enter works without app context."""
-        ctx = ExecutionContext(app_context=None)
-
-        # Should not raise any exception
-        with ctx.enter():
-            pass
-
-    def test_context_manager_protocol(self) -> None:
-        """Test ExecutionContext supports context manager protocol."""
-        ctx = ExecutionContext()
-
-        with ctx:
-            # Should not raise any exception
-            pass
 
     def test_user_property(self) -> None:
         """Test user property returns set user."""

@@ -40,17 +40,14 @@ vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: vi.fn(),
+    }),
+  })
+})
 
 vi.mock('../../log/retention-upgrade-notice', () => ({
   RetentionUpgradeNotice: () => <div>retention-upgrade-notice</div>,
@@ -158,7 +155,7 @@ describe('Logs Container', () => {
       expect(
         table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
       ).toBeVisible()
-      expect(table.getByRole('row', { busy: true })).toBeInTheDocument()
+      expect(table.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
     })
   })
 
@@ -173,7 +170,7 @@ describe('Logs Container', () => {
       expect(
         table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
       ).toBeVisible()
-      expect(table.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+      expect(table.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
   })
 
@@ -368,8 +365,9 @@ describe('Logs Container', () => {
       await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
 
       expect(screen.getByText('111')).toBeInTheDocument()
-      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
-      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+      ).toHaveLength(1)
       const pagination = screen.getByRole('navigation', { name: 'Pagination' })
       const pageSize = within(pagination).getByRole('radio', { name: '50' })
       await user.click(within(pagination).getByRole('button', { name: 'Go to page 3' }))
@@ -417,7 +415,7 @@ describe('Logs Container', () => {
       await user.click(await screen.findByText('appLog.status.succeeded'))
       await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
 
-      expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
       expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
 
       resolveSucceeded(
@@ -451,7 +449,7 @@ describe('Logs Container', () => {
       rerender(<Logs appDetail={createMockApp({ id: 'wf-app-two' })} />)
 
       await waitFor(() => expect(screen.queryByText('777')).not.toBeInTheDocument())
-      expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
     })
   })
 
@@ -479,7 +477,7 @@ describe('Logs Container', () => {
         'href',
         expect.stringMatching(/\/use-dify\/monitor\/logs$/),
       )
-      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
   })
 

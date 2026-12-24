@@ -6,10 +6,12 @@ import { InputVarType } from '@/app/components/workflow/types'
 import { renderWorkflowEditor } from '@/test/workflow-editor'
 import VarItem from '../var-item'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+  })
+})
 
 const createPayload = (overrides: Partial<InputVar> = {}): InputVar => ({
   label: 'Query',

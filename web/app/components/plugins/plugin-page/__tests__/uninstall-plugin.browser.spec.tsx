@@ -110,9 +110,6 @@ function PluginPageHarness({ children }: { children: ReactNode }) {
         setFilters,
         selectedItem,
         setSelectedItem,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       {children}

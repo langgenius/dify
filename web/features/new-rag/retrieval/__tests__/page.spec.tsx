@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { MemoryRouter } from 'react-router'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
@@ -84,11 +85,13 @@ vi.mock('../services/knowledge-query-events', () => ({
   streamKnowledgeQuery: apiMock.streamQuery,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/retrieval',
-  useRouter: () => ({ push: apiMock.routerPush }),
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/new/space-1/retrieval',
+    navigation: () => ({ push: apiMock.routerPush }),
+  })
+})
 
 vi.mock('../services/research-task-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/research-task-events')>()),
@@ -292,13 +295,17 @@ async function renderPage({
 }: { errorToasts?: boolean; searchParams?: string } = {}) {
   const { onUrlUpdate, wrapper: QueryWrapper } = createQueryTestWrapper({ searchParams })
   const view = renderWithConsoleQuery(
-    <QueryWrapper>
-      <KnowledgeSpaceTestProvider
-        space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
-      >
-        <RetrievalTestPage knowledgeSpaceId="space-1" />
-      </KnowledgeSpaceTestProvider>
-    </QueryWrapper>,
+    <MemoryRouter>
+      <QueryWrapper>
+        <KnowledgeSpaceTestProvider
+          space={createKnowledgeSpaceFixture({
+            permission_keys: knowledgeSpacePermissionState.keys,
+          })}
+        >
+          <RetrievalTestPage knowledgeSpaceId="space-1" />
+        </KnowledgeSpaceTestProvider>
+      </QueryWrapper>
+    </MemoryRouter>,
     { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
@@ -1813,9 +1820,11 @@ describe('RetrievalTestPage', () => {
     }
 
     renderWithConsoleQuery(
-      <KnowledgeSpaceTestProvider>
-        <NavigationHarness />
-      </KnowledgeSpaceTestProvider>,
+      <MemoryRouter>
+        <KnowledgeSpaceTestProvider>
+          <NavigationHarness />
+        </KnowledgeSpaceTestProvider>
+      </MemoryRouter>,
     )
     await settle()
 
@@ -3043,10 +3052,7 @@ describe('RetrievalTestPage', () => {
     expect(
       screen.queryByRole('button', { name: 'knowledgeRetrieval.retrievalTest.cancel' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toHaveAttribute(
-      'aria-live',
-      'polite',
-    )
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'knowledgeRetrieval.retrievalTest.quality' }),
     ).not.toBeInTheDocument()

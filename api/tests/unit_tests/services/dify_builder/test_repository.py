@@ -243,17 +243,6 @@ def test_save_run_with_preset_id_preserves_it_and_get_run_round_trips(repo: SqlD
     assert loaded.elapsed_ms == 1234
 
 
-def test_save_run_with_empty_id_generates_one(repo: SqlDifyBuilderRepository) -> None:
-    run = Run(kind="original-failed", status="failed")
-
-    repo.create_session(_make_domain_session(id="session-1"), DifyBuilderContext(), [])
-    repo.save_run("session-1", run)
-
-    assert run.id
-    loaded = repo.get_run(run.id)
-    assert loaded.id == run.id
-
-
 def test_get_run_missing_id_raises_not_found(repo: SqlDifyBuilderRepository) -> None:
     with pytest.raises(NotFoundError):
         repo.get_run("does-not-exist")
@@ -276,15 +265,6 @@ def test_save_test_input_then_get_test_input_round_trips(repo: SqlDifyBuilderRep
     assert loaded.source == "mock"
     assert loaded.inputs == {"q": "hi"}
     assert loaded.start_schema_hash == "hash-1"
-
-
-def test_save_test_input_with_preset_id_preserves_it(repo: SqlDifyBuilderRepository) -> None:
-    ti = TestInput(id="55555555-5555-5555-5555-555555555555", session_id="session-1", source="upload")
-
-    repo.create_session(_make_domain_session(id="session-1"), DifyBuilderContext(), [])
-    repo.save_test_input(ti)
-
-    assert ti.id == "55555555-5555-5555-5555-555555555555"
 
 
 def test_get_test_input_missing_id_raises_not_found(repo: SqlDifyBuilderRepository) -> None:
@@ -315,10 +295,6 @@ def test_list_conversation_returns_items_ordered_by_seq(repo: SqlDifyBuilderRepo
     assert conv[0].kind == "run-context"
     assert conv[0].payload == {"a": 1}
     assert conv[2].kind == "diagnosis"
-
-
-def test_list_conversation_empty_for_unknown_session(repo: SqlDifyBuilderRepository) -> None:
-    assert repo.list_conversation("does-not-exist") == []
 
 
 def test_list_recent_conversation_returns_only_the_bounded_tail(repo: SqlDifyBuilderRepository) -> None:

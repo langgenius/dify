@@ -6,7 +6,12 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import ExternalKnowledgeBaseCreate from '../index'
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ replace }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace }),
+  })
+})
 const apis: ExternalKnowledgeApiResponse[] = ['First', 'Second'].map((name, index) => ({
   id: `api-${index + 1}`,
   tenant_id: 'tenant-1',

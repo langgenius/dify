@@ -25,6 +25,11 @@ import {
   AgentOrchestrateViewingVersionContext,
 } from '../../read-only-context'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 type ConfigSkillInspectQueryOptionsInput = {
   input: {
     params: {
@@ -1400,7 +1405,6 @@ describe('AgentSkills', () => {
 
   it('should open workspace skill details in a new tab from the row menu', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     mocks.agentSkillBindingsQueryOptions.mockImplementation((options) => {
       const { input } = options as { input: { params: { agent_id: string } } }
 
@@ -1427,13 +1431,12 @@ describe('AgentSkills', () => {
         name: 'agentV2.agentDetail.configure.skills.moreActions:{"name":"Refund approval"}',
       }),
     )
-    await user.click(await screen.findByText('agentV2.agentDetail.configure.skills.openInLibrary'))
+    const openInLibrary = await screen.findByRole('menuitem', {
+      name: 'agentV2.agentDetail.configure.skills.openInLibrary',
+    })
 
-    expect(openSpy).toHaveBeenCalledWith(
-      '/skills/workspace-skill-1',
-      '_blank',
-      'noopener,noreferrer',
-    )
+    expect(openInLibrary).toHaveAttribute('href', '/skills/workspace-skill-1')
+    expect(openInLibrary).toHaveAttribute('target', '_blank')
   })
 
   it('should show skill package guidance after failure and hide it when retrying', async () => {

@@ -67,11 +67,14 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 // ─── Navigation mocks ───────────────────────────────────────────────────────
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/billing',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const setupContexts = (

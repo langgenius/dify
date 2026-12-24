@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { Role } from '@/models/access-control'
 import {

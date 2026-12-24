@@ -20,9 +20,6 @@ function FilterExample() {
         setSelectedItem: () => {},
         filters,
         setFilters,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       <FilterManagement onFilterChange={setFilters} />

@@ -9,6 +9,11 @@ import { AgentConfigApiContextProvider } from '../../config-context'
 import { AgentOrchestrateReadOnlyContext } from '../../read-only-context'
 import { AgentDifyctlPatCard } from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const mocks = vi.hoisted(() => ({
   getDifyctlPat: vi.fn<() => Promise<AgentDifyctlPatResponse>>(),
   postDifyctlPat: vi.fn<() => Promise<AgentDifyctlPatResponse>>(),

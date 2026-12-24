@@ -29,7 +29,7 @@ const renderMailAndCodeAuth = (deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD
     systemFeatures: { deployment_edition: deploymentEdition },
   })
 
-vi.mock('@/next/script', async () => {
+vi.mock('@/app/components/base/script', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react')
 
   function ScriptMock({ onReady }: { onReady?: () => void }) {
@@ -40,14 +40,17 @@ vi.mock('@/next/script', async () => {
   }
 
   return {
-    default: ScriptMock,
+    Script: ScriptMock,
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mocks.push }),
+    searchParams: () => mocks.searchParams,
+  })
+})
 
 vi.mock('@/config', async () => {
   const actual = await vi.importActual<typeof import('@/config')>('@/config')

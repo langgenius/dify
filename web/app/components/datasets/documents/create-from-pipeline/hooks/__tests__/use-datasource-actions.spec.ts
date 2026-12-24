@@ -5,6 +5,7 @@ import { act, waitFor } from '@testing-library/react'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType } from '@/models/pipeline'
 import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { onlineDocumentsQueryOptions } from '../../data-source/online-documents/query'
 import { createDataSourceStore } from '../../data-source/store'
 import { useDatasourceActions } from '../use-datasource-actions'
 
@@ -73,8 +74,6 @@ function setup(type: DatasourceType = DatasourceType.localFile, canProcess = tru
     setBatchId: vi.fn(),
     setDocuments: vi.fn(),
     handleNextStep: vi.fn(),
-    PagesMapAndSelectedPagesId: { p1: page('p1'), p2: page('p2') },
-    currentWorkspacePages: [{ page_id: 'p1' }, { page_id: 'p2' }],
     clearOnlineDocumentData: vi.fn(),
     clearWebsiteCrawlData: vi.fn(),
     clearOnlineDriveData: vi.fn(),
@@ -101,9 +100,27 @@ it('clears source data when credentials change and resets credentials when switc
 })
 
 it('selects all current workspace pages and clears their selection together', () => {
-  const { result, store, params } = setup(DatasourceType.onlineDocument)
+  const { result, store, params, queryClient } = setup(DatasourceType.onlineDocument)
+  store.getState().setCurrentCredentialId('cred-1')
+  queryClient.setQueryData(
+    onlineDocumentsQueryOptions({
+      pipelineId: params.pipelineId,
+      nodeId: 'node-1',
+      isInPipeline: false,
+      parameters: {},
+      credentialId: 'cred-1',
+    }).queryKey,
+    [
+      {
+        workspace_id: 'w1',
+        workspace_name: 'Workspace',
+        workspace_icon: null,
+        pages: [page('p1'), page('p2')],
+      },
+    ],
+  )
   act(() => result.current.handleSelectAll(true))
-  expect(store.getState().onlineDocuments).toEqual(Object.values(params.PagesMapAndSelectedPagesId))
+  expect(store.getState().onlineDocuments).toEqual([page('p1'), page('p2')])
   expect(store.getState().selectedPagesId).toEqual(new Set(['p1', 'p2']))
   act(() => result.current.handleSelectAll(false))
   expect(store.getState().onlineDocuments).toEqual([])

@@ -1,11 +1,9 @@
-'use client'
-
 import type { AgentReferencingWorkflowResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 
 type AgentPublishImpactDetailsProps = {
   publishActionLabel: string
@@ -71,7 +69,7 @@ function ReferenceLink({ reference }: { reference: AgentReferencingWorkflowRespo
 
   return (
     <Link
-      href={getWorkflowReferenceHref(reference)}
+      to={getWorkflowReferenceHref(reference)}
       target="_blank"
       rel="noopener noreferrer"
       className="flex min-w-0 items-center gap-2 rounded-lg py-1 ps-2 pe-2.5 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

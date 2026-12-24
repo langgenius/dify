@@ -1,5 +1,3 @@
-'use client'
-
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
@@ -24,9 +22,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
 
@@ -161,7 +159,7 @@ function AgentSkillPackageUploader({
                   components={{
                     specificationLink: (
                       <Link
-                        href="https://agentskills.io/specification"
+                        to="https://agentskills.io/specification"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

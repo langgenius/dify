@@ -1,4 +1,3 @@
-'use client'
 import type { MetaData, PluginCategoryEnum } from '../types'
 import type { GitHubPlugin } from '../update-plugin/check-github-update'
 import { Button } from '@langgenius/dify-ui/button'
