@@ -11,7 +11,6 @@ See `api/dev/select_affected_tests.md` for the rules and their known gaps.
 
 import argparse
 import ast
-import builtins
 import hashlib
 import json
 import re
@@ -20,12 +19,11 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from functools import cached_property
 from pathlib import Path
 
-SCHEMA = 2
+SCHEMA = 1
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 _CONTRACTS = "api/tests/e2e_tests/contracts/"
 # Test roots of the integration job. It has no record, so it runs in full or not at all.
@@ -91,85 +89,11 @@ class Definition:
     defines: frozenset[str] = frozenset()
     # The attribute that an annotated class-level assignment declares.
     attribute: str | None = None
-    # Whether running the statement can do more than bind the names in `defines`.
-    effects: bool = False
-    # Whether defining it runs other code, such as a decorator or the call in `x = register()`.
-    calls: bool = False
-    # Whether evaluating it on import can fail, which literals and builtins cannot.
-    can_fail: bool = False
-    # Names that a function's decorators and defaults use on import.
-    eager_names: frozenset[str] = frozenset()
     # The name that tests request, if a fixture's decorator sets one.
     fixture: str | None = None
-    # What callers and importers of a function can observe without running it.
+    # The decorators and signature, which run on import.
     decorators: str = ""
-    defaults: str = ""
     signature: str = ""
-
-    @property
-    def header(self) -> tuple[str, str, str]:
-        return self.decorators, self.defaults, self.signature
-
-
-# Calls and decorators that only build a value. Anything else could register something.
-_PURE_CALLS = frozenset(
-    {
-        "Annotated",
-        "ConfigDict",
-        "ContextVar",
-        "Decimal",
-        "Field",
-        "Literal",
-        "NewType",
-        "ParamSpec",
-        "Path",
-        "StringConstraints",
-        "TypeAdapter",
-        "TypeVar",
-        "abstractmethod",
-        "asynccontextmanager",
-        "cache",
-        "cached_property",
-        "cast",
-        "classmethod",
-        "compile",
-        "computed_field",
-        "contextmanager",
-        "dataclass",
-        "dict",
-        "field",
-        "field_serializer",
-        "field_validator",
-        "fixture",
-        "final",
-        "float",
-        "frozenset",
-        "getLogger",
-        "int",
-        "len",
-        "lru_cache",
-        "model_serializer",
-        "model_validator",
-        "namedtuple",
-        "overload",
-        "override",
-        "property",
-        "runtime_checkable",
-        "set",
-        "setter",
-        "sorted",
-        "staticmethod",
-        "str",
-        "super",
-        "timedelta",
-        "total_ordering",
-        "tuple",
-        "validator",
-        "wraps",
-    }
-)
-# Bases that contribute no method an override could replace.
-_NEUTRAL_BASES = frozenset({"ABC", "Generic", "Protocol", "object"})
 
 
 @dataclass
@@ -178,22 +102,14 @@ class Module:
     statements: dict[str, Definition] = field(default_factory=dict)
     # Bound name -> (module, original name, whether only type checkers see it).
     imports: dict[str, tuple[str, str | None, bool]] = field(default_factory=dict)
-    # Imports that run with the module: (bound name, module, original name).
-    loads: set[tuple[str, str, str | None]] = field(default_factory=set)
-    # What runs on import, in order, each with the names that it uses and that are bound before it.
-    layout: list[tuple[str, frozenset[str]]] = field(default_factory=list)
-    # Every import in the file, including those inside functions.
+    # Every import in the file, including those inside functions and modules named in strings.
     edges: list[tuple[str, str | None, str]] = field(default_factory=list)
-    # Class -> the names of its bases, with those of nested classes.
-    bases: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    classes_with_bases: set[str] = field(default_factory=set)
 
     @property
     def defined(self) -> frozenset[str]:
         top_level = {name for name in self.functions if "." not in name}
         return frozenset(top_level.union(*(item.defines for item in self.statements.values())))
-
-    def uses(self, name: str) -> bool:
-        return any(name in item.names for item in (*self.functions.values(), *self.statements.values()))
 
 
 def _names(node: ast.AST) -> frozenset[str]:
@@ -217,42 +133,6 @@ def _last_name(node: ast.expr) -> str:
     return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
 
 
-def _calls(nodes: Iterable[ast.AST]) -> bool:
-    return any(
-        isinstance(child, ast.Call) and _last_name(child) not in _PURE_CALLS
-        for node in nodes
-        for child in ast.walk(node)
-    )
-
-
-_SAFE_NODES = (
-    ast.Assign,
-    ast.AnnAssign,
-    ast.Constant,
-    ast.Dict,
-    ast.List,
-    ast.Set,
-    ast.Tuple,
-    ast.UnaryOp,
-    ast.keyword,
-    ast.expr_context,
-    ast.unaryop,
-)
-
-
-def _can_fail(nodes: Iterable[ast.AST]) -> bool:
-    return any(
-        not isinstance(child, _SAFE_NODES)
-        and not (isinstance(child, ast.Name) and (isinstance(child.ctx, ast.Store) or child.id in vars(builtins)))
-        for node in nodes
-        for child in ast.walk(node)
-    )
-
-
-def _decorated(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> bool:
-    return any(_last_name(decorator) not in _PURE_CALLS for decorator in node.decorator_list)
-
-
 def _fixture_name(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     for decorator in node.decorator_list:
         if isinstance(decorator, ast.Call) and _last_name(decorator) == "fixture":
@@ -268,25 +148,6 @@ def _blocks(node: ast.If | ast.Try | ast.With) -> list[list[ast.stmt]]:
     if isinstance(node, ast.If):
         return [node.body, node.orelse]
     return [node.body, node.orelse, node.finalbody, *(handler.body for handler in node.handlers)]
-
-
-def _outline(node: ast.If | ast.Try | ast.With) -> str:
-    """Everything about a block except the bodies of its definitions, which are compared on their own."""
-    headers: list[ast.AST] = []
-    if isinstance(node, ast.If):
-        headers.append(node.test)
-    elif isinstance(node, ast.With):
-        headers.extend(node.items)
-    else:
-        headers.extend(handler.type for handler in node.handlers if handler.type is not None)
-    contents = [
-        [
-            child.name if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) else ast.dump(child)
-            for child in block
-        ]
-        for block in _blocks(node)
-    ]
-    return f"{type(node).__name__} {[ast.dump(header) for header in headers]} {contents}"
 
 
 def _is_type_checking(node: ast.stmt) -> bool:
@@ -315,67 +176,33 @@ def parse_module(source: str, package: str = "") -> Module:
     property setters, get a `'` suffix, so that `record` and `select` name them alike.
     """
     module = Module()
-    bound_names: set[str] = set()
-
-    def add_statement(key: str, definition: Definition) -> None:
-        module.statements[key] = definition
-        module.layout.append((key, definition.names & bound_names))
-        if definition.owner is None:
-            bound_names.update(definition.defines)
 
     def visit(body: Iterable[ast.stmt], prefix: str, owner: str | None, type_checking: bool) -> None:
         for node in body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                defaults = [item for item in [*node.args.defaults, *node.args.kw_defaults] if item is not None]
                 name = prefix + node.name
                 while name in module.functions:
                     name += "'"
-                eager = [*node.decorator_list, *defaults]
-                annotations = [child.annotation for child in ast.walk(node.args) if isinstance(child, ast.arg)]
-                annotations = [item for item in [*annotations, node.returns] if item is not None]
-                eager_names = frozenset[str]().union(*map(_names, eager))
-                if eager_names:
-                    module.layout.append((f"def {name}", eager_names & bound_names))
-                if not prefix:
-                    bound_names.add(node.name)
                 module.functions[name] = Definition(
                     ast.dump(node),
                     _names(node),
                     owner,
-                    calls=_decorated(node) or _calls(defaults),
-                    can_fail=_can_fail([*eager, *annotations]),
-                    eager_names=eager_names,
                     fixture=_fixture_name(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
-                    defaults=str([ast.dump(default) for default in defaults]),
-                    signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
+                    signature=f"{ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
                 )
             elif isinstance(node, ast.ClassDef):
                 shell = ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, node.type_params)
                 name = owner or node.name
-                add_statement(
-                    f"{prefix}{ast.dump(shell)}",
-                    Definition(
-                        "",
-                        _names(shell),
-                        owner,
-                        frozenset({name}),
-                        calls=_decorated(node) or _calls([*node.bases, *node.keywords]),
-                        can_fail=_can_fail([*node.bases, *node.keywords, *node.decorator_list]),
-                    ),
+                module.statements[f"{prefix}{ast.dump(shell)}"] = Definition(
+                    "", _names(shell), owner, frozenset({name})
                 )
-                module.bases[name].update(
-                    # A dotted base stays unresolved, because its last part can also name something else here.
-                    ast.unparse(base.value if isinstance(base, ast.Subscript) else base)
-                    for base in node.bases
-                )
+                if node.bases:
+                    module.classes_with_bases.add(name)
                 visit(node.body, f"{prefix}{node.name}.", name, type_checking)
             elif isinstance(node, ast.Import | ast.ImportFrom):
                 for bound, target, original in _import_bindings(node, package):
                     module.imports[bound] = (target, original, type_checking)
-                    if not type_checking:
-                        bound_names.add(bound)
-                        module.loads.add((bound, target, original))
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue  # A docstring.
             elif isinstance(node, ast.If | ast.Try | ast.With) and any(
@@ -385,17 +212,8 @@ def parse_module(source: str, package: str = "") -> Module:
                 hidden = type_checking or _is_type_checking(node)
                 if not hidden:
                     # Its condition decides which of the definitions below exist.
-                    add_statement(
-                        f"{prefix}{_outline(node)}",
-                        Definition(
-                            "",
-                            _names(node),
-                            owner,
-                            frozenset({owner}) if owner else frozenset(),
-                            effects=True,
-                            can_fail=True,
-                        ),
-                    )
+                    defines = frozenset({owner}) if owner else frozenset[str]()
+                    module.statements[f"{prefix}{ast.dump(node)}"] = Definition("", _names(node), owner, defines)
                 for block in _blocks(node):
                     visit(block, prefix, owner, hidden if block is node.body else type_checking)
             else:
@@ -408,20 +226,7 @@ def parse_module(source: str, package: str = "") -> Module:
                 attribute = None
                 if owner and isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                     attribute = node.target.id
-                add_statement(
-                    f"{prefix}{ast.dump(node)}",
-                    Definition(
-                        "",
-                        _names(node),
-                        owner,
-                        defines,
-                        attribute,
-                        effects=not defines
-                        or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
-                        calls=_calls([node]),
-                        can_fail=_can_fail([node]),
-                    ),
-                )
+                module.statements[f"{prefix}{ast.dump(node)}"] = Definition("", _names(node), owner, defines, attribute)
 
     tree = ast.parse(source)
     visit(tree.body, "", None, False)
@@ -479,8 +284,8 @@ class CoverageMap:
     functions: dict[str, dict[str, set[str]]]
     # Functions that ran while tests were being imported, when no test file owned the execution.
     imported: dict[str, set[str]]
-    # Digest of every source file, which shows what changed after the record was made.
-    sources: dict[str, str]
+    # Digest of every test file, which shows what changed after the record was made.
+    digests: dict[str, str]
 
     @classmethod
     def load(cls, paths: Sequence[Path]) -> "CoverageMap":
@@ -502,7 +307,7 @@ class CoverageMap:
                 known = merged.functions.setdefault(filename, {})
                 for name, indexes in functions.items():
                     known.setdefault(name, set()).update(tests[i] for i in indexes)
-            merged.sources.update(part["sources"])
+            merged.digests.update(part["digests"])
             for filename, names in part["imported"].items():
                 merged.imported.setdefault(filename, set()).update(names)
         if set(totals) != {"unit", "controllers"} or any(
@@ -512,30 +317,10 @@ class CoverageMap:
         return merged
 
 
-def _changed_statements(old: Module, new: Module) -> list[Definition]:
-    """Code run on import that was added, removed, or moved past something it may depend on.
-
-    A function is included only if it moved. Its other changes are compared separately.
-    """
-    keys = old.statements.keys() ^ new.statements.keys()
-    shared = {key for key, _ in old.layout} & {key for key, _ in new.layout}
-    before, after = ([item for item in module.layout if item[0] in shared] for module in (old, new))
-    if before != after:
-        for tag, *spans in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-            if tag != "equal":
-                moved = before[spans[0] : spans[1]] + after[spans[2] : spans[3]]
-                keys = keys | {key for key, _ in moved}
-    return [
-        old.statements.get(key) or new.statements.get(key) or new.functions[key.removeprefix("def ")] for key in keys
-    ]
-
-
-def _may_not_load(old: Module, new: Module) -> bool:
-    """Whether a changed import or function header can stop the file from loading."""
-    return old.loads != new.loads or any(
-        item.can_fail and (name not in old.functions or old.functions[name].header != item.header)
-        for name, item in new.functions.items()
-    )
+def _import_time(module: Module) -> tuple[object, ...]:
+    """Everything that runs when the module is imported."""
+    headers = {name: (item.decorators, item.signature) for name, item in module.functions.items()}
+    return headers, module.statements.keys(), {name: item for name, item in module.imports.items() if not item[2]}
 
 
 def digest(source: str) -> str:
@@ -582,7 +367,7 @@ def record(data_file: Path, output: Path, *, suite: str, shard: int, shards: int
                 "tests": tests,
                 "functions": functions,
                 "imported": imported,
-                "sources": {name: digest(source) for name, source in sources.items()},
+                "digests": {name: digest(source) for name, source in sources.items() if _is_test_file(name)},
             },
             separators=(",", ":"),
         ),
@@ -619,9 +404,7 @@ class Selector:
         self._parsed: dict[str, Module] = {}
         # Results are shared between lookups, so callers must not modify them.
         self._traced: dict[tuple[str, str], set[str]] = {}
-        self._called: dict[tuple[str, str, str], set[str]] = {}
         self._closures: dict[str, set[str]] = {}
-        self._executed: dict[str, set[str]] = {}
         # Files that still import a deleted module have to be found through its old name.
         self.module_paths = {self._module_name(path): path for path in [*deleted, *sources]}
 
@@ -645,28 +428,13 @@ class Selector:
         result: dict[str, list[tuple[str, str | None, str]]] = defaultdict(list)
         for path in self.sources:
             for target, original, bound in self.module(path).edges:
-                if not bound and _is_support(path) and not _is_test_file(path):
+                if not bound and _is_support(path) and not _is_test_file(path) and not target.startswith("tests."):
                     # A shared helper that lists packages by name would link them to all of its tests.
                     continue
                 if original and (submodule := self.module_paths.get(f"{target}.{original}")):
                     result[submodule].append((path, None, bound))
                 elif imported := self.module_paths.get(target):
                     result[imported].append((path, original, bound))
-        return result
-
-    @cached_property
-    def test_references(self) -> dict[str, set[str]]:
-        """Test support file -> files that import it or name it, as `pytest_plugins` does."""
-        result: dict[str, set[str]] = defaultdict(set)
-        for path, source in self.sources.items():
-            if not _is_support(path):
-                continue
-            for name in re.findall(r"""["'](tests(?:\.\w+)+)["']""", source):
-                if target := self.module_paths.get(name):
-                    result[target].add(path)
-        for target, edges in self.importers.items():
-            if _is_support(target):
-                result[target].update(path for path, _, _ in edges)
         return result
 
     def select(self, changes: Sequence[Change]) -> Selection:
@@ -678,9 +446,8 @@ class Selector:
             integration |= self._is_production(change.path) and tests is not _NOTHING
             integration |= any(path.startswith(_INTEGRATION_ROOTS) for path in tests)
         if self.map is not None and any(self._is_production(change.path) for change in changes):
-            # Main gained these after the record was made, so nothing is known about them.
-            selected |= self.tests - self.map.tests
-            selected |= self._outdated(self.map, changes)
+            # Main changed these after the record was made, so it does not describe them.
+            selected |= {test for test in self.tests if self.map.digests.get(test) != digest(self.sources[test])}
             selected |= self._starting_python()
         recorded = {path for path in selected & self.tests if _RECORDED_TESTS.match(path)}
         return Selection(recorded, integration)
@@ -693,48 +460,6 @@ class Selector:
             if _is_support(path) and _CHILD_PROCESS.search(source) and not path.startswith(f"{_CONTRACTS}commands/"):
                 result |= self._test_closure(path)
         return result
-
-    def _outdated(self, record: CoverageMap, changes: Sequence[Change]) -> set[str]:
-        """Tests that may reach the change only through code that is newer than the record."""
-        edited = {change.path for change in changes}
-        newer = {
-            path
-            for path, source in self.sources.items()
-            if path not in edited and record.sources.get(path) != digest(source)
-        }
-        result = {path for path in newer if _is_test_file(path)}
-        for change in changes:
-            if not self._is_production(change.path) or not change.path.endswith(".py"):
-                continue
-            symbols = self._changed_symbols(change)
-            symbols |= {bound for _, original, bound in self.importers.get(change.path, ()) if original in symbols}
-            # Requiring an import keeps common names, such as `get`, from matching everywhere.
-            for path in newer & {importer for importer, _, _ in self.importers.get(change.path, ())}:
-                if _is_support(path):
-                    result |= self._test_closure(path)
-                    continue
-                module = self.module(path)
-                for name, definition in module.functions.items():
-                    if definition.names & symbols:
-                        result |= self._executing(path, name)
-                if any(statement.names & symbols for statement in module.statements.values()):
-                    result |= self._executing_module(path)
-        return result
-
-    def _changed_symbols(self, change: Change) -> set[str]:
-        """The names by which other code reaches what a change edits."""
-        package = self._package(change.path)
-        old, new = (
-            parse_module(source, package) if source is not None else Module() for source in (change.old, change.new)
-        )
-        symbols: set[str] = set()
-        for name in old.functions.keys() | new.functions.keys():
-            if old.functions.get(name) != new.functions.get(name):
-                owner, _, method = name.rstrip("'").rpartition(".")
-                symbols.add(owner.split(".")[0] if owner and method.startswith("__") else method)
-        for statement in _changed_statements(old, new):
-            symbols |= {statement.attribute} if statement.attribute else statement.defines
-        return symbols
 
     @staticmethod
     def _is_production(path: str) -> bool:
@@ -808,14 +533,11 @@ class Selector:
             return self._conftest_change(change)
         result = set(self._test_closure(path))
         if name == "__init__.py":
-            package = self._package(path)
-            old, new = (parse_module(source or "", package) for source in (change.old, change.new))
-            if _may_not_load(old, new) or _changed_statements(old, new):
-                # Importing anything below the package runs this file first.
-                directory = path.removesuffix("__init__.py")
-                for source in self.sources:
-                    if source.startswith(directory):
-                        result |= self._test_closure(source)
+            # Importing anything below the package runs this file first.
+            directory = path.removesuffix("__init__.py")
+            for source in self.sources:
+                if source.startswith(directory):
+                    result |= self._test_closure(source)
         return result
 
     def _test_closure(self, path: str) -> set[str]:
@@ -832,7 +554,7 @@ class Selector:
                     result.add(current)
             elif current.endswith("/conftest.py"):
                 result |= self._below(current)
-            for importer in self.test_references.get(current, ()):
+            for importer, _, _ in self.importers.get(current, ()):
                 if importer not in seen:
                     seen.add(importer)
                     pending.append(importer)
@@ -850,70 +572,33 @@ class Selector:
         consumers = self._test_closure(path)
         if change.old is None or change.new is None:
             return consumers
-        package = self._package(path)
-        old, new = parse_module(change.old, package), parse_module(change.new, package)
-        if _changed_statements(old, new):
+        old, new = parse_module(change.old), parse_module(change.new)
+        names = {name for name, item in new.functions.items() if old.functions.get(name) != item}
+        if (
+            old.functions.keys() != new.functions.keys()
+            or old.statements.keys() != new.statements.keys()
+            or old.imports != new.imports
+        ):
             return consumers
-        names = {name for name in old.functions if new.functions.get(name) != old.functions[name]}
-        names |= {name for name, origin in old.imports.items() if new.imports.get(name) != origin}
-        added = (new.functions.keys() | new.imports.keys()) - old.functions.keys() - old.imports.keys()
-
-        def applies_implicitly(name: str) -> bool:
-            if name.startswith("pytest_"):
-                return True
-            # Other decorators than `fixture` can register a function that no test names.
-            return any(
-                "'autouse'" in self._fixture_source(module, name)
-                or (name in module.functions and module.functions[name].calls)
-                for module in (old, new)
-            )
-
-        # A helper class is reached through its name, not through the names of its methods.
-        names |= {owner for name in names if (owner := name.split(".")[0]) in old.defined}
-        names |= {owner for name in added if "." in name and (owner := name.split(".")[0]) in old.defined}
-
-        # A new fixture can override one from an outer conftest, a plugin, or pytest itself.
-        names |= {name for name in added if "." not in name}
         while True:
-            names |= {
-                item.fixture
-                for module in (old, new)
-                for name, item in module.functions.items()
-                if name in names and item.fixture
-            }
-            if any(applies_implicitly(name) for name in names):
+            changed = [module.functions[name] for module in (old, new) for name in names]
+            if any(name.startswith("pytest_") or "." in name for name in names) or any(
+                "'autouse'" in item.source for item in changed
+            ):
                 return consumers
-            users = {
-                user
-                for name, item in new.functions.items()
-                if _mentions(item.source, names)
-                for user in (name, name.split(".")[0])
-            }
-            for item in new.statements.values():
-                if item.names & names:
-                    users |= item.defines
-            users -= names
+            requested = names | {item.fixture for item in changed if item.fixture}
+            if any(item.names & requested for item in new.statements.values()):
+                return consumers
+            users = {name for name, item in new.functions.items() if _mentions(item.source, requested)} - names
             if not users:
                 break
             names |= users
         result: set[str] = set()
         for source, text in self.sources.items():
-            if source != path and _is_support(source) and _mentions(text, names):
+            if source != path and _is_support(source) and _mentions(text, requested):
                 result |= self._test_closure(source)
-        result &= consumers
-        # A new import or function header can stop the file from loading, which any test below it shows.
-        return result or (consumers if _may_not_load(old, new) else set())
-
-    def _fixture_source(self, module: Module, name: str) -> str:
-        """The definition of a fixture that a conftest defines or imports."""
-        if name in module.functions:
-            return module.functions[name].source
-        target, original, _ = module.imports.get(name, ("", None, False))
-        path = self.module_paths.get(target)
-        if original is None or path not in self.sources or not _is_support(path):
-            return ""
-        function = self.module(path).functions.get(original)
-        return function.source if function else ""
+        # Something no test names, such as a registered callback, applies to all of them.
+        return result & consumers or consumers
 
     # Production code. The record decides for function bodies; names decide for the rest.
 
@@ -935,8 +620,6 @@ class Selector:
         for its own.
         """
         record = self._record()
-        if path in self._executed:
-            return self._executed[path]
         result: set[str] = set()
         seen = {path}
         pending = [path]
@@ -954,7 +637,6 @@ class Selector:
                 elif importer not in seen:
                     seen.add(importer)
                     pending.append(importer)
-        self._executed[path] = result
         return result
 
     def _production_change(self, change: Change) -> set[str]:
@@ -962,91 +644,50 @@ class Selector:
         package = self._package(path)
         old = parse_module(change.old or "", package)
         new = parse_module(change.new or "", package)
-        if change.old is None and not (path.endswith("/__init__.py") and (new.layout or new.loads)):
-            # Only code that this change also edits can use a new file. The exception is an initializer,
-            # which existing modules below it run as soon as it exists.
+        if change.old is None:
+            # Only code that this change also edits can use a new file.
             return set()
         result: set[str] = set()
         traced: set[str] = set()
         during_import = self._record().imported.get(path, set())
-        if change.new is None:
-            # Whatever still imports the module fails, even if it uses nothing from it.
-            result |= self._reaching_module(path)
-        eager = False
-        for name, definition in old.functions.items():
-            current = new.functions.get(name)
-            if current == definition:
-                continue
-            if current is None and definition.calls:
-                # Its registration disappears as well.
-                result |= self._reaching_module(path)
-            if current and current.signature != definition.signature:
-                eager |= current.can_fail
-            if current and (current.decorators, current.defaults) != (definition.decorators, definition.defaults):
-                eager = True
-                if current.calls or definition.calls:
-                    # Tests of anything else in the module now see another registration.
-                    result |= self._reaching_module(path)
-            result |= self._executing(path, name)
-            method = name.rsplit(".", 1)[-1].rstrip("'")
-            if name in during_import or (current and current.decorators != definition.decorators):
-                traced.add(name.split(".")[0])
-            elif current is None or current.signature != definition.signature:
-                if definition.owner is None or (method.startswith("__") and method.endswith("__")):
-                    traced.add(name.split(".")[0])
-                else:
-                    result |= self._calling(path, definition.owner, method)
         known = old.defined | set(old.imports)
-        statements = _changed_statements(old, new)
-        for statement in statements:
-            defines = statement.defines
+        # Definitions that run other code on import, such as a registration, have effects that no name leads to.
+        registers = change.new is None
+        for name, definition in old.functions.items():
+            if new.functions.get(name) == definition:
+                continue
+            result |= self._executing(path, name)
+            if name in during_import:
+                traced.add(name.split(".")[0])
+        for name in old.functions.keys() | new.functions.keys():
+            before, after = (module.functions.get(name, _UNDEFINED) for module in (old, new))
+            registers |= before.decorators != after.decorators
+        for key in old.statements.keys() ^ new.statements.keys():
+            statement = old.statements.get(key) or new.statements[key]
             if path.startswith("api/configs/") and statement.attribute:
                 result |= self._reading_setting(path, statement.attribute)
-                continue
-            traced |= defines & known
-            if statement.effects or statement.calls:
-                # A bare call, such as a registration, has effects that no name leads to.
-                result |= self._reaching_module(path)
-        for name, origin in old.imports.items():
-            # Code that still uses a removed import now fails.
-            if not origin[2] and new.imports.get(name) != origin:
-                traced.add(name)
-        added = [item for name, item in new.functions.items() if name not in old.functions]
-        eager |= any(item.can_fail for item in added)
-        if any(item.calls for item in added):
-            # Defining a function runs its decorators and defaults, which can register something.
-            result |= self._reaching_module(path)
-        for owner in new.bases.keys() - old.bases.keys():
-            result |= self._registering(path, new, owner)
-        # A name that keeps its spelling but becomes something else.
-        traced |= {name for name in new.functions if name in known and name not in old.functions}
+            elif statement.defines:
+                traced |= statement.defines & known
+            else:
+                registers = True
+        # Code that still uses a removed import now fails.
+        traced |= {name for name, origin in old.imports.items() if not origin[2] and new.imports.get(name) != origin}
         for name in new.functions.keys() - old.functions.keys():
             owner = new.functions[name].owner
-            if owner is None or owner not in old.defined:
-                continue
-            method = name.rsplit(".", 1)[1]
-            decorators = new.functions[name].decorators
-            changes_class = any(f"'{kind}'" in decorators for kind in ("abstractmethod", "property", "cached_property"))
-            if changes_class or (method.startswith("__") and method.endswith("__")):
-                # Python calls special methods implicitly, and every class inherits defaults from `object`.
-                # An abstract method stops existing subclasses from being created, and a property can
-                # replace an attribute that existing code assigns.
+            method = name.rsplit(".", 1)[-1]
+            if owner is None:
+                # A name that keeps its spelling but becomes something else.
+                traced |= {name} & known
+            elif owner in old.defined and method.startswith("__"):
+                # Python calls special methods implicitly.
                 traced.add(owner)
-            else:
-                result |= self._overriding(path, new, owner, method)
-        loads = old.loads ^ new.loads if change.new is not None else set()
-        for bound, _, _ in loads:
-            traced.add(bound)
-            if not old.uses(bound) and not new.uses(bound):
-                # An import that nothing uses is there for its side effects or for other modules.
-                result |= self._reaching_module(path)
+            elif owner in old.defined and owner in new.classes_with_bases:
+                result |= self._overriding(path, owner, method)
         for name in traced:
             result |= self._tracing(path, name)
-        # Unless it is as simple as a literal, import-time code can stop the module from loading,
-        # which only a test that loads it shows.
-        eager = eager or bool(loads) or any(statement.can_fail for statement in statements)
-        if eager and result.isdisjoint(loading := self._loading(path)):
-            result |= loading
+        if registers or (not result and _import_time(old) != _import_time(new)):
+            # Import-time code that no name leads to can still stop the module from loading.
+            result |= self._reaching_module(path)
         return result
 
     def _reading_setting(self, path: str, name: str) -> set[str]:
@@ -1072,90 +713,24 @@ class Selector:
                         result |= self._tracing(source, defined)
         return result
 
-    def _calling(self, path: str, owner: str, method: str) -> set[str]:
-        """Tests that use a class and also reach code naming one of its methods, even if they replace the method."""
-        if (path, owner, method) in self._called:
-            return self._called[path, owner, method]
-        result: set[str] = set()
-        for source, text in self.sources.items():
-            # The substring check is much cheaper and rules out most files.
-            if method not in text or not _mentions(text, {method}):
-                continue
-            if _is_support(source):
-                result |= self._test_closure(source)
-                continue
-            module = self.module(source)
-            for function, definition in module.functions.items():
-                if method in definition.names:
-                    result |= self._executing(source, function)
-            if any(method in statement.names for statement in module.statements.values()):
-                result |= self._executing_module(source)
-        self._called[path, owner, method] = result & self._tracing(path, owner)
-        return self._called[path, owner, method]
-
-    def _ancestors(self, path: str, edited: Module, owner: str) -> tuple[list[tuple[str, str]], bool]:
-        """The (file, class) pairs that a class inherits from, and whether that is all of them."""
-        found: list[tuple[str, str]] = []
-        complete = True
-        pending = [(path, owner)]
-        while pending:
-            current, name = pending.pop()
-            module = edited if current == path else self.module(current)
-            for base in module.bases.get(name, set()) - _NEUTRAL_BASES:
-                target, original, _ = module.imports.get(base, ("", None, False))
-                source = self.module_paths.get(target)
-                if base in module.bases:
-                    ancestor = (current, base)
-                elif original is not None and source in self.sources and original in self.module(source).bases:
-                    ancestor = (source, original)
-                else:
-                    complete = False
-                    continue
-                if ancestor not in found and ancestor != (path, owner):
-                    found.append(ancestor)
-                    pending.append(ancestor)
-        return found, complete
-
-    def _overriding(self, path: str, edited: Module, owner: str, method: str) -> set[str]:
+    def _overriding(self, path: str, owner: str, method: str) -> set[str]:
         """Tests that could now call a new method where they called an inherited one before."""
-        ancestors, complete = self._ancestors(path, edited, owner)
-        if not complete:
-            # A dependency's class may define the method, and the record does not contain it.
-            return self._tracing(path, owner)
-        inherited: set[str] = set()
-        for source, name in ancestors:
-            if f"{name}.{method}" in (edited if source == path else self.module(source)).functions:
-                inherited |= self._executing(source, f"{name}.{method}")
-        return inherited & self._tracing(path, owner) if inherited else inherited
-
-    def _registering(self, path: str, edited: Module, owner: str) -> set[str]:
-        """Tests that a new class can affect because a base class reacts to being subclassed."""
-        result: set[str] = set()
-        for source, name in self._ancestors(path, edited, owner)[0]:
-            if f"{name}.__init_subclass__" in (edited if source == path else self.module(source)).functions:
-                result |= self._reaching_module(path) | self._tracing(source, name)
-        return result
-
-    def _loading(self, path: str) -> set[str]:
-        """Tests that import a module, or anything in its package if it is the initializer."""
-        result = set(self._executing_module(path)) or self._importing(path)
-        if path.endswith("/__init__.py"):
-            directory = path.removesuffix("__init__.py")
-            for source in self.sources:
-                if source.startswith(directory) and not _is_support(source):
-                    result |= self._executing_module(source)
-        return result
-
-    def _importing(self, path: str) -> set[str]:
-        """Tests that execute a direct importer of a module."""
-        result: set[str] = set()
-        for importer, _, _ in self.importers.get(path, ()):
-            result |= self._test_closure(importer) if _is_support(importer) else self._executing_module(importer)
-        return result
+        inherited = [
+            tests
+            for functions in self._record().functions.values()
+            for name, tests in functions.items()
+            if name.rsplit(".", 1)[-1] == method
+        ]
+        users = self._tracing(path, owner)
+        # The method may override a dependency's, which the record does not contain.
+        return users & set[str]().union(*inherited) if inherited else users
 
     def _reaching_module(self, path: str) -> set[str]:
         """Tests that execute a module or one of its direct importers."""
-        return self._loading(path) | self._importing(path)
+        result = set(self._executing_module(path))
+        for importer, _, _ in self.importers.get(path, ()):
+            result |= self._test_closure(importer) if _is_support(importer) else self._executing_module(importer)
+        return result
 
     def _tracing(self, path: str, name: str) -> set[str]:
         """Tests that execute a function mentioning a name, followed through imports and definitions."""
@@ -1178,13 +753,13 @@ class Selector:
                 for function, definition in module.functions.items():
                     if symbol in definition.names or definition.owner == symbol:
                         result |= self._executing(current, function)
-                        if function in during_import or symbol in definition.eager_names:
+                        if function in during_import:
                             follow(current, function.split(".")[0])
                 for statement in module.statements.values():
                     if symbol in statement.names:
                         for defined in statement.defines:
                             follow(current, defined)
-                        if statement.effects:
+                        if not statement.defines:
                             result |= self._executing_module(current)
             for importer, original, bound in self.importers.get(current, ()):
                 if original not in (None, "*", symbol):
@@ -1198,6 +773,7 @@ class Selector:
         return result
 
 
+_UNDEFINED = Definition("", frozenset(), decorators="[]")
 # Distinguishes "no test reads this file" from "no test executes this code".
 _NOTHING: set[str] = set()
 

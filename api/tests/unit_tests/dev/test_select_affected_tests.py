@@ -151,25 +151,15 @@ def _names(selection: Selection) -> set[str]:
         ("api/services/uses_max.py", "from libs.limits", "from libs.others", {"test_capped.py"}),
         # Functions that still use a removed import now fail.
         ("api/services/uses_max.py", "from libs.limits import MAX\n", "", {"test_capped.py"}),
-        # An unused import has side effects. A used one can still stop the module from loading.
+        # No name leads to these, so the tests that load the module count.
         (
             "api/services/uses_max.py",
             "from libs",
             "import handlers\nfrom libs",
             {"test_capped.py", "test_free.py"},
         ),
-        (
-            "api/services/uses_max.py",
-            "def capped",
-            "from libs.more import late\n\ndef added():\n    return late\n\ndef capped",
-            {"test_capped.py", "test_free.py"},
-        ),
-        (
-            "api/libs/limits.py",
-            "def unused():\n    return 0",
-            "from libs.more import late\n\ndef unused():\n    return late",
-            {"test_free.py"},
-        ),
+        ("api/services/child.py", "class Child", "ENTRY = register()\n\nclass Child", {"test_child.py"}),
+        ("api/services/child.py", "class Child", "def added(): ...\n\nclass Child", {"test_child.py"}),
         # A condition decides which definitions exist, and a loop can do more than bind its variable.
         ("api/services/optional.py", "except ImportError", "except ValueError", {"test_optional.py"}),
         (
@@ -206,20 +196,6 @@ def _names(selection: Selection) -> set[str]:
             "    def run(self):\n        return 2\n\n    def go",
             {"test_child.py"},
         ),
-        # Existing subclasses do not implement a new abstract method.
-        (
-            "api/services/base.py",
-            "    def run",
-            "    @abstractmethod\n    def stop(self): ...\n\n    def run",
-            {"test_child.py", "test_free.py", "test_optional.py"},
-        ),
-        # A read-only property breaks code that assigns the attribute.
-        (
-            "api/services/base.py",
-            "    def run",
-            "    @property\n    def size(self) -> int:\n        return 1\n\n    def run",
-            {"test_child.py", "test_free.py", "test_optional.py"},
-        ),
         # Special methods replace the ones that every class inherits.
         (
             "api/services/base.py",
@@ -236,8 +212,6 @@ def _names(selection: Selection) -> set[str]:
         # A constant in a decorator or default changes the function for whoever inspects it.
         ("api/tasks/limits.py", "RETRIES = 1", "RETRIES = 2", {"test_retries.py"}),
         ("api/tasks/limits.py", "WAIT = 1", "WAIT = 2", {"test_retries.py"}),
-        # A method's signature matters to code that names the method, its decorators to every user of the class.
-        ("api/tasks/worker.py", "def work(self)", "def work(self, size)", {"test_worker.py", "test_drive.py"}),
         (
             "api/tasks/worker.py",
             "    def work",
@@ -251,8 +225,6 @@ def _names(selection: Selection) -> set[str]:
             "TIMEOUT: int = 9",
             {"test_wait.py", "test_config.py", "test_env.py"},
         ),
-        # A new function is only reachable through other changed code.
-        ("api/libs/limits.py", "def unused", "def added(): ...\n\ndef unused", set()),
     ],
 )
 def test_production_change_selects_the_tests_it_reaches(
@@ -274,6 +246,7 @@ def test_production_change_selects_the_tests_it_reaches(
         (f"{UNIT}/conftest.py", "return 1", "return 2", {"test_capped.py"}, False),
         ("api/tests/helpers/plugin.py", "...", "return 1", {"test_config.py"}, False),
         (f"{UNIT}/configs/conftest.py", None, "import pytest\n", {"test_config.py"}, False),
+        (f"{UNIT}/configs/__init__.py", None, "register()\n", {"test_config.py"}, False),
         (f"{UNIT}/configs/data/sample.json", None, None, {"test_config.py"}, False),
         ("api/.importlinter", None, None, set(), False),
         ("web/app/page.tsx", None, None, set(), False),
@@ -293,9 +266,31 @@ def test_implicit_conftest_change_affects_every_test_below_it(old: str, new: str
     assert selected == {path for path in SOURCES if path.startswith(f"{UNIT}/") and _is_test_file(path)}
 
 
+@pytest.mark.parametrize(
+    ("decorator", "request_name", "expected"),
+    [
+        ("@pytest.fixture", "clean", {"test_request.py"}),
+        ("@pytest.fixture(name='tidy')", "tidy", {"test_request.py"}),
+        ("@APP.teardown_appcontext", "nothing", {"test_request.py", "test_other.py"}),
+    ],
+)
+def test_conftest_function_is_followed_by_the_name_that_tests_request(
+    decorator: str, request_name: str, expected: set[str]
+) -> None:
+    path = f"{UNIT}/inner/conftest.py"
+    before = f"import pytest\n\n{decorator}\ndef clean():\n    return 1\n"
+    after = before.replace("return 1", "return 2")
+    tests = {
+        f"{UNIT}/inner/test_request.py": f"def test_request({request_name}): ...\n",
+        f"{UNIT}/inner/test_other.py": "",
+    }
+    selection = Selector({path: after, **tests}, None, set(tests)).select([Change(path, before, after)])
+    assert _names(selection) == expected
+
+
 def test_tests_newer_than_the_record_are_selected() -> None:
     coverage_map = _map()
-    coverage_map.tests.remove(f"{UNIT}/test_other.py")
+    coverage_map.digests[f"{UNIT}/test_other.py"] = digest("def test_other(): assert False\n")
     assert _names(_select("api/libs/limits.py", "return 0", "return 9", coverage_map=coverage_map)) == {"test_other.py"}
 
 
@@ -360,25 +355,6 @@ def test_deleted_test_module_selects_its_surviving_importers(shared_support: dic
     assert selection == Selection({f"{UNIT}/test_free.py"}, integration=False)
 
 
-@pytest.mark.parametrize("through", ["Holder()", "SHARED"])
-def test_helper_class_method_affects_the_fixtures_that_use_it(through: str) -> None:
-    path = f"{UNIT}/helped/conftest.py"
-    before = (
-        "class Holder:\n    def ensure(self):\n        return 1\n\nSHARED = Holder()\n\n"
-        f"@pytest.fixture\ndef engine():\n    return {through}.ensure()\n\n"
-        "@pytest.fixture\ndef other():\n    return 1\n"
-    )
-    sources = {
-        path: before.replace("        return 1", "        return 2"),
-        f"{UNIT}/helped/test_engine.py": "def test_engine(engine): ...\n",
-        f"{UNIT}/helped/test_other.py": "def test_other(other): ...\n",
-    }
-    selection = Selector(sources, None, {name for name in sources if _is_test_file(name)}).select(
-        [Change(path, before, sources[path])]
-    )
-    assert selection.tests == {f"{UNIT}/helped/test_engine.py"}
-
-
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -409,136 +385,10 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
     record = _map()
     record.functions["api/services/limit.py"] = {"cap": {constant}}
     record.tests.update({named, constant})
-    record.sources.update(_digests(sources))
+    record.digests.update(_digests(sources))
     selection = Selector(sources, record, record.tests).select([Change(path, SOURCES[path], sources[path])])
     assert {named, constant, f"{UNIT}/test_wait.py"} <= selection.tests
     assert f"{UNIT}/test_free.py" not in selection.tests
-
-
-@pytest.mark.parametrize(
-    ("added", "registers"),
-    [
-        ("REGISTRATION = register(run)\n", True),
-        ("@signal.connect\ndef receive(): ...\n", True),
-        ("@registry.add('x')\nclass Added: ...\n", True),
-        ("def helper(value=initialize()): ...\n", True),
-        ("def helper(*, value=initialize()): ...\n", True),
-        ("class Added(make_base()): ...\n", True),
-        ("class Added:\n    entry = register()\n", True),
-        ("class Added:\n    @signal.connect\n    def receive(self): ...\n", True),
-        # These register nothing, but evaluating them can fail.
-        ("LIMIT = settings.MISSING\n", True),
-        ("LIMIT = 1 / 0\n", True),
-        ("def helper(value=1 / 0): ...\n", True),
-        ("def helper(value: Missing): ...\n", True),
-        ("def helper(value: str) -> int: ...\n", False),
-        ("logger = logging.getLogger(__name__)\n", True),
-        ("@dataclass(frozen=True)\nclass Added: ...\n", True),
-        # These cannot fail, and nothing uses them yet.
-        ("def helper(value=None): ...\n", False),
-        ("class Added:\n    @property\n    def size(self): ...\n", False),
-        ("LIMIT = 3\n", False),
-        ("SIZES: tuple = (1, -2, {'a': []})\n", False),
-        ("def helper(): ...\n", False),
-    ],
-)
-def test_added_definition_counts_when_defining_it_runs_code(added: str, registers: bool) -> None:
-    path = "api/services/child.py"
-    selection = _select(path, "class Child", f"{added}\nclass Child")
-    assert _names(selection) == ({"test_child.py"} if registers else set())
-
-
-@pytest.mark.parametrize(
-    ("added", "expected"),
-    [("register()\n", {"test_inside.py"}), ("import handlers\n", {"test_inside.py"}), ("LIMIT = 1\n", set())],
-)
-def test_package_initializer_affects_the_modules_below_it(added: str, expected: set[str]) -> None:
-    path, inside, outside = "api/libs/pack/__init__.py", f"{UNIT}/test_inside.py", f"{UNIT}/test_outside.py"
-    sources = {
-        path: added,
-        "api/libs/pack/deep/module.py": "def run(): ...\n",
-        "api/libs/packed.py": "def run(): ...\n",
-        inside: "",
-        outside: "",
-    }
-    functions = {
-        path: dict[str, set[str]](),
-        "api/libs/pack/deep/module.py": {"run": {inside}},
-        "api/libs/packed.py": {"run": {outside}},
-    }
-    record = CoverageMap({inside, outside}, functions, {}, _digests(sources))
-    assert _names(Selector(sources, record, {inside, outside}).select([Change(path, "", added)])) == expected
-
-
-@pytest.mark.parametrize(
-    ("path", "old", "new", "expected"),
-    [
-        ("api/tests/helpers/__init__.py", "", "register()\n", {"test_wait.py", "test_config.py", "test_database.py"}),
-        (
-            "api/tests/helpers/__init__.py",
-            "",
-            "import handlers\n",
-            {"test_wait.py", "test_config.py", "test_database.py"},
-        ),
-        (f"{UNIT}/configs/__init__.py", "", "register()\n", {"test_config.py"}),
-        (f"{UNIT}/configs/__init__.py", "", "def helper(value=MISSING): ...\n", {"test_config.py"}),
-        (f"{UNIT}/configs/__init__.py", "", "def helper(value=1): ...\n", set()),
-        # Adding an empty initializer runs nothing.
-        (f"{UNIT}/configs/__init__.py", None, "", set()),
-    ],
-)
-def test_test_package_initializer_affects_everything_below_it(
-    path: str, old: str | None, new: str, expected: set[str]
-) -> None:
-    sources = {**SOURCES, path: new}
-    affected = Selector(sources, None, {name for name in sources if _is_test_file(name)})._affected_by(
-        Change(path, old, new)
-    )
-    assert {name.rsplit("/", 1)[1] for name in affected} == expected
-
-
-@pytest.mark.parametrize(
-    ("base", "expected"), [("Hooked", {"test_module.py", "test_registry.py"}), ("Plain", {"test_module.py"})]
-)
-def test_new_subclass_counts_when_its_base_registers_it(base: str, expected: set[str]) -> None:
-    path, registry = "api/libs/pipelines.py", "api/libs/registry.py"
-    before = f"from libs.registry import {base}\n\ndef run(): ...\n\nclass Old({base}): ...\n"
-    after = f"{before}\nclass Middle(Old): ...\n\nclass New(Middle, serves=int): ...\n"
-    module_test, registry_test = f"{UNIT}/test_module.py", f"{UNIT}/test_registry.py"
-    sources = {
-        path: after,
-        registry: (
-            "class Hooked:\n    def __init_subclass__(cls, **options): ...\n\nclass Plain: ...\n\n"
-            "def find():\n    return Hooked, Plain\n"
-        ),
-        module_test: "",
-        registry_test: "",
-    }
-    functions = {
-        path: {"run": {module_test}},
-        registry: {"Hooked.__init_subclass__": set[str](), "find": {registry_test}},
-    }
-    record = CoverageMap({module_test, registry_test}, functions, {}, _digests(sources))
-    selection = Selector(sources, record, {module_test, registry_test}).select([Change(path, before, after)])
-    assert _names(selection) == expected
-
-
-@pytest.mark.parametrize("before", ["import pytest\n", None])
-def test_fixture_is_followed_by_its_declared_name(before: str | None) -> None:
-    path = f"{UNIT}/inner/conftest.py"
-    after = (
-        "import pytest\n\n@pytest.fixture(name='tmp_path')\ndef _directory():\n    return 2\n\n"
-        "@pytest.fixture(name='nested')\ndef _nested(tmp_path):\n    return tmp_path\n"
-    )
-    tests = {
-        f"{UNIT}/inner/test_direct.py": "def test_direct(tmp_path): ...\n",
-        f"{UNIT}/inner/test_nested.py": "def test_nested(nested): ...\n",
-        f"{UNIT}/inner/test_neither.py": "def test_neither(): ...\n",
-    }
-    # Without `before`, the implementation of the existing fixture changes instead.
-    old = before if before is not None else after.replace("return 2", "return 1")
-    selection = Selector({path: after, **tests}, None, set(tests)).select([Change(path, old, after)])
-    assert _names(selection) == {"test_direct.py", "test_nested.py"}
 
 
 @pytest.mark.parametrize("module", ["class Kind(StrEnum):\n    A = 'a'\n", "def unused(): ...\n"])
@@ -560,47 +410,6 @@ def test_new_import_in_a_module_nobody_executes_reaches_its_importers(module: st
     assert Selector(sources, record, record.tests).select([Change(path, module, after)]).tests == {direct, through}
 
 
-@pytest.mark.parametrize(("source", "expected"), [("register()\n", {"test_inside.py"}), ("", set())])
-def test_added_package_initializer_affects_existing_modules(source: str, expected: set[str]) -> None:
-    path, module, inside = "api/libs/pack/__init__.py", "api/libs/pack/module.py", f"{UNIT}/test_inside.py"
-    sources = {path: source, module: "def run(): ...\n", inside: ""}
-    record = CoverageMap({inside}, {module: {"run": {inside}}}, {}, _digests(sources))
-    assert _names(Selector(sources, record, {inside}).select([Change(path, None, source)])) == expected
-    if expected:
-        with pytest.raises(RunEverythingError):
-            Selector(sources, None, {inside}).select([Change(path, None, source)])
-
-
-@pytest.mark.parametrize(
-    ("method", "registers"),
-    [
-        ("    @signal.connect\n    def receive(self): ...\n", True),
-        ("    def receive(self, value=initialize()): ...\n", True),
-        ("    def receive(self): ...\n", False),
-    ],
-)
-def test_method_added_to_an_existing_class_counts_when_defining_it_runs_code(method: str, registers: bool) -> None:
-    selection = _select("api/services/base.py", "    def run", f"{method}\n    def run")
-    assert _names(selection) == ({"test_child.py", "test_free.py", "test_optional.py"} if registers else set())
-
-
-@pytest.mark.parametrize(
-    ("decorator", "expected"),
-    [
-        ("@APP.teardown_appcontext", {"test_request.py", "test_other.py"}),
-        ("@pytest.fixture(scope='session')", {"test_request.py"}),
-        ("@contextmanager", {"test_request.py"}),
-    ],
-)
-def test_registered_conftest_callback_affects_every_test_below(decorator: str, expected: set[str]) -> None:
-    path = f"{UNIT}/inner/conftest.py"
-    before = f"import pytest\n\n{decorator}\ndef clean():\n    return 1\n"
-    after = before.replace("return 1", "return 2")
-    tests = {f"{UNIT}/inner/test_request.py": "def test_request(clean): ...\n", f"{UNIT}/inner/test_other.py": ""}
-    selection = Selector({path: after, **tests}, None, set(tests)).select([Change(path, before, after)])
-    assert _names(selection) == expected
-
-
 @pytest.mark.parametrize("functions", [{"unused": set[str]()}, {}])
 def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, set[str]]) -> None:
     path, direct, through = "api/libs/gone.py", f"{UNIT}/test_direct_import.py", f"{UNIT}/test_through_import.py"
@@ -618,48 +427,19 @@ def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, 
 @pytest.mark.parametrize(
     ("before", "after", "expected"),
     [
-        ("def idle(value=None): ...\n", "def idle(value=initialize()): ...\n", True),
-        ("def idle(value=None): ...\n", "def idle(value=MISSING): ...\n", True),
         ("def idle(): ...\n", "@signal.connect\ndef idle(): ...\n", True),
-        ("@signal.connect\ndef idle(): ...\n", "def idle(): ...\n", True),
         ("@signal.connect\ndef idle(): ...\n", "", True),
-        ("def idle(): ...\n", "", False),
-        ("def idle(value): ...\n", "def idle(value: Missing): ...\n", True),
+        ("def idle(value=None): ...\n", "def idle(value=MISSING): ...\n", True),
         # The body does not run on import.
-        ("def idle(value=None): ...\n", "def idle(value=None):\n    return 1\n", False),
+        ("def idle(): ...\n", "def idle():\n    return 1\n", False),
     ],
 )
-def test_changed_definition_counts_when_defining_it_runs_code(before: str, after: str, expected: bool) -> None:
+def test_function_that_no_test_runs_counts_when_its_header_changes(before: str, after: str, expected: bool) -> None:
     path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
     used = "def load(): ...\n"
-    record = CoverageMap({test}, {path: {"load": {test}, "idle": set()}}, {}, _digests({path: "", test: ""}))
+    record = CoverageMap({test}, {path: {"load": {test}, "idle": set()}}, {}, _digests({test: ""}))
     selector = Selector({path: after + used, test: ""}, record, {test})
     assert selector.select([Change(path, before + used, after + used)]).tests == ({test} if expected else set())
-
-
-def test_deleted_module_is_followed_through_importers_that_no_test_executes() -> None:
-    path, test = "api/libs/gone.py", f"{UNIT}/test_plugins.py"
-    sources = {
-        "api/libs/middle.py": "import libs.gone\n\ndef idle(): ...\n",
-        "api/libs/top.py": "import libs.middle\n\ndef use(): ...\n",
-        test: "",
-    }
-    functions = {
-        path: {"unused": set[str]()},
-        "api/libs/middle.py": {"idle": set[str]()},
-        "api/libs/top.py": {"use": {test}},
-    }
-    selector = Selector(sources, CoverageMap({test}, functions, {}, {}), {test}, [path])
-    assert selector.select([Change(path, "def unused(): ...\n", None)]).tests == {test}
-
-
-def test_changed_registration_reaches_the_module_even_if_its_name_is_unused() -> None:
-    path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
-    before = "ENTRY = registry.register('a')\n\ndef load(): ...\n"
-    after = before.replace("'a'", "'b'")
-    record = CoverageMap({test}, {path: {"load": {test}}}, {}, _digests({path: after, test: ""}))
-    selection = Selector({path: after, test: ""}, record, {test}).select([Change(path, before, after)])
-    assert selection.tests == {test}
 
 
 def test_production_change_runs_tests_that_start_python() -> None:
@@ -678,66 +458,12 @@ def test_production_change_runs_tests_that_start_python() -> None:
     }
     record = _map()
     record.tests.update({direct, indirect, forked, script})
-    record.sources.update(_digests(sources))
+    record.digests.update(_digests(sources))
     selector = Selector(sources, record, record.tests)
     production = selector.select([Change(path, SOURCES[path], sources[path])])
     assert production.tests == {f"{UNIT}/test_free.py", direct, indirect, forked}
     helper = "api/tests/helpers/clock.py"
     assert selector.select([Change(helper, "", SOURCES[helper])]).tests == {f"{UNIT}/test_wait.py"}
-
-
-def test_newer_caller_is_found_through_an_import_alias() -> None:
-    path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
-    after = SOURCES[path].replace("return x", "return x + 1")
-    caller = "from libs.limits import clamp as cap\n\ndef render():\n    cap(1)\n"
-    sources = {**SOURCES, path: after, newer: caller}
-    tests = {name for name in sources if _is_test_file(name)}
-    selection = Selector(sources, _map(), tests).select([Change(path, SOURCES[path], after)])
-    assert _names(selection) == {"test_free.py", "test_mail.py"}
-
-
-@pytest.mark.parametrize(
-    ("base", "expected"),
-    [
-        # The inherited method is in the repository, so only its callers can notice the override.
-        ("Parent", {"called"}),
-        ("Middle", {"called"}),
-        ("shared.Parent", {"called", "used"}),
-        # A dependency's implementation is not in the record, whatever else has the same name.
-        ("BaseModel", {"called", "used"}),
-        # Nothing was inherited, so nothing changes for existing tests.
-        ("Empty", set()),
-        ("Protocol", set()),
-    ],
-)
-def test_new_method_reaches_the_callers_of_what_it_overrides(base: str, expected: set[str]) -> None:
-    tests = {name: f"{UNIT}/test_{name}.py" for name in ("called", "used", "elsewhere")}
-    path = "api/services/model.py"
-    before = (
-        "from libs import shared\nfrom libs.shared import Empty, Middle, Parent\nfrom pydantic import BaseModel\n"
-        f"from typing import Protocol\n\nclass Model({base}):\n    def own(self): ...\n"
-    )
-    after = before + "\n    def dump(self): ...\n"
-    sources = {
-        path: after,
-        "api/libs/shared.py": (
-            "class Parent:\n    def dump(self): ...\n\nclass Middle(Parent): ...\n\nclass Empty: ...\n"
-        ),
-        "api/libs/unrelated.py": "class Unrelated:\n    def dump(self): ...\n",
-        **dict.fromkeys(tests.values(), ""),
-    }
-    record = CoverageMap(
-        set(tests.values()),
-        {
-            path: {"Model.own": {tests["called"], tests["used"]}},
-            "api/libs/shared.py": {"Parent.dump": {tests["called"], tests["elsewhere"]}},
-            "api/libs/unrelated.py": {"Unrelated.dump": {tests["elsewhere"]}},
-        },
-        {},
-        _digests(sources),
-    )
-    selection = Selector(sources, record, set(tests.values())).select([Change(path, before, after)])
-    assert selection.tests == {tests[name] for name in expected}
 
 
 @pytest.mark.parametrize("path", ["api/providers/conftest.py", "api/providers/vdb/conftest.py", "api/conftest.py"])
@@ -746,29 +472,6 @@ def test_conftest_outside_a_tests_directory_affects_the_tests_below_it(path: str
     before = "import pytest\n"
     after = before + "\n@pytest.fixture(autouse=True)\ndef prepared(): ...\n"
     selection = Selector({**SOURCES, path: after, test: ""}, _map(), {test}).select([Change(path, before, after)])
-    assert selection.tests == {test}
-
-
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        ("mock = Mock()\nmock.get = 1\n", "mock.get = 1\nmock = Mock()\n"),
-        ("def build(): ...\nVALUE = build()\n", "VALUE = build()\ndef build(): ...\n"),
-        ("import builder\nVALUE = builder.make()\n", "VALUE = builder.make()\nimport builder\n"),
-        ("VALUE = 1\ndef read(value=VALUE): ...\n", "def read(value=VALUE): ...\nVALUE = 1\n"),
-    ],
-)
-def test_moved_statement_counts_as_a_change(before: str, after: str) -> None:
-    test = f"{UNIT}/inner/test_request.py"
-    conftest = f"{UNIT}/inner/conftest.py"
-    selector = Selector({conftest: after, test: ""}, None, {test})
-    assert selector.select([Change(conftest, before, after)]).tests == {test}
-
-    module = "api/libs/ordered.py"
-    use = "def use():\n    return mock, VALUE\n"
-    sources = {module: after + use, test: ""}
-    record = CoverageMap({test}, {module: {"use": {test}, "build": set(), "read": set()}}, {}, _digests(sources))
-    selection = Selector(sources, record, {test}).select([Change(module, before + use, after + use)])
     assert selection.tests == {test}
 
 
@@ -781,68 +484,6 @@ def test_reordered_functions_and_imports_select_nothing() -> None:
     assert Selector(sources, record, {test}).select([Change(path, before, after)]).tests == set()
 
 
-@pytest.mark.parametrize("name", ["account", "tmp_path"])
-def test_new_fixture_can_override_one_from_anywhere(name: str) -> None:
-    path = f"{UNIT}/inner/conftest.py"
-    request, other = f"{UNIT}/inner/test_request.py", f"{UNIT}/inner/test_other.py"
-    after = f"import pytest\n\n@pytest.fixture\ndef {name}():\n    return 2\n"
-    sources = {**SOURCES, path: after, request: f"def test_request({name}): ...\n", other: ""}
-    selected = Selector(sources, None, {request, other}).select([Change(path, "import pytest\n", after)]).tests
-    assert request in selected
-    # Outer fixtures that use `account` get the override too, so every test below them counts.
-    assert (other in selected) == (name == "account")
-
-
-@pytest.mark.parametrize(
-    ("newer", "source", "expected"),
-    [
-        # The test may have gained any call since it was recorded.
-        (f"{UNIT}/test_mail.py", "def test_mail():\n    helper()\n", {"test_free.py", "test_mail.py"}),
-        # Production code counts only if it imports the edited file and names what changed.
-        (
-            "api/libs/email_i18n.py",
-            "from libs import limits\n\ndef render():\n    limits.clamp(1)\n",
-            {"test_free.py", "test_mail.py"},
-        ),
-        (
-            "api/libs/email_i18n.py",
-            "from libs.limits import clamp\nSIZE = clamp(1)\n\ndef render(): ...\n",
-            {"test_free.py", "test_mail.py"},
-        ),
-        ("api/libs/email_i18n.py", "from libs import limits\n\ndef render(): ...\n", {"test_free.py"}),
-        ("api/libs/email_i18n.py", "def render(tool):\n    tool.clamp(1)\n", {"test_free.py"}),
-        ("api/tests/helpers/clock.py", "from libs.limits import clamp as tick\n", {"test_free.py", "test_wait.py"}),
-        ("api/tests/helpers/clock.py", "def tick():\n    return 1\n", {"test_free.py"}),
-    ],
-)
-def test_code_newer_than_the_record_adds_its_tests(newer: str, source: str, expected: set[str]) -> None:
-    path = "api/libs/limits.py"
-    after = SOURCES[path].replace("return x", "return x + 1")
-    sources = {**SOURCES, path: after, newer: source}
-    tests = {name for name in sources if _is_test_file(name)}
-    assert _names(Selector(sources, _map(), tests).select([Change(path, SOURCES[path], after)])) == expected
-
-
-@pytest.mark.parametrize(
-    ("header", "expected"),
-    [("value=MISSING", True), ("value: Missing", True), ("value=1", False), ("value: int", False)],
-)
-@pytest.mark.parametrize("existing", ["", "def idle(value): ...\n"])
-def test_conftest_header_that_can_fail_affects_every_test_below(existing: str, header: str, expected: bool) -> None:
-    path, test = f"{UNIT}/inner/conftest.py", f"{UNIT}/inner/test_request.py"
-    after = f"def idle({header}): ...\n"
-    selection = Selector({path: after, test: ""}, None, {test}).select([Change(path, existing, after)])
-    assert selection.tests == ({test} if expected else set())
-
-
-def test_new_conftest_import_can_stop_every_test_below_from_loading() -> None:
-    path = f"{UNIT}/inner/conftest.py"
-    request = f"{UNIT}/inner/test_request.py"
-    after = "import pytest\nimport handlers\n"
-    selector = Selector({**SOURCES, path: after, request: ""}, None, {request})
-    assert selector.select([Change(path, "import pytest\n", after)]).tests == {request}
-
-
 def test_deleted_module_without_a_record_runs_everything() -> None:
     change = Change("api/libs/gone.py", "def gone():\n    return 1\n", None)
     with pytest.raises(RunEverythingError):
@@ -851,12 +492,12 @@ def test_deleted_module_without_a_record_runs_everything() -> None:
 
 def _write_part(directory: Path, suite: str, shard: int, shards: int) -> Path:
     path = directory / f"{suite}-{shard}.json"
-    part: dict[str, object] = {"schema": 2, "suite": suite, "shard": shard, "shards": shards}
+    part: dict[str, object] = {"schema": 1, "suite": suite, "shard": shard, "shards": shards}
     part |= {
         "tests": list[str](),
         "functions": dict[str, object](),
         "imported": dict[str, object](),
-        "sources": dict[str, object](),
+        "digests": dict[str, object](),
     }
     path.write_text(json.dumps(part))
     return path
@@ -873,7 +514,7 @@ def test_record_from_another_layout_is_rejected(tmp_path: Path) -> None:
     mixed = [_write_part(tmp_path, "unit", 1, 2), _write_part(tmp_path, "unit", 2, 3)]
     with pytest.raises(RunEverythingError, match="mixes shard layouts"):
         CoverageMap.load(mixed)
-    mixed[0].write_text(mixed[0].read_text().replace('"schema": 2', '"schema": 0'))
+    mixed[0].write_text(mixed[0].read_text().replace('"schema": 1', '"schema": 0'))
     with pytest.raises(RunEverythingError, match="another format"):
         CoverageMap.load(mixed)
 
@@ -939,7 +580,8 @@ def test_record_reduces_coverage_to_functions(repository: Path) -> None:
         "api/never_imported.py": {"idle": []},
     }
     assert part["imported"] == {"api/app.py": ["setup"]}
-    assert part["sources"]["api/app.py"] == digest((repository / "api/app.py").read_text())
+    test = "api/tests/unit_tests/test_app.py"
+    assert part["digests"] == {test: digest((repository / test).read_text())}
 
 
 def test_record_rejects_coverage_without_test_files(repository: Path) -> None:

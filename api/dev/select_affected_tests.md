@@ -15,20 +15,20 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Changed | Selected tests |
 | --- | --- |
 | Function body | Test files that executed the function |
-| Constant, class, import, or function signature or decorator | Test files that executed code using the name, followed through imports |
-| Import that its module does not use, or added definition that runs code, such as a decorated function | Test files that executed the module or a direct importer, and for an `__init__.py` anything in its package |
+| Constant, class, or import | Test files that executed code using the name, followed through imports |
+| Decorator, condition, or statement that binds no name | Test files that executed the module or a direct importer |
+| Method added to a class | Test files that use the class, narrowed to those that ran an inherited method of that name |
 | Setting in `api/configs/` | Test files that executed code reading the setting, and the configuration tests |
-| Other module-level statement, including a condition or loop | Test files that executed the module or a direct importer |
-| Fixture in `conftest.py` | Test files that request the fixture, below it or below a `conftest.py` that imports it; all of them if it applies implicitly |
-| Test support file or test module, also when deleted | Test files that import it, and for an `__init__.py` that runs code anything in its package |
+| Body of a `conftest.py` function | Test files that request the fixture; all below if it applies implicitly or no test names it |
+| Anything else in `conftest.py`, or a test package's `__init__.py` | Every test file below it |
+| Other test support file or test module, also when deleted | Test files that import it |
 | Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
 
-A change to code that runs on import always selects at least the tests that load the module, unless
-the code is a literal, because the module may no longer load.
+When other code that runs on import changes and none of these rules finds a test, the tests that executed
+the module or a direct importer run, because the module may no longer load.
 
-The record also holds a digest of every source file. Test files that changed on main after it was
-made always run with a production change. Other code that changed since then adds the tests that
-executed it if it imports an edited file and names something edited there.
+The record also holds a digest of every test file. Test files that changed on main after it was made
+always run with a production change.
 
 Coverage does not follow child processes. Tests that start one through `sys.executable` or
 `multiprocessing` always run with a production change, except the ones that only run repository scripts.
@@ -47,13 +47,20 @@ Codecov and the timing baseline would read them as complete.
   to the first test file that triggers it.
 - Tests that scan the repository, such as generated-document checks, are not linked to the
   source files they read.
-- Code that changed on main after the record was made counts only if it imports the edited file. A new
-  path to the edited function through other code is not seen.
+- Production code that changed on main after the record was made is not compared, so its new calls to the
+  edited function are not seen.
+- A changed method signature does not lead to tests that replace the method, and moving a statement
+  counts as no change.
+- A new subclass, abstract method, or property is not matched against what its base classes or existing
+  subclasses expect.
+- Code added to a production package's `__init__.py` leads to the initializer's importers, not to every
+  module in the package.
 - A module that a shared test helper names in a string, instead of importing it, is not linked to its tests.
 - A new file that is discovered by scanning a package selects no test by itself.
 
-When the merge queue fails on a test that the pull request skipped, extend `_PATH_RULES` or the
-rule for that kind of change.
+These gaps are accepted: closing them costs more rules than the merge queue failures they prevent.
+When the merge queue repeatedly fails on tests that pull requests skipped, extend `_PATH_RULES` or
+the rule for that kind of change.
 
 ## Local use
 
