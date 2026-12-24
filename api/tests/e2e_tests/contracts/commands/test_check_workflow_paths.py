@@ -59,6 +59,8 @@ checker = _load()
         ("web/**/*.{spec,test}.*", "web/a/b.test.tsx", True),
         ("web/**/*.{spec,test}.*", "web/a/b.tsx", False),
         (r"web/\(console\)/**", "web/(console)/page.tsx", True),
+        ("**/*.[pP][nN][gG]", "docs/a.PNG", True),
+        ("**/*.[pP][nN][gG]", "docs/a.svg", False),
         ("**/Dockerfile", "api/Dockerfile", True),
         ("**Dockerfile", "api/Dockerfile", False),
     ],
@@ -94,3 +96,16 @@ def test_guard_changes_trigger_their_jobs(name: str) -> None:
         guards | rules | {"scripts/ast_grep_guard.py", ".github/workflows/style.yml", ".github/workflows/main-ci.yml"}
     )
     assert [path for path in sorted(paths) if not checker.matches(filters[name], path)] == []
+
+
+def test_every_checked_image_type_triggers_the_image_check() -> None:
+    """The checker compares lower-cased extensions, so every case of each one must trigger it."""
+    source = (REPO_ROOT / "packages/image-resources/check-image-resources.ts").read_text(encoding="utf-8")
+    block = re.search(r"imageExtensions = new Set\(\[(.*?)\]\)", source, re.DOTALL)
+    assert block is not None
+    extensions = re.findall(r"'(\.\w+)'", block.group(1))
+    assert extensions
+    workflow = (REPO_ROOT / ".github/workflows/image-resources.yml").read_text(encoding="utf-8")
+    patterns = dict(checker.pattern_lists(workflow))["on.pull_request.paths"]
+    paths = [f"docs/a{variant}" for ext in extensions for variant in (ext, ext.upper(), ext.title())]
+    assert [path for path in paths if not checker.matches(patterns, path)] == []

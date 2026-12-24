@@ -29,9 +29,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS_DIR = Path(".github/workflows")
 
-_FILE_TYPE = re.compile(r"^!?\*\*/\*\.\w+$")
+_FILE_TYPE = re.compile(r"^!?\*\*/\*\.(?:\w|\[\w+\])+$")
 _TOKEN = re.compile(
-    r"(?P<dirs>(?:^|(?<=/))\*\*/)|(?P<rest>(?:^|(?<=/))\*\*$)|(?P<star>\*+)|\\(?P<escaped>.)|(?P<char>.)"
+    r"(?P<dirs>(?:^|(?<=/))\*\*/)|(?P<rest>(?:^|(?<=/))\*\*$)|(?P<star>\*+)|(?P<set>\[[\w-]+\])|\\(?P<escaped>.)|(?P<char>.)"
 )
 
 
@@ -48,6 +48,8 @@ def compile_pattern(pattern: str) -> re.Pattern[str]:
                 result += ".*"
             elif token["star"]:
                 result += "[^/]*"
+            elif token["set"]:
+                result += token["set"]
             elif token["escaped"]:
                 result += re.escape(token["escaped"])
             elif token["char"] == "?":
