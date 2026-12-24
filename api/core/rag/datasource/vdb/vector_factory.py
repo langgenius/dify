@@ -123,15 +123,17 @@ class Vector:
         session: Session | None,
         vector_type: str | None = None,
         embeddings: Embeddings | None = None,
+        vector_processor: BaseVector | None = None,
     ) -> None:
         """Initialize this dataset's vector processor and embedding dependency.
 
         ``dataset`` must be loaded. ``attributes=None`` selects the default metadata projection;
-        ``vector_type=None`` requires a session and resolves the backend from the dataset/configuration.
-        A supplied embedding adapter is used as-is; otherwise the dataset-backed lazy loader defers
-        model materialization until an embed method is called. On success, the selected factory has
-        initialized the processor with these dependencies. Raises ``ValueError`` when type resolution
-        needs a missing session; factory-loading errors propagate unchanged.
+        an explicit ``vector_processor`` is retained directly without resolving or invoking a
+        backend factory. Otherwise ``vector_type=None`` requires a session and resolves the backend
+        from the dataset/configuration. A supplied embedding adapter is used as-is; otherwise the
+        dataset-backed lazy loader defers model materialization until an embed method is called.
+        On success, the processor and embedding dependencies are bound. Raises ``ValueError`` when
+        type resolution needs a missing session; factory-loading errors propagate unchanged.
         """
         if attributes is None:
             # `is_summary` and `original_chunk_id` are stored on summary vectors
@@ -158,7 +160,9 @@ class Vector:
         self._embeddings: Embeddings = embeddings if embeddings is not None else _LazyEmbeddings(dataset)
         self._attributes = attributes
         self._session = session
-        if vector_type is not None:
+        if vector_processor is not None:
+            self._vector_processor = vector_processor
+        elif vector_type is not None:
             self._vector_processor = self.get_vector_factory(vector_type)().init_vector(
                 dataset, self._attributes, self._embeddings, session=session
             )
