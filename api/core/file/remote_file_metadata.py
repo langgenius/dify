@@ -44,21 +44,23 @@ class InvalidRemoteFileMetadataError(ValueError):
 
 def guess_file_info_from_response(response: httpx.Response) -> FileInfo:
     url = str(response.url)
-    # Try to extract filename from URL
     parsed_url = urllib.parse.urlparse(url)
     url_path = parsed_url.path
-    # Decode percent-encoded characters in the path segment
-    filename = urllib.parse.unquote(os.path.basename(url_path))
 
-    # If filename couldn't be extracted, use Content-Disposition header
+    # Content-Disposition filename wins over the URL basename: signed/download
+    # URLs often end in a generic segment (e.g. /download?id=123).
+    filename = ""
+    content_disposition = response.headers.get("Content-Disposition")
+    if content_disposition:
+        # A quoted filename may legitimately contain semicolons/spaces; an
+        # unquoted one stops at the first parameter separator or whitespace.
+        filename_match = re.search(r'filename="([^"]*)"|filename=([^;\s]+)', content_disposition)
+        if filename_match:
+            filename = filename_match.group(1) or filename_match.group(2) or ""
+
+    # Fall back to the percent-decoded URL path basename.
     if not filename:
-        content_disposition = response.headers.get("Content-Disposition")
-        if content_disposition:
-            # A quoted filename may legitimately contain semicolons/spaces; an
-            # unquoted one stops at the first parameter separator or whitespace.
-            filename_match = re.search(r'filename="([^"]*)"|filename=([^;\s]+)', content_disposition)
-            if filename_match:
-                filename = filename_match.group(1) or filename_match.group(2) or ""
+        filename = urllib.parse.unquote(os.path.basename(url_path))
 
     # If still no filename, generate a unique one
     if not filename:
