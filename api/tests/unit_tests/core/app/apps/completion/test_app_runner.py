@@ -22,6 +22,7 @@ from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_runner import CompletionAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.queue_entities import QueueLLMChunkEvent, QueueMessageEndEvent
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.provider_configuration import ProviderModelBundle
 from core.entities.provider_entities import CustomProviderConfiguration
@@ -33,20 +34,24 @@ from core.plugin.impl.model_runtime_factory import create_model_type_instance, c
 from core.provider_manager import ProviderManager
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
-from graphon.file import FileUploadConfig
+from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig
 from graphon.file.models import ImageConfig
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     ImagePromptMessageContent,
+    TextPromptMessageContent,
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import Dataset
 from models.enums import ConversationFromSource
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, IconType, Message
-from services.knowledge.external.service import ExternalDatasetService
-from tests.unit_tests.core.model_fixtures import make_model_config
+from services.knowledge.entities.retrieval import KnowledgeRetrievalResult
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
 TENANT_ID = "00000000-0000-0000-0000-000000000002"
@@ -164,8 +169,13 @@ def retrieval_app(sqlite_engine: Engine) -> Iterator[Flask]:
 
 
 @pytest.fixture
-def runner() -> CompletionAppRunner:
-    return CompletionAppRunner()
+def knowledge_retrieval() -> RecordingKnowledgeRetriever:
+    return RecordingKnowledgeRetriever()
+
+
+@pytest.fixture
+def runner(knowledge_retrieval: RecordingKnowledgeRetriever) -> CompletionAppRunner:
+    return CompletionAppRunner(knowledge_retrieval=knowledge_retrieval)
 
 
 def _build_app_config(
@@ -213,12 +223,34 @@ def _build_generate_entity(
     )
 
 
+def _image_file() -> File:
+    return File(
+        file_type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.REMOTE_URL,
+        remote_url="https://example.com/chart.png",
+        filename="chart.png",
+        extension=".png",
+        mime_type="image/png",
+    )
+
+
+def _image_content(detail: ImagePromptMessageContent.DETAIL) -> ImagePromptMessageContent:
+    """The prompt content made from ``_image_file``."""
+    return ImagePromptMessageContent(
+        url="https://example.com/chart.png",
+        format="png",
+        mime_type="image/png",
+        filename="chart.png",
+        detail=detail,
+    )
+
+
 def _message() -> Message:
     return Message(
         id="msg",
         app_id=APP_ID,
         conversation_id="conv",
-        inputs={},
+        _inputs={},
         query="query",
         message={},
         message_unit_price=Decimal(0),
@@ -226,7 +258,7 @@ def _message() -> Message:
         answer_unit_price=Decimal(0),
         total_price=Decimal(0),
         currency="USD",
-        invoke_from=InvokeFrom.SERVICE_API,
+        invoke_from=ModelInvokeFrom.SERVICE_API,
         from_source=ConversationFromSource.API,
         from_account_id="user",
         app_mode=AppMode.COMPLETION,
@@ -250,8 +282,8 @@ def _persist_records(session: Session) -> tuple[App, Message]:
         app_id=APP_ID,
         mode=AppMode.COMPLETION,
         name="Conversation",
-        inputs={},
-        invoke_from=InvokeFrom.SERVICE_API,
+        _inputs={},
+        invoke_from=ModelInvokeFrom.SERVICE_API,
         from_source=ConversationFromSource.API,
         from_account_id="user",
     )
@@ -272,53 +304,60 @@ class TestCompletionAppRunner:
             runner.run(app_generate_entity, queue_manager, _message(), sqlite_session)
 
     def test_run_moderation_error_outputs_direct(
-        self, runner: CompletionAppRunner, sqlite_session: Session, queue_manager: MessageBasedAppQueueManager
+        self,
+        runner: CompletionAppRunner,
+        sqlite_session: Session,
+        queue_manager: MessageBasedAppQueueManager,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        apply_config_overrides(monkeypatch, MULTIMODAL_SEND_FORMAT="url")
         _, message = _persist_records(sqlite_session)
 
         app_config = _build_app_config()
-        app_generate_entity = _build_generate_entity(app_config)
+        file_upload_config = FileUploadConfig(image_config=ImageConfig(detail=ImagePromptMessageContent.DETAIL.HIGH))
+        app_generate_entity = _build_generate_entity(app_config, file_upload_config=file_upload_config)
+        app_generate_entity.files = [_image_file()]
 
-        runner.organize_prompt_messages = CallRecorder(result=([], None))  # type: ignore[method-assign]
         runner.moderation_for_inputs = CallRecorder(error=ModerationError("blocked"))  # type: ignore[method-assign]
-        direct_output = CallRecorder()
         handle_invoke_result = CallRecorder()
-        runner.direct_output = direct_output  # type: ignore[method-assign]
         runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
 
         runner.run(app_generate_entity, queue_manager, message, sqlite_session)
 
-        assert len(direct_output.calls) == 1
-        assert handle_invoke_result.calls == []
-
-    def test_run_hosting_moderation_stops(
-        self, runner: CompletionAppRunner, sqlite_session: Session, queue_manager: MessageBasedAppQueueManager
-    ) -> None:
-        _, message = _persist_records(sqlite_session)
-
-        app_config = _build_app_config()
-        app_generate_entity = _build_generate_entity(app_config)
-
-        runner.organize_prompt_messages = CallRecorder(result=([], None))  # type: ignore[method-assign]
-        runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
-            result=(None, app_generate_entity.inputs, "query")
+        *chunks, end = [queue_message.event for queue_message in queue_manager.listen()]
+        prompt_messages = [
+            UserPromptMessage(
+                content=[
+                    _image_content(ImagePromptMessageContent.DETAIL.HIGH),
+                    TextPromptMessageContent(data="Answer the query.\noriginal_query"),
+                ]
+            )
+        ]
+        # Streaming sends the text character by character before the complete result.
+        streamed: list[tuple[str, str]] = []
+        for event_item in chunks:
+            assert isinstance(event_item, QueueLLMChunkEvent)
+            assert event_item.chunk.prompt_messages == prompt_messages
+            streamed.append((event_item.chunk.model, event_item.chunk.delta.message.get_text_content()))
+        assert streamed == [("model", character) for character in "blocked"]
+        assert isinstance(end, QueueMessageEndEvent)
+        assert end.llm_result == LLMResult(
+            model="model",
+            prompt_messages=prompt_messages,
+            message=AssistantPromptMessage(content="blocked"),
+            usage=LLMUsage.empty_usage(),
         )
-        runner.check_hosting_moderation = CallRecorder(result=True)  # type: ignore[method-assign]
-        handle_invoke_result = CallRecorder()
-        runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
-
-        runner.run(app_generate_entity, queue_manager, message, sqlite_session)
-
         assert handle_invoke_result.calls == []
 
     def test_run_dataset_and_external_tools_flow(
         self,
         runner: CompletionAppRunner,
-        monkeypatch: pytest.MonkeyPatch,
+        knowledge_retrieval: RecordingKnowledgeRetriever,
         sqlite_session: Session,
         queue_manager: MessageBasedAppQueueManager,
         model_runtime: tuple[ProviderModelBundle, list[RecordedCall], list[str]],
         retrieval_app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _, message = _persist_records(sqlite_session)
         dataset = Dataset(
@@ -341,40 +380,61 @@ class TestCompletionAppRunner:
 
         file_upload_config = FileUploadConfig(image_config=ImageConfig(detail=ImagePromptMessageContent.DETAIL.HIGH))
 
-        app_generate_entity = _build_generate_entity(app_config, file_upload_config=file_upload_config)
-
-        organize_prompt_messages = CallRecorder(
-            results=[([UserPromptMessage(content="pm1")], ["stop"]), ([UserPromptMessage(content="pm2")], ["stop"])]
+        app_config.prompt_template = PromptTemplateEntity(
+            prompt_type=PromptTemplateEntity.PromptType.SIMPLE, simple_prompt_template="Use {{tool}}."
         )
-        runner.organize_prompt_messages = organize_prompt_messages  # type: ignore[method-assign]
+        app_generate_entity = _build_generate_entity(app_config, file_upload_config=file_upload_config)
+        app_generate_entity.files = [_image_file()]
+        apply_config_overrides(monkeypatch, MULTIMODAL_SEND_FORMAT="url")
+
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.fill_in_inputs_from_external_data_tools = CallRecorder(  # type: ignore[method-assign]
-            result=app_generate_entity.inputs
-        )
-        runner.check_hosting_moderation = CallRecorder(result=False)  # type: ignore[method-assign]
+        tool_results = [{"qvar": "query_from_tool", "tool": "tool-result"}]
+
+        def fill_in_inputs(
+            *,
+            tenant_id: str,
+            app_id: str,
+            external_data_tools: list[ExternalDataVariableEntity],
+            inputs: dict[str, str],
+            query: str,
+        ) -> dict[str, str]:
+            assert (tenant_id, app_id) == (TENANT_ID, APP_ID)
+            assert external_data_tools == [ExternalDataVariableEntity(variable="tool", type="api", config={})]
+            assert inputs == {"qvar": "query_from_input"}
+            assert query == "query"
+            return tool_results.pop()
+
+        monkeypatch.setattr(runner, "fill_in_inputs_from_external_data_tools", fill_in_inputs)
         runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
-        handle_invoke_result = CallRecorder()
-        runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
 
-        retrieval_calls: list[dict[str, object]] = []
-
-        def retrieve_external(**kwargs: object) -> list[dict[str, object]]:
-            retrieval_calls.append(kwargs)
-            return [{"content": "ctx", "metadata": {}, "score": 1.0, "title": "Document"}]
-
-        monkeypatch.setattr(ExternalDatasetService, "fetch_external_knowledge_retrieval", retrieve_external)
+        knowledge_retrieval.result = KnowledgeRetrievalResult(
+            sources=[],
+            context="ctx",
+            usage=LLMUsage.empty_usage(),
+        )
 
         runner.run(app_generate_entity, queue_manager, message, sqlite_session)
 
-        assert len(retrieval_calls) == 1
-        assert retrieval_calls[0]["query"] == "query_from_input"
-        assert retrieval_calls[0]["tenant_id"] == TENANT_ID
-        assert retrieval_calls[0]["dataset_id"] == dataset.id
-        assert organize_prompt_messages.calls[-1].kwargs["context"] == "ctx"
-        assert organize_prompt_messages.calls[-1].kwargs["context_files"] == []
-        assert len(handle_invoke_result.calls) == 1
+        assert len(knowledge_retrieval.requests) == 1
+        request, _ = knowledge_retrieval.requests[0]
+        assert request.query == "query_from_tool"
+        assert request.tenant_id == TENANT_ID
+        assert request.dataset_ids == [dataset.id]
+        *_, end = [queue_message.event for queue_message in queue_manager.listen()]
+        assert isinstance(end, QueueMessageEndEvent)
+        assert end.llm_result is not None
+        assert end.llm_result.message.content == "answer"
+        # The model got the image, the retrieved context, the tool result and the query, and no context files.
+        assert len(end.llm_result.prompt_messages) == 1
+        content = end.llm_result.prompt_messages[0].content
+        assert isinstance(content, list)
+        image, text = content
+        assert image == _image_content(ImagePromptMessageContent.DETAIL.HIGH)
+        assert isinstance(text, TextPromptMessageContent)
+        assert "<context>\nctx\n</context>" in text.data
+        assert text.data.endswith("\n\nUse tool-result.\nquery_from_tool")
 
     def test_run_closes_explicit_session_before_stream_consumption(
         self,
@@ -403,7 +463,6 @@ class TestCompletionAppRunner:
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.check_hosting_moderation = CallRecorder(result=False)  # type: ignore[method-assign]
         runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
         handle_invoke_result = CallRecorder(implementation=lambda invoke_result, **kwargs: list(invoke_result))
         runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
@@ -450,7 +509,6 @@ class TestCompletionAppRunner:
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.check_hosting_moderation = CallRecorder(result=False)  # type: ignore[method-assign]
         runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
         results: list[LLMResult | list[LLMResultChunk]] = []
 
@@ -509,20 +567,24 @@ class TestCompletionAppRunner:
             assert result.message.content == "answer"
 
     def test_run_uses_low_image_detail_default(
-        self, runner: CompletionAppRunner, sqlite_session: Session, queue_manager: MessageBasedAppQueueManager
+        self,
+        runner: CompletionAppRunner,
+        sqlite_session: Session,
+        queue_manager: MessageBasedAppQueueManager,
+        model_runtime: tuple[ProviderModelBundle, list[RecordedCall], list[str]],
     ) -> None:
         _, message = _persist_records(sqlite_session)
 
         app_config = _build_app_config()
         app_generate_entity = _build_generate_entity(app_config, file_upload_config=None)
+        runtime_bundle, _, _ = model_runtime
+        app_generate_entity.model_conf.provider_model_bundle = runtime_bundle
 
         organize_prompt_messages = CallRecorder(result=([], None))
         runner.organize_prompt_messages = organize_prompt_messages  # type: ignore[method-assign]
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.check_hosting_moderation = CallRecorder(result=True)  # type: ignore[method-assign]
-
         runner.run(app_generate_entity, queue_manager, message, sqlite_session)
 
         assert organize_prompt_messages.calls[-1].kwargs["image_detail_config"] == ImagePromptMessageContent.DETAIL.LOW

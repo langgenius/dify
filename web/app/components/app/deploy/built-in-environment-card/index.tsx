@@ -1,20 +1,19 @@
-'use client'
-
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { Node } from '@/app/components/workflow/types'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
+import { getAccessPointHref } from '@/app/components/app/access-point/routes'
 import { BlockEnum, isTriggerNode } from '@/app/components/workflow/types'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useParams } from '@/next/navigation'
+import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { AccessPointIcon } from '../shared/access-point-icon'
 import { RuntimeStateIndicator } from '../shared/runtime-state'
 import { VersionLabel } from '../shared/version-label'
-import { ACCESS_POINT_ORDER, getAccessPointHref } from '../utils/access-point'
 
 function Divider() {
   return (
@@ -26,7 +25,7 @@ export const BuiltInEnvironmentCard = memo(
   ({ canViewAccessPoint }: { canViewAccessPoint: boolean }) => {
     const { t } = useTranslation(['deployments'])
     const { formatTime } = useTimestamp()
-    const { appId } = useParams<{ appId: string }>()
+    const { appId = '' } = useParams<{ appId: string }>()
     const { data: appDetail } = useSuspenseQuery(
       consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
     )

@@ -1,4 +1,5 @@
 import type * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import {
   PreviewCard,
@@ -8,13 +9,14 @@ import {
   PreviewCardPositioner,
   PreviewCardTrigger,
 } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
 
 describe('PreviewCardContent', () => {
   describe('Placement', () => {
-    it('should use bottom placement and default offsets when placement props are not provided', async () => {
+    it('should use bottom placement and default offsets when positioning props are not provided', async () => {
       const screen = await renderWithSafeViewport(
         <PreviewCard open>
           <PreviewCardTrigger href="#default-preview">Open</PreviewCardTrigger>
@@ -30,11 +32,11 @@ describe('PreviewCardContent', () => {
         .toHaveAttribute('data-align', 'center')
     })
 
-    it('should apply parsed custom placement and custom offsets when placement props are provided', async () => {
+    it('should apply custom side and alignment and custom offsets when positioning props are provided', async () => {
       const screen = await renderWithSafeViewport(
         <PreviewCard open>
           <PreviewCardTrigger href="#custom-preview">Open</PreviewCardTrigger>
-          <PreviewCardContent placement="top-end" sideOffset={14} alignOffset={6}>
+          <PreviewCardContent side="top" align="end" sideOffset={14} alignOffset={6}>
             Custom placement content
           </PreviewCardContent>
         </PreviewCard>,
@@ -90,7 +92,7 @@ describe('PreviewCard anatomy', () => {
       <PreviewCard open>
         <PreviewCardTrigger href="#anatomy-preview">Open</PreviewCardTrigger>
         <PreviewCardPortal>
-          <PreviewCardPositioner placement="top-end" data-testid="preview-positioner">
+          <PreviewCardPositioner side="top" align="end" data-testid="preview-positioner">
             <PreviewCardPopup>Anatomy surface</PreviewCardPopup>
           </PreviewCardPositioner>
         </PreviewCardPortal>
@@ -108,5 +110,37 @@ describe('PreviewCard anatomy', () => {
     expect(popupStyle.borderTopLeftRadius).toBe('0px')
     expect(popupStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)')
     expect(popupStyle.boxShadow).toBe('none')
+  })
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <div className="p-16 text-sm text-text-secondary">
+          <p>
+            The principles of good{' '}
+            <PreviewCard defaultOpen>
+              <PreviewCardTrigger
+                href="https://en.wikipedia.org/wiki/Typography"
+                className="text-text-accent underline"
+              >
+                typography
+              </PreviewCardTrigger>
+              <PreviewCardContent className="w-60 p-3">
+                <p className="m-0 text-xs leading-5 text-text-secondary">
+                  <strong className="text-text-primary">Typography</strong> is the art and science
+                  of arranging type to make written language legible and readable.
+                </p>
+              </PreviewCardContent>
+            </PreviewCard>{' '}
+            remain important.
+          </p>
+        </div>
+      ),
+      play: async ({ screen }) => {
+        await expect.element(screen.getByText(/arranging type/)).toBeVisible()
+      },
+    })
   })
 })

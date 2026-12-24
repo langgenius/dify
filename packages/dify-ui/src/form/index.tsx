@@ -2,6 +2,12 @@
 
 import { Form as BaseForm } from '@base-ui/react/form'
 
+/**
+ * A native form element with consolidated client and server error handling.
+ * Renders a `<form>` element.
+ *
+ * Upstream: [Base UI Form](https://base-ui.com/react/components/form)
+ */
 const Form = BaseForm
 
 type FormActions = BaseForm.Actions

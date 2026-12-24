@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, repair_messages
 
 from dify_agent.runtime.context import Deps
 
@@ -25,13 +25,19 @@ class Capability(AbstractCapability[Deps]):
         self.name = name
 
     def load_messages(self, deps: Deps) -> list[ModelMessage]:
-        return State.model_validate(deps.layers[self.name]["state"]).messages
+        """Close unanswered calls from an interrupted run before accepting the next user prompt."""
+        messages = State.model_validate(deps.layers[self.name]["state"]).messages
+        if messages and messages[-1].state == "interrupted":
+            return repair_messages(messages)
+        return messages
 
     def save_messages(self, deps: Deps, messages: Sequence[ModelMessage], *, interrupted: bool = False) -> None:
-        """Save captured history, closing unexecuted trailing calls on interruption.
+        """Save captured history, retaining the native interruption state.
 
-        Pydantic AI closes unmatched tool calls on the next user turn when a response
-        is marked interrupted, rather than complete.
+        Pydantic AI records interruption on the in-progress request when a complete
+        response's tool calls were not followed by a model request. Older captured
+        histories may instead leave the response itself complete, so mark that
+        trailing tool-call response interrupted for native history repair.
         """
         persistent = [replace(m, instructions=None) if isinstance(m, ModelRequest) else m for m in messages]
         if interrupted and persistent:

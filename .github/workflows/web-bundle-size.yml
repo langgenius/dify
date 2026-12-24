@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       base-rev:
-        description: Exact base revision selected by the main CI event.
+        description: Base revision selected by the main CI event. Pull requests use the tested merge commit's first parent instead.
         required: true
         type: string
 
@@ -22,28 +22,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - revision: base
-            sha: ${{ inputs.base-rev }}
-          - revision: merge
-            sha: ${{ github.sha }}
+        revision: [base, merge]
     env:
-      NEXT_TELEMETRY_DISABLED: '1'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       # Keep one collector for both revisions, including when it does not exist on base yet.
       - name: Checkout reporting tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Include the parents of the tested merge commit.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Preserve collector
         run: cp web/scripts/bundle-analysis.ts "$RUNNER_TEMP/bundle-analysis.ts"
 
+      # The pull request event's base SHA can lag behind the main commit that GitHub merged into,
+      # which would attribute other changes on main to the pull request.
+      - name: Select measured revision
+        id: revision
+        env:
+          MEASURED_REV: ${{ matrix.revision == 'merge' && 'HEAD' || github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
+        run: |
+          sha=$(git rev-parse --verify "$MEASURED_REV")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Checkout measured revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.sha }}
+          ref: ${{ steps.revision.outputs.sha }}
           persist-credentials: false
 
       - name: Setup web environment
@@ -52,18 +59,22 @@ jobs:
       - name: Instrument selected revision
         run: node "$RUNNER_TEMP/bundle-analysis.ts" instrument web
 
-      - name: Full Vinext build with official Rolldown analysis
+      - name: Full Vite build with official Rolldown analysis
         working-directory: web
         shell: bash
+        env:
+          # The merge build is the only pull request and merge queue build that checks for unused
+          # translations. Base revisions older than this option ignore it and still run the check.
+          DIFY_SKIP_I18N_ANALYSIS: ${{ matrix.revision == 'base' }}
         run: |
           set -o pipefail
           started=$SECONDS
-          pnpm run build:vinext 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
-          printf 'Full Vinext build: **%s seconds**.\n' "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
+          pnpm exec vp build 2>&1 | tee "$RUNNER_TEMP/web-build.log"
+          printf 'Full Vite build: **%s seconds**.\n' "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect sizes
         env:
-          COMMIT_SHA: ${{ matrix.sha }}
+          COMMIT_SHA: ${{ steps.revision.outputs.sha }}
         run: node "$RUNNER_TEMP/bundle-analysis.ts" collect web "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary.json"
 
       - name: Upload size snapshot
@@ -81,7 +92,7 @@ jobs:
           path: |
             web/dist/client/bundle-analysis.json
             web/dist/client/bundle-analysis.md
-            ${{ runner.temp }}/vinext-build.log
+            ${{ runner.temp }}/web-build.log
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -101,9 +112,10 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          install: false
+          node-version-file: package.json
+          package-manager-cache: false
 
       - name: Download size snapshots
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -121,7 +133,7 @@ jobs:
             bundle-results/web-bundle-summary-merge/summary.json \
             bundle-report.md
           printf '\n[Download base/merge snapshots and official Rolldown analysis reports](%s#artifacts).\n' "$RUN_URL" >> bundle-report.md
-          printf '\nComparison: event base SHA vs the tested merge commit at GITHUB_SHA (PR or merge queue).\n' >> bundle-report.md
+          printf '\nComparison: the tested merge commit at GITHUB_SHA vs its first parent (PR) or the merge group base (merge queue).\n' >> bundle-report.md
           cat bundle-report.md >> "$GITHUB_STEP_SUMMARY"
 
       # Forks still receive the job summary and artifacts, without a privileged PR build.

@@ -1,13 +1,57 @@
 """Unit tests for EnterpriseMetricHandler."""
 
 import json
-from collections.abc import Iterator
+import logging
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import NamedTuple
 from unittest.mock import MagicMock, patch
 
 import pytest
+from opentelemetry.util.types import AttributeValue
 
 from enterprise.telemetry.contracts import TelemetryCase, TelemetryEnvelope
+from enterprise.telemetry.entities import EnterpriseTelemetryCounter, EnterpriseTelemetryEvent
 from enterprise.telemetry.metric_handler import EnterpriseMetricHandler
+
+
+class _Counter(NamedTuple):
+    name: EnterpriseTelemetryCounter
+    value: int
+    labels: dict[str, AttributeValue]
+
+
+class _Event(NamedTuple):
+    attributes: dict[str, AttributeValue | None]
+    tenant_id: str | None
+    user_id: str | None
+
+
+@dataclass
+class _TelemetrySink:
+    """The exporter the handler counts on, with the telemetry log lines it wrote."""
+
+    caplog: pytest.LogCaptureFixture
+    include_content: bool = False
+    counters: list[_Counter] = field(default_factory=list)
+
+    def increment_counter(
+        self, name: EnterpriseTelemetryCounter, value: int, labels: dict[str, AttributeValue]
+    ) -> None:
+        self.counters.append(_Counter(name, value, labels))
+
+    @property
+    def events(self) -> list[_Event]:
+        records = [record for record in self.caplog.records if record.name == "dify.telemetry"]
+        assert all(record.levelno == logging.INFO for record in records)
+        return [
+            _Event(
+                dict(record.__dict__["attributes"]),
+                record.__dict__.get("tenant_id"),
+                record.__dict__.get("user_id"),
+            )
+            for record in records
+        ]
 
 
 @pytest.fixture
@@ -17,498 +61,222 @@ def mock_redis() -> Iterator[MagicMock]:
 
 
 @pytest.fixture
-def sample_envelope() -> TelemetryEnvelope:
+def telemetry_sink(caplog: pytest.LogCaptureFixture) -> Iterator[_TelemetrySink]:
+    """Capture the structured telemetry log and the exported counters."""
+    sink = _TelemetrySink(caplog)
+    with (
+        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
+        caplog.at_level(logging.INFO, logger="dify.telemetry"),
+    ):
+        mock_get_exporter.return_value = sink
+        yield sink
+
+
+def _make_envelope(
+    case: TelemetryCase,
+    payload: Mapping[str, str | None] | None = None,
+    *,
+    event_id: str = "test-event",
+    tenant_id: str = "test-tenant",
+    metadata: dict[str, str] | None = None,
+) -> TelemetryEnvelope:
     return TelemetryEnvelope(
-        case=TelemetryCase.APP_CREATED,
-        tenant_id="test-tenant",
-        event_id="test-event-123",
-        payload={"app_id": "app-123", "name": "Test App"},
+        case=case,
+        tenant_id=tenant_id,
+        event_id=event_id,
+        payload=dict(payload or {}),
+        metadata=metadata,
     )
 
 
-def test_dispatch_app_created(sample_envelope: TelemetryEnvelope, mock_redis: MagicMock) -> None:
+@pytest.mark.parametrize(
+    ("case", "payload", "event_name", "event_attributes", "timestamp", "counter", "counter_labels"),
+    [
+        (
+            TelemetryCase.APP_CREATED,
+            {"app_id": "app-789", "mode": "chat"},
+            EnterpriseTelemetryEvent.APP_CREATED,
+            {"dify.app.mode": "chat"},
+            "dify.app.created_at",
+            EnterpriseTelemetryCounter.APP_CREATED,
+            {"mode": "chat"},
+        ),
+        (
+            TelemetryCase.APP_UPDATED,
+            {"app_id": "app-789"},
+            EnterpriseTelemetryEvent.APP_UPDATED,
+            {},
+            "dify.app.updated_at",
+            EnterpriseTelemetryCounter.APP_UPDATED,
+            {},
+        ),
+        (
+            TelemetryCase.APP_DELETED,
+            {"app_id": "app-789"},
+            EnterpriseTelemetryEvent.APP_DELETED,
+            {},
+            "dify.app.deleted_at",
+            EnterpriseTelemetryCounter.APP_DELETED,
+            {},
+        ),
+    ],
+)
+def test_handle_app_event_emits_event_and_counter(
+    mock_redis: MagicMock,
+    telemetry_sink: _TelemetrySink,
+    case: TelemetryCase,
+    payload: dict[str, str],
+    event_name: EnterpriseTelemetryEvent,
+    event_attributes: dict[str, str],
+    timestamp: str,
+    counter: EnterpriseTelemetryCounter,
+    counter_labels: dict[str, str],
+) -> None:
     mock_redis.set.return_value = True
 
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_app_created") as mock_handler:
-        handler.handle(sample_envelope)
-        mock_handler.assert_called_once_with(sample_envelope)
+    EnterpriseMetricHandler().handle(_make_envelope(case, payload, event_id="event-456", tenant_id="tenant-123"))
+
+    (event,) = telemetry_sink.events
+    assert event.tenant_id == "tenant-123"
+    assert event.attributes.pop(timestamp)
+    assert event.attributes == {
+        "dify.event.name": event_name,
+        "dify.event.signal": "metric_only",
+        "dify.app_id": "app-789",
+        "dify.tenant_id": "tenant-123",
+        "dify.event.id": "event-456",
+        **event_attributes,
+    }
+    assert telemetry_sink.counters == [(counter, 1, {"tenant_id": "tenant-123", "app_id": "app-789", **counter_labels})]
 
 
-def test_dispatch_app_updated(mock_redis: MagicMock) -> None:
+@pytest.mark.parametrize(
+    ("include_content", "content_attributes"), [(True, {"dify.feedback.content": "Great!"}), (False, {})]
+)
+def test_handle_feedback_created_emits_content_only_when_enabled(
+    mock_redis: MagicMock,
+    telemetry_sink: _TelemetrySink,
+    include_content: bool,
+    content_attributes: dict[str, str],
+) -> None:
+    telemetry_sink.include_content = include_content
     mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_UPDATED,
-        tenant_id="test-tenant",
-        event_id="test-event-456",
-        payload={},
+    envelope = _make_envelope(
+        TelemetryCase.FEEDBACK_CREATED,
+        {
+            "message_id": "msg-001",
+            "app_id": "app-789",
+            "conversation_id": "conv-123",
+            "from_end_user_id": "user-456",
+            "from_account_id": None,
+            "rating": "like",
+            "from_source": "api",
+            "content": "Great!",
+        },
+        event_id="event-456",
+        tenant_id="tenant-123",
     )
 
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_app_updated") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
+    EnterpriseMetricHandler().handle(envelope)
 
-
-def test_dispatch_app_deleted(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_DELETED,
-        tenant_id="test-tenant",
-        event_id="test-event-789",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_app_deleted") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_feedback_created(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.FEEDBACK_CREATED,
-        tenant_id="test-tenant",
-        event_id="test-event-abc",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_feedback_created") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_message_run(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.MESSAGE_RUN,
-        tenant_id="test-tenant",
-        event_id="test-event-msg",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_message_run") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_tool_execution(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.TOOL_EXECUTION,
-        tenant_id="test-tenant",
-        event_id="test-event-tool",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_tool_execution") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_moderation_check(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.MODERATION_CHECK,
-        tenant_id="test-tenant",
-        event_id="test-event-mod",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_moderation_check") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_suggested_question(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.SUGGESTED_QUESTION,
-        tenant_id="test-tenant",
-        event_id="test-event-sq",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_suggested_question") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_dataset_retrieval(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.DATASET_RETRIEVAL,
-        tenant_id="test-tenant",
-        event_id="test-event-ds",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_dataset_retrieval") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_generate_name(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.GENERATE_NAME,
-        tenant_id="test-tenant",
-        event_id="test-event-gn",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_generate_name") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_dispatch_prompt_generation(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.PROMPT_GENERATION,
-        tenant_id="test-tenant",
-        event_id="test-event-pg",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_prompt_generation") as mock_handler:
-        handler.handle(envelope)
-        mock_handler.assert_called_once_with(envelope)
-
-
-def test_all_known_cases_have_handlers(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    handler = EnterpriseMetricHandler()
-
-    for case in TelemetryCase:
-        envelope = TelemetryEnvelope(
-            case=case,
-            tenant_id="test-tenant",
-            event_id=f"test-{case.value}",
-            payload={},
+    (event,) = telemetry_sink.events
+    assert event.tenant_id == "tenant-123"
+    assert event.user_id == "user-456"
+    assert event.attributes.pop("dify.feedback.created_at")
+    assert event.attributes == {
+        "dify.event.name": EnterpriseTelemetryEvent.FEEDBACK_CREATED,
+        "dify.event.signal": "metric_only",
+        "dify.message.id": "msg-001",
+        "dify.tenant_id": "tenant-123",
+        "dify.event.id": "event-456",
+        "dify.app_id": "app-789",
+        "dify.conversation.id": "conv-123",
+        "gen_ai.user.id": "user-456",
+        "dify.feedback.rating": "like",
+        "dify.feedback.from_source": "api",
+        **content_attributes,
+    }
+    assert telemetry_sink.counters == [
+        (
+            EnterpriseTelemetryCounter.FEEDBACK,
+            1,
+            {"tenant_id": "tenant-123", "app_id": "app-789", "rating": "like"},
         )
-        handler.handle(envelope)
+    ]
 
 
-def test_idempotency_duplicate(sample_envelope: TelemetryEnvelope, mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = None
-
+def test_handle_skips_duplicate_event(mock_redis: MagicMock, telemetry_sink: _TelemetrySink) -> None:
+    mock_redis.set.side_effect = [True, None]
     handler = EnterpriseMetricHandler()
-    with patch.object(handler, "_on_app_created") as mock_handler:
-        handler.handle(sample_envelope)
-        mock_handler.assert_not_called()
+    envelope = _make_envelope(TelemetryCase.APP_CREATED, {"app_id": "app-123", "mode": "chat"})
+
+    handler.handle(envelope)
+    handler.handle(envelope)
+
+    assert len(telemetry_sink.events) == 1
+    assert len(telemetry_sink.counters) == 1
 
 
-def test_idempotency_first_seen(sample_envelope: TelemetryEnvelope, mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-
-    handler = EnterpriseMetricHandler()
-    is_dup = handler._is_duplicate(sample_envelope)
-
-    assert is_dup is False
-    mock_redis.set.assert_called_once_with(
-        "telemetry:dedup:test-tenant:test-event-123",
-        b"1",
-        nx=True,
-        ex=3600,
-    )
-
-
-def test_idempotency_redis_failure_fails_open(
-    sample_envelope: TelemetryEnvelope, mock_redis: MagicMock, caplog: pytest.LogCaptureFixture
+def test_handle_processes_event_when_dedup_backend_is_unavailable(
+    mock_redis: MagicMock,
+    telemetry_sink: _TelemetrySink,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     mock_redis.set.side_effect = Exception("Redis unavailable")
+    envelope = _make_envelope(TelemetryCase.APP_CREATED, {"app_id": "app-123", "mode": "chat"})
 
-    handler = EnterpriseMetricHandler()
-    is_dup = handler._is_duplicate(sample_envelope)
+    EnterpriseMetricHandler().handle(envelope)
 
-    assert is_dup is False
+    assert len(telemetry_sink.events) == 1
     assert "Redis unavailable for deduplication check" in caplog.text
 
 
-def test_rehydration_uses_payload(sample_envelope: TelemetryEnvelope) -> None:
-    handler = EnterpriseMetricHandler()
-    payload = handler._rehydrate(sample_envelope)
-
-    assert payload == {"app_id": "app-123", "name": "Test App"}
-
-
-def test_rehydration_from_storage() -> None:
-    """Verify _rehydrate loads payload from object storage via payload_ref."""
-    stored_data = {"app_id": "app-stored", "mode": "workflow"}
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_CREATED,
-        tenant_id="test-tenant",
-        event_id="test-event-fb",
-        payload={},
-        metadata={"payload_ref": "telemetry/test-tenant/test-event-fb.json"},
+def test_handle_rehydrates_payload_from_object_storage(mock_redis: MagicMock, telemetry_sink: _TelemetrySink) -> None:
+    mock_redis.set.return_value = True
+    envelope = _make_envelope(
+        TelemetryCase.APP_CREATED,
+        metadata={"payload_ref": "telemetry/test-tenant/test-event.json"},
     )
 
-    handler = EnterpriseMetricHandler()
     with patch("enterprise.telemetry.metric_handler.storage") as mock_storage:
-        mock_storage.load.return_value = json.dumps(stored_data).encode("utf-8")
-        payload = handler._rehydrate(envelope)
+        mock_storage.load.return_value = json.dumps({"app_id": "app-stored", "mode": "workflow"}).encode("utf-8")
+        EnterpriseMetricHandler().handle(envelope)
 
-        assert payload == stored_data
-        mock_storage.load.assert_called_once_with("telemetry/test-tenant/test-event-fb.json")
+    (event,) = telemetry_sink.events
+    assert event.attributes["dify.app_id"] == "app-stored"
+    assert event.attributes["dify.app.mode"] == "workflow"
 
 
-def test_rehydration_storage_failure_emits_degraded_event() -> None:
-    """Verify _rehydrate emits degraded event when storage load fails."""
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_CREATED,
-        tenant_id="test-tenant",
-        event_id="test-event-fail",
-        payload={},
-        metadata={"payload_ref": "telemetry/test-tenant/test-event-fail.json"},
-    )
+@pytest.mark.parametrize("metadata", [None, {"payload_ref": "telemetry/test-tenant/test-event.json"}])
+def test_handle_emits_degraded_event_when_payload_is_unavailable(
+    mock_redis: MagicMock, telemetry_sink: _TelemetrySink, metadata: dict[str, str] | None
+) -> None:
+    """The payload is either missing altogether or its object cannot be loaded."""
+    mock_redis.set.return_value = True
 
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("enterprise.telemetry.metric_handler.storage") as mock_storage,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
+    with patch("enterprise.telemetry.metric_handler.storage") as mock_storage:
         mock_storage.load.side_effect = Exception("Storage unavailable")
-        payload = handler._rehydrate(envelope)
+        EnterpriseMetricHandler().handle(_make_envelope(TelemetryCase.APP_CREATED, metadata=metadata))
 
-        from enterprise.telemetry.entities import EnterpriseTelemetryEvent
-
-        assert payload == {}
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == EnterpriseTelemetryEvent.REHYDRATION_FAILED
-        assert "dify.telemetry.error" in call_args[1]["attributes"]
-
-
-def test_rehydration_emits_degraded_event_on_empty_payload() -> None:
-    """Verify _rehydrate emits degraded event when payload is empty and no ref exists."""
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_CREATED,
-        tenant_id="test-tenant",
-        event_id="test-event-empty",
-        payload={},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit:
-        payload = handler._rehydrate(envelope)
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryEvent
-
-        assert payload == {}
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == EnterpriseTelemetryEvent.REHYDRATION_FAILED
-        assert "dify.telemetry.error" in call_args[1]["attributes"]
+    (event,) = telemetry_sink.events
+    assert event.tenant_id == "test-tenant"
+    assert event.attributes == {
+        "dify.event.name": EnterpriseTelemetryEvent.REHYDRATION_FAILED,
+        "dify.event.signal": "metric_only",
+        "tenant_id": "test-tenant",
+        "dify.telemetry.error": "Payload rehydration failed for event_id=test-event",
+        "dify.telemetry.payload_type": TelemetryCase.APP_CREATED,
+        "dify.telemetry.correlation_id": "test-event",
+    }
+    assert telemetry_sink.counters == []
 
 
-def test_on_app_created_emits_correct_event(mock_redis: MagicMock) -> None:
+@pytest.mark.parametrize("case", list(TelemetryCase))
+def test_handle_accepts_every_known_case(
+    case: TelemetryCase, mock_redis: MagicMock, telemetry_sink: _TelemetrySink
+) -> None:
     mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_CREATED,
-        tenant_id="tenant-123",
-        event_id="event-456",
-        payload={"app_id": "app-789", "mode": "chat"},
-    )
 
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
-        mock_exporter = MagicMock()
-        mock_get_exporter.return_value = mock_exporter
+    EnterpriseMetricHandler().handle(_make_envelope(case, {"app_id": "app-1", "mode": "chat"}))
 
-        handler._on_app_created(envelope)
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryEvent
-
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == EnterpriseTelemetryEvent.APP_CREATED
-        assert call_args[1]["tenant_id"] == "tenant-123"
-        attrs = call_args[1]["attributes"]
-        assert attrs["dify.app_id"] == "app-789"
-        assert attrs["dify.tenant_id"] == "tenant-123"
-        assert attrs["dify.event.id"] == "event-456"
-        assert attrs["dify.app.mode"] == "chat"
-        assert "dify.app.created_at" in attrs
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryCounter
-
-        mock_exporter.increment_counter.assert_called_once()
-        counter_call = mock_exporter.increment_counter.call_args
-        assert counter_call[0][0] == EnterpriseTelemetryCounter.APP_CREATED
-        assert counter_call[0][1] == 1
-        assert counter_call[0][2]["tenant_id"] == "tenant-123"
-        assert counter_call[0][2]["app_id"] == "app-789"
-        assert counter_call[0][2]["mode"] == "chat"
-
-
-def test_on_app_updated_emits_correct_event(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_UPDATED,
-        tenant_id="tenant-123",
-        event_id="event-456",
-        payload={"app_id": "app-789"},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
-        mock_exporter = MagicMock()
-        mock_get_exporter.return_value = mock_exporter
-
-        handler._on_app_updated(envelope)
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryEvent
-
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == EnterpriseTelemetryEvent.APP_UPDATED
-        assert call_args[1]["tenant_id"] == "tenant-123"
-        attrs = call_args[1]["attributes"]
-        assert attrs["dify.app_id"] == "app-789"
-        assert attrs["dify.tenant_id"] == "tenant-123"
-        assert attrs["dify.event.id"] == "event-456"
-        assert "dify.app.updated_at" in attrs
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryCounter
-
-        mock_exporter.increment_counter.assert_called_once()
-        counter_call = mock_exporter.increment_counter.call_args
-        assert counter_call[0][0] == EnterpriseTelemetryCounter.APP_UPDATED
-        assert counter_call[0][1] == 1
-        assert counter_call[0][2]["tenant_id"] == "tenant-123"
-        assert counter_call[0][2]["app_id"] == "app-789"
-
-
-def test_on_app_deleted_emits_correct_event(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.APP_DELETED,
-        tenant_id="tenant-123",
-        event_id="event-456",
-        payload={"app_id": "app-789"},
-    )
-
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
-        mock_exporter = MagicMock()
-        mock_get_exporter.return_value = mock_exporter
-
-        handler._on_app_deleted(envelope)
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryEvent
-
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == EnterpriseTelemetryEvent.APP_DELETED
-        assert call_args[1]["tenant_id"] == "tenant-123"
-        attrs = call_args[1]["attributes"]
-        assert attrs["dify.app_id"] == "app-789"
-        assert attrs["dify.tenant_id"] == "tenant-123"
-        assert attrs["dify.event.id"] == "event-456"
-        assert "dify.app.deleted_at" in attrs
-
-        from enterprise.telemetry.entities import EnterpriseTelemetryCounter
-
-        mock_exporter.increment_counter.assert_called_once()
-        counter_call = mock_exporter.increment_counter.call_args
-        assert counter_call[0][0] == EnterpriseTelemetryCounter.APP_DELETED
-        assert counter_call[0][1] == 1
-        assert counter_call[0][2]["tenant_id"] == "tenant-123"
-        assert counter_call[0][2]["app_id"] == "app-789"
-
-
-def test_on_feedback_created_emits_correct_event(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.FEEDBACK_CREATED,
-        tenant_id="tenant-123",
-        event_id="event-456",
-        payload={
-            "message_id": "msg-001",
-            "app_id": "app-789",
-            "conversation_id": "conv-123",
-            "from_end_user_id": "user-456",
-            "from_account_id": None,
-            "rating": "like",
-            "from_source": "api",
-            "content": "Great!",
-        },
-    )
-
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
-        mock_exporter = MagicMock()
-        mock_exporter.include_content = True
-        mock_get_exporter.return_value = mock_exporter
-
-        handler._on_feedback_created(envelope)
-
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert call_args[1]["event_name"] == "dify.feedback.created"
-        assert call_args[1]["attributes"]["dify.message.id"] == "msg-001"
-        assert call_args[1]["attributes"]["dify.feedback.content"] == "Great!"
-        assert "dify.feedback.created_at" in call_args[1]["attributes"]
-        assert call_args[1]["tenant_id"] == "tenant-123"
-        assert call_args[1]["user_id"] == "user-456"
-
-        mock_exporter.increment_counter.assert_called_once()
-        counter_args = mock_exporter.increment_counter.call_args
-        assert counter_args[0][2]["app_id"] == "app-789"
-        assert counter_args[0][2]["rating"] == "like"
-
-
-def test_on_feedback_created_without_content(mock_redis: MagicMock) -> None:
-    mock_redis.set.return_value = True
-    envelope = TelemetryEnvelope(
-        case=TelemetryCase.FEEDBACK_CREATED,
-        tenant_id="tenant-123",
-        event_id="event-456",
-        payload={
-            "message_id": "msg-001",
-            "app_id": "app-789",
-            "conversation_id": "conv-123",
-            "from_end_user_id": "user-456",
-            "from_account_id": None,
-            "rating": "like",
-            "from_source": "api",
-            "content": "Great!",
-        },
-    )
-
-    handler = EnterpriseMetricHandler()
-    with (
-        patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter") as mock_get_exporter,
-        patch("enterprise.telemetry.telemetry_log.emit_metric_only_event") as mock_emit,
-    ):
-        mock_exporter = MagicMock()
-        mock_exporter.include_content = False
-        mock_get_exporter.return_value = mock_exporter
-
-        handler._on_feedback_created(envelope)
-
-        mock_emit.assert_called_once()
-        call_args = mock_emit.call_args
-        assert "dify.feedback.content" not in call_args[1]["attributes"]
+    assert len(telemetry_sink.events) <= 1

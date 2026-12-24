@@ -130,4 +130,21 @@ describe('http/use-config', () => {
       },
     })
   })
+
+  it('normalizes legacy body data locally in read-only mode without mutating the graph', () => {
+    const payload = createPayload()
+    const { result } = renderNodeConfig(useConfig, payload, {
+      initialStoreState: {
+        isRestoring: true,
+        nodesDefaultConfigs: { [BlockEnum.HttpRequest]: createPayload() },
+      },
+    })
+    expect(result.current.config.readOnly).toBe(true)
+    expect(result.current.config.isDataReady).toBe(true)
+    expect(result.current.config.inputs.body).toEqual({
+      type: BodyType.json,
+      data: [{ type: BodyPayloadValueType.text, value: '{"name":"alice"}' }],
+    })
+    expect(result.current.flow.getNode('node')?.data.body).toEqual(payload.body)
+  })
 })

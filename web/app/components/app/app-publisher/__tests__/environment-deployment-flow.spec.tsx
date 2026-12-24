@@ -17,8 +17,9 @@ import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { PublisherEnvironmentFlow } from '../environment-deployment-flow'
 import { useRefreshAppEnvironmentsAfterPublisherDeploymentPolling } from '../hooks/use-refresh-app-environments-after-deployment-polling'
 import {
@@ -28,6 +29,8 @@ import {
   publisherEnvironmentDeploymentPollingAtom,
   selectedPublisherEnvironmentIdAtom,
 } from '../state'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
@@ -172,6 +175,7 @@ function createDeployment({
       enable_api: true,
       enable_site: true,
     },
+    deployment_id: 'deployment-staging',
     deployment: {
       current_version: deployed ? currentVersion : undefined,
       deployed_at: Math.floor(Date.now() / 1000),
@@ -610,6 +614,8 @@ describe('PublisherEnvironmentFlow', () => {
         'href',
         '/app/app-1/deploy?environment=staging',
       )
+      expect(screen.getByRole('link', { name: 'Access Point' })).toHaveAttribute('target', '_blank')
+      expect(screen.getByRole('link', { name: 'Deploy' })).toHaveAttribute('target', '_blank')
     },
   )
 

@@ -1,41 +1,61 @@
 import type { ComponentProps } from 'react'
 import type { ChatItem } from '../../../types'
 import type { ChatContextValue } from '../../context'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
-import { AppToastHost } from '@/app/notifications/host'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import {
   createChatThoughtFixture,
   createChatConfigFixture as makeChatConfig,
 } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ChatContextProvider } from '../../context-provider'
 import Operation from '../operation'
 
-const { mockAddAnnotation, mockEditAnnotation, mockGetAudioPlayer, mockPlayAudio } = vi.hoisted(
-  () => {
-    return {
-      mockAddAnnotation:
-        vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.annotations.post>(),
-      mockEditAnnotation:
-        vi.fn<
-          typeof import('@/service/console').consoleClient.apps.byAppId.annotations.byAnnotationId.post
-        >(),
-      mockGetAudioPlayer: vi.fn(),
-      mockPlayAudio: vi.fn(),
-    }
-  },
-)
+const navigation = createTestNavigation({ url: '/apps/test-app', params: { appId: 'test-app' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
+const {
+  mockAddAnnotation,
+  mockEditAnnotation,
+  mockRemoveAnnotation,
+  mockGetAudioPlayer,
+  mockPlayAudio,
+} = vi.hoisted(() => {
+  return {
+    mockAddAnnotation:
+      vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.annotations.post>(),
+    mockEditAnnotation:
+      vi.fn<
+        typeof import('@/service/console').consoleClient.apps.byAppId.annotations.byAnnotationId.post
+      >(),
+    mockRemoveAnnotation:
+      vi.fn<
+        typeof import('@/service/console').consoleClient.apps.byAppId.annotations.byAnnotationId.delete
+      >(),
+    mockGetAudioPlayer: vi.fn(),
+    mockPlayAudio: vi.fn(),
+  }
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  const { createFeaturesFixture } = await import('@/test/console/features-fixture')
   return {
     ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      // Adding an annotation refreshes the quota.
+      'features.get': () => createFeaturesFixture(),
+      'apps.byAppId.annotations.post': (input) => mockAddAnnotation(input),
+      'apps.byAppId.annotations.byAnnotationId.post': (input) => mockEditAnnotation(input),
+      'apps.byAppId.annotations.byAnnotationId.delete': (input) => mockRemoveAnnotation(input),
+    }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'apps.byAppId.annotations.post': mockAddAnnotation,
       'apps.byAppId.annotations.byAnnotationId.post': mockEditAnnotation,
     }),
   }
@@ -45,17 +65,11 @@ vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: { getInstance: () => ({ getAudioPlayer: mockGetAudioPlayer }) },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({ appId: 'test-app' })),
-  usePathname: vi.fn(() => '/apps/test-app'),
-}))
-
 const mockContextValue: ChatContextValue = {
   chatList: [],
   config: makeChatConfig({ supportFeedback: true }),
   onFeedback: vi.fn().mockResolvedValue(undefined),
   onRegenerate: vi.fn(),
-  showRegenerate: false,
   onAnnotationAdded: vi.fn(),
   onAnnotationEdited: vi.fn(),
   onAnnotationRemoved: vi.fn(),
@@ -106,7 +120,7 @@ describe('Operation', () => {
         wrapper: ({ children }) => (
           <QueryWrapper>
             <ChatContextProvider {...mockContextValue}>{children}</ChatContextProvider>
-            <AppToastHost timeout={0} />
+            <AppToaster timeout={0} />
           </QueryWrapper>
         ),
       },
@@ -122,10 +136,11 @@ describe('Operation', () => {
     mockContextValue.onAnnotationEdited = vi.fn()
     mockContextValue.onAnnotationRemoved = vi.fn()
     mockContextValue.readonly = false
-    mockContextValue.showRegenerate = false
+    mockContextValue.showRegenerate = undefined
     mockContextValue.onOpenLog = undefined
 
     mockAddAnnotation.mockReset().mockResolvedValue({ id: 'ann-new' })
+    mockRemoveAnnotation.mockReset().mockResolvedValue(undefined)
     mockEditAnnotation.mockReset().mockResolvedValue({ id: 'ann-1' })
     mockGetAudioPlayer
       .mockReset()
@@ -242,6 +257,14 @@ describe('Operation', () => {
     mockContextValue.showRegenerate = true
     view.rerender(<Operation {...baseProps} noChatInput />)
     expect(screen.getByRole('button', { name: 'common.operation.regenerate' })).toBeInTheDocument()
+  })
+
+  it('hides regeneration on explicit opt-out even when the chat input is present', () => {
+    mockContextValue.showRegenerate = false
+    renderOperation()
+    expect(
+      screen.queryByRole('button', { name: 'common.operation.regenerate' }),
+    ).not.toBeInTheDocument()
   })
 
   it('offers no operations on opening statements', () => {
@@ -383,19 +406,22 @@ describe('Operation', () => {
 
   const annotatedItem = { ...baseItem, annotation: { id: 'ann-1', authorName: 'Author' } }
 
-  it('edits an annotation through the real drawer and forwards the saved answer', async () => {
+  it('edits an annotation through the real dialog and forwards the saved answer', async () => {
     const user = userEvent.setup()
     mockContextValue.config = makeChatConfig(annotationConfig)
     renderOperation({ ...baseProps, item: annotatedItem })
     await user.click(screen.getByRole('button', { name: 'appDebug.feature.annotation.edit' }))
     const drawer = await screen.findByRole('dialog', { name: 'appAnnotation.editModal.title' })
     await user.click(within(drawer).getAllByRole('button', { name: 'common.operation.edit' })[1]!)
+    await user.clear(
+      within(drawer).getByRole('textbox', { name: 'appAnnotation.editModal.yourAnswer' }),
+    )
     await user.type(
       within(drawer).getByRole('textbox', { name: 'appAnnotation.editModal.yourAnswer' }),
       'Corrected answer',
     )
     await user.click(within(drawer).getByRole('button', { name: 'common.operation.save' }))
-    expect(await screen.findByText('common.api.actionSuccess')).toBeInTheDocument()
+    await waitFor(() => expect(within(drawer).queryByRole('textbox')).not.toBeInTheDocument())
     expect(mockEditAnnotation).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'test-app', annotation_id: 'ann-1' },
       body: { question: 'What is this?', answer: 'Corrected answer' },
@@ -426,7 +452,12 @@ describe('Operation', () => {
     expect(mockContextValue.onAnnotationRemoved).not.toHaveBeenCalled()
     await user.click(remove)
     await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-    expect(mockContextValue.onAnnotationRemoved).toHaveBeenCalledExactlyOnceWith(0)
+    await waitFor(() =>
+      expect(mockContextValue.onAnnotationRemoved).toHaveBeenCalledExactlyOnceWith(0),
+    )
+    expect(mockRemoveAnnotation).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'test-app', annotation_id: 'ann-1' },
+    })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 

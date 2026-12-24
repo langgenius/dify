@@ -1,19 +1,19 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { Node } from 'reactflow'
 import type { ScheduleTriggerNodeType } from '@/app/components/workflow/nodes/trigger-schedule/types'
 import type { WebhookTriggerNodeType } from '@/app/components/workflow/nodes/trigger-webhook/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStoreApi } from 'reactflow'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetToolIcon } from '../hooks/use-tool-icon'
-import { useStore } from '../store'
+import { useGetToolIconSources } from '../hooks/use-tool-icon'
+import { useWorkflowGraphSnapshot } from '../hooks/use-workflow'
+import { useStore } from '../store/workflow'
 
 const resolveListeningDescription = (
   message: string | undefined,
@@ -83,9 +83,8 @@ type ListeningProps = {
   message?: string
 }
 
-const Listening: FC<ListeningProps> = ({ onStop, message }) => {
+const Listening = ({ onStop, message }: ListeningProps) => {
   const { t } = useTranslation(['workflow', 'workflowDebug', 'workflowIntegrations'])
-  const store = useStoreApi()
 
   // Get the current trigger type and node ID from store
   const listeningTriggerType = useStore((s) => s.listeningTriggerType)
@@ -93,11 +92,10 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
   const listeningTriggerNodeIds = useStore((s) => s.listeningTriggerNodeIds)
   const listeningTriggerIsAll = useStore((s) => s.listeningTriggerIsAll)
 
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
 
   // Get the trigger node data to extract icon information
-  const { getNodes } = store.getState()
-  const nodes = getNodes()
+  const { nodes } = useWorkflowGraphSnapshot()
   const triggerNode = listeningTriggerNodeId
     ? nodes.find((node) => node.id === listeningTriggerNodeId)
     : undefined
@@ -108,18 +106,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
       ? (triggerNode?.data as WebhookTriggerNodeType | undefined)?.webhook_debug_url
       : undefined
   const [debugUrlCopied, setDebugUrlCopied] = useState(false)
-
-  useEffect(() => {
-    if (!debugUrlCopied) return
-
-    const timer = window.setTimeout(() => {
-      setDebugUrlCopied(false)
-    }, 2000)
-
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [debugUrlCopied])
+  const debugUrlCopyTimeout = useTimeout()
 
   let displayNodes: Node[] = []
 
@@ -142,11 +129,11 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
 
   const iconsToRender = displayNodes.map((node) => {
     const blockType = (node.data as { type?: BlockEnum })?.type || BlockEnum.TriggerWebhook
-    const icon = getToolIcon(node.data as any)
+    const sources = getToolIconSources(node.data)
     return {
       key: node.id,
       type: blockType,
-      toolIcon: icon,
+      sources,
     }
   })
 
@@ -154,8 +141,10 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
     iconsToRender.push({
       key: 'default',
       type: listeningTriggerIsAll ? BlockEnum.TriggerWebhook : triggerType,
-      toolIcon:
-        !listeningTriggerIsAll && triggerNode ? getToolIcon(triggerNode.data as any) : undefined,
+      sources:
+        !listeningTriggerIsAll && triggerNode
+          ? getToolIconSources(triggerNode.data)
+          : { toolIcon: undefined },
     })
   }
 
@@ -170,7 +159,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
           <BlockIcon
             key={icon.key}
             type={icon.type}
-            toolIcon={icon.toolIcon}
+            {...icon.sources}
             size="md"
             className="size-10! rounded-xl!"
             iconClassName="size-7"
@@ -195,22 +184,23 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
               render={
                 <button
                   type="button"
-                  aria-label={
-                    t(($) => $['nodes.triggerWebhook.debugUrlCopy'], {
-                      ns: 'workflowIntegrations',
-                    }) || ''
-                  }
-                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus:outline-hidden focus-visible:outline-2 focus-visible:outline-components-panel-border focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
+                  aria-label={t(($) => $['nodes.triggerWebhook.debugUrlCopy'], {
+                    ns: 'workflowIntegrations',
+                  })}
+                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary outline-components-panel-border transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
                   onClick={() => {
                     copy(webhookDebugUrl)
                     setDebugUrlCopied(true)
+                    debugUrlCopyTimeout.start(2000, () => {
+                      setDebugUrlCopied(false)
+                    })
                   }}
                 >
                   <span className="whitespace-nowrap text-text-primary">{webhookDebugUrl}</span>
                 </button>
               }
             />
-            <TooltipContent placement="top">
+            <TooltipContent>
               {debugUrlCopied
                 ? t(($) => $['nodes.triggerWebhook.debugUrlCopied'], { ns: 'workflowIntegrations' })
                 : t(($) => $['nodes.triggerWebhook.debugUrlCopy'], { ns: 'workflowIntegrations' })}
@@ -219,7 +209,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
         </div>
       )}
       <div>
-        <Button size="medium" className="px-3" variant="primary" onClick={onStop}>
+        <Button size="md" className="px-3" variant="primary" onClick={onStop}>
           <span aria-hidden className="i-custom-vender-line-mediaAndDevices-stop-circle size-4" />
           {t(($) => $['debug.variableInspect.listening.stopButton'], { ns: 'workflowDebug' })}
         </Button>

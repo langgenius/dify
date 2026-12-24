@@ -1,80 +1,21 @@
-import type { ReactElement, ReactNode, RefObject } from 'react'
-import type { AgentRosterNodeData } from '@/app/components/workflow/block-selector/types'
+import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { ButtonProps } from '@langgenius/dify-ui/button'
+import type { DialogTriggerProps } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Suspense, useState } from 'react'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import {
-  AgentSelectorMenu,
-  AgentSelectorMenuContent,
-  AgentSelectorMenuTrigger,
-} from '@/app/components/workflow/block-selector/agent-selector'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
-import { EditInConsoleLink } from './edit-in-console-link'
-import { InlineAgentLoading } from './inline-agent-loading'
+import { WorkflowAgentSelectorContent } from '@/app/components/workflow/block-selector/workflow-agent-selector'
 
-const i18nPrefix = 'nodes.agent'
-type AgentRosterDrawerMode = 'setup' | 'detail'
+type SelectorContentProps = ComponentProps<typeof WorkflowAgentSelectorContent>
 
-type AgentRosterDisplayData = {
-  description?: string | null
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: string | null
-  id: string
-  name: string
-  permission_keys?: string[]
-  role?: string | null
-}
-
-function AgentRosterAvatar({
-  agent,
-  size = 'lg',
-  className,
-}: {
-  agent: AgentRosterDisplayData
-  size?: 'xs' | 'md' | 'lg'
-  className?: string
-}) {
-  const iconSize = size === 'md' ? 'medium' : size === 'xs' ? 'tiny' : 'small'
-
-  return <AppIcon size={iconSize} className={className} icon={{ ...agent, icon_url: agent.icon }} />
-}
-
-function InlineSetupAvatar({ className }: { className?: string }) {
+function InlineSetupAvatar() {
   return (
-    <span
-      className={cn(
-        'flex size-8 shrink-0 items-center justify-center rounded-full bg-background-default-burn',
-        className,
-      )}
-    >
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-background-default-burn">
       <span
         aria-hidden
         className="i-custom-vender-agent-v2-configure h-3.5 w-3 text-text-tertiary"
@@ -83,240 +24,70 @@ function InlineSetupAvatar({ className }: { className?: string }) {
   )
 }
 
-function AgentRosterDrawer({
+function AgentCardIdentity({
   agent,
-  children,
-  isInlineSetup = false,
-  mode = 'detail',
-  open,
-  portalContainerRef,
-  showAccessIcon = true,
-  showConsoleLink = true,
-  showDetailActions = true,
-  isCopyPending = false,
-  onMakeCopy,
-  onSaveInlineToRoster,
-  onClose,
+  isInlineSetup,
 }: {
-  agent: AgentRosterDisplayData
-  children?: ReactNode
-  isInlineSetup?: boolean
-  isCopyPending?: boolean
-  mode?: AgentRosterDrawerMode
-  open: boolean
-  portalContainerRef: RefObject<HTMLDivElement | null>
-  showAccessIcon?: boolean
-  showConsoleLink?: boolean
-  showDetailActions?: boolean
-  onMakeCopy?: () => void
-  onSaveInlineToRoster?: () => void
-  onClose: () => void
+  agent?: AgentAppDetailWithSite
+  isInlineSetup: boolean
 }) {
-  const { t } = useTranslation(['workflow', 'common', 'workflowAgent', 'agentRoster'])
-  const canCreateAgents = useCanCreateAgents()
-  const isSetup = mode === 'setup'
-  const title = isInlineSetup
-    ? t(($) => $[`${i18nPrefix}.roster.inlineSetup.name`], { ns: 'workflowAgent' })
-    : agent.name
-  const description = isSetup
-    ? t(($) => $[`${i18nPrefix}.roster.inlineSetup.description`], { ns: 'workflowAgent' })
-    : agent.role
-  const canConfigureAgent = getAgentACLCapabilities(agent.permission_keys).canConfigure
-  const showInlineActions = isInlineSetup && !!onSaveInlineToRoster && canCreateAgents
+  const { t } = useTranslation(['workflowAgent'])
+
+  if (isInlineSetup) {
+    return (
+      <>
+        <InlineSetupAvatar />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
+          <span className="truncate system-sm-medium text-text-secondary">
+            {t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })}
+          </span>
+          <span className="truncate system-xs-regular text-text-tertiary">
+            {t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })}
+          </span>
+        </span>
+      </>
+    )
+  }
+
+  if (!agent) return null
 
   return (
-    <Drawer
-      open={open}
-      modal={false}
-      disablePointerDismissal
-      swipeDirection="right"
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose()
-      }}
-    >
-      <DrawerPortal container={portalContainerRef}>
-        {/* Portaled into the panel, not body: keep a layer above the panel's positioned content. */}
-        <DrawerViewport className="pointer-events-none z-50">
-          <DrawerPopup
-            className="pointer-events-auto p-0 data-[swipe-direction=right]:top-14 data-[swipe-direction=right]:bottom-1 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border-[0.5px] data-[swipe-direction=right]:border-r-[0.5px] data-[swipe-direction=right]:border-divider-subtle data-[swipe-direction=right]:shadow-2xl data-[swipe-direction=right]:shadow-shadow-shadow-5"
-            style={{
-              right: 'var(--workflow-node-panel-right, 4px)',
-              width: 'var(--workflow-node-panel-width, 400px)',
-            }}
-          >
-            <DrawerContent className="flex h-full min-h-0 flex-1 flex-col overflow-hidden p-0 pb-0">
-              <header
-                className={cn(
-                  'flex shrink-0 flex-col border-b border-divider-subtle bg-components-panel-bg',
-                  isSetup
-                    ? 'h-16 px-4 py-3'
-                    : showDetailActions
-                      ? 'h-27 gap-3 py-3 pr-4 pl-3'
-                      : 'py-3 pr-4 pl-3',
-                )}
-              >
-                <div className="flex min-w-0 items-start justify-between">
-                  <div
-                    className={cn(
-                      'flex min-w-0 flex-1',
-                      isSetup
-                        ? 'min-w-px items-center gap-2'
-                        : 'h-10 items-center gap-2 px-0.5 py-0.5',
-                    )}
-                  >
-                    {isInlineSetup ? (
-                      <InlineSetupAvatar className="size-9" />
-                    ) : (
-                      <AgentRosterAvatar agent={agent} size="md" className="size-9" />
-                    )}
-                    <div
-                      className={cn('flex min-w-0 flex-1 flex-col', isSetup ? '' : 'gap-0.5 py-px')}
-                    >
-                      <div className="flex min-w-0 items-center gap-1">
-                        <DrawerTitle
-                          className={cn(
-                            'truncate',
-                            isSetup
-                              ? 'system-xl-semibold text-text-primary'
-                              : 'system-sm-medium text-text-secondary',
-                          )}
-                        >
-                          {title}
-                        </DrawerTitle>
-                        {!isSetup && showAccessIcon && (
-                          <span
-                            aria-hidden
-                            className="i-ri-lock-line size-3 shrink-0 text-text-tertiary"
-                          />
-                        )}
-                      </div>
-                      {description && (
-                        <p
-                          className={cn(
-                            isSetup ? 'min-w-full' : 'truncate',
-                            'system-xs-regular text-text-tertiary',
-                          )}
-                        >
-                          {description}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1 py-1">
-                    {showInlineActions && (
-                      <>
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger
-                            aria-label={t(($) => $[`${i18nPrefix}.roster.more`], {
-                              ns: 'workflowAgent',
-                            })}
-                            className="flex size-6 cursor-pointer items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
-                          >
-                            <span aria-hidden className="i-ri-more-fill size-4" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            placement="bottom-end"
-                            sideOffset={4}
-                            className="w-max min-w-44"
-                          >
-                            <DropdownMenuItem
-                              className="gap-2 whitespace-nowrap"
-                              onClick={onSaveInlineToRoster}
-                            >
-                              <span
-                                aria-hidden
-                                className="i-ri-inbox-archive-line size-4 shrink-0 text-text-tertiary"
-                              />
-                              <span>
-                                {t(($) => $['roster.saveToRoster'], { ns: 'agentRoster' })}
-                              </span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                        <div className="flex h-3.5 items-start px-1">
-                          <div className="h-full w-px bg-divider-regular" />
-                        </div>
-                      </>
-                    )}
-                    <DrawerClose
-                      render={
-                        <IconButton
-                          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                          size="md"
-                        >
-                          <span aria-hidden="true" className="i-ri-close-line size-4" />
-                        </IconButton>
-                      }
-                    />
-                  </div>
-                </div>
-                {!isSetup && showDetailActions && (
-                  <div className="flex h-8 gap-2 pl-1">
-                    {showConsoleLink && canConfigureAgent && (
-                      <EditInConsoleLink agentId={agent.id} />
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="medium"
-                      className="min-w-0 flex-1 px-3"
-                      loading={isCopyPending}
-                      onClick={onMakeCopy}
-                    >
-                      <span aria-hidden className="i-ri-file-copy-2-line size-4 shrink-0" />
-                      <span className="truncate">
-                        {t(($) => $[`${i18nPrefix}.roster.makeCopy`], { ns: 'workflowAgent' })}
-                      </span>
-                    </Button>
-                  </div>
-                )}
-              </header>
-              <div
-                role="region"
-                aria-label={t(($) => $[`${i18nPrefix}.roster.panelLabel`], {
-                  ns: 'workflowAgent',
-                  name: agent.name,
-                })}
-                className="min-h-0 flex-1 overflow-hidden bg-components-panel-bg"
-              >
-                {children ?? <div className="h-full min-h-80 bg-components-panel-bg" />}
-              </div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+    <>
+      <AppIcon size="small" icon={agent} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
+        <span className="truncate system-sm-medium text-text-secondary">{agent.name}</span>
+        <span className="truncate system-xs-regular text-text-tertiary">{agent.role}</span>
+      </span>
+    </>
   )
 }
 
-function AgentRosterInlineConfigureDialog({
-  agent,
-  children,
-  open,
-  trigger,
-  onOpenChange,
-}: {
-  agent: AgentRosterDisplayData
-  children?: ReactNode
-  open: boolean
-  trigger: ReactElement
-  onOpenChange: (open: boolean) => void
-}) {
-  const { t } = useTranslation(['workflow', 'workflowAgent'])
-
+function AgentCardLoading() {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogTrigger render={trigger} />
-      <DialogContent className="h-[min(760px,calc(100dvh-32px))] w-[min(1120px,calc(100vw-32px))] overflow-hidden">
-        <DialogTitle className="sr-only">{agent.name}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {t(($) => $[`${i18nPrefix}.roster.inlineSetup.description`], { ns: 'workflowAgent' })}
-        </DialogDescription>
-        <Suspense fallback={<InlineAgentLoading />}>
-          {children ?? <div className="h-full min-h-80 bg-components-panel-bg" />}
-        </Suspense>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Skeleton className="size-8 rounded-lg" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
+        <SkeletonText className="w-24 system-sm-medium" />
+        <SkeletonText className="w-16 system-xs-regular" />
+      </span>
+    </>
   )
+}
+
+export type AgentRosterFieldProps = {
+  agent?: AgentAppDetailWithSite
+  agentId?: string
+  canOpenPanel?: boolean
+  errorMessage?: string
+  isLoading?: boolean
+  isInlineSetup?: boolean
+  isRetrying?: ButtonProps['loading']
+  isPending?: ButtonProps['loading']
+  panelHandle?: DialogTriggerProps['handle']
+  onChange: SelectorContentProps['onSelect']
+  onSelectExternal?: SelectorContentProps['onSelectExternal']
+  onRetry?: ButtonProps['onClick']
+  onStartFromScratch?: SelectorContentProps['onStartFromScratch']
 }
 
 export function AgentRosterField({
@@ -324,125 +95,66 @@ export function AgentRosterField({
   agentId,
   canOpenPanel = true,
   errorMessage,
-  isPanelOpen,
-  isPanelCopyPending = false,
   isPending = false,
   isLoading = false,
   isInlineSetup = false,
   isRetrying = false,
-  panelBody,
-  panelMode = 'detail',
-  showPanelDetailActions = true,
-  portalContainerRef,
+  panelHandle,
   onChange,
-  onMakeCopy,
-  onPanelOpenChange,
+  onSelectExternal,
   onRetry,
-  onSaveInlineToRoster,
   onStartFromScratch,
-}: {
-  agent?: AgentRosterDisplayData
-  agentId?: string
-  canOpenPanel?: boolean
-  errorMessage?: string
-  isPanelOpen?: boolean
-  isPanelCopyPending?: boolean
-  isLoading?: boolean
-  isInlineSetup?: boolean
-  isRetrying?: boolean
-  isPending?: boolean
-  panelBody?: ReactNode
-  panelMode?: AgentRosterDrawerMode
-  showPanelDetailActions?: boolean
-  portalContainerRef: RefObject<HTMLDivElement | null>
-  onChange: (agent: AgentRosterNodeData) => void
-  onMakeCopy?: () => void
-  onPanelOpenChange?: (open: boolean) => void
-  onRetry?: () => void
-  onSaveInlineToRoster?: () => void
-  onStartFromScratch?: () => void
-}) {
+}: AgentRosterFieldProps) {
   const { t } = useTranslation(['common', 'workflow', 'workflowAgent', 'agentRoster'])
-  const [localPanelOpen, setLocalPanelOpen] = useState(false)
-  const panelOpen = isPanelOpen ?? localPanelOpen
-  const setPanelOpen = onPanelOpenChange ?? setLocalPanelOpen
-  const inlineSetupName = t(($) => $[`${i18nPrefix}.roster.inlineSetup.name`], {
-    ns: 'workflowAgent',
-  })
-  const inlineSetupType = t(($) => $[`${i18nPrefix}.roster.inlineSetup.type`], {
-    ns: 'workflowAgent',
-  })
+  const labelId = useId()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const triggerName = isInlineSetup
+    ? t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
+    : (agent?.name ?? '')
   const rosterRequiredMessage = t(($) => $['errorMsg.fieldRequired'], {
     ns: 'workflow',
-    field: t(($) => $[`${i18nPrefix}.roster.label`], { ns: 'workflow' }),
+    field: t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' }),
   })
-  const agentContent = agent ? (
-    <>
-      {isInlineSetup ? <InlineSetupAvatar /> : <AgentRosterAvatar agent={agent} />}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-        <span className="truncate system-sm-medium text-text-secondary">
-          {isInlineSetup ? inlineSetupName : agent.name}
-        </span>
-        <span className="truncate system-xs-regular text-text-tertiary">
-          {isInlineSetup ? inlineSetupType : agent.role}
-        </span>
-      </span>
-    </>
-  ) : null
-  const loadingContent = (
-    <>
-      <span aria-hidden className="size-8 shrink-0 rounded-lg bg-text-quaternary/20" />
-      <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="h-2.5 w-24 rounded-xs bg-text-quaternary/20" />
-        <span className="h-2 w-16 rounded-xs bg-text-quaternary/15" />
-      </span>
-    </>
-  )
-  const renderPanelTrigger = (name: string, onClick?: () => void) => (
-    <button
-      type="button"
-      aria-label={t(($) => $[`${i18nPrefix}.roster.openPanel`], { ns: 'workflowAgent', name })}
-      aria-busy={isLoading || undefined}
-      className="flex h-13 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 pr-4 pl-2 text-left shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-      onClick={onClick}
-    >
-      {isLoading ? loadingContent : agentContent}
-      <span className="flex shrink-0 items-center text-text-tertiary">
-        <span aria-hidden className="i-ri-arrow-right-line size-4" />
-      </span>
-    </button>
-  )
 
   return (
-    <Field name="agent_binding" className="gap-1 px-4 py-2">
+    <div role="group" aria-labelledby={labelId} className="grid min-w-0 gap-1 px-4 py-2">
       <div className="flex h-6 items-center gap-2">
-        <FieldLabel className="min-w-0 flex-1 py-1 system-sm-semibold-uppercase! text-text-secondary">
+        <span
+          id={labelId}
+          className="min-w-0 flex-1 py-1 system-sm-semibold-uppercase text-text-secondary"
+        >
           {t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' })}
-        </FieldLabel>
-        <AgentSelectorMenu>
-          <AgentSelectorMenuTrigger
+        </span>
+        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+          <PopoverTrigger
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 loading={isPending}
                 className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
               />
             }
           >
-            {t(($) => $[`${i18nPrefix}.roster.change`], { ns: 'workflowAgent' })}
-          </AgentSelectorMenuTrigger>
-          <AgentSelectorMenuContent
-            placement="bottom-end"
-            onSelect={onChange}
-            onStartFromScratch={onStartFromScratch}
-          />
-        </AgentSelectorMenu>
+            {t(($) => $['nodes.agent.roster.change'], { ns: 'workflowAgent' })}
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-92 max-w-[calc(100vw-2rem)] overflow-visible">
+            <PopoverTitle className="sr-only">
+              {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
+            </PopoverTitle>
+            <WorkflowAgentSelectorContent
+              onSelect={onChange}
+              onSelectExternal={onSelectExternal}
+              onStartFromScratch={onStartFromScratch}
+              onRequestClose={() => setPickerOpen(false)}
+            />
+          </PopoverContent>
+        </Popover>
       </div>
       {errorMessage ? (
         <div
           role="alert"
-          className="flex min-h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-components-panel-on-panel-item-bg py-2 pr-2 pl-2 text-left shadow-xs shadow-shadow-shadow-3"
+          className="flex min-h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-2 text-start shadow-xs shadow-shadow-shadow-3"
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-state-destructive-hover text-text-destructive">
             <span aria-hidden className="i-ri-error-warning-line size-4" />
@@ -453,7 +165,7 @@ export function AgentRosterField({
           {onRetry && (
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               className="shrink-0"
               loading={isRetrying}
               onClick={onRetry}
@@ -462,52 +174,40 @@ export function AgentRosterField({
             </Button>
           )}
         </div>
-      ) : agent ? (
+      ) : isInlineSetup || agent ? (
         canOpenPanel ? (
-          <>
-            {isInlineSetup ? (
-              <AgentRosterInlineConfigureDialog
-                agent={agent}
-                open={panelOpen}
-                trigger={renderPanelTrigger(inlineSetupName)}
-                onOpenChange={setPanelOpen}
-              >
-                {panelBody}
-              </AgentRosterInlineConfigureDialog>
+          <DialogTrigger
+            handle={panelHandle}
+            aria-label={t(($) => $['nodes.agent.roster.openPanel'], {
+              ns: 'workflowAgent',
+              name: triggerName,
+            })}
+            aria-busy={isLoading || undefined}
+            className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover"
+          >
+            {isLoading ? (
+              <AgentCardLoading />
             ) : (
-              <>
-                {renderPanelTrigger(agent.name, () => setPanelOpen(true))}
-                <AgentRosterDrawer
-                  agent={agent}
-                  mode={panelMode}
-                  open={panelOpen}
-                  portalContainerRef={portalContainerRef}
-                  showAccessIcon
-                  showDetailActions={showPanelDetailActions}
-                  isCopyPending={isPanelCopyPending}
-                  onMakeCopy={onMakeCopy}
-                  onSaveInlineToRoster={onSaveInlineToRoster}
-                  onClose={() => setPanelOpen(false)}
-                >
-                  {panelBody}
-                </AgentRosterDrawer>
-              </>
+              <AgentCardIdentity agent={agent} isInlineSetup={isInlineSetup} />
             )}
-          </>
+            <span className="flex shrink-0 items-center text-text-tertiary">
+              <span aria-hidden className="i-ri-arrow-right-line size-4" />
+            </span>
+          </DialogTrigger>
         ) : (
-          <div className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 pr-4 pl-2 text-left shadow-xs shadow-shadow-shadow-3">
-            {agentContent}
+          <div className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3">
+            <AgentCardIdentity agent={agent} isInlineSetup={isInlineSetup} />
           </div>
         )
       ) : isPending || agentId ? (
         <div
           aria-busy="true"
-          className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 pr-4 pl-2 text-left shadow-xs shadow-shadow-shadow-3"
+          className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3"
         >
-          {loadingContent}
+          <AgentCardLoading />
         </div>
       ) : (
-        <div className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-components-panel-on-panel-item-bg py-2 pr-4 pl-2 text-left shadow-xs shadow-shadow-shadow-3">
+        <div className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-state-destructive-hover text-text-destructive">
             <span aria-hidden className="i-ri-error-warning-line size-4" />
           </span>
@@ -516,6 +216,6 @@ export function AgentRosterField({
           </span>
         </div>
       )}
-    </Field>
+    </div>
   )
 }

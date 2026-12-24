@@ -1,18 +1,17 @@
 import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { OnSelectBlock, ToolWithProvider } from '../types'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useEffect, useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect, useMemo } from 'react'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
-import { useFeaturedToolsRecommendations } from '@/service/use-plugins'
+import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { basePath } from '@/utils/var'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
+import { ToolBrowserSkeleton } from './tool-browser-skeleton'
 
-const ToolBrowser = dynamic(() => import('./tool-browser'), {
-  loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
-})
+const ToolBrowser = lazy(() => import('./tool-browser'))
 
 function normalizeToolList(list: ToolWithProvider[] | undefined, currentBasePath?: string) {
   if (!list || !currentBasePath) return list
@@ -97,14 +96,15 @@ export function ToolPanel({
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
   const queryClient = useQueryClient()
-  const { data: enableMarketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (systemFeatures) => systemFeatures.enable_marketplace,
-  })
+  const enableMarketplace = useMarketplace() !== null
   const workflowStore = useWorkflowStore()
   const inRAGPipeline = dataSources.length > 0
-  const { plugins: featuredPlugins = [], isLoading: isFeaturedLoading } =
-    useFeaturedToolsRecommendations(enableMarketplace && !inRAGPipeline)
+  const { data: featuredPlugins = [], isLoading: isFeaturedLoading } = useQuery(
+    marketplaceCollectionPluginsQueryOptions({
+      collection: '__recommended-plugins-tools',
+      enabled: enableMarketplace && !inRAGPipeline,
+    }),
+  )
   const normalizedBuiltInTools = useMemo(
     () => normalizeToolList(buildInTools, basePath),
     [buildInTools],
@@ -142,26 +142,41 @@ export function ToolPanel({
     workflowStore,
   ])
 
+  const toolCount = [
+    normalizedBuiltInTools,
+    normalizedCustomTools,
+    normalizedWorkflowTools,
+    normalizedMcpTools,
+  ].flatMap((providers) => providers?.filter(({ tools }) => tools.length > 0) ?? []).length
+
   return (
-    <ToolBrowser
-      searchText={searchText}
-      onSelect={onSelect}
-      tags={tags}
-      canNotSelectMultiple
-      buildInTools={normalizedBuiltInTools || []}
-      customTools={normalizedCustomTools || []}
-      workflowTools={normalizedWorkflowTools || []}
-      mcpTools={normalizedMcpTools || []}
-      onTagsChange={onTagsChange}
-      isInRAGPipeline={inRAGPipeline}
-      featuredPlugins={featuredPlugins}
-      featuredLoading={isFeaturedLoading}
-      showFeatured={enableMarketplace && !inRAGPipeline}
-      onFeaturedInstallSuccess={() =>
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-        })
+    <Suspense
+      fallback={
+        <ToolBrowserSkeleton
+          toolCount={enableMarketplace || inRAGPipeline ? undefined : toolCount}
+        />
       }
-    />
+    >
+      <ToolBrowser
+        searchText={searchText}
+        onSelect={onSelect}
+        tags={tags}
+        canNotSelectMultiple
+        buildInTools={normalizedBuiltInTools || []}
+        customTools={normalizedCustomTools || []}
+        workflowTools={normalizedWorkflowTools || []}
+        mcpTools={normalizedMcpTools || []}
+        onTagsChange={onTagsChange}
+        isInRAGPipeline={inRAGPipeline}
+        featuredPlugins={featuredPlugins}
+        featuredLoading={isFeaturedLoading}
+        showFeatured={enableMarketplace && !inRAGPipeline}
+        onFeaturedInstallSuccess={async () => {
+          await invalidateQueryKeys(queryClient, [
+            consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+          ])
+        }}
+      />
+    </Suspense>
   )
 }

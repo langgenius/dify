@@ -1,26 +1,36 @@
-'use client'
-
-import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
+import { lazy, Suspense, useState } from 'react'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { useEducationExpireNotice } from './use-expire-notice'
 
-const ExpireNoticeModal = dynamic(() => import('./modal'), { ssr: false })
+const ExpireNoticeModal = lazy(() => import('./modal'))
 
 export function EducationExpireNotice() {
   const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [notice, dismissNotice] = useEducationExpireNotice()
+  const isOpen = Boolean(notice) && pricing !== 'open'
+  const [retainedNotice, setRetainedNotice] = useState(() => (isOpen ? notice : undefined))
 
-  if (!notice || pricing === 'open') return null
+  if (
+    isOpen &&
+    notice &&
+    (notice.expireAt !== retainedNotice?.expireAt || notice.expired !== retainedNotice?.expired)
+  )
+    setRetainedNotice(notice)
+
+  if (!retainedNotice) return null
 
   return (
-    <ExpireNoticeModal
-      expireAt={notice.expireAt}
-      expired={notice.expired}
-      onClose={dismissNotice}
-    />
+    <Suspense fallback={null}>
+      <ExpireNoticeModal
+        open={isOpen}
+        expireAt={retainedNotice.expireAt}
+        expired={retainedNotice.expired}
+        onClose={dismissNotice}
+      />
+    </Suspense>
   )
 }

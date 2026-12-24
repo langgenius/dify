@@ -1,20 +1,12 @@
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import LogViewer from '../log-viewer'
 
-const mockWriteText = vi.fn()
 vi.mock('@/app/notifications', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
-
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
-  default: ({ value }: { value: unknown }) => (
-    <div data-testid="code-editor">{JSON.stringify(value)}</div>
-  ),
-}))
-
 const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity => ({
   id: 'log-1',
   endpoint: 'https://example.com',
@@ -51,15 +43,20 @@ const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity 
   ...overrides,
 })
 
-
 beforeEach(() => {
   vi.clearAllMocks()
-  mockWriteText.mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: mockWriteText },
-  })
 })
+
+async function expandLog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
+  )
+  return waitFor(() => {
+    const [request, response, ...others] = screen.getAllByRole<HTMLTextAreaElement>('textbox')
+    assert(request && response && others.length === 0, 'Expected both request and response editors')
+    return [request, response] as const
+  })
+}
 
 describe('LogViewer', () => {
   it('should render nothing when logs are empty', () => {
@@ -72,18 +69,17 @@ describe('LogViewer', () => {
     const user = userEvent.setup()
     render(<LogViewer logs={[createLog()]} />)
 
+    const editors = await expandLog(user)
+    expect(JSON.parse(editors[0].value)).toEqual({
+      headers: createLog().request.headers,
+      data: { foo: 'bar' },
+    })
+    expect(JSON.parse(editors[1].value)).toEqual(createLog().response)
+    for (const editor of editors) expect(editor).toHaveAttribute('readonly')
     await user.click(
       screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
     )
-
-    const editors = screen.getAllByTestId('code-editor')
-    expect(editors.length).toBe(2)
-    expect(editors[0]).toHaveTextContent('"foo":"bar"')
-    expect(editors[1]).toHaveTextContent('"status_code":200')
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
-    expect(screen.queryByTestId('code-editor')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
   it('should parse request data when it is raw JSON', async () => {
@@ -92,11 +88,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('"hello":1')
+    expect(JSON.parse(requestEditor.value).data).toEqual({ hello: 1 })
   })
 
   it('should fallback to raw payload when decoding fails', async () => {
@@ -105,11 +99,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('payload=%E0%A4%A')
+    expect(JSON.parse(requestEditor.value).data).toBe('payload=%E0%A4%A')
   })
 
   it('should keep request data string when JSON parsing fails', async () => {
@@ -118,13 +110,10 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('{invalid}')
+    expect(JSON.parse(requestEditor.value).data).toBe('{invalid}')
   })
-
 
   it('should render raw response text and allow copying with button feedback', async () => {
     const user = userEvent.setup()
@@ -138,12 +127,13 @@ describe('LogViewer', () => {
     await user.click(
       screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
     )
-    expect(screen.getByText('plain response')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
-    expect(mockWriteText).toHaveBeenCalledWith('plain response')
+    const rawResponse = screen.getByText('plain response')
+    const rawBlock = rawResponse.closest('div.rounded-md')
+    assert(rawBlock instanceof HTMLElement, 'Expected the raw response panel')
+    await user.click(within(rawBlock).getByRole('button', { name: 'common.operation.copy' }))
+    expect(await navigator.clipboard.readText()).toBe('plain response')
     expect(
-      await screen.findByRole('button', { name: 'common.operation.copied' }),
+      await within(rawBlock).findByRole('button', { name: 'common.operation.copied' }),
     ).toBeInTheDocument()
   })
 

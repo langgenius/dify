@@ -1,22 +1,17 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from '../home/marketplace-search-autocomplete'
 import type { CreatorCreation, CreatorCreationAction, LoadedCreatorProfile } from './model'
 import type { Plugin } from '@/app/components/plugins/types'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useRouter } from '@/next/navigation'
-import MarketplaceDetailDialog from '../detail-dialog'
-import TemplateDetailDialog from '../templates/template-detail-dialog'
+import { PluginDetailDialogContent } from '../detail-dialog'
+import { toPluginCard } from '../plugin-card-adapter'
+import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import { getFormattedPlugin } from '../utils'
 import CreatorProfileHeader from './header'
 import CreatorProfileView from './view'
-
-type SelectedCreation =
-  | { kind: 'plugin'; plugin: Plugin }
-  | { kind: 'template'; template: MarketplaceTemplate }
 
 type DifyCreatorProfileProps = {
   loadedProfile: LoadedCreatorProfile
@@ -33,9 +28,10 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 })
 
 export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreatorProfileProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
-  const [selected, setSelected] = useState<SelectedCreation | null>(null)
+  const [pluginHandle] = useState(() => createDialogHandle<Plugin>())
+  const [templateHandle] = useState(() => createDialogHandle<MarketplaceTemplate>())
   const [sourceProfile, setSourceProfile] = useState(loadedProfile)
   const [pluginsByCreationId, setPluginsByCreationId] = useState(loadedProfile.pluginsByCreationId)
   const [templatesByCreationId, setTemplatesByCreationId] = useState(
@@ -51,14 +47,13 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
   const pluginIds = useMemo(
     () =>
       Array.from(
-        new Set([
-          ...profilePlugins
+        new Set(
+          profilePlugins
             .filter((plugin) => !navigation.pluginHref(plugin))
             .map((plugin) => plugin.plugin_id),
-          ...(selected?.kind === 'plugin' ? [selected.plugin.plugin_id] : []),
-        ]),
+        ),
       ).sort(),
-    [navigation, profilePlugins, selected],
+    [navigation, profilePlugins],
   )
   const { installedInfo } = useCheckInstalled({
     pluginIds,
@@ -68,25 +63,22 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
   const selectCreation = (creation: CreatorCreation) => {
     if (creation.kind === 'plugin') {
       const plugin = pluginsByCreationId[creation.id]
-      if (plugin) setSelected({ kind: 'plugin', plugin: normalizePlugin(plugin) })
+      if (plugin) pluginHandle.openWithPayload(normalizePlugin(plugin))
       return
     }
 
     const template = templatesByCreationId[creation.id]
-    if (template) setSelected({ kind: 'template', template })
+    if (template) templateHandle.openWithPayload(template)
   }
 
   const selectSearchResult = (selection: MarketplaceSearchSelection) => {
     if (selection.kind === 'plugin') {
       if (navigation.openPlugin(selection.plugin)) return { preserveQuery: true }
-      setSelected({
-        kind: 'plugin',
-        plugin: normalizePlugin(getFormattedPlugin(selection.plugin)),
-      })
+      pluginHandle.openWithPayload(normalizePlugin(toPluginCard(selection.plugin)))
       return
     }
     if (navigation.openTemplate(selection.template)) return { preserveQuery: true }
-    setSelected({ kind: 'template', template: selection.template })
+    templateHandle.openWithPayload(selection.template)
   }
 
   const getCreationAction = (creation: CreatorCreation): CreatorCreationAction => {
@@ -99,10 +91,6 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
       ? { type: 'link', href, target: '_blank' }
       : { type: 'select', onSelect: () => selectCreation(creation) }
   }
-
-  const closeSelected = () => setSelected(null)
-  const selectedPlugin = selected?.kind === 'plugin' ? selected.plugin : null
-  const selectedTemplate = selected?.kind === 'template' ? selected.template : null
 
   return (
     <>
@@ -123,29 +111,34 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
         header={<CreatorProfileHeader locale={locale} onSuggestionSelect={selectSearchResult} />}
       />
 
-      {selectedPlugin && (
-        <MarketplaceDetailDialog
-          isInstalled={Boolean(installedInfo?.[selectedPlugin.plugin_id])}
-          open
-          plugin={selectedPlugin}
-          onOpenChange={(open) => {
-            if (!open) closeSelected()
-          }}
-        />
-      )}
-      {selectedTemplate && (
-        <TemplateDetailDialog
-          open
-          template={selectedTemplate}
-          onInstall={() => {
-            closeSelected()
-            router.push(`/apps?template-id=${encodeURIComponent(selectedTemplate.id)}`)
-          }}
-          onOpenChange={(open) => {
-            if (!open) closeSelected()
-          }}
-        />
-      )}
+      <Dialog handle={pluginHandle}>
+        {({ payload: plugin }) =>
+          plugin && (
+            <PluginDetailDialogContent
+              // A search can also find plugins of other creators, which are not in this list.
+              isInstalled={
+                installedInfo && pluginIds.includes(plugin.plugin_id)
+                  ? plugin.plugin_id in installedInfo
+                  : undefined
+              }
+              plugin={plugin}
+            />
+          )
+        }
+      </Dialog>
+      <Dialog handle={templateHandle}>
+        {({ payload: template }) =>
+          template && (
+            <TemplateDetailDialogContent
+              template={template}
+              onInstall={() => {
+                templateHandle.close()
+                void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
+              }}
+            />
+          )
+        }
+      </Dialog>
     </>
   )
 }

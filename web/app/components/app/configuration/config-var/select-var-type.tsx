@@ -1,22 +1,14 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import * as React from 'react'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { InputVarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   onChange: (value: string) => void
-}>
+}
 
 type ItemProps = {
   text: string
@@ -26,9 +18,9 @@ type ItemProps = {
   onClick: (value: string) => void
 }
 
-const SelectItem: FC<ItemProps> = ({ text, type, value, iconClassName, onClick }) => {
+const SelectItem = ({ text, type, value, iconClassName, onClick }: ItemProps) => {
   return (
-    <DropdownMenuItem
+    <MenuItem
       closeOnClick
       className="h-8 rounded-lg px-3 text-text-primary"
       onClick={() => onClick(value)}
@@ -38,21 +30,20 @@ const SelectItem: FC<ItemProps> = ({ text, type, value, iconClassName, onClick }
       ) : (
         <InputVarTypeIcon type={type!} className="size-4 text-text-secondary" />
       )}
-      <div className="ml-2 truncate text-xs text-text-primary">{text}</div>
-    </DropdownMenuItem>
+      <div className="ms-2 truncate text-xs text-text-primary">{text}</div>
+    </MenuItem>
   )
 }
 
-const SelectVarType: FC<Props> = ({ onChange }) => {
+const SelectVarType = ({ onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const handleChange = (value: string) => {
     onChange(value)
   }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<OperationButton operation="add" />} />
-      <DropdownMenuContent
-        placement="bottom-end"
+    <Menu>
+      <MenuTrigger render={<OperationButton operation="add" />} />
+      <MenuContent
         sideOffset={8}
         alignOffset={-2}
         className="min-w-48 rounded-lg border bg-components-panel-bg-blur p-0 backdrop-blur-xs"
@@ -89,7 +80,7 @@ const SelectVarType: FC<Props> = ({ onChange }) => {
             onClick={handleChange}
           ></SelectItem>
         </div>
-        <DropdownMenuSeparator className="my-0" />
+        <MenuSeparator className="my-0" />
         <div className="p-1">
           <SelectItem
             iconClassName={'i-custom-vender-solid-development-api-connection'}
@@ -98,8 +89,8 @@ const SelectVarType: FC<Props> = ({ onChange }) => {
             onClick={handleChange}
           ></SelectItem>
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </MenuContent>
+    </Menu>
   )
 }
-export default React.memo(SelectVarType)
+export default memo(SelectVarType)

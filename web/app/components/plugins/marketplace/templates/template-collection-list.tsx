@@ -1,12 +1,11 @@
-'use client'
-
 import type {
   MarketplaceTemplate,
   MarketplaceTemplateCollection,
 } from '@dify/contracts/marketplace'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
-import Link from '@/next/link'
+import { Link } from 'react-router'
+import { TextLink } from '@/app/components/base/text-link'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import Carousel from '../list/carousel'
 import {
@@ -98,14 +97,10 @@ export default function TemplateCollectionList({
               {isPartnerCollection && (
                 <>
                   <span className={cn(styles.partnerSeparator, 'text-divider-regular')}>|</span>
-                  <a
+                  <TextLink
                     href={BECOME_PARTNER_URL}
                     target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      styles.partnerAction,
-                      'flex items-center gap-x-0.5 text-text-accent hover:underline',
-                    )}
+                    className={cn(styles.partnerAction, 'flex items-center')}
                     onClick={() => {
                       trackMarketplaceSiteEvent('marketplace_creator_partner_click', {
                         click_target: 'Become a Partner',
@@ -113,23 +108,19 @@ export default function TemplateCollectionList({
                     }}
                   >
                     <span className={styles.partnerActionLabel}>{becomePartnerText}</span>
-                    <span
-                      aria-hidden
-                      className={cn(styles.partnerActionIcon, 'i-ri-external-link-line size-3')}
-                    />
-                  </a>
+                  </TextLink>
                 </>
               )}
             </div>
           </div>
           {collection.searchable && (
-            <Link
-              href={getViewMoreHref(collection)}
-              className="flex shrink-0 items-center system-xs-medium text-text-accent hover:underline"
+            <TextLink
+              className="flex shrink-0 items-center system-xs-medium"
+              render={<Link to={getViewMoreHref(collection)} />}
             >
               {viewMoreText}
               <span aria-hidden className="i-ri-arrow-right-s-line size-4" />
-            </Link>
+            </TextLink>
           )}
         </div>
         {collection.searchable ? (

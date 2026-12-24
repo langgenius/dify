@@ -1,5 +1,6 @@
 import type { Mock } from 'vite-plus/test'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { resolveZendeskLocale } from '../locale'
 import { createZendeskRuntime } from '../runtime'
 
 describe('Zendesk runtime', () => {
@@ -91,6 +92,74 @@ describe('Zendesk runtime', () => {
 
     expect(api).toHaveBeenCalledWith('messenger', 'show')
     expect(api).toHaveBeenCalledWith('messenger', 'open')
+  })
+
+  it('opens the widget even when applying the initial theme throws', async () => {
+    const error = new Error('Customization failed')
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    api.mockImplementation((_command, action) => {
+      if (action === 'customization') throw error
+    })
+
+    const open = runtime.open('CLOUD')
+    runtime.markReady({ theme: 'dark' })
+
+    await expect(open).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith('Failed to apply the Zendesk theme', error)
+    expect(api).toHaveBeenCalledWith('messenger', 'open')
+
+    api.mockImplementation(() => {})
+    runtime.syncTheme('dark')
+    expect(api).toHaveBeenLastCalledWith('messenger:set', 'customization', {
+      theme: expect.objectContaining({ background: '#222225' }),
+    })
+  })
+
+  it('applies the initial locale before opening and deduplicates unchanged updates', async () => {
+    const open = runtime.open('CLOUD')
+    runtime.markReady({ locale: 'en-us' })
+    await open
+
+    expect(api).toHaveBeenNthCalledWith(1, 'messenger:set', 'locale', 'en-us')
+    expect(api).toHaveBeenNthCalledWith(2, 'messenger', 'show')
+    expect(api).toHaveBeenNthCalledWith(3, 'messenger', 'open')
+
+    runtime.syncLocale('en-us')
+    expect(api).toHaveBeenCalledTimes(3)
+
+    runtime.syncLocale('zh-cn')
+    expect(api).toHaveBeenNthCalledWith(4, 'messenger:set', 'locale', 'zh-cn')
+  })
+
+  it('opens the widget even when applying the initial locale throws', async () => {
+    const error = new Error('Locale failed')
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    api.mockImplementation((_command, action) => {
+      if (action === 'locale') throw error
+    })
+
+    const open = runtime.open('CLOUD')
+    runtime.markReady({ locale: 'en-us' })
+
+    await expect(open).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith('Failed to apply the Zendesk locale', error)
+    expect(api).toHaveBeenCalledWith('messenger', 'open')
+
+    api.mockImplementation(() => {})
+    runtime.syncLocale('en-us')
+    expect(api).toHaveBeenLastCalledWith('messenger:set', 'locale', 'en-us')
+  })
+
+  it.each([
+    { input: 'en-US', expected: 'en-us' },
+    { input: 'zh-Hans', expected: 'zh-cn' },
+    { input: 'zh-Hant', expected: 'zh-tw' },
+    { input: 'ja-JP', expected: 'ja' },
+    { input: 'lo-LA', expected: 'en-us' },
+    { input: '', expected: 'en-us' },
+    { input: undefined, expected: 'en-us' },
+  ])('maps Dify locale $input to Zendesk locale $expected', ({ input, expected }) => {
+    expect(resolveZendeskLocale(input)).toBe(expected)
   })
 
   it('does not load or queue fields outside Cloud deployments', async () => {

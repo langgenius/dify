@@ -208,6 +208,11 @@ export type AgentNameConflictError = ErrorResponse & {
   status: 409
 }
 
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -222,11 +227,6 @@ export type WorkflowComposerCopyFromRosterPayload = {
   source_snapshot_id?: string | null
 }
 
-export type AgentVersionConflictError = ErrorResponse & {
-  code: 'agent_version_conflict_error'
-  status: 409
-}
-
 export type AgentComposerImpactResponse = {
   bindings?: Array<AgentComposerImpactBindingResponse>
   current_snapshot_id?: string | null
@@ -236,7 +236,8 @@ export type AgentComposerImpactResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -307,6 +308,16 @@ export type WorkflowDraftVariableResponse = {
 export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
+}
+
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
 }
 
 export type SnippetPublishWorkflowPayload = {
@@ -508,6 +519,7 @@ export type DeclaredOutputConfig = {
 }
 
 export type WorkflowNodeJobConfig = {
+  continue_agent_session?: boolean
   declared_outputs?: Array<DeclaredOutputConfig>
   human_contacts?: Array<AgentHumanContactConfig>
   metadata?: WorkflowNodeJobMetadata
@@ -515,6 +527,7 @@ export type WorkflowNodeJobConfig = {
   output_routes?: WorkflowOutputRoutes
   previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
   schema_version?: number
+  readonly session_generation?: string
   workflow_prompt?: string
 }
 
@@ -579,6 +592,19 @@ export type ComposerKnowledgePlaceholderResponse = {
   placeholder_name: string
 }
 
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
+}
+
 export type ComposerValidationWarningResponse = {
   code: string
   id?: string | null
@@ -628,6 +654,7 @@ export type AgentSoulAppFeaturesConfig = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
   sensitive_word_avoidance?: AgentSensitiveWordAvoidanceFeatureConfig | null
+  show_thoughts?: AgentFeatureToggleConfig | null
   speech_to_text?: AgentFeatureToggleConfig | null
   suggested_questions?: Array<string> | null
   suggested_questions_after_answer?: AgentSuggestedQuestionsAfterAnswerFeatureConfig | null
@@ -675,6 +702,7 @@ export type AgentSoulHumanConfig = {
 
 export type AgentSoulKnowledgeConfig = {
   sets?: Array<AgentKnowledgeSetConfig>
+  spaces?: Array<AgentKnowledgeSpaceConfig>
 }
 
 export type AgentSoulMemoryConfig = {
@@ -834,9 +862,11 @@ export type AgentComposerDifyToolCandidateResponse = {
 }
 
 export type AgentComposerKnowledgeSetCandidateResponse = {
+  control_space_id?: string | null
   datasets?: Array<AgentComposerKnowledgeDatasetCandidateResponse>
   description?: string | null
   id: string
+  missing?: boolean
   missing_dataset_ids?: Array<string>
   name: string
 }
@@ -942,6 +972,14 @@ export type AgentKnowledgeSetConfig = {
   retrieval: AgentKnowledgeRetrievalConfig
 }
 
+export type AgentKnowledgeSpaceConfig = {
+  control_space_id: string
+  description?: string | null
+  id: string
+  is_missing?: boolean
+  name: string
+}
+
 export type AgentMemoryArtifactConfig = {
   id?: string | null
   name?: string | null
@@ -960,7 +998,7 @@ export type AgentSoulModelSettings = {
   frequency_penalty?: number | null
   max_tokens?: number | null
   presence_penalty?: number | null
-  response_format?: AgentModelResponseFormatConfig | null
+  response_format?: string | AgentModelResponseFormatConfig | null
   stop?: Array<string> | null
   temperature?: number | null
   top_p?: number | null
@@ -980,6 +1018,8 @@ export type AgentSoulDifyToolConfig = {
   credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
   description?: string | null
   enabled?: boolean
+  last_max_calls_per_run?: number | null
+  max_calls_per_run?: number | null
   name?: string | null
   plugin_id?: string | null
   provider?: string | null
@@ -995,6 +1035,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -1133,6 +1175,26 @@ export type ToolProviderType =
   | 'plugin'
   | 'workflow'
 
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
+}
+
 export type AgentModerationIoConfig = {
   enabled?: boolean
   preset_response?: string | null
@@ -1196,6 +1258,72 @@ export type AgentKnowledgeMetadataCondition = {
   name: string
   value?: string | Array<string> | number | null
 }
+
+export type GeneratedAppResponseWritable = ShallowJsonValue
+
+export type WorkflowAgentComposerResponseWritable = {
+  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
+  agent?: AgentComposerAgentResponse | null
+  agent_soul: AgentSoulConfig
+  app_id?: string | null
+  backing_app_id?: string | null
+  binding?: AgentComposerBindingResponse | null
+  chat_endpoint?: string | null
+  debug_conversation_has_messages?: boolean
+  debug_conversation_id?: string | null
+  debug_conversation_message_count?: number
+  effective_declared_outputs?: Array<DeclaredOutputConfig>
+  hidden_app_backed?: boolean
+  impact_summary?: AgentComposerImpactResponse | null
+  node_id?: string | null
+  node_job: WorkflowNodeJobConfigWritable
+  save_options: Array<ComposerSaveStrategy>
+  soul_lock: AgentComposerSoulLockResponse
+  validation?: ComposerValidationFindingsResponse | null
+  variant: 'workflow'
+  workflow_id?: string | null
+}
+
+export type ComposerSavePayloadWritable = {
+  agent_soul?: AgentSoulConfig | null
+  binding?: ComposerBindingPayload | null
+  client_revision_id?: string | null
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: AgentIconType | null
+  idempotency_key?: string | null
+  new_agent_name?: string | null
+  node_job?: WorkflowNodeJobConfigWritable | null
+  role?: string | null
+  save_strategy: ComposerSaveStrategy
+  soul_lock?: ComposerSoulLockPayload
+  variant: ComposerVariant
+  version_note?: string | null
+}
+
+export type WorkflowNodeJobConfigWritable = {
+  continue_agent_session?: boolean
+  declared_outputs?: Array<DeclaredOutputConfig>
+  human_contacts?: Array<AgentHumanContactConfig>
+  metadata?: WorkflowNodeJobMetadata
+  mode?: WorkflowNodeJobMode
+  output_routes?: WorkflowOutputRoutes
+  previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
+  schema_version?: number
+  workflow_prompt?: string
+}
+
+export type RecursiveJsonValueWritable =
+  | string
+  | number
+  | number
+  | boolean
+  | {
+      [key: string]: RecursiveJsonValueWritable
+    }
+  | Array<RecursiveJsonValueWritable>
+  | null
 
 export type GetSnippetsBySnippetIdWorkflowRunsData = {
   body?: never
@@ -1543,7 +1671,7 @@ export type GetSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerRespon
   GetSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof GetSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
 
 export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     node_id: string
     snippet_id: string
@@ -1559,7 +1687,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerErrors
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1626,7 +1754,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerCopyF
   PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses[keyof PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses]
 
 export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerImpactData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     node_id: string
     snippet_id: string
@@ -1650,7 +1778,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerImpac
   PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses[keyof PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses]
 
 export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     node_id: string
     snippet_id: string
@@ -1666,7 +1794,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1681,7 +1809,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
   PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses[keyof PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses]
 
 export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerValidateData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     node_id: string
     snippet_id: string
@@ -1966,6 +2094,7 @@ export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdData = {
 
 export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1991,6 +2120,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetData =
 
 export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 

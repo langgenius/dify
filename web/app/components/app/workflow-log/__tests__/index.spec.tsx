@@ -6,18 +6,21 @@ import type {
   WorkflowAppLogPartialResponse,
   WorkflowRunForLogResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { CloudSandboxPlanState } from '../../log/cloud-sandbox-retention'
 import type { ILogsProps } from '../index'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
@@ -31,25 +34,14 @@ type WorkflowLogsInput = {
 const mockedUseWorkflowLogs =
   vi.fn<(input: WorkflowLogsInput) => Promise<WorkflowAppLogPaginationResponse>>()
 
-vi.mock('../../log/cloud-sandbox-retention', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../log/cloud-sandbox-retention')>()
+vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/logs/filters/cloud-sandbox-retention')>()
   return {
     ...actual,
     useCloudSandboxPlanStatus: () => mockPlanState.value,
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
 
 vi.mock('../../log/retention-upgrade-notice', () => ({
   RetentionUpgradeNotice: () => <div>retention-upgrade-notice</div>,
@@ -148,23 +140,31 @@ describe('Logs Container', () => {
   })
 
   describe('Loading State', () => {
-    it('should show loading spinner when data is undefined', async () => {
+    it('keeps the workflow header visible while logs load', () => {
       mockedUseWorkflowLogs.mockReturnValue(new Promise(() => {}))
 
-      const { container } = renderWithQueryClient(<Logs {...defaultProps} />)
+      renderWithQueryClient(<Logs {...defaultProps} />)
 
-      expect(within(container).queryByRole('progressbar')).toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
     })
   })
 
   describe('Empty State', () => {
-    it('should render empty element when total is 0', async () => {
+    it('shows the empty state under the workflow header when there are no logs', async () => {
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(await table.findByText('appLog.table.empty.element.title')).toBeVisible()
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
   })
 
@@ -197,7 +197,9 @@ describe('Logs Container', () => {
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await user.click(screen.getByText('appLog.status.all'))
+      await user.click(
+        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
+      )
       await user.click(await screen.findByText('appLog.status.succeeded'))
 
       await waitFor(() => {
@@ -224,6 +226,45 @@ describe('Logs Container', () => {
       })
     })
 
+    it('should start each period on the current date after the page stays open past midnight', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+      try {
+        const user = userEvent.setup()
+        mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
+        renderWithQueryClient(<Logs {...defaultProps} />)
+        const selectPeriod = async (current: string, next: string) => {
+          await user.click(
+            screen.getByRole('combobox', { name: `appLog.filter.period.${current}` }),
+          )
+          await user.click(await screen.findByText(`appLog.filter.period.${next}`))
+        }
+        const expectStart = (date: string) =>
+          waitFor(() =>
+            expect(getMockCallParams()?.params?.created_at__after).toBe(`${date}T00:00:00Z`),
+          )
+
+        // The page has been open since earlier days; each request uses the date of the request.
+        vi.setSystemTime(new Date('2026-12-01T09:00:00Z'))
+        await selectPeriod('last7days', 'monthToDate')
+        await expectStart('2026-12-01')
+        await selectPeriod('monthToDate', 'quarterToDate')
+        await expectStart('2026-10-01')
+        await selectPeriod('quarterToDate', 'last3months')
+        await expectStart('2026-09-01')
+
+        vi.setSystemTime(new Date('2027-01-01T09:00:00Z'))
+        await selectPeriod('last3months', 'yearToDate')
+        await expectStart('2027-01-01')
+
+        // Twelve months before February 29 is the last day of the shorter February.
+        vi.setSystemTime(new Date('2028-02-29T09:00:00Z'))
+        await selectPeriod('yearToDate', 'last12months')
+        await expectStart('2027-02-28')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('should query the last 30 days when a Sandbox user selects the longest period', async () => {
       const user = userEvent.setup()
       mockPlanState.value = 'sandbox'
@@ -237,10 +278,12 @@ describe('Logs Container', () => {
       expect(
         screen.getByRole('combobox', { name: 'appLog.filter.period.last30days' }),
       ).toBeInTheDocument()
-      const params = getMockCallParams()?.params
-      expect(
-        dayjs(String(params?.created_at__before)).diff(String(params?.created_at__after), 'day'),
-      ).toBe(30)
+      await waitFor(() => {
+        const params = getMockCallParams()?.params
+        expect(
+          dayjs(String(params?.created_at__before)).diff(String(params?.created_at__after), 'day'),
+        ).toBe(30)
+      })
     })
 
     it('should update query when typing keyword', async () => {
@@ -262,36 +305,150 @@ describe('Logs Container', () => {
   })
 
   describe('Pagination', () => {
-    it('should not render pagination when total is less than limit', async () => {
-      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 1))
+    it('hides pagination when all ten logs fit on the smallest page', async () => {
+      const logs = Array.from({ length: 10 }, (_, i) => createMockWorkflowLog({ id: `log-${i}` }))
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse(logs))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await screen.findByRole('table')
-      expect(
-        screen.queryByRole('button', { name: 'common.pagination.next' }),
-      ).not.toBeInTheDocument()
+      await screen.findAllByText('Test User')
+      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
     })
 
-    it('should request the selected page when total exceeds the page size', async () => {
+    it('requests page one directly when increasing the page size on the last page', async () => {
       const user = userEvent.setup()
-
-      const logs = Array.from({ length: APP_PAGE_LIMIT }, (_, i) =>
-        createMockWorkflowLog({ id: `log-${i}` }),
-      )
-
-      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse(logs, APP_PAGE_LIMIT + 10))
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 40))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await screen.findByRole('table')
+      await user.click(await screen.findByRole('button', { name: 'Go to page 4' }))
+      await user.click(screen.getByRole('radio', { name: '50' }))
+      expect(mockedUseWorkflowLogs.mock.calls.map(([input]) => input.query)).toMatchObject([
+        { page: 1, limit: 10 },
+        { page: 4, limit: 10 },
+        { page: 1, limit: 50 },
+      ])
+
+      await user.click(screen.getByRole('radio', { name: '10' }))
+      expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
+    })
+
+    it('keeps previous logs visible and blocks pagination until the new page arrives', async () => {
+      const user = userEvent.setup()
+      const page1Logs = [
+        createMockWorkflowLog({
+          id: 'wf-log-1',
+          workflow_run: createMockWorkflowRun({ total_tokens: 111 }),
+        }),
+      ]
+      let resolvePage2!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      const page2Deferred = new Promise<ReturnType<typeof createMockLogsResponse>>((resolve) => {
+        resolvePage2 = resolve
+      })
+
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, 30))
+        .mockReturnValueOnce(page2Deferred)
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, APP_PAGE_LIMIT + 5))
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+
+      expect(await screen.findByText('111')).toBeInTheDocument()
+
       await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
       await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
+
+      expect(screen.getByText('111')).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+      ).toHaveLength(1)
+      const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+      const pageSize = within(pagination).getByRole('radio', { name: '50' })
+      await user.click(within(pagination).getByRole('button', { name: 'Go to page 3' }))
+      await user.click(pageSize)
+      expect(mockedUseWorkflowLogs).toHaveBeenCalledTimes(2)
+      expect(pagination).toHaveAttribute('aria-busy', 'true')
+
+      resolvePage2(
+        createMockLogsResponse(
+          [
+            createMockWorkflowLog({
+              id: 'wf-log-2',
+              workflow_run: createMockWorkflowRun({ total_tokens: 222 }),
+            }),
+          ],
+          APP_PAGE_LIMIT + 5,
+        ),
+      )
+
+      expect(await screen.findByText('222')).toBeInTheDocument()
+      expect(screen.queryByText('111')).not.toBeInTheDocument()
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
+      expect(pagination).not.toHaveAttribute('aria-busy')
+      await user.click(pageSize)
+      expect(getMockCallParams()?.params).toMatchObject({ page: 1, limit: 50 })
+    })
+
+    it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
+      const user = userEvent.setup()
+      let resolveSucceeded!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse([], 0))
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSucceeded = resolve
+          }),
+        )
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+
+      await user.click(
+        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
+      )
+      await user.click(await screen.findByText('appLog.status.succeeded'))
+      await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
+
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
+      expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
+
+      resolveSucceeded(
+        createMockLogsResponse([
+          createMockWorkflowLog({ workflow_run: createMockWorkflowRun({ total_tokens: 333 }) }),
+        ]),
+      )
+      expect(await screen.findByText('333')).toBeInTheDocument()
+    })
+
+    it('does not retain previous app workflow logs when switching appDetail.id', async () => {
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(
+          createMockLogsResponse(
+            [
+              createMockWorkflowLog({
+                id: 'wf-app-1',
+                workflow_run: createMockWorkflowRun({ total_tokens: 777 }),
+              }),
+            ],
+            1,
+          ),
+        )
+        .mockReturnValueOnce(new Promise(() => {}))
+
+      const { rerender } = renderWithQueryClient(
+        <Logs appDetail={createMockApp({ id: 'wf-app-one' })} />,
+      )
+      expect(await screen.findByText('777')).toBeInTheDocument()
+
+      rerender(<Logs appDetail={createMockApp({ id: 'wf-app-two' })} />)
+
+      await waitFor(() => expect(screen.queryByText('777')).not.toBeInTheDocument())
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
     })
   })
 
   describe('List Rendering', () => {
-    it('should display log data in table', async () => {
+    it('shows the logs documentation link alongside the workflow results', async () => {
       mockedUseWorkflowLogs.mockResolvedValue(
         createMockLogsResponse(
           [
@@ -310,7 +467,11 @@ describe('Logs Container', () => {
 
       expect(await screen.findByText('appLog.status.succeeded')).toBeInTheDocument()
       expect(await screen.findByText('500')).toBeInTheDocument()
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/\/use-dify\/monitor\/logs$/),
+      )
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
   })
 
@@ -322,7 +483,7 @@ describe('Logs Container', () => {
 
       renderWithQueryClient(<Logs appDetail={chatApp} />)
 
-      await screen.findByRole('table')
+      await screen.findByText('Test User')
       expect(screen.queryByText('appLog.table.header.triggered_from')).not.toBeInTheDocument()
     })
   })

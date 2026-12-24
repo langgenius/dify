@@ -20,11 +20,11 @@ const requests = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const prefix = 'workspaces.current.triggerProvider.byProvider'
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.oauth.client.post`]: requests.configure,
       [`${prefix}.oauth.client.delete`]: requests.remove,
       [`${prefix}.subscriptions.oauth.authorize.get`]: requests.authorize,
@@ -87,13 +87,7 @@ const renderModal = (oauthConfig = config) => {
   )
   return { ...view, onOpenChange, showOAuthCreateModal }
 }
-const mockWriteText = vi.fn()
 beforeEach(() => {
-  mockWriteText.mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: mockWriteText },
-  })
   requests.configure.mockResolvedValue({})
   requests.authorize.mockResolvedValue({
     authorization_url: 'https://example.com/authorize',
@@ -114,7 +108,9 @@ it('validates custom client input and sends edited values while preserving uncha
   expect(requests.configure).not.toHaveBeenCalled()
   await user.type(id, 'new-id')
   await user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
-  await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+  await waitFor(() =>
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything()),
+  )
   expect(requests.configure).toHaveBeenCalledExactlyOnceWith({
     params: { provider: 'provider-a' },
     body: { enabled: true, client_params: { client_id: 'new-id', client_secret: '[__HIDDEN__]' } },
@@ -139,7 +135,7 @@ it('uses the system client when selected and opens the authorization popup after
   })
   // This callback is the external OAuth window/message boundary, not a mutation callback.
   act(() => vi.mocked(openOAuthPopup).mock.calls[0]![1]({ type: 'oauth_callback', success: true }))
-  expect(onOpenChange).toHaveBeenCalledWith(false)
+  expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   expect(showOAuthCreateModal).toHaveBeenCalledWith(builder)
 })
 
@@ -148,9 +144,7 @@ it('shows authorization failure and allows retry without closing the settings', 
   requests.authorize.mockRejectedValueOnce(new Error('Authorization failed'))
   const { onOpenChange } = renderModal()
   await user.click(screen.getByRole('button', { name: 'plugin.auth.saveAndAuth' }))
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith('pluginTrigger.modal.oauth.authorization.authFailed'),
-  )
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Authorization failed'))
   expect(onOpenChange).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'plugin.auth.saveAndAuth' }))
   await waitFor(() => expect(openOAuthPopup).toHaveBeenCalledOnce())
@@ -164,7 +158,9 @@ it('reports removal errors and closes only when the retry succeeds', async () =>
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Removal denied'))
   expect(onOpenChange).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
-  await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+  await waitFor(() =>
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything()),
+  )
   expect(requests.remove).toHaveBeenLastCalledWith({ params: { provider: 'provider-a' } })
 })
 
@@ -201,9 +197,7 @@ it('copies the redirect URI and shows copied feedback on the button', async () =
   const user = userEvent.setup()
   renderModal()
   await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
-  expect(mockWriteText).toHaveBeenCalledWith('https://example.com/oauth/callback')
-  expect(
-    await screen.findByRole('button', { name: 'common.operation.copied' }),
-  ).toBeInTheDocument()
+  expect(await navigator.clipboard.readText()).toBe('https://example.com/oauth/callback')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toBeInTheDocument()
   expect(toast.success).not.toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
 })

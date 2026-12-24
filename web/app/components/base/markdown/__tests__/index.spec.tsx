@@ -5,19 +5,14 @@ const { mockReactMarkdownWrapper } = vi.hoisted(() => ({
   mockReactMarkdownWrapper: vi.fn(),
 }))
 
-vi.mock('next/dynamic', () => ({
-  default: () => {
-    const MockStreamdownWrapper = (props: { latexContent: string }) => {
-      mockReactMarkdownWrapper(props)
-      return <div data-testid="react-markdown-wrapper">{props.latexContent}</div>
-    }
-
-    MockStreamdownWrapper.displayName = 'MockStreamdownWrapper'
-    return MockStreamdownWrapper
+vi.mock('../streamdown-wrapper', () => ({
+  default: (props: { latexContent: string }) => {
+    mockReactMarkdownWrapper(props)
+    return <div data-testid="react-markdown-wrapper">{props.latexContent}</div>
   },
 }))
 
-type CapturedProps = { latexContent: string }
+type CapturedProps = { latexContent: string; renderSoftBreaks?: boolean }
 
 const getLastWrapperProps = (): CapturedProps => {
   const calls = mockReactMarkdownWrapper.mock.calls
@@ -42,10 +37,10 @@ describe('Markdown', () => {
 
   it.each(['First\n\n---\n\nSecond', '    ---'])(
     'should preserve meaningful Markdown containing divider characters (%s)',
-    (content) => {
+    async (content) => {
       render(<Markdown content={content} />)
 
-      expect(screen.getByTestId('react-markdown-wrapper')).toBeInTheDocument()
+      expect(await screen.findByTestId('react-markdown-wrapper')).toBeInTheDocument()
       expect(getLastWrapperProps().latexContent).toBe(content)
     },
   )
@@ -74,5 +69,10 @@ describe('Markdown', () => {
     render(<Markdown content={'```\n$E = mc^2$\n```'} />)
     const props = getLastWrapperProps()
     expect(props.latexContent).toContain('$E = mc^2$')
+  })
+
+  it('should pass renderSoftBreaks through', () => {
+    render(<Markdown content={'first line\nsecond line'} renderSoftBreaks={false} />)
+    expect(getLastWrapperProps().renderSoftBreaks).toBe(false)
   })
 })

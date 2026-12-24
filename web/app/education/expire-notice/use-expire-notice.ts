@@ -1,5 +1,3 @@
-'use client'
-
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DismissedEducationExpireNotice, EducationExpireNoticePhase } from './storage'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +12,7 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 
 const selectEducationExpireStatus = ({ allow_refresh, expire_at }: EducationStatusResponse) => ({
-  allowRefresh: allow_refresh ?? false,
+  allowRefresh: allow_refresh,
   expireAt: expire_at ?? null,
 })
 

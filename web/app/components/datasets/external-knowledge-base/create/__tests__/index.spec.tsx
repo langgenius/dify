@@ -1,15 +1,20 @@
 import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalKnowledgeBaseCreate from '../index'
 
-const { replace, showApiModal } = vi.hoisted(() => ({ replace: vi.fn(), showApiModal: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ replace }) }))
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({ setShowExternalKnowledgeAPIModal: showApiModal }),
-}))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const apis: ExternalKnowledgeApiResponse[] = ['First', 'Second'].map((name, index) => ({
   id: `api-${index + 1}`,
   tenant_id: 'tenant-1',
@@ -121,7 +126,7 @@ it('navigates back and links cancel to the dataset list', async () => {
     screen.getByRole('link', { name: 'dataset.externalKnowledgeForm.cancel' }),
   ).toHaveAttribute('href', '/datasets')
   await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-  expect(replace).toHaveBeenCalledExactlyOnceWith('/datasets')
+  expect(navigation.router.replace).toHaveBeenCalledExactlyOnceWith('/datasets')
   expect(onConnect).not.toHaveBeenCalled()
 })
 
@@ -129,12 +134,5 @@ it('offers API creation when there are no APIs to connect', async () => {
   const user = userEvent.setup()
   setup({ available: false })
   await user.click(screen.getByRole('button', { name: 'dataset.noExternalKnowledge' }))
-  await waitFor(() =>
-    expect(showApiModal).toHaveBeenCalledWith(
-      expect.objectContaining({
-        isEditMode: false,
-        payload: { name: '', settings: { endpoint: '', api_key: '' } },
-      }),
-    ),
-  )
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
 })

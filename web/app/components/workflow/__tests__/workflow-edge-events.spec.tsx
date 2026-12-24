@@ -1,29 +1,36 @@
 import type { WorkflowCommentDetail } from '@dify/contracts/api/console/apps/types.gen'
 import type { RefObject } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
-import type { Shape as HooksStoreShape } from '../hooks-store'
+import type { Shape as HooksStoreShape } from '../hooks-store/store'
 import type { WorkflowProps } from '../index'
-import type { Shape } from '../store'
+import type { Shape } from '../store/workflow'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createRef, useImperativeHandle } from 'react'
 import { useReactFlow } from 'reactflow'
 import { toast } from '@/app/notifications'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from '../constants'
 import WorkflowWithDefaultContext, { Workflow } from '../index'
 import codeNodeDefault from '../nodes/code/default'
 import { BlockEnum } from '../types'
 import { createEdge, createNode } from './fixtures'
-import { renderWorkflowComponent } from './workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from './workflow-test-env'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   comments:
@@ -40,17 +47,15 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.apps.byAppId.workflow.comments.byCommentId.replies.byReplyId.delete
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  resolveComment:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.apps.byAppId.workflow.comments.byCommentId.resolve.post
+    >(),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
@@ -60,6 +65,15 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.workflow.comments.byCommentId.get': api.comment,
       'apps.byAppId.workflow.comments.byCommentId.delete': api.deleteComment,
       'apps.byAppId.workflow.comments.byCommentId.replies.byReplyId.delete': api.deleteReply,
+      'apps.byAppId.workflow.comments.byCommentId.resolve.post': api.resolveComment,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflow.comments.get': api.comments,
+      'apps.byAppId.workflow.comments.mentionUsers.get': async () => ({ users: [] }),
+      'apps.byAppId.workflow.comments.byCommentId.get': api.comment,
+      'apps.byAppId.workflow.comments.byCommentId.delete': api.deleteComment,
+      'apps.byAppId.workflow.comments.byCommentId.replies.byReplyId.delete': api.deleteReply,
+      'apps.byAppId.workflow.comments.byCommentId.resolve.post': api.resolveComment,
     }),
   }
 })
@@ -107,6 +121,7 @@ beforeEach(() => {
   api.comment.mockReset()
   api.deleteComment.mockReset().mockResolvedValue({ result: 'success' })
   api.deleteReply.mockReset().mockResolvedValue({ result: 'success' })
+  api.resolveComment.mockReset()
 })
 afterEach(async () => {
   await act(async () => cleanup())
@@ -121,18 +136,18 @@ function GraphApi({ apiRef }: { apiRef: RefObject<ReactFlowInstance | null> }) {
 
 function renderSubject({
   initialStoreState,
+  collaborationEnabled = false,
   graphNodes = nodes,
   edges = [],
   isCollaborationEnabled = false,
 }: {
   initialStoreState?: Partial<Shape>
+  collaborationEnabled?: boolean
   isCollaborationEnabled?: boolean
   graphNodes?: WorkflowProps['nodes']
   edges?: WorkflowProps['edges']
 } = {}) {
-  const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: true },
-  })
+  const { queryClient } = createConsoleQueryWrapper()
   seedAppDslVersion(queryClient)
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
@@ -167,6 +182,7 @@ function renderSubject({
   )
   const view = renderWorkflowComponent(subject(), {
     queryClient,
+    resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled },
     initialStoreState,
     hooksStoreProps: {
       doSyncWorkflowDraft: saveDraft,
@@ -207,6 +223,25 @@ it('reports a persistent error when the final save fails', async () => {
   saveDraft.mockImplementation(async (_skipRefresh, callback) => callback?.onError?.())
   await act(async () => unmount())
   expect(toast.error).toHaveBeenCalledWith('workflow.common.draftSaveFailed', { timeout: 0 })
+})
+
+it('reports the translated reason when the final save fails', async () => {
+  const { saveDraft, unmount } = renderSubject({
+    initialStoreState: { isWorkflowDataLoaded: true },
+  })
+  saveDraft.mockImplementation(async (_skipRefresh, callback) =>
+    callback?.onError?.(
+      createHttpError(
+        { status: 409, statusText: '', headers: new Headers() },
+        { code: 'draft_workflow_not_sync', message: 'Draft is invalid' },
+      ),
+    ),
+  )
+  await act(async () => unmount())
+  expect(toast.error).toHaveBeenCalledWith('workflow.common.draftSaveFailed', {
+    description: 'requestErrors.code.draft_workflow_not_sync',
+    timeout: 0,
+  })
 })
 
 it('cancels the queued debounce and saves exactly once on unmount', async () => {
@@ -318,7 +353,7 @@ it('executes the host action after confirmation', async () => {
 it('applies imported collaboration graphs and announces remote history actions', () => {
   renderSubject()
   act(() => {
-    for (const handler of [...events.graph])
+    for (const handler of Array.from(events.graph))
       handler({
         nodes: [
           createNode({
@@ -383,7 +418,13 @@ it('navigates unresolved comments and deletes a thread only after confirmation',
     comments = comments.filter((item) => item.id !== params.comment_id)
     return { result: 'success' }
   })
-  renderSubject({ initialStoreState: { showUserComments: true, showResolvedComments: false } })
+  renderSubject({
+    collaborationEnabled: true,
+    initialStoreState: {
+      showUserComments: true,
+      showResolvedComments: false,
+    },
+  })
   await user.click(
     await screen.findByRole('button', { name: 'workflow.keyboard.openComment:{"name":"Alice"}' }),
   )
@@ -410,7 +451,11 @@ it('navigates unresolved comments and deletes a thread only after confirmation',
   await user.click(
     screen.getByRole('button', { name: 'workflowComments.comments.aria.deleteComment' }),
   )
-  await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'common.operation.delete',
+    }),
+  )
   await waitFor(() =>
     expect(api.deleteComment).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'app-1', comment_id: 'user-1' },
@@ -443,7 +488,7 @@ it('deletes a reply through the real thread confirmation and refreshes its conte
     detail.replies = []
     return { result: 'success' }
   })
-  renderSubject({ initialStoreState: { showUserComments: true } })
+  renderSubject({ collaborationEnabled: true, initialStoreState: { showUserComments: true } })
   await user.click(
     await screen.findByRole('button', { name: 'workflow.keyboard.openComment:{"name":"Alice"}' }),
   )
@@ -461,7 +506,13 @@ it('deletes a reply through the real thread confirmation and refreshes its conte
     await screen.findByRole('menuitem', { name: 'workflowComments.comments.actions.deleteReply' }),
   )
   expect(api.deleteReply).not.toHaveBeenCalled()
-  await user.click(await screen.findByRole('button', { name: 'common.operation.delete' }))
+  await user.click(
+    within(
+      await screen.findByRole('dialog', {
+        name: 'workflowComments.comments.confirm.deleteReplyTitle',
+      }),
+    ).getByRole('button', { name: 'common.operation.delete' }),
+  )
   await waitFor(() =>
     expect(api.deleteReply).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'app-1', comment_id: 'user-1', reply_id: 'reply-1' },

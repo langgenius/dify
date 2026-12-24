@@ -26,8 +26,9 @@ import type {
 import type { ModelConfig } from '@/app/components/workflow/types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { DATASET_DEFAULT } from '@/config'
-import { getFileIconType } from '@/features/agent-v2/file-icon'
+import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
+import { getFileIconType } from '@/utils/file-icon'
 import { checkKey } from '@/utils/var'
 import { defaultAgentSoulConfigFormState } from './form-state'
 import { getKnowledgeRetrievalSetName } from './knowledge-validation'
@@ -71,7 +72,11 @@ const toRetrievalConfig = (item: AgentKnowledgeRetrievalItem): AgentKnowledgeRet
     top_k: config?.top_k ?? DATASET_DEFAULT.top_k,
     score_threshold: config?.score_threshold ?? undefined,
     reranking_mode: config?.reranking_mode,
-    reranking_enable: config?.reranking_enable ?? false,
+    // The shared workflow helper stores weighted score with reranking disabled, but the
+    // runtime only post-processes multi-dataset results when reranking is enabled.
+    reranking_enable:
+      config?.reranking_mode === RerankingModeEnum.WeightedScore ||
+      (config?.reranking_enable ?? false),
     reranking_model: config?.reranking_model,
     weights: config?.weights,
   }
@@ -127,43 +132,65 @@ const toMetadataFilteringConfig = (
 const toKnowledgeSets = (
   knowledgeRetrievals: AgentKnowledgeRetrievalItem[],
 ): AgentKnowledgeSetConfig[] =>
-  knowledgeRetrievals.map((item) => ({
-    id: item.id,
-    name: getKnowledgeRetrievalSetName(item),
-    description: item.description,
-    datasets: toKnowledgeDatasetRefs(item),
-    query: {
-      mode: item.queryMode === 'custom' ? ('user_query' as const) : ('generated_query' as const),
-      value: item.queryMode === 'custom' ? item.customQuery?.trim() || undefined : undefined,
-    },
-    retrieval: toRetrievalConfig(item),
-    metadata_filtering: toMetadataFilteringConfig(item),
-  }))
+  knowledgeRetrievals
+    .filter((item) => !item.controlSpaceId)
+    .map((item) => ({
+      id: item.id,
+      name: getKnowledgeRetrievalSetName(item),
+      description: item.description,
+      datasets: toKnowledgeDatasetRefs(item),
+      query: {
+        mode: item.queryMode === 'custom' ? ('user_query' as const) : ('generated_query' as const),
+        value: item.queryMode === 'custom' ? item.customQuery?.trim() || undefined : undefined,
+      },
+      retrieval: toRetrievalConfig(item),
+      metadata_filtering: toMetadataFilteringConfig(item),
+    }))
 
 const toKnowledgeRetrievalFormState = (config?: AgentSoulConfig): AgentKnowledgeRetrievalItem[] => {
-  return (config?.knowledge?.sets ?? []).map((knowledgeSet) => ({
-    id: knowledgeSet.id,
-    name: knowledgeSet.name,
-    description: knowledgeSet.description ?? undefined,
-    queryMode: knowledgeSet.query.mode === 'user_query' ? 'custom' : 'agent',
-    customQuery: knowledgeSet.query.value ?? undefined,
-    datasetRefs: knowledgeSet.datasets,
-    retrievalMode:
-      knowledgeSet.retrieval.mode === 'single' ? RETRIEVE_TYPE.oneWay : RETRIEVE_TYPE.multiWay,
-    multipleRetrievalConfig: toMultipleRetrievalFormState(knowledgeSet.retrieval),
-    singleRetrievalConfig: toSingleRetrievalFormState(knowledgeSet.retrieval),
-    metadataFilterMode: (knowledgeSet.metadata_filtering?.mode ??
-      MetadataFilteringModeEnum.disabled) as MetadataFilteringModeEnum,
-    metadataFilteringConditions: knowledgeSet.metadata_filtering?.conditions as
-      | MetadataFilteringConditions
-      | undefined,
-    metadataModelConfig: toModelFormState(knowledgeSet.metadata_filtering?.model_config),
+  const spaces: AgentKnowledgeRetrievalItem[] = (config?.knowledge?.spaces ?? []).map((space) => ({
+    id: space.id,
+    controlSpaceId: space.control_space_id,
+    name: space.name,
+    description: space.description ?? undefined,
+    isMissing: space.is_missing ?? false,
   }))
+  return [
+    ...spaces,
+    ...(config?.knowledge?.sets ?? []).map((knowledgeSet): AgentKnowledgeRetrievalItem => ({
+      id: knowledgeSet.id,
+      name: knowledgeSet.name,
+      description: knowledgeSet.description ?? undefined,
+      queryMode: knowledgeSet.query.mode === 'user_query' ? 'custom' : 'agent',
+      customQuery: knowledgeSet.query.value ?? undefined,
+      datasetRefs: knowledgeSet.datasets,
+      retrievalMode:
+        knowledgeSet.retrieval.mode === 'single' ? RETRIEVE_TYPE.oneWay : RETRIEVE_TYPE.multiWay,
+      multipleRetrievalConfig: toMultipleRetrievalFormState(knowledgeSet.retrieval),
+      singleRetrievalConfig: toSingleRetrievalFormState(knowledgeSet.retrieval),
+      metadataFilterMode:
+        knowledgeSet.metadata_filtering?.mode ?? MetadataFilteringModeEnum.disabled,
+      // The API sends null when no conditions are saved; form defaults only replace undefined.
+      metadataFilteringConditions: (knowledgeSet.metadata_filtering?.conditions ?? undefined) as
+        | MetadataFilteringConditions
+        | undefined,
+      metadataModelConfig: toModelFormState(knowledgeSet.metadata_filtering?.model_config),
+    })),
+  ]
 }
 
 const toKnowledgeConfig = (
   knowledgeRetrievals: AgentKnowledgeRetrievalItem[],
 ): AgentSoulConfig['knowledge'] => ({
+  spaces: knowledgeRetrievals
+    .filter((item) => item.controlSpaceId)
+    .map((item) => ({
+      id: item.id,
+      control_space_id: item.controlSpaceId!,
+      name: getKnowledgeRetrievalSetName(item),
+      description: item.description,
+      is_missing: item.isMissing ?? false,
+    })),
   sets: toKnowledgeSets(knowledgeRetrievals),
 })
 
@@ -178,7 +205,18 @@ const isToolRuntimeParameterValue = (
   )
     return true
 
-  if (!Array.isArray(value)) return false
+  if (!Array.isArray(value)) {
+    if (!value || typeof value !== 'object') return false
+    if ('app_id' in value) return typeof value.app_id === 'string'
+    return (
+      'provider' in value &&
+      typeof value.provider === 'string' &&
+      'model' in value &&
+      typeof value.model === 'string' &&
+      'model_type' in value &&
+      typeof value.model_type === 'string'
+    )
+  }
 
   return (
     value.every((item) => typeof item === 'string') ||
@@ -191,7 +229,19 @@ const toToolRuntimeParameters = (settings: Record<string, unknown> | undefined) 
   const runtimeParameters: Record<string, AgentSoulToolRuntimeParameterValue> = {}
 
   Object.entries(settings ?? {}).forEach(([key, value]) => {
-    if (isToolRuntimeParameterValue(value)) runtimeParameters[key] = value
+    if (!isToolRuntimeParameterValue(value)) return
+    if (
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      'type' in value &&
+      (value.type === 'model-selector' || value.type === 'app-selector')
+    ) {
+      const { type: _uiType, ...selector } = value
+      runtimeParameters[key] = selector
+    } else {
+      runtimeParameters[key] = value
+    }
   })
 
   return runtimeParameters
@@ -211,7 +261,7 @@ const getDifyToolProviderName = (tool: AgentSoulDifyToolConfig) => {
 }
 
 const getDifyToolActionId = (tool: AgentSoulDifyToolConfig) =>
-  `${getDifyToolProviderId(tool) || 'provider'}:${tool.tool_name ?? tool.name ?? 'tool'}`
+  `${getDifyToolProviderId(tool) || 'provider'}:${tool.tool_name ?? tool.name ?? '*'}`
 
 const toCredentialVariant = (tool: AgentSoulDifyToolConfig) => {
   const credentialType = tool.credential_type
@@ -241,15 +291,19 @@ const toProviderToolFormState = (
 
   for (const tool of config?.tools?.dify_tools ?? []) {
     const providerId = getDifyToolProviderId(tool)
-    const toolName = tool.tool_name ?? tool.name ?? ''
-    if (!providerId || !toolName) continue
+    const toolName = tool.tool_name ?? tool.name ?? '*'
+    if (!providerId) continue
 
     const actionId = getDifyToolActionId(tool)
     const existingTool = toolByProviderId.get(providerId)
     const action = {
       id: actionId,
+      ...(!tool.tool_name && !tool.name ? { providerWide: true } : {}),
+      ...(tool.enabled === false ? { enabled: false } : {}),
       name: tool.name ?? toolName,
       toolName,
+      maxCallsPerRun: tool.max_calls_per_run ?? null,
+      lastMaxCallsPerRun: tool.max_calls_per_run ?? tool.last_max_calls_per_run ?? null,
       description: tool.description ?? '',
     }
 
@@ -298,12 +352,14 @@ const toDifyToolConfigs = (
     const credentialType = tool.credentialId ? (tool.credentialType ?? 'api-key') : 'unauthorized'
 
     return tool.actions.map((action) => ({
-      enabled: true,
+      enabled: action.enabled ?? true,
       provider: tool.name,
       provider_id: tool.id,
       plugin_id: tool.pluginId,
       provider_type: tool.providerType,
-      tool_name: action.toolName,
+      ...(action.providerWide ? {} : { tool_name: action.toolName }),
+      max_calls_per_run: action.maxCallsPerRun ?? null,
+      last_max_calls_per_run: action.maxCallsPerRun ?? action.lastMaxCallsPerRun ?? null,
       runtime_parameters: toToolRuntimeParameters(toolSettings[action.id]),
       credential_type: credentialType,
       credential_ref: tool.credentialId
@@ -534,7 +590,7 @@ const toFileFormState = (config?: AgentSoulConfig): AgentFileNode[] => {
     name: file.name,
     icon: getFileIconType(file.name, file.mime_type ?? undefined),
     fileId: file.file_id,
-    isMissing: isConfigReferenceMissing(file) || undefined,
+    ...(isConfigReferenceMissing(file) ? { isMissing: true } : {}),
     configName: file.name,
     size: file.size ?? undefined,
     hash: file.hash ?? undefined,

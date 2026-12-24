@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/client'
 import { act, screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -7,18 +8,32 @@ import Billing from '../index'
 let currentBillingUrl: string | undefined = 'https://billing.example.com'
 let isManager = true
 let deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD'
+let rbacEnabled = false
+let workspacePermissionKeys: string[] = []
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(() => new Promise(() => {})),
+  getInvoices: vi.fn(() => new Promise(() => {})),
 }))
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.invoices.get': mocks.getInvoices,
+    }),
+  }
+})
 
 vi.mock('@/service/base', () => ({
   request: mocks.request,
-  sseGeneratorPost: vi.fn(),
 }))
 
 vi.mock('../../plan', () => ({
-  default: ({ loc }: { loc: string }) => <div data-testid="plan-component" data-loc={loc} />,
+  PlanComp: ({ loc }: { loc: string }) => <div data-testid="plan-component" data-loc={loc} />,
+  PlanLoading: () => null,
 }))
 
 const renderBilling = () => {
@@ -31,7 +46,8 @@ const renderBilling = () => {
   const { wrapper } = createConsoleQueryWrapper({
     queryClient,
     currentWorkspace: { role: isManager ? 'owner' : 'normal' },
-    systemFeatures: { deployment_edition: deploymentEdition },
+    systemFeatures: { deployment_edition: deploymentEdition, rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
 
   return { ...render(<Billing />, { wrapper }), queryClient }
@@ -43,6 +59,8 @@ describe('Billing', () => {
     currentBillingUrl = 'https://billing.example.com'
     isManager = true
     deploymentEdition = 'CLOUD'
+    rbacEnabled = false
+    workspacePermissionKeys = []
   })
 
   it('hides the billing action from non-manager members', () => {
@@ -80,5 +98,66 @@ describe('Billing', () => {
     expect(link).toHaveAttribute('href', 'https://billing.example.com')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('explains why the billing link is unavailable', async () => {
+    currentBillingUrl = undefined
+    mocks.getInvoices.mockRejectedValueOnce(
+      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+    )
+
+    renderBilling()
+
+    expect(await screen.findByText('billing.errors.unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('billing.viewBillingDescription')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /billing\.viewBillingTitle/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps a working billing link when a background refresh fails', async () => {
+    mocks.getInvoices.mockRejectedValueOnce(
+      new ORPCError('billing_unavailable', { defined: true, status: 503 }),
+    )
+
+    const { queryClient } = renderBilling()
+    await act(() =>
+      queryClient.refetchQueries({
+        queryKey: consoleQuery.billing.invoices.get.queryOptions().queryKey,
+      }),
+    )
+
+    expect(
+      queryClient.getQueryState(consoleQuery.billing.invoices.get.queryOptions().queryKey)?.status,
+    ).toBe('error')
+    expect(screen.getByRole('link', { name: /billing\.viewBillingTitle/ })).toHaveAttribute(
+      'href',
+      'https://billing.example.com',
+    )
+    expect(screen.getByText('billing.viewBillingDescription')).toBeInTheDocument()
+    expect(screen.queryByText('billing.errors.unavailable')).not.toBeInTheDocument()
+  })
+
+  it('shows the billing portal link under RBAC when billing.subscription.manage is granted', () => {
+    isManager = false
+    rbacEnabled = true
+    workspacePermissionKeys = ['billing.subscription.manage']
+
+    renderBilling()
+
+    expect(screen.getByRole('link', { name: /billing\.viewBillingTitle/ })).toHaveAttribute(
+      'href',
+      'https://billing.example.com',
+    )
+  })
+
+  it('hides the billing portal link under RBAC without billing.subscription.manage', () => {
+    isManager = true
+    rbacEnabled = true
+    workspacePermissionKeys = ['billing.manage']
+
+    renderBilling()
+
+    expect(screen.queryByText('billing.viewBillingTitle')).not.toBeInTheDocument()
   })
 })

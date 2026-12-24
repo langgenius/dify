@@ -14,18 +14,19 @@ import contextvars
 import logging
 import threading
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, Literal
 
 from flask import Flask, current_app
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from clients.agent_backend import AgentBackendRunEventAdapter
+from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendRunFailedError
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
@@ -49,8 +50,9 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
-from core.ops.ops_trace_manager import TraceQueueManager
+from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from extensions.ext_database import db
+from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageAnnotation
 from models.agent import (
@@ -67,10 +69,19 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.conversation_service import ConversationService
 
 logger = logging.getLogger(__name__)
+
+
+def _close_worker_session() -> None:
+    """Close the scoped SQLAlchemy session owned by the current worker context.
+
+    Preconditions: the preserved Flask application context is active.
+    Postconditions: the current worker-scoped session is closed.
+    """
+    db.session.close()
 
 
 class AgentAppGenerator(MessageBasedAppGenerator):
@@ -84,6 +95,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         session: Session,
         streaming: bool = True,
     ) -> Mapping[str, Any] | Generator[Mapping | str]:
+        """Generate a streaming Agent turn with request trace IDs preserved in its entity and trace scope."""
         if not streaming:
             raise AgentAppGeneratorError("Agent App only supports streaming mode")
 
@@ -142,7 +154,18 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 else []
             )
 
-        trace_manager = TraceQueueManager(app_model.id, user.id if isinstance(user, Account) else user.session_id)
+        extras = {
+            "auto_generate_conversation_name": args.get("auto_generate_name", True),
+            **extract_external_trace_id_from_args(args),
+            **extract_trace_session_id_from_args(args),
+        }
+        trace_scope = create_trace_scope(
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
+            app_tracing=app_model.tracing,
+            user_id=user.id if isinstance(user, Account) else user.session_id,
+            extras=extras,
+        )
         application_generate_entity = AgentAppGenerateEntity(
             task_id=str(uuid.uuid4()),
             app_config=app_config,
@@ -162,11 +185,9 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             user_id=user.id,
             stream=streaming,
             invoke_from=invoke_from,
-            extras={
-                "auto_generate_conversation_name": args.get("auto_generate_name", True),
-            },
+            extras=extras,
             call_depth=0,
-            trace_manager=trace_manager,
+            trace_scope=trace_scope,
             agent_id=agent.id,
             agent_config_snapshot_id=agent_config_id,
             agent_config_version_kind=agent_config_version_kind,
@@ -200,6 +221,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 "conversation_id": conversation.id,
                 "message_id": message.id,
                 "user_from": UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
+                "session_cleanup": _close_worker_session,
             },
         )
         worker_thread.start()
@@ -209,7 +231,6 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             queue_manager=queue_manager,
             conversation=conversation,
             message=message,
-            user=user,
             stream=streaming,
         )
         return AgentAppGenerateResponseConverter.convert(response=response, invoke_from=invoke_from)
@@ -224,7 +245,15 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         conversation_id: str,
         message_id: str,
         user_from: UserFrom,
+        session_cleanup: Callable[[], None],
     ) -> None:
+        """Run the background generation, log correlated failures, and release its scoped session.
+
+        Preconditions: identifiers and worker entities are valid, and session_cleanup closes
+        the session scoped to this worker context.
+        Postconditions: generation results or errors are published (with correlated context
+        logged on unexpected failure); session_cleanup is called once when the worker exits.
+        """
         from libs.flask_utils import preserve_flask_contexts
 
         with preserve_flask_contexts(flask_app, context_vars=context):
@@ -298,6 +327,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     home_snapshot_id=config_version.home_snapshot_id,
                     conversation_id=conversation.id,
                     query=query,
+                    inputs=application_generate_entity.inputs,
                     message_id=message.id,
                     model_name=application_generate_entity.model_conf.model,
                     queue_manager=queue_manager,
@@ -309,14 +339,37 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                         if application_generate_entity.agent_config_version_kind == AgentConfigVersionKind.BUILD_DRAFT
                         else None
                     ),
+                    difyctl_pat_encrypted=agent.difyctl_pat_encrypted,
                 )
             except GenerateTaskStoppedError:
+                # The runner hands off only a runtime terminal it observed.
+                # A local stop or failed cancellation wait is still just intent.
                 pass
             except Exception as e:
-                logger.exception("Unknown Error in Agent App generate worker")
+                tracing_hooks = application_tracing_hooks()
+                if tracing_hooks is not None:
+                    tracing_hooks.capture_agent_app_terminal(
+                        tenant_id=application_generate_entity.app_config.tenant_id,
+                        app_id=application_generate_entity.app_config.app_id,
+                        message_id=message_id,
+                        outcome="failed",
+                        output=None,
+                    )
+                backend_error = e if isinstance(e, AgentBackendRunFailedError) else e.__cause__
+                logger.exception(
+                    "Unknown Error in Agent App generate worker: agent_id=%s app_id=%s "
+                    "conversation_id=%s message_id=%s task_id=%s agent_run_id=%s agent_run_reason=%s",
+                    application_generate_entity.agent_id,
+                    application_generate_entity.app_config.app_id,
+                    conversation_id,
+                    message_id,
+                    application_generate_entity.task_id,
+                    backend_error.run_id if isinstance(backend_error, AgentBackendRunFailedError) else None,
+                    backend_error.reason if isinstance(backend_error, AgentBackendRunFailedError) else None,
+                )
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
             finally:
-                db.session.close()
+                session_cleanup()
 
     @staticmethod
     def _require_query(args: Mapping[str, Any]) -> str:
@@ -354,7 +407,8 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         """Apply input moderation + annotation reply before the backend call.
 
         Returns ``(handled, query, annotation_reply)``. Annotation output is
-        published by the caller only after this transaction commits.
+        published by the caller only after this transaction commits. Successful
+        moderation replaces the entity inputs with the checked values.
         """
         from core.app.apps.agent_app.app_runner import publish_text_answer
         from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
@@ -368,18 +422,20 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         # content moderation (sensitive_word_avoidance); a blocked input yields a
         # preset answer, an "overridden" action returns a sanitized query.
         try:
-            _, _, query = InputModeration().check(
+            _, inputs, query = InputModeration().check(
                 app_id=app_config.app_id,
                 tenant_id=app_config.tenant_id,
                 app_config=app_config,
                 inputs=dict(application_generate_entity.inputs),
                 query=query or "",
                 message_id=message.id,
-                trace_manager=application_generate_entity.trace_manager,
+                trace_scope=application_generate_entity.trace_scope,
             )
         except ModerationError as e:
             publish_text_answer(queue_manager=queue_manager, model_name=model_name, answer=str(e), user_query=query)
             return True, query, None
+
+        application_generate_entity.inputs = inputs
 
         # annotation reply: a matching annotation answers the turn deterministically.
         if query:
@@ -463,7 +519,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
         if conversation_binding is not None:
-            AgentWorkspaceService.validate_binding_generation(
+            validate_binding_generation(
                 conversation_binding,
                 base_home_snapshot_id=snapshot.home_snapshot_id,
                 agent_config_version_id=snapshot.id,
@@ -484,8 +540,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
         if conversation is None or conversation.agent_workspace_binding_id is None:
             return None
-        binding = AgentWorkspaceService.get_active_binding(
-            session=session,
+        binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=tenant_id,
             binding_id=conversation.agent_workspace_binding_id,
             expected_owner_scope=WorkspaceOwnerScope(

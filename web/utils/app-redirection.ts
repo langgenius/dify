@@ -1,6 +1,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
-import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'
-import { getAppACLCapabilities } from '@/utils/permission'
+import type { ResourceMaintainerPermissionOptions } from './permission'
+import { getAppACLCapabilities } from './permission'
 
 export type AppRedirectionTarget = {
   id: string
@@ -34,13 +34,4 @@ export const getRedirectionPath = (
   if (appACLCapabilities.canViewAccessPoint) return `/app/${app.id}/access-point`
 
   return '/apps'
-}
-
-export const getRedirection = (
-  app: AppRedirectionTarget,
-  redirectionFunc: (href: string) => void,
-  maintainerPermissionOptions?: ResourceMaintainerPermissionOptions,
-) => {
-  const redirectionPath = getRedirectionPath(app, maintainerPermissionOptions)
-  redirectionFunc(redirectionPath)
 }

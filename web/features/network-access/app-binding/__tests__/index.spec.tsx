@@ -7,40 +7,34 @@ import type {
   GetWorkspacesCurrentSummaryResponse,
   NetworkAccessGroupResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ReactNode } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import appOverviewTranslations from '@/i18n/locales/en-US/app-overview.json'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
 import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
 import navigationTranslations from '@/i18n/locales/en-US/navigation.json'
 import toolsTranslations from '@/i18n/locales/en-US/tools.json'
 import { consoleQuery } from '@/service/console'
+import { TEST_NETWORK_ACCESS_GROUP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import {
   createNetworkAccessGroupFixture,
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AccessControlEntry } from '..'
 
-const mockSetPricing = vi.fn()
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
-const mockSetSettingsDestination = vi.fn()
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 vi.unmock('react-i18next')
 
-vi.mock('nuqs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('nuqs')>()
-  return {
-    ...actual,
-    useQueryState: (name: string) => {
-      if (name === 'pricing') return [null, mockSetPricing]
-      return [null, mockSetSettingsDestination]
-    },
-  }
-})
+const initialSearchParams = 'source=network-access'
 
 const renderEntry = ({
   plan,
@@ -69,14 +63,21 @@ const renderEntry = ({
     binding,
     available_access_points: availableAccessPoints,
   })
-  return renderWithConsoleQuery(
-    <AccessControlEntry
-      appMode="chat"
-      appId="app-1"
-      appIcon={null}
-      isPublished={isPublished}
-      canEditBinding={canEditBinding}
-    />,
+  // Keep nuqs' real parsers and assert the complete resulting query, including retained params.
+  const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
+    searchParams: initialSearchParams,
+    hasMemory: true,
+  })
+  const rendered = renderWithConsoleQuery(
+    <UrlState>
+      <AccessControlEntry
+        appMode="chat"
+        appId="app-1"
+        appIcon={null}
+        isPublished={isPublished}
+        canEditBinding={canEditBinding}
+      />
+    </UrlState>,
     {
       queryClient,
       currentWorkspace: { role },
@@ -90,6 +91,14 @@ const renderEntry = ({
         : undefined,
     },
   )
+  const getSearchParams = () =>
+    onUrlUpdate.mock.lastCall?.[0].searchParams ?? new URLSearchParams(initialSearchParams)
+  return {
+    ...rendered,
+    getSearchParams,
+    onUrlUpdate,
+    rerender: (ui: ReactNode) => rendered.rerender(<UrlState>{ui}</UrlState>),
+  }
 }
 
 const metadataResponse = (request: Request) => {
@@ -129,10 +138,10 @@ const createBinding = (
   overrides: Partial<AppNetworkAccessGroupBindingResponse> = {},
 ): AppNetworkAccessGroupBindingResponse => ({
   id: 'binding-1',
-  tenant_id: 'workspace-1',
+  tenant_id: TEST_WORKSPACE_ID,
   app_id: 'app-1',
   enabled: true,
-  group_id: 'group-1',
+  group_id: TEST_NETWORK_ACCESS_GROUP_ID,
   access_points: ['webapp', 'service_api', 'mcp'],
   version: 2,
   created_at: '2026-01-01T00:00:00Z',
@@ -141,10 +150,6 @@ const createBinding = (
 })
 
 describe('AccessControlEntry', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
   it.each([
     { entryStatus: 'off', plan: 'professional', binding: null },
     { entryStatus: 'paused', plan: 'professional', binding: createBinding({ enabled: false }) },
@@ -178,17 +183,25 @@ describe('AccessControlEntry', () => {
           },
         ],
       ])
-      if (entryStatus === 'lapsed') {
-        await user.click(screen.getByRole('button', { name: /Turn on/ }))
-        expect(trackEvent).toHaveBeenCalledWith('access_control_upgrade_click', {
-          app_id: 'app-1',
-          app_mode: 'chat',
-          access_point_total: 3,
-          plan_state: 'lapsed',
-        })
-      }
     },
   )
+
+  it('tracks an upgrade click when turning on a lapsed binding', async () => {
+    const user = userEvent.setup()
+    renderEntry({
+      plan: 'sandbox',
+      binding: createBinding(),
+      groups: [createNetworkAccessGroupFixture()],
+    })
+    await user.click(getChip())
+    await user.click(screen.getByRole('button', { name: /Turn on/ }))
+    expect(trackEvent).toHaveBeenCalledWith('access_control_upgrade_click', {
+      app_id: 'app-1',
+      app_mode: 'chat',
+      access_point_total: 3,
+      plan_state: 'lapsed',
+    })
+  })
 
   it('reflects effective enforcement through entitlement loss, upgrade, and manual pause', async () => {
     const user = userEvent.setup()
@@ -265,7 +278,7 @@ describe('AccessControlEntry', () => {
       app_mode: 'chat',
       access_point_total: 3,
       action: 'policy_selected',
-      policy_id: 'group-1',
+      policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
     })
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -291,6 +304,42 @@ describe('AccessControlEntry', () => {
     ).toHaveLength(2)
   })
 
+  it('reports a binding that fails to load instead of hiding the entry silently', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    const queryClient = createConsoleQueryClient({ caches: createErrorToastCaches() })
+    seedNetworkAccessGroups(queryClient, { entitled: true, groups: [] })
+    const fallback = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init)
+      if (new URL(request.url).pathname.endsWith('/apps/app-1/network-access-group'))
+        return Response.json({ message: 'Access control unavailable' }, { status: 503 })
+      return fallback(input, init)
+    })
+    const { wrapper: UrlState } = createNuqsTestWrapper({ searchParams: initialSearchParams })
+    renderWithConsoleQuery(
+      <UrlState>
+        <AccessControlEntry
+          appMode="chat"
+          appId="app-1"
+          appIcon={null}
+          isPublished={false}
+          canEditBinding
+        />
+      </UrlState>,
+      {
+        queryClient,
+        currentWorkspace: { role: 'owner' },
+        systemFeatures: { deployment_edition: 'CLOUD' },
+        features: { billing: { subscription: { interval: 'month', plan: 'professional' } } },
+      },
+    )
+
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledExactlyOnceWith('Access control unavailable'),
+    )
+    expect(screen.queryByRole('button', { name: /Access Control/ })).not.toBeInTheDocument()
+  })
+
   it('does not render on community edition', () => {
     renderEntry({ deploymentEdition: 'COMMUNITY', plan: 'sandbox' })
 
@@ -312,15 +361,15 @@ describe('AccessControlEntry', () => {
     'shows PRO and the saved resume configuration on Cloud sandbox (%j)',
     async ({ enabled, accessPoints, coverage }) => {
       const user = userEvent.setup()
-      renderEntry({
+      const { getSearchParams } = renderEntry({
         plan: 'sandbox',
         groups: [createNetworkAccessGroupFixture()],
         binding: {
           id: 'binding-1',
-          tenant_id: 'workspace-1',
+          tenant_id: TEST_WORKSPACE_ID,
           app_id: 'app-1',
           enabled,
-          group_id: 'group-1',
+          group_id: TEST_NETWORK_ACCESS_GROUP_ID,
           access_points: [...accessPoints],
           version: 2,
           created_at: '2026-01-01T00:00:00Z',
@@ -349,7 +398,7 @@ describe('AccessControlEntry', () => {
       ).not.toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'Turn on Access Control' }))
-      expect(mockSetPricing).toHaveBeenCalledWith('open')
+      expect(getSearchParams().toString()).toBe('source=network-access&pricing=open')
     },
   )
 
@@ -403,7 +452,7 @@ describe('AccessControlEntry', () => {
 
   it('opens the paywall popover from the chip and sends the user to pricing', async () => {
     const user = userEvent.setup()
-    renderEntry({ plan: 'sandbox' })
+    const { getSearchParams } = renderEntry({ plan: 'sandbox' })
 
     await user.click(getChip())
 
@@ -421,7 +470,7 @@ describe('AccessControlEntry', () => {
     expect(turnOn).not.toHaveTextContent('PRO')
     await user.click(turnOn)
 
-    expect(mockSetPricing).toHaveBeenCalledWith('open')
+    expect(getSearchParams().toString()).toBe('source=network-access&pricing=open')
     expect(trackEvent).toHaveBeenLastCalledWith('access_control_upgrade_click', {
       app_id: 'app-1',
       app_mode: 'chat',
@@ -432,7 +481,7 @@ describe('AccessControlEntry', () => {
 
   it('closes the paywall on Escape without side effects', async () => {
     const user = userEvent.setup()
-    renderEntry({ plan: 'sandbox' })
+    const { getSearchParams } = renderEntry({ plan: 'sandbox' })
 
     await user.click(getChip())
     expect(screen.getByText('Restrict this app to IP addresses you trust')).toBeInTheDocument()
@@ -444,7 +493,7 @@ describe('AccessControlEntry', () => {
         screen.queryByText('Restrict this app to IP addresses you trust'),
       ).not.toBeInTheDocument()
     })
-    expect(mockSetPricing).not.toHaveBeenCalled()
+    expect(getSearchParams().toString()).toBe(initialSearchParams)
   })
 
   it('opens the first-time config popover for paid workspaces without a back control', async () => {
@@ -472,18 +521,18 @@ describe('AccessControlEntry', () => {
 
   it('opens the new policy dialog from the empty-state create action', async () => {
     const user = userEvent.setup()
-    renderEntry({ plan: 'professional' })
+    const { getSearchParams } = renderEntry({ plan: 'professional' })
 
     await user.click(getChip())
     await user.click(screen.getByRole('button', { name: 'Create an IP policy' }))
 
     expect(screen.getByRole('heading', { name: 'New IP Policy' })).toBeInTheDocument()
-    expect(mockSetSettingsDestination).not.toHaveBeenCalled()
+    expect(getSearchParams().toString()).toBe(initialSearchParams)
   })
 
   it('returns to the empty-state config after canceling the new policy dialog', async () => {
     const user = userEvent.setup()
-    renderEntry({ plan: 'professional' })
+    const { getSearchParams } = renderEntry({ plan: 'professional' })
 
     await user.click(getChip())
     await user.click(screen.getByRole('button', { name: 'Create an IP policy' }))
@@ -493,7 +542,7 @@ describe('AccessControlEntry', () => {
       expect(screen.queryByRole('heading', { name: 'New IP Policy' })).not.toBeInTheDocument()
     })
     expect(screen.getByText('No IP policies in this workspace yet')).toBeInTheDocument()
-    expect(mockSetSettingsDestination).not.toHaveBeenCalled()
+    expect(getSearchParams().toString()).toBe(initialSearchParams)
   })
 
   it('posts a new policy from the empty-state dialog without opening Settings', async () => {
@@ -517,9 +566,9 @@ describe('AccessControlEntry', () => {
       })
       if (request.method === 'GET') {
         return request.url.endsWith('/network-access-groups')
-          ? Response.json({ tenant_id: 'workspace-1', entitled: true, groups: [created] })
+          ? Response.json({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: [created] })
           : Response.json({
-              tenant_id: 'workspace-1',
+              tenant_id: TEST_WORKSPACE_ID,
               app_id: 'app-1',
               entitled: true,
               binding: null,
@@ -529,7 +578,7 @@ describe('AccessControlEntry', () => {
       }
       return Response.json({ group: created }, { status: 201 })
     })
-    renderEntry({ plan: 'professional' })
+    const { getSearchParams } = renderEntry({ plan: 'professional' })
 
     await user.click(getChip())
     await user.click(screen.getByRole('button', { name: 'Create an IP policy' }))
@@ -552,12 +601,12 @@ describe('AccessControlEntry', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Web App' })).toHaveAttribute('aria-disabled', 'true')
     expect(posted.filter((request) => request.method === 'PUT')).toHaveLength(0)
-    expect(mockSetSettingsDestination).not.toHaveBeenCalled()
+    expect(getSearchParams().toString()).toBe(initialSearchParams)
   })
 
   it('sends paid users to Settings IP Policies from manage', async () => {
     const user = userEvent.setup()
-    renderEntry({
+    const { getSearchParams } = renderEntry({
       plan: 'professional',
       groups: [createNetworkAccessGroupFixture()],
     })
@@ -565,12 +614,12 @@ describe('AccessControlEntry', () => {
     await user.click(getChip())
     await user.click(screen.getByRole('button', { name: 'Manage IP policies' }))
 
-    expect(mockSetSettingsDestination).toHaveBeenCalledWith('ip-policies')
+    expect(getSearchParams().toString()).toBe('source=network-access&settings=ip-policies')
   })
 
   it('closes the first-time config on Cancel without opening settings', async () => {
     const user = userEvent.setup()
-    renderEntry({ plan: 'professional' })
+    const { getSearchParams } = renderEntry({ plan: 'professional' })
 
     await user.click(getChip())
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -578,8 +627,7 @@ describe('AccessControlEntry', () => {
     await waitFor(() => {
       expect(screen.queryByText('No IP policies in this workspace yet')).not.toBeInTheDocument()
     })
-    expect(mockSetSettingsDestination).not.toHaveBeenCalled()
-    expect(mockSetPricing).not.toHaveBeenCalled()
+    expect(getSearchParams().toString()).toBe(initialSearchParams)
   })
 
   it.each([
@@ -601,10 +649,10 @@ describe('AccessControlEntry', () => {
       ],
       binding: {
         id: 'binding-1',
-        tenant_id: 'workspace-1',
+        tenant_id: TEST_WORKSPACE_ID,
         app_id: 'app-1',
         enabled: true,
-        group_id: 'group-1',
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
         access_points: ['webapp', 'service_api', 'mcp'],
         version: 2,
         created_at: '2026-01-01T00:00:00Z',
@@ -671,10 +719,10 @@ describe('AccessControlEntry', () => {
       groups: [createNetworkAccessGroupFixture()],
       binding: {
         id: 'binding-1',
-        tenant_id: 'workspace-1',
+        tenant_id: TEST_WORKSPACE_ID,
         app_id: 'app-1',
         enabled: true,
-        group_id: 'group-1',
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
         access_points: ['webapp', 'service_api', 'mcp'],
         version: 2,
         created_at: '2026-01-01T00:00:00Z',
@@ -709,10 +757,10 @@ describe('AccessControlEntry', () => {
       groups: [createNetworkAccessGroupFixture()],
       binding: {
         id: 'binding-1',
-        tenant_id: 'workspace-1',
+        tenant_id: TEST_WORKSPACE_ID,
         app_id: 'app-1',
         enabled: true,
-        group_id: 'group-1',
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
         access_points: ['webapp', 'service_api', 'mcp'],
         version: 2,
         created_at: '2026-01-01T00:00:00Z',
@@ -792,10 +840,10 @@ describe('AccessControlEntry', () => {
       groups: [createNetworkAccessGroupFixture()],
       binding: {
         id: 'binding-1',
-        tenant_id: 'workspace-1',
+        tenant_id: TEST_WORKSPACE_ID,
         app_id: 'app-1',
         enabled: true,
-        group_id: 'group-1',
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
         access_points: ['webapp', 'service_api', 'mcp'],
         version: 2,
         created_at: '2026-01-01T00:00:00Z',
@@ -828,10 +876,10 @@ describe('AccessControlEntry', () => {
       groups: [createNetworkAccessGroupFixture()],
       binding: {
         id: 'binding-1',
-        tenant_id: 'workspace-1',
+        tenant_id: TEST_WORKSPACE_ID,
         app_id: 'app-1',
         enabled: true,
-        group_id: 'group-1',
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
         access_points: ['webapp', 'service_api', 'mcp'],
         version: 2,
         created_at: '2026-01-01T00:00:00Z',
@@ -861,22 +909,28 @@ const capabilityCases = [
     name: 'workflow',
     points: ['webapp', 'service_api', 'mcp', 'trigger'],
     labels: ['Web App', 'Backend Service API', 'MCP Server', 'Trigger'],
+    absentLabels: [],
   },
   {
     name: 'legacy and chatflow',
     points: ['webapp', 'service_api', 'mcp'],
     labels: ['Web App', 'Backend Service API', 'MCP Server'],
+    absentLabels: ['Trigger'],
   },
-  { name: 'agent', points: ['webapp', 'service_api'], labels: ['Web App', 'Backend Service API'] },
+  {
+    name: 'agent',
+    points: ['webapp', 'service_api'],
+    labels: ['Web App', 'Backend Service API'],
+    absentLabels: ['MCP Server', 'Trigger'],
+  },
 ] satisfies {
   name: string
   points: AppNetworkAccessGroupResponse['available_access_points']
   labels: string[]
+  absentLabels: string[]
 }[]
 
 describe('supported access points and binding permission', () => {
-  beforeEach(() => vi.clearAllMocks())
-
   it.each(capabilityCases)(
     'shows and saves exactly the $name capabilities',
     async ({ points, labels }) => {
@@ -896,7 +950,7 @@ describe('supported access points and binding permission', () => {
           })
         }
         return Response.json({
-          tenant_id: 'workspace-1',
+          tenant_id: TEST_WORKSPACE_ID,
           app_id: 'app-1',
           entitled: true,
           binding: createBinding({ access_points: points }),
@@ -917,7 +971,12 @@ describe('supported access points and binding permission', () => {
         await user.click(screen.getByRole('button', { name: 'Save' }))
         await waitFor(() =>
           expect(requests).toEqual([
-            { enabled: true, group_id: 'group-1', access_points: points, expected_version: 0 },
+            {
+              enabled: true,
+              group_id: TEST_NETWORK_ACCESS_GROUP_ID,
+              access_points: points,
+              expected_version: 0,
+            },
           ]),
         )
       } finally {
@@ -928,7 +987,7 @@ describe('supported access points and binding permission', () => {
 
   it.each(capabilityCases)(
     'shows full $name coverage in saved status',
-    async ({ points, labels }) => {
+    async ({ points, labels, absentLabels }) => {
       const user = userEvent.setup()
       renderEntry({
         plan: 'professional',
@@ -942,8 +1001,7 @@ describe('supported access points and binding permission', () => {
         screen.getByText(`Protecting all ${points.length} access points in service.`),
       ).toBeInTheDocument()
       labels.forEach((label) => expect(screen.getByText(label)).toBeInTheDocument())
-      if (!points.includes('trigger')) expect(screen.queryByText('Trigger')).not.toBeInTheDocument()
-      if (!points.includes('mcp')) expect(screen.queryByText('MCP Server')).not.toBeInTheDocument()
+      absentLabels.forEach((label) => expect(screen.queryByText(label)).not.toBeInTheDocument())
     },
   )
 
@@ -990,7 +1048,7 @@ describe('supported access points and binding permission', () => {
         }),
     )
     try {
-      renderEntry({
+      const { getSearchParams } = renderEntry({
         plan: 'professional',
         role: 'editor',
         groups: [createNetworkAccessGroupFixture()],
@@ -998,7 +1056,7 @@ describe('supported access points and binding permission', () => {
       await user.click(getChip())
       expect(screen.queryByRole('button', { name: 'Create an IP policy' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'View IP policies' }))
-      expect(mockSetSettingsDestination).toHaveBeenCalledWith('ip-policies')
+      expect(getSearchParams().toString()).toBe('source=network-access&settings=ip-policies')
       await user.click(getChip())
       await user.click(screen.getByRole('button', { name: /Internal Network/ }))
       await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -1029,7 +1087,7 @@ describe('supported access points and binding permission', () => {
         if (metadata) return metadata
         if (request.url.endsWith('/workspaces/current/network-access-groups'))
           return Response.json({
-            tenant_id: 'workspace-1',
+            tenant_id: TEST_WORKSPACE_ID,
             entitled: true,
             groups: [createNetworkAccessGroupFixture()],
           })
@@ -1044,7 +1102,7 @@ describe('supported access points and binding permission', () => {
           })
         }
         return Response.json({
-          tenant_id: 'workspace-1',
+          tenant_id: TEST_WORKSPACE_ID,
           app_id: 'app-1',
           entitled: true,
           binding,
@@ -1072,7 +1130,7 @@ describe('supported access points and binding permission', () => {
           expect(payloads).toEqual([
             {
               enabled: false,
-              group_id: 'group-1',
+              group_id: TEST_NETWORK_ACCESS_GROUP_ID,
               access_points: ['webapp', 'mcp'],
               expected_version: 2,
             },
@@ -1095,7 +1153,7 @@ describe('supported access points and binding permission', () => {
         await waitFor(() => expect(payloads).toHaveLength(2))
         expect(payloads[1]).toEqual({
           enabled: true,
-          group_id: 'group-1',
+          group_id: TEST_NETWORK_ACCESS_GROUP_ID,
           access_points: ['webapp', 'mcp'],
           expected_version: 3,
         })
@@ -1300,7 +1358,7 @@ describe('supported access points and binding permission', () => {
       name: 'missing capability field',
       response: () =>
         Response.json({
-          tenant_id: 'workspace-1',
+          tenant_id: TEST_WORKSPACE_ID,
           app_id: 'app-1',
           entitled: true,
           binding: null,
@@ -1313,14 +1371,19 @@ describe('supported access points and binding permission', () => {
     seedNetworkAccessGroups(queryClient, { entitled: true })
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response())
     try {
+      const { wrapper: UrlState } = createNuqsTestWrapper({
+        searchParams: initialSearchParams,
+      })
       renderWithConsoleQuery(
-        <AccessControlEntry
-          appMode="chat"
-          appId="app-1"
-          appIcon={null}
-          isPublished={false}
-          canEditBinding
-        />,
+        <UrlState>
+          <AccessControlEntry
+            appMode="chat"
+            appId="app-1"
+            appIcon={null}
+            isPublished={false}
+            canEditBinding
+          />
+        </UrlState>,
         {
           queryClient,
           systemFeatures: { deployment_edition: 'CLOUD' },
@@ -1380,13 +1443,13 @@ const setupBindingServer = (initialBinding: AppNetworkAccessGroupBindingResponse
           ...(await request.json()),
           id: 'new-policy',
         })
-        state.groups.push(group)
+        state.groups = [...state.groups, group]
         return Response.json({ group }, { status: 201 })
       }
-      return Response.json({ tenant_id: 'workspace-1', entitled: true, groups: state.groups })
+      return Response.json({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: state.groups })
     }
     return Response.json({
-      tenant_id: 'workspace-1',
+      tenant_id: TEST_WORKSPACE_ID,
       app_id: 'app-1',
       entitled: true,
       binding: state.binding,
@@ -1406,17 +1469,17 @@ const lockoutWarning = "Your IP (203.0.113.42) isn't in this policy. You may los
 
 describe('trusted IP checks before saving', () => {
   it.each([
-    [403, 'This feature requires a paid plan.', 'plan'],
-    [403, 'Forbidden', 'permission'],
-    [503, 'Unavailable', 'network'],
-    [409, 'The network access resource changed. Refresh it and try again.', 'other'],
+    [403, 'paid_plan_required', 'plan'],
+    [403, 'forbidden', 'permission'],
+    [503, 'billing_unavailable', 'network'],
+    [409, 'network_access_version_conflict', 'other'],
   ] as const)(
-    'reports one failed save for the submitted draft after HTTP %s',
-    async (status, message, failReason) => {
+    'reports one failed save for the submitted draft after HTTP %s %s',
+    async (status, code, failReason) => {
       const user = userEvent.setup()
       const server = setupBindingServer()
       server.check.allowed = true
-      server.put = async () => Response.json({ message }, { status })
+      server.put = async () => Response.json({ code, message: 'Backend text', status }, { status })
       renderEntry({ plan: 'professional', groups: server.groups })
       await openSelectedConfig(user)
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
@@ -1434,7 +1497,7 @@ describe('trusted IP checks before saving', () => {
               result: 'failed',
               fail_reason: failReason,
               is_first_config: true,
-              policy_id: 'group-1',
+              policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
               protected_access_points: ['web_app', 'service_api', 'mcp_server'],
               protected_count: 3,
               is_current_ip_included: true,
@@ -1475,7 +1538,7 @@ describe('trusted IP checks before saving', () => {
             access_point_total: 3,
             result: 'success',
             is_first_config: true,
-            policy_id: 'group-1',
+            policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
             protected_access_points: ['web_app', 'service_api', 'mcp_server'],
             protected_count: 3,
             is_current_ip_included: true,
@@ -1507,7 +1570,7 @@ describe('trusted IP checks before saving', () => {
     expect(server.writes).toHaveLength(0)
     expect(server.binding).toMatchObject({
       enabled: true,
-      group_id: 'group-1',
+      group_id: TEST_NETWORK_ACCESS_GROUP_ID,
       access_points: ['webapp', 'service_api', 'mcp'],
     })
     expect(within(getChip()).getByText('ON')).toBeInTheDocument()
@@ -1537,99 +1600,119 @@ describe('trusted IP checks before saving', () => {
     })
   })
 
-  it.each([true, false])(
-    'enables a paused policy after saving edits with a fresh IP check (allowed: %s)',
-    async (allowed) => {
-      const user = userEvent.setup()
-      const server = setupBindingServer(createBinding({ enabled: false }))
-      server.check.allowed = allowed
-      renderEntry({
-        plan: 'professional',
-        groups: server.groups,
-        binding: server.binding,
-        isPublished: true,
-      })
-      await user.click(getChip())
-      await user.click(screen.getByRole('button', { name: 'Edit' }))
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-      await user.click(screen.getByRole('switch', { name: 'MCP Server' }))
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
-      expect(within(getChip()).getByText('Pause')).toBeInTheDocument()
-      expect(server.writes).toHaveLength(0)
-      const checksBeforeSave = server.checks
-      await user.click(screen.getByRole('button', { name: 'Save' }))
-      if (!allowed) {
-        const dialog = await screen.findByRole('alertdialog', { name: 'Save without your own IP?' })
-        expect(server.writes).toHaveLength(0)
-        await user.click(within(dialog).getByRole('button', { name: 'Save anyway' }))
-      }
-      await waitFor(() =>
-        expect(server.writes).toEqual([
-          {
-            enabled: true,
-            group_id: 'group-1',
-            access_points: ['webapp', 'service_api'],
-            expected_version: 2,
-          },
-        ]),
-      )
-      expect(server.checks).toBeGreaterThan(checksBeforeSave)
-      expect(await screen.findByRole('switch', { name: 'Restrict by IP address' })).toBeChecked()
-      expect(within(getChip()).getByText('2 of 3')).toBeInTheDocument()
-    },
-  )
+  const preparePausedPolicySave = async (allowed: boolean) => {
+    const user = userEvent.setup()
+    const server = setupBindingServer(createBinding({ enabled: false }))
+    server.check.allowed = allowed
+    renderEntry({
+      plan: 'professional',
+      groups: server.groups,
+      binding: server.binding,
+      isPublished: true,
+    })
+    await user.click(getChip())
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(screen.getByRole('switch', { name: 'MCP Server' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(within(getChip()).getByText('Pause')).toBeInTheDocument()
+    expect(server.writes).toHaveLength(0)
+    const checksBeforeSave = server.checks
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    return { user, server, checksBeforeSave }
+  }
 
-  it.each([true, false])(
-    'uses the server match result and only confirms a published denial (allowed: %s)',
-    async (allowed) => {
-      const user = userEvent.setup()
-      const server = setupBindingServer()
-      server.check.allowed = allowed
-      renderEntry({ plan: 'professional', groups: server.groups, isPublished: true })
-      await openSelectedConfig(user)
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
-      expect(Boolean(screen.queryByText(lockoutWarning))).toBe(!allowed)
-      await user.click(screen.getByRole('button', { name: 'Save' }))
-      if (allowed) {
-        await waitFor(() => expect(server.writes).toHaveLength(1))
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      } else {
-        const dialog = await screen.findByRole('alertdialog', { name: 'Save without your own IP?' })
-        expect(within(dialog).getByText(lockoutWarning)).toBeInTheDocument()
-        expect(server.writes).toHaveLength(0)
-        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-        expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument()
-        expect(server.writes).toHaveLength(0)
-        await user.click(screen.getByRole('button', { name: 'Save' }))
-        await user.click(await screen.findByRole('button', { name: 'Save anyway' }))
-        await waitFor(() => expect(server.writes).toHaveLength(1))
-      }
-      await waitFor(() =>
-        expect(trackEvent).toHaveBeenCalledWith('access_control_save', {
-          app_id: 'app-1',
-          app_mode: 'chat',
-          access_point_total: 3,
-          result: 'success',
-          is_first_config: true,
-          policy_id: 'group-1',
-          protected_access_points: ['web_app', 'service_api', 'mcp_server'],
-          protected_count: 3,
-          is_current_ip_included: allowed,
-        }),
-      )
-      expect(
-        vi
-          .mocked(trackEvent)
-          .mock.calls.filter(([event]) => event === 'access_control_entry_click'),
-      ).toHaveLength(1)
-      expect(
-        vi.mocked(trackEvent).mock.calls.filter(([event]) => event === 'access_control_save'),
-      ).toHaveLength(1)
-      expect(
-        vi.mocked(trackEvent).mock.calls.some(([, props]) => props?.action === 'edit_abandoned'),
-      ).toBe(false)
-    },
-  )
+  const expectPausedPolicySaved = async (
+    server: ReturnType<typeof setupBindingServer>,
+    checksBeforeSave: number,
+  ) => {
+    await waitFor(() =>
+      expect(server.writes).toEqual([
+        {
+          enabled: true,
+          group_id: TEST_NETWORK_ACCESS_GROUP_ID,
+          access_points: ['webapp', 'service_api'],
+          expected_version: 2,
+        },
+      ]),
+    )
+    expect(server.checks).toBeGreaterThan(checksBeforeSave)
+    expect(await screen.findByRole('switch', { name: 'Restrict by IP address' })).toBeChecked()
+    expect(within(getChip()).getByText('2 of 3')).toBeInTheDocument()
+  }
+
+  it('enables a paused policy after saving edits with a fresh IP check when allowed', async () => {
+    const { server, checksBeforeSave } = await preparePausedPolicySave(true)
+    await expectPausedPolicySaved(server, checksBeforeSave)
+  })
+
+  it('enables a paused policy after confirming a fresh IP check denial on save', async () => {
+    const { user, server, checksBeforeSave } = await preparePausedPolicySave(false)
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save without your own IP?' })
+    expect(server.writes).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Save anyway' }))
+    await expectPausedPolicySaved(server, checksBeforeSave)
+  })
+
+  const openPublishedConfigForSave = async (allowed: boolean) => {
+    const user = userEvent.setup()
+    const server = setupBindingServer()
+    server.check.allowed = allowed
+    renderEntry({ plan: 'professional', groups: server.groups, isPublished: true })
+    await openSelectedConfig(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    return { user, server }
+  }
+
+  const expectPublishedSaveTracked = async (allowed: boolean) => {
+    await waitFor(() =>
+      expect(trackEvent).toHaveBeenCalledWith('access_control_save', {
+        app_id: 'app-1',
+        app_mode: 'chat',
+        access_point_total: 3,
+        result: 'success',
+        is_first_config: true,
+        policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
+        protected_access_points: ['web_app', 'service_api', 'mcp_server'],
+        protected_count: 3,
+        is_current_ip_included: allowed,
+      }),
+    )
+    expect(
+      vi.mocked(trackEvent).mock.calls.filter(([event]) => event === 'access_control_entry_click'),
+    ).toHaveLength(1)
+    expect(
+      vi.mocked(trackEvent).mock.calls.filter(([event]) => event === 'access_control_save'),
+    ).toHaveLength(1)
+    expect(
+      vi.mocked(trackEvent).mock.calls.some(([, props]) => props?.action === 'edit_abandoned'),
+    ).toBe(false)
+  }
+
+  it('saves immediately without confirmation when the server match allows the current IP', async () => {
+    const { user, server } = await openPublishedConfigForSave(true)
+    expect(screen.queryByText(lockoutWarning)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(server.writes).toHaveLength(1))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await expectPublishedSaveTracked(true)
+  })
+
+  it('confirms a published denial before saving when the server match excludes the current IP', async () => {
+    const { user, server } = await openPublishedConfigForSave(false)
+    expect(screen.getByText(lockoutWarning)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save without your own IP?' })
+    expect(within(dialog).getByText(lockoutWarning)).toBeInTheDocument()
+    expect(server.writes).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(server.writes).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(await screen.findByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(server.writes).toHaveLength(1))
+    await expectPublishedSaveTracked(false)
+  })
 
   it('warns but saves an unpublished draft without confirmation', async () => {
     const user = userEvent.setup()
@@ -1641,6 +1724,22 @@ describe('trusted IP checks before saving', () => {
     await waitFor(() => expect(server.writes).toHaveLength(1))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(server.checks).toBeGreaterThanOrEqual(2)
+  })
+
+  it('explains a failed recheck inside the lockout confirmation', async () => {
+    const user = userEvent.setup()
+    const server = setupBindingServer()
+    renderEntry({ plan: 'professional', groups: server.groups, isPublished: true })
+    await openSelectedConfig(user)
+    await screen.findByText(lockoutWarning)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('alertdialog')
+    server.checkStatus = 503
+    await user.click(within(dialog).getByRole('button', { name: 'Save anyway' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Unable to check your IP address. Please try again.',
+    )
+    expect(server.writes).toHaveLength(0)
   })
 
   it('requires renewed confirmation when the policy changes before Save anyway', async () => {
@@ -1711,57 +1810,80 @@ describe('immediate pause and resume', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
-  it.each([500, 409])(
-    'keeps the saved state and prevents duplicate requests when pause fails (%s)',
-    async (status) => {
-      const user = userEvent.setup()
-      const server = setupBindingServer(createBinding({ access_points: ['webapp', 'mcp'] }))
-      let finish!: (response: Response) => void
-      server.put = () =>
-        new Promise<Response>((resolve) => {
-          finish = resolve
-        })
-      renderEntry({ plan: 'professional', groups: server.groups, binding: server.binding })
-      await user.click(getChip())
-      await user.click(screen.getByRole('switch', { name: 'Restrict by IP address' }))
-      await user.click(screen.getByRole('button', { name: 'Turn off' }))
-      const toggle = screen.getByRole('switch', { name: 'Restrict by IP address' })
-      await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'true'))
-      await user.click(toggle)
-      expect(server.writes).toEqual([
-        {
-          enabled: false,
-          group_id: 'group-1',
-          access_points: ['webapp', 'mcp'],
-          expected_version: 2,
-        },
-      ])
-      expect(
-        vi.mocked(trackEvent).mock.calls.filter(([event]) => event === 'access_control_save'),
-      ).toHaveLength(0)
-      expect(
-        vi
-          .mocked(trackEvent)
-          .mock.calls.filter(([, props]) => String(props?.action).startsWith('turn_off_'))
-          .map(([, props]) => props?.action),
-      ).toEqual(['turn_off_attempted', 'turn_off_confirmed'])
-      if (status === 409)
-        server.binding = createBinding({ version: 3, access_points: ['webapp', 'mcp'] })
-      await act(async () => finish(Response.json({ message: 'Unable to pause' }, { status })))
-      await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
-      expect(toggle).toBeChecked()
-      expect(within(getChip()).getByText('2 of 3')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
-      if (status === 409) {
-        await user.click(toggle)
-        await user.click(screen.getByRole('button', { name: 'Turn off' }))
-        await waitFor(() => expect(server.writes[1]).toMatchObject({ expected_version: 3 }))
-        await act(async () =>
-          finish(Response.json({ message: 'Unable to pause' }, { status: 500 })),
-        )
-      }
-    },
-  )
+  const startPausedToggleFailure = async () => {
+    const user = userEvent.setup()
+    const server = setupBindingServer(createBinding({ access_points: ['webapp', 'mcp'] }))
+    let finish!: (response: Response) => void
+    server.put = () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve
+      })
+    renderEntry({ plan: 'professional', groups: server.groups, binding: server.binding })
+    await user.click(getChip())
+    await user.click(screen.getByRole('switch', { name: 'Restrict by IP address' }))
+    await user.click(screen.getByRole('button', { name: 'Turn off' }))
+    const toggle = screen.getByRole('switch', { name: 'Restrict by IP address' })
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'true'))
+    await user.click(toggle)
+    expect(server.writes).toEqual([
+      {
+        enabled: false,
+        group_id: TEST_NETWORK_ACCESS_GROUP_ID,
+        access_points: ['webapp', 'mcp'],
+        expected_version: 2,
+      },
+    ])
+    expect(
+      vi.mocked(trackEvent).mock.calls.filter(([event]) => event === 'access_control_save'),
+    ).toHaveLength(0)
+    expect(
+      vi
+        .mocked(trackEvent)
+        .mock.calls.filter(([, props]) => String(props?.action).startsWith('turn_off_'))
+        .map(([, props]) => props?.action),
+    ).toEqual(['turn_off_attempted', 'turn_off_confirmed'])
+    return { user, server, toggle, resolvePendingPut: (response: Response) => finish(response) }
+  }
+
+  const expectPausedToggleFailureSettled = async (
+    toggle: HTMLElement,
+    resolvePendingPut: (response: Response) => void,
+    body: Record<string, unknown>,
+    status: number,
+  ) => {
+    await act(async () => resolvePendingPut(Response.json(body, { status })))
+    await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(toggle).toBeChecked()
+    expect(within(getChip()).getByText('2 of 3')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  }
+
+  it('keeps the saved state and prevents duplicate requests when pause fails (500)', async () => {
+    const { toggle, resolvePendingPut } = await startPausedToggleFailure()
+    await expectPausedToggleFailureSettled(
+      toggle,
+      resolvePendingPut,
+      { message: 'Unable to pause' },
+      500,
+    )
+  })
+
+  it('keeps the saved state and refreshes expected_version when pause fails (409)', async () => {
+    const { user, server, toggle, resolvePendingPut } = await startPausedToggleFailure()
+    server.binding = createBinding({ version: 3, access_points: ['webapp', 'mcp'] })
+    await expectPausedToggleFailureSettled(
+      toggle,
+      resolvePendingPut,
+      { code: 'network_access_version_conflict', message: 'Unable to pause', status: 409 },
+      409,
+    )
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: 'Turn off' }))
+    await waitFor(() => expect(server.writes[1]).toMatchObject({ expected_version: 3 }))
+    await act(async () =>
+      resolvePendingPut(Response.json({ message: 'Unable to pause' }, { status: 500 })),
+    )
+  })
 })
 
 describe('returning from policy creation', () => {
@@ -1815,46 +1937,63 @@ describe('returning from policy creation', () => {
       vi.mocked(trackEvent).mock.calls.filter(([, props]) => props?.action === 'edit_abandoned'),
     ).toHaveLength(0)
   })
-  it.each(['create', 'cancel', 'failure'] as const)(
-    'preserves the selected policy and scope draft after %s',
-    async (action) => {
-      const user = userEvent.setup()
-      const server = setupBindingServer()
-      renderEntry({ plan: 'professional', groups: server.groups })
-      await openSelectedConfig(user)
-      await screen.findByText(lockoutWarning)
-      await user.click(screen.getByRole('switch', { name: 'MCP Server' }))
-      await user.click(screen.getByRole('combobox', { name: 'IP Policy' }))
-      await user.click(screen.getByRole('option', { name: 'Create an IP policy' }))
-      const dialog = await screen.findByRole('dialog')
-      if (action !== 'cancel') {
-        await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'New Office')
-        await user.type(within(dialog).getByPlaceholderText('10.0.0.0/8'), '10.0.0.0/8')
-        if (action === 'failure') server.createStatus = 500
-        await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-      }
-      if (action === 'failure') {
-        await waitFor(() =>
-          expect(within(dialog).getByRole('button', { name: 'Create' })).not.toHaveAttribute(
-            'aria-disabled',
-            'true',
-          ),
-        )
-        expect(dialog).toBeInTheDocument()
-      }
-      if (action !== 'create')
-        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-      const select = await screen.findByRole('combobox', { name: 'IP Policy' })
-      expect(select).toHaveTextContent('Internal Network')
-      if (action === 'create') {
-        expect(await screen.findByRole('option', { name: /New Office/ })).toHaveAttribute(
-          'aria-selected',
-          'false',
-        )
-        await user.keyboard('{Escape}')
-      }
-      expect(screen.getByRole('switch', { name: 'MCP Server' })).not.toBeChecked()
-      expect(server.writes).toHaveLength(0)
-    },
-  )
+
+  const openCreatePolicyDialogFromDraft = async () => {
+    const user = userEvent.setup()
+    const server = setupBindingServer()
+    renderEntry({ plan: 'professional', groups: server.groups })
+    await openSelectedConfig(user)
+    await screen.findByText(lockoutWarning)
+    await user.click(screen.getByRole('switch', { name: 'MCP Server' }))
+    await user.click(screen.getByRole('combobox', { name: 'IP Policy' }))
+    await user.click(screen.getByRole('option', { name: 'Create an IP policy' }))
+    const dialog = await screen.findByRole('dialog')
+    return { user, server, dialog }
+  }
+
+  const expectDraftPreservedAfterReturn = async (server: ReturnType<typeof setupBindingServer>) => {
+    const select = await screen.findByRole('combobox', { name: 'IP Policy' })
+    expect(select).toHaveTextContent('Internal Network')
+    expect(screen.getByRole('switch', { name: 'MCP Server' })).not.toBeChecked()
+    expect(server.writes).toHaveLength(0)
+  }
+
+  it('preserves the selected policy and scope draft after create', async () => {
+    const { user, server, dialog } = await openCreatePolicyDialogFromDraft()
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'New Office')
+    await user.type(within(dialog).getByPlaceholderText('10.0.0.0/8'), '10.0.0.0/8')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    const select = await screen.findByRole('combobox', { name: 'IP Policy' })
+    expect(select).toHaveTextContent('Internal Network')
+    expect(await screen.findByRole('option', { name: /New Office/ })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    )
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('switch', { name: 'MCP Server' })).not.toBeChecked()
+    expect(server.writes).toHaveLength(0)
+  })
+
+  it('preserves the selected policy and scope draft after cancel', async () => {
+    const { user, server, dialog } = await openCreatePolicyDialogFromDraft()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await expectDraftPreservedAfterReturn(server)
+  })
+
+  it('preserves the selected policy and scope draft after failure', async () => {
+    const { user, server, dialog } = await openCreatePolicyDialogFromDraft()
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'New Office')
+    await user.type(within(dialog).getByPlaceholderText('10.0.0.0/8'), '10.0.0.0/8')
+    server.createStatus = 500
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Create' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    )
+    expect(dialog).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await expectDraftPreservedAfterReturn(server)
+  })
 })

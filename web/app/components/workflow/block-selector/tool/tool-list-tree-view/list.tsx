@@ -1,4 +1,3 @@
-'use client'
 import type { BlockEnum } from '../../../types'
 import type { ToolGroup } from '../../tool-list-data'
 import type { ToolDefaultValue, ToolValue } from '../../types'
@@ -7,7 +6,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Item from './item'
 
-type Props = Readonly<{
+type Props = {
   payload: ToolGroup[]
   previewCardHandle: ToolActionPreviewCardHandle
   hasSearchText: boolean
@@ -15,7 +14,7 @@ type Props = Readonly<{
   canNotSelectMultiple?: boolean
   onSelectMultiple?: (type: BlockEnum, tools: ToolDefaultValue[]) => void
   selectedTools?: ToolValue[]
-}>
+}
 
 export const ToolListTreeView = memo(
   ({

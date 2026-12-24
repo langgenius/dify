@@ -25,7 +25,7 @@ describe('SearchInput', () => {
         </form>,
       )
       expect(
-        new FormData(screen.getByTestId('search-form') as HTMLFormElement).get('provider-query'),
+        new FormData(screen.getByTestId<HTMLFormElement>('search-form')).get('provider-query'),
       ).toBe('tools')
     })
 
@@ -72,6 +72,17 @@ describe('SearchInput', () => {
       expect(
         screen.queryByRole('button', { name: 'common.operation.clear' }),
       ).not.toBeInTheDocument()
+    })
+
+    it('forwards keyboard events so forms can own the search action', async () => {
+      const onKeyDown = vi.fn()
+      const user = userEvent.setup()
+      render(<SearchInput value="query" onValueChange={() => {}} onKeyDown={onKeyDown} />)
+
+      await user.click(screen.getByRole('searchbox'))
+      await user.keyboard('{Enter}')
+
+      expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }))
     })
   })
 

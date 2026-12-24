@@ -1,5 +1,3 @@
-'use client'
-
 import { atom } from 'jotai'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'

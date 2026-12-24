@@ -1,5 +1,3 @@
-'use client'
-
 import type { DetailSidebarMode } from './cookie'
 import { atom } from 'jotai'
 import Cookies from 'js-cookie'

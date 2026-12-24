@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Step } from './step'
 import { Fragment } from 'react'
 import { StepperStep } from './step'
@@ -8,7 +7,7 @@ export type StepperProps = {
   activeIndex: number
 }
 
-export const Stepper: FC<StepperProps> = (props) => {
+export const Stepper = (props: StepperProps) => {
   const { steps, activeIndex } = props
   return (
     <div className="flex flex-wrap items-center gap-3">

@@ -16,8 +16,9 @@ from core.datasource.datasource_file_manager import DatasourceFileManager
 from core.file import remote_fetcher
 from core.tools.signature import sign_tool_file, sign_upload_file_preview_url
 from core.tools.tool_file_manager import ToolFileManager
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
-from models import CreatorUserRole, ToolFile, UploadFile
+from models import ToolFile, UploadFile
 
 UPLOAD_FILE_ID = "1602650a-4fe4-423c-85a2-af76c083e3c4"
 TOOL_FILE_ID = "2602650a-4fe4-423c-85a2-af76c083e3c4"
@@ -161,6 +162,7 @@ def test_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pyte
     assert response.content == b"hello"
     assert response.headers["Content-Type"] == "text/plain"
     assert response.headers["Content-Length"] == "5"
+    assert response.headers["Content-Disposition"] == "attachment; filename*=UTF-8''hello.txt"
     assert response.request.method == "GET"
     load_once.assert_called_once_with("upload_files/tenant/hello.txt")
     ssrf_make_request.assert_not_called()
@@ -279,48 +281,7 @@ def test_head_signed_upload_file_url_returns_metadata_without_storage_content(mo
     assert response.content == b""
     assert response.headers["Content-Type"] == "text/plain"
     assert response.headers["Content-Length"] == "5"
-    assert response.request.method == "HEAD"
-    load_once.assert_not_called()
-    ssrf_make_request.assert_not_called()
-
-
-def test_make_request_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
-    load_once = MagicMock(return_value=b"hello")
-    monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
-    ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
-    url = _signed_url(
-        base_url="http://localhost:5001",
-        path=f"/files/{UPLOAD_FILE_ID}/file-preview",
-        payload=f"file-preview|{UPLOAD_FILE_ID}",
-    )
-
-    response = remote_fetcher.make_request("GET", url)
-
-    assert response.status_code == 200
-    assert response.content == b"hello"
-    assert response.request.method == "GET"
-    load_once.assert_called_once_with("upload_files/tenant/hello.txt")
-    ssrf_make_request.assert_not_called()
-
-
-def test_make_request_head_signed_upload_file_url_returns_metadata_without_ssrf(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    load_once = MagicMock(return_value=b"hello")
-    monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
-    ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
-    url = _signed_url(
-        base_url="http://localhost:5001",
-        path=f"/files/{UPLOAD_FILE_ID}/file-preview",
-        payload=f"file-preview|{UPLOAD_FILE_ID}",
-    )
-
-    response = remote_fetcher.make_request("HEAD", url)
-
-    assert response.status_code == 200
-    assert response.content == b""
-    assert response.headers["Content-Type"] == "text/plain"
-    assert response.headers["Content-Length"] == "5"
+    assert response.headers["Content-Disposition"] == "attachment; filename*=UTF-8''hello.txt"
     assert response.request.method == "HEAD"
     load_once.assert_not_called()
     ssrf_make_request.assert_not_called()

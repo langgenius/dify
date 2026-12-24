@@ -20,18 +20,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.getSubjects(input),
       'enterprise.appDeploy.accessService.updateEnvironmentWebAppAccessMode': (input) =>
         mocks.updateAccessMode(input),
+      'enterprise.webAppAuth.searchForWhilteListCandidates': () => ({ subjects: [] }),
     }),
   }
 })
-
-vi.mock('@/service/access-control', () => ({
-  useSearchForWhiteListCandidates: () => ({
-    isLoading: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
-    data: { pages: [] },
-  }),
-}))
 
 vi.mock('@/app/notifications', () => ({
   toast: {

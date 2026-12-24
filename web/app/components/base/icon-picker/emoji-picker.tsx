@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { Emoji, EmojiGroup } from './emoji-data'
 import {

@@ -1,17 +1,16 @@
-'use client'
 import type { ActivePluginType } from '../constants'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from '#i18n'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   flushMarketplaceSiteFilter,
   flushMarketplaceSiteSearch,
   markMarketplaceSiteSearch,
 } from '@/utils/marketplace-site-track'
 import { useSearchPluginText } from '../atoms'
-import SortDropdown from '../sort-dropdown'
+import SortMenu from '../sort-menu'
 import { useMarketplaceData } from '../state'
 import List from './index'
 
@@ -105,13 +104,13 @@ const ListWrapper = ({
               })}
             </div>
             <div className="mx-3 h-3.5 w-px bg-divider-regular"></div>
-            <SortDropdown />
+            <SortMenu />
           </div>
         )}
         {isError && !plugins?.length ? (
           <div className="flex min-h-60 flex-col items-center justify-center gap-3 text-sm text-text-tertiary">
             <span>{tPlugin(($) => $['marketplace.loadError'], { ns: 'plugin' })}</span>
-            <Button size="small" variant="secondary" onClick={() => void refetch()}>
+            <Button size="sm" variant="secondary" onClick={() => void refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>
@@ -140,10 +139,14 @@ const ListWrapper = ({
       </div>
       {isLoading && page === 1 && (
         <div className="absolute top-1/2 left-1/2 -translate-1/2">
-          <LoadingPlaceholder />
+          <Spinner aria-label={t(($) => $.loading)} />
         </div>
       )}
-      {isFetchingNextPage && <LoadingPlaceholder className="my-3" />}
+      {isFetchingNextPage && (
+        <div className="my-3 flex w-full items-center justify-center">
+          <Spinner aria-label={t(($) => $.loading)} />
+        </div>
+      )}
     </div>
   )
 }

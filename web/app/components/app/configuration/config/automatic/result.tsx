@@ -1,6 +1,4 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import type { GenRes } from '@/service/debug'
 import {
   AlertDialog,
@@ -14,8 +12,8 @@ import {
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useRef } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -26,7 +24,7 @@ import PromptToast from './prompt-toast'
 import { GeneratorType } from './types'
 import VersionSelector from './version-selector'
 
-type Props = Readonly<{
+type Props = {
   isBasicMode?: boolean
   nodeId?: string
   current: GenRes
@@ -35,9 +33,9 @@ type Props = Readonly<{
   versions: GenRes[]
   onApply: () => void
   generatorType: GeneratorType
-}>
+}
 
-const Result: FC<Props> = ({
+const Result = ({
   isBasicMode,
   nodeId,
   current,
@@ -46,7 +44,7 @@ const Result: FC<Props> = ({
   versions,
   onApply,
   generatorType,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'appGeneration'])
   const actionsRef = useRef<AlertDialogActions>(null)
   const isGeneratorPrompt = generatorType === GeneratorType.prompt
@@ -67,11 +65,10 @@ const Result: FC<Props> = ({
         <div className="flex items-center space-x-2">
           <CopyFeedback
             content={current.modified}
-            size="lg"
-            variant="secondary"
             onCopyError={() => {
               toast.error(t(($) => $['operation.copyErrorFailed'], { ns: 'common' }))
             }}
+            render={(props) => <IconButton {...props} size="lg" variant="secondary" />}
           />
           <AlertDialog actionsRef={actionsRef}>
             <AlertDialogTrigger render={<Button variant="primary" />}>
@@ -135,4 +132,4 @@ const Result: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Result)
+export default memo(Result)

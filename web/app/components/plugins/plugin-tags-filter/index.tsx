@@ -1,13 +1,22 @@
-'use client'
-
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
-import { useState } from 'react'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+} from '@langgenius/dify-ui/select'
+import { useMemo } from 'react'
 import { useTranslation } from '#i18n'
 import { useTags } from '@/app/components/plugins/hooks'
-import CompactTrigger from './compact-trigger'
+import { CompactTagFilterTrigger } from '@/features/tag-management/compact-tag-filter-trigger'
 import LabeledTrigger from './labeled-trigger'
 
 type PluginTagsFilterProps = {
@@ -20,67 +29,59 @@ export function PluginTagsFilter({
   onValueChange,
   variant = 'compact',
 }: PluginTagsFilterProps) {
-  const { t } = useTranslation(['pluginTags'])
-  const [searchText, setSearchText] = useState('')
-  const { tags: options, tagsMap } = useTags()
-  const filteredOptions = options.filter((option) =>
-    option.label.toLowerCase().includes(searchText.toLowerCase()),
-  )
+  const { t } = useTranslation(['pluginTags', 'common'])
+  const { tags, tagsMap } = useTags()
+  const items = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.label })), [tags])
+  const allTags = t(($) => $.allTags, { ns: 'pluginTags' })
+  const searchLabel = t(($) => $.searchTags, { ns: 'pluginTags' })
+  const selectedLabels = value.flatMap((id) => tagsMap[id]?.label ?? [])
+  const label = selectedLabels.join(', ') || allTags
 
   return (
-    <Popover>
-      {variant === 'labeled' && (
-        <LabeledTrigger tags={value} tagsMap={tagsMap} onTagsChange={onValueChange} />
-      )}
-      {variant === 'compact' && (
-        <CompactTrigger tags={value} tagsMap={tagsMap} onTagsChange={onValueChange} />
-      )}
-      <PopoverContent
-        placement="bottom-start"
-        sideOffset={4}
-        alignOffset={-6}
-        className="border-none bg-transparent shadow-none"
-      >
-        <div className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-          <div className="p-2 pb-1">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                name="tag-query"
-                autoComplete="off"
-                enterKeyHint="search"
-                aria-label={t(($) => $.searchTags, { ns: 'pluginTags' }) || ''}
-                className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                value={searchText}
-                onValueChange={setSearchText}
-                placeholder={t(($) => $.searchTags, { ns: 'pluginTags' }) || ''}
-              />
-              <InputGroupAddon className="ps-1.75 pe-0.75">
+    <SelectFilterProvider>
+      <Select<string, true> multiple items={items} value={value} onValueChange={onValueChange}>
+        {variant === 'labeled' ? (
+          <LabeledTrigger tags={value} tagsMap={tagsMap} onTagsChange={onValueChange} />
+        ) : (
+          <CompactTagFilterTrigger
+            selectedLabels={selectedLabels}
+            selectedCount={value.length}
+            label={label}
+            clearLabel={t(($) => $.clearSelectedTags, { ns: 'pluginTags', tags: label })}
+            onClear={() => onValueChange([])}
+          />
+        )}
+        <SelectPortal>
+          <SelectPositioner align="start" sideOffset={4} alignOffset={-6}>
+            <SelectPopup aria-label={allTags} className="w-60">
+              <SelectInputGroup>
                 <span
-                  aria-hidden
-                  className="i-ri-search-line size-4 text-components-input-text-placeholder"
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                 />
-              </InputGroupAddon>
-            </InputGroup>
-          </div>
-          <CheckboxGroup
-            aria-label={t(($) => $.allTags, { ns: 'pluginTags' })}
-            value={value}
-            onValueChange={(nextTags) => onValueChange(nextTags)}
-            className="max-h-112 overflow-y-auto p-1"
-          >
-            {filteredOptions.map((option) => (
-              <label
-                key={option.name}
-                className="flex h-7 cursor-pointer items-center rounded-lg px-2 py-1.5 select-none hover:bg-state-base-hover"
-              >
-                <Checkbox className="mr-1" value={option.name} />
-                <div className="px-1 system-sm-medium text-text-secondary">{option.label}</div>
-              </label>
-            ))}
-          </CheckboxGroup>
-        </div>
-      </PopoverContent>
-    </Popover>
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>{t(($) => $['tag.noTag'], { ns: 'common' })}</SelectEmpty>
+              <SelectList aria-label={allTags} className="max-h-112">
+                {tags.map((option) => (
+                  <SelectItem<string> key={option.name} value={option.name} label={option.label}>
+                    <SelectItemText title={option.label}>{option.label}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }

@@ -1,11 +1,20 @@
+import type { ComponentType, ReactNode } from 'react'
 import type { SimplePluginInfo, StreamdownWrapperProps } from './streamdown-wrapper'
 import { cn } from '@langgenius/dify-ui/cn'
+import { noop } from '@tanstack/react-query'
 import { flow } from 'es-toolkit/compat'
-import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { preprocessLaTeX, preprocessThinkTag } from './markdown-utils'
 
-const StreamdownWrapper = dynamic(() => import('./streamdown-wrapper'), { ssr: false })
+let loadedStreamdownWrapper: ComponentType<StreamdownWrapperProps> | undefined
+
+const loadStreamdownWrapper = async () => {
+  const module = await import('./streamdown-wrapper')
+  loadedStreamdownWrapper = module.default
+  return module
+}
+
+const LazyStreamdownWrapper = lazy(loadStreamdownWrapper)
 
 const preprocess = flow([preprocessThinkTag, preprocessLaTeX])
 
@@ -32,6 +41,7 @@ export type MarkdownProps = {
   | 'rehypePlugins'
   | 'isAnimating'
   | 'mode'
+  | 'renderSoftBreaks'
 >
 
 export const Markdown = memo((props: MarkdownProps) => {
@@ -45,7 +55,9 @@ export const Markdown = memo((props: MarkdownProps) => {
     rehypePlugins,
     mode,
     className,
+    renderSoftBreaks,
   } = props
+  const [StreamdownWrapper] = useState(() => loadedStreamdownWrapper ?? LazyStreamdownWrapper)
   const latexContent = useMemo(() => preprocess(content), [content])
   const hasContent = !!latexContent.trim() && !MARKDOWN_DIVIDER_ONLY_RE.test(latexContent)
 
@@ -55,19 +67,36 @@ export const Markdown = memo((props: MarkdownProps) => {
       data-testid="markdown-body"
     >
       {hasContent && (
-        <StreamdownWrapper
-          pluginInfo={pluginInfo}
-          latexContent={latexContent}
-          customComponents={customComponents}
-          customDisallowedElements={customDisallowedElements}
-          remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
-          isAnimating={isAnimating}
-          mode={mode}
-        />
+        <Suspense fallback={null}>
+          <StreamdownWrapper
+            pluginInfo={pluginInfo}
+            latexContent={latexContent}
+            customComponents={customComponents}
+            customDisallowedElements={customDisallowedElements}
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            isAnimating={isAnimating}
+            mode={mode}
+            renderSoftBreaks={renderSoftBreaks}
+          />
+        </Suspense>
       )}
     </div>
   )
 })
 
 Markdown.displayName = 'Markdown'
+
+type MarkdownSkeletonProps = {
+  children: ReactNode
+  className?: string
+}
+
+/** Gives skeleton lines the line height of Markdown text, and loads its renderer in the meantime. */
+export function MarkdownSkeleton({ children, className }: MarkdownSkeletonProps) {
+  useEffect(() => {
+    loadStreamdownWrapper().catch(noop)
+  }, [])
+
+  return <div className={cn('markdown-body', className)}>{children}</div>
+}

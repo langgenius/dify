@@ -7,8 +7,11 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import ProviderList from '../tool-provider-list'
+
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter)
 
 const api = vi.hoisted(() => ({
   createMCP:
@@ -68,6 +71,19 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.builtin.byProvider.credential.info.get': async ({
+        params,
+      }: {
+        params: { provider: string }
+      }) => {
+        if (params.provider === 'langgenius/plugin-entity/plugin-entity')
+          return {
+            supported_credential_types: [],
+            credentials: [],
+            is_oauth_custom_client_enabled: false,
+          }
+        throw new Error(`Unexpected credential provider: ${params.provider}`)
+      },
       'remoteFiles.upload.post': async () => ({
         id: 'favicon',
         name: 'favicon.png',
@@ -84,18 +100,13 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.tools.api.get': api.custom,
       'workspaces.current.tools.workflow.get': api.workflow,
+      'workspaces.current.toolProvider.api.add.post': api.createCustom,
       'workspaces.current.toolProvider.mcp.delete': api.deleteMCP,
       'workspaces.current.toolProvider.mcp.post': api.createMCP,
       'workspaces.current.toolProvider.mcp.auth.post': api.authorizeMCP,
       'workspaces.current.toolProvider.mcp.update.byProviderId.get': api.updateMCPTools,
       'workspaces.current.toolProvider.mcp.tools.byProviderId.get': api.mcpTools,
       'workspaces.current.plugin.installedIds.get': async () => ({ plugin_ids: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
-      'workspaces.current.toolProvider.api.add.post': api.createCustom,
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
@@ -111,6 +122,11 @@ vi.mock('@/service/console', async (importOriginal) => {
         },
       }),
     }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
+    }),
   }
 })
 vi.mock('@/service/marketplace', async (importOriginal) => {
@@ -120,26 +136,6 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
     marketplaceClient: { ...actual.marketplaceClient, collections: api.collections },
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn() }),
-}))
-
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  get: async (url: string) => {
-    if (
-      url ===
-      '/workspaces/current/tool-provider/builtin/langgenius/plugin-entity/plugin-entity/credential/info'
-    )
-      return {
-        supported_credential_types: [],
-        credentials: [],
-        is_oauth_custom_client_enabled: false,
-      }
-    throw new Error(`Unexpected service request: ${url}`)
-  },
-}))
 
 const pluginEntity = createPluginEntity()
 pluginEntity.declaration.tool = {
@@ -299,7 +295,7 @@ it('lets read-only users browse every category and synchronizes the selected cat
         name: /tools\.(addSwaggerAPIAsTool|createSwaggerAPIAsTool|mcp.create.cardTitle)/,
       }),
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.tag.tags' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'common.tag.tags' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }),
     ).not.toBeInTheDocument()
@@ -334,8 +330,8 @@ it('matches localized labels within the category and restores the list when sear
 it('applies and clears builtin tags without filtering other categories', async () => {
   const user = userEvent.setup()
   renderProviderList()
-  await user.click(screen.getByRole('button', { name: 'common.tag.tags' }))
-  await user.click(await screen.findByRole('button', { name: 'pluginTags.tags.search' }))
+  await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+  await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('button', { name: /Weather Tool/ })).not.toBeInTheDocument()
   await user.click(screen.getByRole('radio', { name: 'tools.type.custom' }))
@@ -350,8 +346,7 @@ it('opens the builtin provider details and clears selection when changing catego
   const user = userEvent.setup()
   renderProviderList()
   await user.click(screen.getByRole('button', { name: /Google Search/ }))
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Google Search')).toBeInTheDocument()
+  expect(await screen.findByRole('dialog', { name: 'Google Search' })).toBeInTheDocument()
   await waitFor(() =>
     expect(api.builtinTools).toHaveBeenCalledWith({ params: { provider: 'google-search' } }),
   )
@@ -493,8 +488,7 @@ it.each([
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: 'tools.mcp.modal.title' })).not.toBeInTheDocument(),
   )
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('New MCP')).toBeInTheDocument()
+  const detail = await screen.findByRole('dialog', { name: 'New MCP' })
   expect(
     await within(detail).findByRole('button', { name: 'tools.auth.authorized' }),
   ).toBeInTheDocument()

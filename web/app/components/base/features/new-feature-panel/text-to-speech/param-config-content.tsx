@@ -1,9 +1,9 @@
-'use client'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,17 +12,18 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { replace } from 'string-ts'
 import { AudioBtn } from '@/app/components/base/audio-btn'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { languages } from '@/i18n/language'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { TtsAutoPlay } from '@/types/app'
 
@@ -130,9 +131,11 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
         >
           <SelectTrigger
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
-            className="w-full"
           >
-            {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            <SelectValue>
+              {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -168,9 +171,9 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             <div className="grow">
               <SelectTrigger
                 aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-                className="w-full"
               >
-                {voiceItem?.name ?? localVoicePlaceholder}
+                <SelectValue>{voiceItem?.name ?? localVoicePlaceholder}</SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectPortal>
                 <SelectPositioner>

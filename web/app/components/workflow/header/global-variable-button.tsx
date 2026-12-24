@@ -4,11 +4,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
-import { useStore } from '@/app/components/workflow/store'
-import useTheme from '@/hooks/use-theme'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const GlobalVariableButton = ({ disabled }: { disabled: boolean }) => {
-  const { theme } = useTheme()
   const { t } = useTranslation(['workflow'])
   const showGlobalVariablePanel = useStore((s) => s.showGlobalVariablePanel)
   const setShowGlobalVariablePanel = useStore((s) => s.setShowGlobalVariablePanel)
@@ -35,9 +33,8 @@ const GlobalVariableButton = ({ disabled }: { disabled: boolean }) => {
             size="lg"
             className={cn(
               'border border-transparent',
-              theme === 'dark' &&
-                showGlobalVariablePanel &&
-                'border-black/5 bg-white/10 backdrop-blur-xs',
+              showGlobalVariablePanel &&
+                'dark:border-black/5 dark:bg-white/10 dark:backdrop-blur-xs',
             )}
             disabled={disabled}
             onClick={handleClick}

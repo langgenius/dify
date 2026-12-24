@@ -5,7 +5,6 @@ import { toast } from '@/app/components/app/configuration/toast'
 import Result from '../result'
 import { GeneratorType } from '../types'
 
-const mockWriteText = vi.fn()
 vi.mock('@/app/components/app/configuration/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -28,11 +27,6 @@ const versions = [
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockWriteText.mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: mockWriteText },
-  })
 })
 
 it('switches generated versions, copies the selected output and confirms before applying it', async () => {
@@ -60,10 +54,8 @@ it('switches generated versions, copies the selected output and confirms before 
   expect(await screen.findByText('Second note')).toBeInTheDocument()
   expect(screen.queryByText('First output')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
-  expect(mockWriteText).toHaveBeenCalledWith('Second output')
-  expect(
-    await screen.findByRole('button', { name: 'common.operation.copied' }),
-  ).toBeInTheDocument()
+  expect(await navigator.clipboard.readText()).toBe('Second output')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toBeInTheDocument()
   expect(toast.success).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: /generate\.apply$/ }))
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
@@ -76,26 +68,28 @@ it('switches generated versions, copies the selected output and confirms before 
   expect(onApply).toHaveBeenCalledOnce()
 })
 
-it.each([GeneratorType.prompt, GeneratorType.code])(
-  'shows %s output in the corresponding read-only editor',
-  (generatorType) => {
-    render(
-      <Result
-        nodeId="node-1"
-        generatorType={generatorType}
-        current={versions[0]!}
-        currentVersionIndex={0}
-        setCurrentVersionIndex={vi.fn()}
-        versions={versions}
-        onApply={vi.fn()}
-      />,
-    )
-    if (generatorType === GeneratorType.code) {
-      expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveValue('First output')
-      expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveAttribute('readonly')
-    } else {
-      expect(screen.getByText('First output')).toBeInTheDocument()
-      expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
-    }
-  },
-)
+function renderVersionResult(generatorType: GeneratorType) {
+  render(
+    <Result
+      nodeId="node-1"
+      generatorType={generatorType}
+      current={versions[0]!}
+      currentVersionIndex={0}
+      setCurrentVersionIndex={vi.fn()}
+      versions={versions}
+      onApply={vi.fn()}
+    />,
+  )
+}
+
+it('shows code output in the corresponding read-only editor', () => {
+  renderVersionResult(GeneratorType.code)
+  expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveValue('First output')
+  expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveAttribute('readonly')
+})
+
+it('shows prompt output in the corresponding read-only editor', () => {
+  renderVersionResult(GeneratorType.prompt)
+  expect(screen.getByText('First output')).toBeInTheDocument()
+  expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
+})

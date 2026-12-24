@@ -94,6 +94,36 @@ describe('ModelSelector', () => {
     vi.clearAllMocks()
   })
 
+  it('uses the visible field label as its accessible name', () => {
+    renderWithQueryClient(
+      <>
+        <span id="reasoning-model-label">System reasoning model</span>
+        <ModelSelector ariaLabelledBy="reasoning-model-label" models={[makeModel()]} />
+      </>,
+    )
+
+    expect(screen.getByRole('button', { name: /System reasoning model/ })).toBeInTheDocument()
+  })
+
+  it('exposes required and invalid field guidance on the popover trigger', () => {
+    renderWithQueryClient(
+      <>
+        <span id="embedding-model-label">Embedding model</span>
+        <span id="embedding-model-error">Select an embedding model.</span>
+        <ModelSelector
+          ariaDescribedBy="embedding-model-error"
+          ariaInvalid
+          ariaLabelledBy="embedding-model-label"
+          ariaRequired
+          models={[makeModel()]}
+        />
+      </>,
+    )
+
+    const trigger = screen.getByRole('button', { name: /Embedding model/ })
+    expect(trigger).toHaveAccessibleDescription('Select an embedding model.')
+    expect(trigger).toHaveAccessibleName(/common\.errorMsg\.fieldRequired/)
+  })
   it.each([
     { value: { provider: 'openai', model: 'gpt-4' }, name: 'Embedding Model GPT-4' },
     { value: undefined, name: 'Embedding Model plugin.detailPanel.configureModel' },
@@ -142,43 +172,49 @@ describe('ModelSelector', () => {
     expect(triggerButton).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('should close popup before running the empty-state configure action', async () => {
-    const user = userEvent.setup()
-    const onConfigureEmptyState = vi.fn()
-    renderWithQueryClient(
-      <ModelSelector models={[]} onConfigureEmptyState={onConfigureEmptyState} />,
-    )
+  describe('provider settings entry', () => {
+    const settingsName = 'modelProvider.modelProvider.selector.modelProviderSettings'
+    const configureName = 'modelProvider.modelProvider.selector.configure'
 
-    const triggerButton = screen.getByRole('button', { name: 'plugin.detailPanel.configureModel' })
-    await user.click(triggerButton)
-    expect(triggerButton).toHaveAttribute('aria-expanded', 'true')
+    it('closes the popup, notifies the host and opens provider settings from the footer', async () => {
+      const user = userEvent.setup()
+      const onOpenProviderSettings = vi.fn()
+      renderWithQueryClient(
+        <ModelSelector models={[makeModel()]} onOpenProviderSettings={onOpenProviderSettings} />,
+      )
 
-    await user.click(
-      screen.getByRole('button', { name: 'modelProvider.modelProvider.selector.configure' }),
-    )
+      const triggerButton = screen.getByRole('button', {
+        name: 'plugin.detailPanel.configureModel',
+      })
+      await user.click(triggerButton)
+      await user.click(screen.getByRole('button', { name: settingsName }))
 
-    expect(triggerButton).toHaveAttribute('aria-expanded', 'false')
-    expect(onConfigureEmptyState).toHaveBeenCalledTimes(1)
-  })
+      expect(triggerButton).toHaveAttribute('aria-expanded', 'false')
+      expect(onOpenProviderSettings).toHaveBeenCalledOnce()
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('provider'),
+      )
+    })
 
-  it('should close the popup before opening provider settings', async () => {
-    const user = userEvent.setup()
-    const onHide = vi.fn()
-    renderWithQueryClient(<ModelSelector models={[makeModel()]} onHide={onHide} />)
+    it('opens provider settings from the empty-state configure action', async () => {
+      const user = userEvent.setup()
+      const onOpenProviderSettings = vi.fn()
+      renderWithQueryClient(
+        <ModelSelector models={[]} onOpenProviderSettings={onOpenProviderSettings} />,
+      )
 
-    const triggerButton = screen.getByRole('button', { name: 'plugin.detailPanel.configureModel' })
-    await user.click(triggerButton)
-    await user.click(
-      screen.getByRole('button', {
-        name: 'modelProvider.modelProvider.selector.modelProviderSettings',
-      }),
-    )
+      const triggerButton = screen.getByRole('button', {
+        name: 'plugin.detailPanel.configureModel',
+      })
+      await user.click(triggerButton)
+      await user.click(screen.getByRole('button', { name: configureName }))
 
-    expect(triggerButton).toHaveAttribute('aria-expanded', 'false')
-    expect(onHide).toHaveBeenCalledTimes(1)
-    await waitFor(() =>
-      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('provider'),
-    )
+      expect(triggerButton).toHaveAttribute('aria-expanded', 'false')
+      expect(onOpenProviderSettings).toHaveBeenCalledOnce()
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('provider'),
+      )
+    })
   })
 
   it('should not open popup when disabled', async () => {

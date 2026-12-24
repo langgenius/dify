@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Kode masuk {application_title}",
+    "logo_alt": "Logo Dify",
+    "title": "Kode untuk masuk ke {application_title}",
+    "description": "Salin dan tempel kode ini. Kode hanya berlaku selama 5 menit.",
+    "tips": "Jika Anda tidak meminta untuk masuk, Anda dapat mengabaikan email ini."
+  },
+  "invite_member": {
+    "subject": "Bergabunglah dengan ruang kerja di {application_title}",
+    "logo_alt": "Logo Dify",
+    "greeting": "Yth. {to},",
+    "invitation": "{inviter_name} mengundang Anda untuk bergabung dengan ruang kerja di {application_title}, platform yang dirancang khusus untuk mengembangkan aplikasi berbasis model bahasa besar (LLM). Di {application_title}, Anda dapat menjelajahi, membuat, dan mengoperasikan aplikasi AI bersama tim.",
+    "instructions": "Klik tombol di bawah untuk masuk ke {application_title} dan bergabung dengan ruang kerja.",
+    "button": "Masuk di sini",
+    "fallback": "Jika tombol tidak berfungsi, salin dan tempel tautan berikut ke peramban Anda:",
+    "signoff": "Salam,",
+    "team": "Tim {application_title}"
+  },
+  "reset_password": {
+    "subject": "Atur kata sandi {application_title} Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Atur kata sandi untuk {application_title}",
+    "description": "Salin dan tempel kode ini. Kode hanya berlaku selama 5 menit.",
+    "tips": "Jika Anda tidak mengajukan permintaan ini, Anda dapat mengabaikan email ini."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Atur ulang kata sandi {application_title} Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Anda mencoba mengatur ulang kata sandi dengan alamat email yang belum terdaftar",
+    "greeting": "Halo,",
+    "description": "Kami menerima permintaan untuk mengatur ulang kata sandi, tetapi alamat email ini tidak terhubung ke akun mana pun.",
+    "sign_up_prompt": "Silakan daftar di sini:",
+    "sign_up_button": "Daftar",
+    "tips": "Jika Anda tidak meminta tindakan ini, Anda dapat mengabaikan email ini.",
+    "footer": "Email ini dikirim secara otomatis oleh sistem. Jangan membalas email ini."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Atur ulang kata sandi {application_title} Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Anda mencoba mengatur ulang kata sandi dengan alamat email yang belum terdaftar",
+    "greeting": "Halo,",
+    "description": "Kami menerima permintaan untuk mengatur ulang kata sandi, tetapi alamat email ini tidak terhubung ke akun mana pun.",
+    "tips": "Jika Anda tidak meminta tindakan ini, Anda dapat mengabaikan email ini.",
+    "footer": "Email ini dikirim secara otomatis oleh sistem. Jangan membalas email ini."
+  },
+  "email_register": {
+    "subject": "Daftarkan akun {application_title} Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Kode pendaftaran {application_title}",
+    "description": "Kode pendaftaran akun {application_title} Anda",
+    "branded_description": "Kode pendaftaran Anda",
+    "validity": "Salin dan tempel kode ini. Kode hanya berlaku selama 5 menit.",
+    "tips": "Jika Anda tidak meminta kode ini, Anda dapat mengabaikan email ini.",
+    "branded_tips": "Jika Anda tidak meminta kode ini, Anda dapat mengabaikan email ini."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Daftarkan akun {application_title} Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Alamat email ini sudah terdaftar",
+    "greeting": "Halo, {account_name},",
+    "description": "Kami menerima permintaan pendaftaran, tetapi alamat email ini sudah terdaftar pada sebuah akun. Silakan masuk di sini:",
+    "button": "Masuk",
+    "fallback": "Jika tombol tidak berfungsi, salin dan tempel tautan berikut ke peramban Anda:",
+    "reset_prompt": "Jika Anda lupa kata sandi, Anda dapat mengatur ulang di sini:",
+    "reset_button": "Atur ulang kata sandi",
+    "tips": "Jika Anda tidak meminta tindakan ini, Anda dapat mengabaikan email ini.",
+    "footer": "Email ini dikirim secara otomatis oleh sistem. Jangan membalas email ini."
+  },
+  "change_email_old": {
+    "subject": "Periksa alamat email Anda saat ini",
+    "logo_alt": "Logo Dify",
+    "title": "Verifikasi permintaan perubahan alamat email",
+    "details": "Kami menerima permintaan untuk mengubah alamat email yang terhubung ke akun {application_title} Anda.\nUntuk mengonfirmasi perubahan ini, gunakan kode verifikasi di bawah.",
+    "branded_details": "Kami menerima permintaan untuk mengubah alamat email yang terhubung ke akun Anda.\nUntuk mengonfirmasi perubahan ini, gunakan kode verifikasi di bawah.",
+    "validity": "Kode ini hanya berlaku selama 5 menit:",
+    "tips": "Jika Anda tidak mengajukan permintaan ini, abaikan email ini atau segera hubungi tim dukungan."
+  },
+  "change_email_new": {
+    "subject": "Konfirmasi alamat email baru Anda",
+    "logo_alt": "Logo Dify",
+    "title": "Konfirmasi alamat email baru",
+    "details": "Anda sedang mengubah alamat email yang terhubung ke akun {application_title} Anda.\nUntuk mengonfirmasi perubahan ini, gunakan kode verifikasi di bawah.",
+    "branded_details": "Anda sedang mengubah alamat email yang terhubung ke akun Anda.\nUntuk mengonfirmasi perubahan ini, gunakan kode verifikasi di bawah.",
+    "validity": "Kode ini hanya berlaku selama 5 menit:",
+    "tips": "Jika Anda tidak mengajukan permintaan ini, abaikan email ini atau segera hubungi tim dukungan."
+  },
+  "change_email_completed": {
+    "subject": "Alamat email untuk masuk telah diubah",
+    "logo_alt": "Logo Dify",
+    "title": "Alamat email untuk masuk telah diubah",
+    "description": "Kini Anda dapat masuk ke {application_title} dengan alamat email baru berikut:",
+    "support_prefix": "Jika Anda tidak melakukan perubahan ini, kirim email ke ",
+    "support_suffix": ".",
+    "branded_tips": "Jika Anda tidak melakukan perubahan ini, abaikan email ini atau segera hubungi tim dukungan."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Verifikasi permintaan pengalihan kepemilikan ruang kerja",
+    "title": "Verifikasi permintaan pengalihan kepemilikan ruang kerja",
+    "logo_alt": "Logo Dify",
+    "request": "Kami menerima permintaan untuk mengalihkan kepemilikan ruang kerja “{WorkspaceName}”.",
+    "instructions": "Untuk mengonfirmasi tindakan ini, gunakan kode verifikasi di bawah.",
+    "expiration": "Kode ini hanya berlaku selama 5 menit:",
+    "warning": "Perhatian:",
+    "immediate": "Pengalihan kepemilikan langsung berlaku setelah dikonfirmasi dan tidak dapat dibatalkan.",
+    "permissions": "Setelah pengalihan, Anda akan kehilangan hak sebagai pemilik ruang kerja ini. Penerima pengalihan akan menjadi pemilik baru.",
+    "unexpected_request": "Jika Anda tidak mengajukan permintaan ini, abaikan email ini atau segera hubungi tim dukungan."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Kepemilikan ruang kerja telah dialihkan",
+    "logo_alt": "Logo Dify",
+    "ownership": "Anda berhasil mengalihkan kepemilikan ruang kerja “{WorkspaceName}” kepada {NewOwnerEmail}.",
+    "permissions": "Anda tidak lagi memiliki hak sebagai pemilik ruang kerja ini.",
+    "support": "Jika Anda tidak memulai pengalihan ini atau memiliki kekhawatiran tentang perubahan ini, segera hubungi support@dify.ai.",
+    "branded_support": "Jika Anda tidak memulai pengalihan ini atau memiliki kekhawatiran tentang perubahan ini, segera hubungi tim dukungan."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Anda kini pemilik {WorkspaceName}",
+    "logo_alt": "Logo Dify",
+    "ownership": "Anda telah ditetapkan sebagai pemilik baru ruang kerja “{WorkspaceName}”.",
+    "permissions": "Sebagai pemilik baru, Anda kini memiliki hak administrasi penuh atas ruang kerja ini.",
+    "support": "Jika ada pertanyaan, silakan hubungi support@dify.ai.",
+    "branded_support": "Jika ada pertanyaan, silakan hubungi tim dukungan."
+  },
+  "account_deletion_success": {
+    "subject": "Akun Dify.AI Anda telah dihapus",
+    "logo_alt": "Logo Dify",
+    "confirmation": "Kami mengonfirmasi bahwa akun Dify.AI Anda telah dihapus sesuai permintaan. Akun ini tidak lagi dapat diakses dan Anda tidak dapat masuk dengan informasi akun lama. Jika kelak ingin menggunakan layanan Dify.AI lagi, Anda perlu menunggu 30 hari untuk membuat akun baru. Terima kasih telah menggunakan Dify.AI. Kami menyesal harus berpisah dengan Anda. Jika memiliki pertanyaan atau kekhawatiran tentang proses penghapusan, silakan hubungi tim dukungan kami.",
+    "thanks": "Terima kasih telah menjadi bagian dari komunitas Dify.AI.",
+    "signoff": "Salam,",
+    "team": "Tim Dify.AI"
+  },
+  "account_deletion_verification": {
+    "subject": "Verifikasi penghapusan akun Dify.AI",
+    "logo_alt": "Logo Dify",
+    "instructions": "Kami menerima permintaan untuk menghapus akun Dify Anda. Untuk melindungi akun dan mengonfirmasi tindakan ini, gunakan kode verifikasi di bawah:",
+    "steps_title": "Untuk menyelesaikan penghapusan akun:",
+    "step_return": "Kembali ke halaman penghapusan akun di situs web kami",
+    "step_enter": "Masukkan kode verifikasi di atas",
+    "step_confirm": "Klik “Konfirmasi penghapusan”",
+    "warning": "Perhatian:",
+    "expiration": "Kode ini berlaku selama 5 menit",
+    "workspaces": "Semua ruang kerja yang Anda miliki akan dijadwalkan untuk dihapus secara permanen.",
+    "user_data": "Semua data pengguna Anda akan dijadwalkan untuk dihapus secara permanen."
+  },
+  "workflow_comment_mention": {
+    "subject": "Anda disebut dalam komentar alur kerja",
+    "logo_alt": "Logo Dify",
+    "greeting": "Halo {mentioned_name},",
+    "mention": "{commenter_name} menyebut Anda di {app_name}.",
+    "reply": "[link]Buka {application_title}[/link] untuk membalas komentar."
+  },
+  "log_export_ready": {
+    "subject": "Ekspor log Anda sudah siap",
+    "logo_alt": "Logo Dify",
+    "ready": "File CSV log Anda siap diunduh.",
+    "app_ready": "File CSV log untuk “{app_name}” siap diunduh.",
+    "button": "Unduh CSV",
+    "expiration": "Tersedia hingga {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Pemberitahuan penonaktifan otomatis dokumen di basis pengetahuan Dify",
+    "logo_alt": "Logo Dify",
+    "document_title": "Pemberitahuan tentang dokumen yang dinonaktifkan",
+    "heading": "Beberapa dokumen di basis pengetahuan Anda telah dinonaktifkan",
+    "greeting": "Yth. {userName},",
+    "reason": "Mohon maaf atas ketidaknyamanan ini. Untuk menjaga kinerja, kami menonaktifkan dokumen dalam basis pengetahuan Anda yang tidak diperbarui atau diakses selama 30 hari terakhir:",
+    "knowledge_detail": "Basis pengetahuan {{dataset_name}}: {{document_count}} dokumen",
+    "reenable_hint": "Anda dapat mengaktifkannya kembali kapan saja.",
+    "button": "Aktifkan kembali di Dify",
+    "signoff": "Salam,",
+    "team": "Tim Dify"
+  },
+  "queue_monitor_alert": {
+    "subject": "Peringatan: Jumlah tugas tertunda dalam antrean set data melampaui batas",
+    "logo_alt": "Logo Dify",
+    "title": "Peringatan pemantauan antrean",
+    "summary": "Sistem mendeteksi kondisi antrean tidak normal yang perlu Anda periksa:",
+    "alert_title": "Peringatan tugas antrean",
+    "alert_detail": "Antrean “{queue_name}” memiliki {queue_length} tugas tertunda (ambang batas: {threshold}).",
+    "steps_title": "Tindakan yang disarankan:",
+    "step_check": "Periksa status pemrosesan antrean di dasbor sistem",
+    "step_verify": "Periksa apakah ada hambatan dalam pemrosesan",
+    "step_scale": "Pertimbangkan menambah jumlah proses pekerja jika diperlukan",
+    "additional": "Informasi tambahan:",
+    "timestamp": "Waktu peringatan dipicu: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Verifikasi pengiriman formulir persetujuan Anda",
+    "instructions": "Gunakan kode verifikasi berikut untuk mengirim formulir persetujuan:",
+    "expiration": "Kode ini kedaluwarsa dalam 10 menit."
+  }
+}

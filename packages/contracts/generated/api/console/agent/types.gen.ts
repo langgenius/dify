@@ -73,6 +73,8 @@ export type AgentAppDetailWithSite = {
   updated_by: string | null
   use_icon_as_answer_icon: boolean
   workflow: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AgentNameConflictError = ErrorResponse & {
@@ -86,6 +88,16 @@ export type AgentInviteOptionsResponse = {
   limit: number
   page: number
   total: number
+}
+
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
 }
 
 export type AgentAppUpdatePayload = {
@@ -134,6 +146,7 @@ export type ApiKeyItem = {
   created_at?: number | null
   dataset_ids?: Array<string>
   id: string
+  knowledge_space_ids?: Array<string>
   last_used_at?: number | null
   token: string
   type: string
@@ -170,11 +183,6 @@ export type NoAudioUploadedError = ErrorResponse & {
 
 export type ProviderNotInitializeError = ErrorResponse & {
   code: 'provider_not_initialize'
-  status: 400
-}
-
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
   status: 400
 }
 
@@ -250,6 +258,11 @@ export type AgentSoulLockedError = ErrorResponse & {
   status: 400
 }
 
+export type InvalidComposerConfigError = ErrorResponse & {
+  code: 'invalid_composer_config_error'
+  status: 400
+}
+
 export type AgentBuildDraftApplyResponse = {
   draft: {
     [key: string]: unknown
@@ -257,14 +270,14 @@ export type AgentBuildDraftApplyResponse = {
   result: string
 }
 
-export type InvalidComposerConfigError = ErrorResponse & {
-  code: 'invalid_composer_config_error'
-  status: 400
-}
-
 export type PlaintextSecretNotAllowedError = ErrorResponse & {
   code: 'plaintext_secret_not_allowed_error'
   status: 400
+}
+
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
 }
 
 export type AgentHomeSnapshotTooLargeError = ErrorResponse & {
@@ -322,7 +335,8 @@ export type AgentComposerCandidatesResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -339,6 +353,15 @@ export type AgentConfigFileUploadPayload = {
 export type AgentConfigFileUploadResponse = {
   config_version: AgentConfigVersionResponse
   file: AgentConfigFileItemResponse
+}
+
+export type AgentConfigFilesUploadPayload = {
+  upload_file_ids: Array<string>
+}
+
+export type AgentConfigFilesUploadResponse = {
+  config_version: AgentConfigVersionResponse
+  files: Array<AgentConfigFileItemResponse>
 }
 
 export type AgentConfigDeleteResponse = {
@@ -417,6 +440,20 @@ export type AgentDebugConversationRefreshResponse = {
   debug_conversation_message_count?: number
 }
 
+export type AgentDifyctlPatResponse = {
+  enabled: boolean
+  is_owner?: boolean | null
+  issuer_name?: string | null
+  last_used_at?: string | null
+  secret_last_four?: string | null
+  status?: AgentDifyctlPatHealth | null
+}
+
+export type AgentArchivedError = ErrorResponse & {
+  code: 'agent_archived_error'
+  status: 409
+}
+
 export type AgentAppFeaturesPayload = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
@@ -433,6 +470,88 @@ export type AppMessageFeedbackPayload = {
   rating?: 'dislike' | 'like' | null
 }
 
+export type MessageFeedbackRatingRequiredError = ErrorResponse & {
+  code: 'message_feedback_rating_required'
+  status: 400
+}
+
+export type AgentLogExportCreatePayload = {
+  account_ids?: Array<string>
+  end?: string | null
+  end_user_ids?: Array<string>
+  estimated_rows?: number | null
+  identity_labels?: Array<LogExportIdentityLabel>
+  sources?: Array<string>
+  start?: string | null
+}
+
+export type AgentLogExportTaskResponse = {
+  estimated_rows?: number | null
+  status: 'pending'
+  task_id: string
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type PaidPlanRequiredError = ErrorResponse & {
+  code: 'paid_plan_required'
+  status: 403
+}
+
+export type LogExportLimitReachedError = ErrorResponse & {
+  code: 'log_export_limit_reached'
+  status: 429
+}
+
+export type AgentLogExportLatestResponse = {
+  task: AgentLogExportLatestTaskResponse | null
+}
+
+export type AgentLogExportPreviewResponse = {
+  counts: AgentLogExportCountsResponse | null
+}
+
+export type AgentLogExportStatusResponse = {
+  email_notification?: LogExportEmailState | null
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type AgentLogExportTaskNotFoundError = ErrorResponse & {
+  code: 'agent_log_export_task_not_found'
+  status: 404
+}
+
+export type LogExportEmailNotificationPayload = {
+  enabled: boolean
+}
+
+export type LogExportEmailNotificationResponse = {
+  email_notification: LogExportEmailState
+}
+
+export type LogExportTaskNotCancelableError = ErrorResponse & {
+  code: 'log_export_task_not_cancelable'
+  status: 409
+}
+
+export type BinaryFileResponse = Blob | File
+
+export type AgentLogExportFileNotFoundError = ErrorResponse & {
+  code: 'agent_log_export_file_not_found'
+  status: 404
+}
+
+export type AgentLogExportTaskNotReadyError = ErrorResponse & {
+  code: 'agent_log_export_task_not_ready'
+  status: 409
+}
+
 export type AgentLogSourceListResponse = {
   data: Array<AgentLogSourceResponse>
   groups: Array<AgentLogSourceGroupResponse>
@@ -444,6 +563,10 @@ export type AgentLogListResponse = {
   limit: number
   page: number
   total: number
+}
+
+export type AgentLogIdentitySearchResponse = {
+  data: Array<AgentLogIdentityOptionResponse>
 }
 
 export type AgentLogMessageListResponse = {
@@ -479,6 +602,7 @@ export type MessageDetailResponse = {
   parent_message_id?: string | null
   provider_response_latency: number
   query: string
+  retriever_resources?: Array<RetrievalSourceMetadata>
   status: string
   workflow_run_id?: string | null
 }
@@ -565,12 +689,164 @@ export type TextToSpeechPayload = {
   voice?: string | null
 }
 
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
+export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
+
+export type AppTraceResponse = {
+  capture_agent?: boolean
+  capture_content?: boolean
+  enabled?: boolean
+  tracing_provider?: string | null
+}
+
+export type AppTracePayload = {
+  capture_agent?: boolean
+  capture_content?: boolean
+  enabled: boolean
+  tracing_provider?: string | null
+}
+
+export type InvalidTracingConfigError = ErrorResponse & {
+  code: 'invalid_tracing_config'
   status: 400
 }
 
-export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
+export type TracingProviderUnavailableError = ErrorResponse & {
+  code: 'tracing_provider_unavailable'
+  status: 400
+}
+
+export type UnsupportedTracingProviderError = ErrorResponse & {
+  code: 'unsupported_tracing_provider'
+  status: 400
+}
+
+export type TraceConfigNotFoundError = ErrorResponse & {
+  code: 'trace_config_not_found'
+  status: 404
+}
+
+export type TracingConfigConflictError = ErrorResponse & {
+  code: 'tracing_config_conflict'
+  status: 409
+}
+
+export type TracingConfigProcessingFailedError = ErrorResponse & {
+  code: 'tracing_config_processing_failed'
+  status: 500
+}
+
+export type TraceProviderCapabilitiesResponse = {
+  agent_spans: boolean
+  api_collection_enabled: boolean
+  export_ack: 'accepted'
+  native_cost: boolean
+  native_usage: boolean
+  provider: string
+  session: boolean
+  span_url: boolean
+  trace_url: boolean
+}
+
+export type AppNotFoundError = ErrorResponse & {
+  code: 'app_not_found'
+  status: 404
+}
+
+export type TraceAppConfigResponse = {
+  app_id?: string | null
+  configured_secrets?: Array<string> | null
+  created_at?: string | null
+  error?: string | null
+  has_not_configured?: boolean | null
+  id?: string | null
+  is_active?: boolean | null
+  result?: string | null
+  tracing_config?: {
+    [key: string]: string | null
+  } | null
+  tracing_provider?: string | null
+  updated_at?: string | null
+}
+
+export type TraceConfigPayload = {
+  activate?: boolean
+  tracing_config: {
+    [key: string]: string | null
+  }
+  tracing_provider: string
+}
+
+export type TracingConfigVerificationFailedError = ErrorResponse & {
+  code: 'tracing_config_verification_failed'
+  status: 400
+}
+
+export type TraceConfigAlreadyExistsError = ErrorResponse & {
+  code: 'trace_config_already_exists'
+  status: 409
+}
+
+export type TraceRunStatusResponse = {
+  accepted_at?: string | null
+  attempts?: number | null
+  capabilities?: TraceProviderSupportResponse | null
+  capture_agent?: boolean | null
+  capture_content?: boolean | null
+  config_revision?: string | null
+  error_code?: string | null
+  project_url?: string | null
+  provider?: string | null
+  queryable?: boolean | null
+  source_id: string
+  source_kind: TraceSourceKind
+  span_count?: number | null
+  span_url?: string | null
+  status:
+    | 'accepted'
+    | 'collecting'
+    | 'exporting'
+    | 'failed'
+    | 'not_collected'
+    | 'ready'
+    | 'retrying'
+    | 'uncertain'
+  trace_id?: string | null
+  trace_url?: string | null
+}
+
+export type TracingNodeNotFoundError = ErrorResponse & {
+  code: 'tracing_node_not_found'
+  status: 404
+}
+
+export type TracingSourceNotFoundError = ErrorResponse & {
+  code: 'tracing_source_not_found'
+  status: 404
+}
+
+export type TraceRunRetryPayload = {
+  acknowledge_possible_duplicates?: boolean
+}
+
+export type TracingRunNotFoundError = ErrorResponse & {
+  code: 'tracing_run_not_found'
+  status: 404
+}
+
+export type TracingAlreadyAcceptedError = ErrorResponse & {
+  code: 'tracing_already_accepted'
+  status: 409
+}
+
+export type TracingDuplicateAcknowledgementRequiredError = ErrorResponse & {
+  code: 'tracing_duplicate_acknowledgement_required'
+  status: 409
+}
+
+export type TracingRetryNotAllowedError = ErrorResponse & {
+  code: 'tracing_retry_not_allowed'
+  status: 409
+}
 
 export type AgentConfigSnapshotListResponse = {
   data: Array<AgentConfigSnapshotSummaryResponse>
@@ -632,6 +908,8 @@ export type AgentAppPartial = {
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
   workflow?: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AgentPublicationCountsResponse = {
@@ -736,6 +1014,8 @@ export type WorkflowPartial = {
   created_at?: number | null
   created_by?: string | null
   id: string
+  kind?: string | null
+  type: string
   updated_at?: number | null
   updated_by?: string | null
 }
@@ -769,6 +1049,7 @@ export type AgentInviteOptionResponse = {
   scope: AgentScope
   source: AgentSource
   status: AgentStatus
+  tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null
   workflow_id?: string | null
@@ -814,6 +1095,7 @@ export type ComposerBindingPayload = {
 export type AgentIconType = 'emoji' | 'image' | 'link'
 
 export type WorkflowNodeJobConfig = {
+  continue_agent_session?: boolean
   declared_outputs?: Array<DeclaredOutputConfig>
   human_contacts?: Array<AgentHumanContactConfig>
   metadata?: WorkflowNodeJobMetadata
@@ -821,6 +1103,7 @@ export type WorkflowNodeJobConfig = {
   output_routes?: WorkflowOutputRoutes
   previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
   schema_version?: number
+  readonly session_generation?: string
   workflow_prompt?: string
 }
 
@@ -894,6 +1177,19 @@ export type ComposerKnowledgePlaceholderResponse = {
   placeholder_name: string
 }
 
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
+}
+
 export type ComposerValidationWarningResponse = {
   code: string
   id?: string | null
@@ -953,6 +1249,8 @@ export type AgentConfigSkillMarkdownResponse = {
   truncated: boolean
 }
 
+export type AgentDifyctlPatHealth = 'access_issue' | 'active' | 'revoked'
+
 export type AgentFeatureToggleConfig = {
   enabled?: boolean
   [key: string]: unknown
@@ -980,6 +1278,36 @@ export type AgentTextToSpeechFeatureConfig = {
   [key: string]: unknown
 }
 
+export type LogExportIdentityLabel = {
+  id: string
+  label: string
+  source: ConsoleLogIdentitySource
+}
+
+export type AgentLogExportLatestTaskResponse = {
+  estimated_rows?: number | null
+  expires_at?: string | null
+  filters: AgentLogExportFilters
+  identity_labels?: Array<LogExportIdentityLabel>
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type AgentLogExportCountsResponse = {
+  log_count: number
+  row_count: number
+}
+
+export type LogExportEmailState = 'off' | 'queued' | 'waiting'
+
+export type LogExportProgressResponse = {
+  rows_written: number
+  stage: LogExportStage
+}
+
+export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
+
 export type AgentLogSourceResponse = {
   app_icon?: string | null
   app_icon_background?: string | null
@@ -1000,9 +1328,11 @@ export type AgentLogSourceGroupResponse = {
 }
 
 export type AgentLogConversationItemResponse = {
+  account_id?: string | null
   conversation_id: string
   created_at?: number | null
   end_user_id?: string | null
+  end_user_session_id?: string | null
   id: string
   message_count: number
   operation_rate?: number | null
@@ -1014,7 +1344,14 @@ export type AgentLogConversationItemResponse = {
   user_rate?: number | null
 }
 
+export type AgentLogIdentityOptionResponse = {
+  id: string
+  label: string
+  source: ConsoleLogIdentitySource
+}
+
 export type AgentLogMessageItemResponse = {
+  agent_thoughts?: Array<AgentThought>
   answer: string
   answer_tokens: number
   conversation_id: string
@@ -1047,6 +1384,7 @@ export type AgentThought = {
   position: number
   thought?: string | null
   tool?: string | null
+  tool_activity?: AgentToolActivity | null
   tool_input?: string | null
   tool_labels: AnyJsonValue
 }
@@ -1093,6 +1431,34 @@ export type MessageFile = {
   type: string
   upload_file_id?: string | null
   url?: string | null
+}
+
+export type RetrievalSourceMetadata = {
+  content?: string | null
+  data_source_type?: string | null
+  dataset_id?: string | null
+  dataset_name?: string | null
+  doc_metadata?: {
+    [key: string]: JsonValue
+  } | null
+  document_asset_id?: string | null
+  document_id?: string | null
+  document_name?: string | null
+  document_revision?: number | null
+  document_version?: number | null
+  files?: Array<AttachmentInfoDict> | null
+  hit_count?: number | null
+  index_node_hash?: string | null
+  knowledge_fs_citation?: KnowledgeFsCitation | null
+  page?: number | null
+  position?: number | null
+  retriever_from?: string | null
+  score?: number | null
+  segment_id?: string | null
+  segment_position?: number | null
+  summary?: string | null
+  title?: string | null
+  word_count?: number | null
 }
 
 export type AgentReferencingWorkflowResponse = {
@@ -1143,6 +1509,19 @@ export type TextToSpeechVoiceResponse = {
   name: string
   value: string
 }
+
+export type TraceProviderSupportResponse = {
+  agent_spans: boolean
+  export_ack: 'accepted'
+  native_cost: boolean
+  native_usage: boolean
+  provider: string
+  session: boolean
+  span_url: boolean
+  trace_url: boolean
+}
+
+export type TraceSourceKind = 'message' | 'node' | 'workflow'
 
 export type AgentConfigRevisionResponse = {
   created_at?: number | null
@@ -1267,8 +1646,8 @@ export type AppModelSelectionResponse = {
     [key: string]: JsonValue
   }
   mode?: LlmMode | ''
-  name?: string
-  provider?: string
+  name?: string | null
+  provider?: string | null
   [key: string]: unknown
 }
 
@@ -1339,7 +1718,7 @@ export type AppJsonObjectFormResponse = {
 
 export type CustomizeTokenStrategy = 'allow' | 'must' | 'not_allow' | 'uuid'
 
-export type AgentKind = 'dify_agent'
+export type AgentKind = 'dify_agent' | 'external_a2a'
 
 export type AgentPublishedReferenceResponse = {
   app_icon?: string | null
@@ -1365,6 +1744,7 @@ export type AgentSoulAppFeaturesConfig = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
   sensitive_word_avoidance?: AgentSensitiveWordAvoidanceFeatureConfig | null
+  show_thoughts?: AgentFeatureToggleConfig | null
   speech_to_text?: AgentFeatureToggleConfig | null
   suggested_questions?: Array<string> | null
   suggested_questions_after_answer?: AgentSuggestedQuestionsAfterAnswerFeatureConfig | null
@@ -1412,6 +1792,7 @@ export type AgentSoulHumanConfig = {
 
 export type AgentSoulKnowledgeConfig = {
   sets?: Array<AgentKnowledgeSetConfig>
+  spaces?: Array<AgentKnowledgeSpaceConfig>
 }
 
 export type AgentSoulMemoryConfig = {
@@ -1560,9 +1941,11 @@ export type AgentComposerDifyToolCandidateResponse = {
 }
 
 export type AgentComposerKnowledgeSetCandidateResponse = {
+  control_space_id?: string | null
   datasets?: Array<AgentComposerKnowledgeDatasetCandidateResponse>
   description?: string | null
   id: string
+  missing?: boolean
   missing_dataset_ids?: Array<string>
   name: string
 }
@@ -1585,10 +1968,32 @@ export type AgentSuggestedQuestionsAfterAnswerModelConfig = {
   [key: string]: unknown
 }
 
+export type ConsoleLogIdentitySource = 'account' | 'end-user'
+
+export type AgentLogExportFilters = {
+  account_ids?: Array<string>
+  end: string | null
+  end_user_ids: Array<string>
+  sources: Array<string>
+  start: string | null
+}
+
+export type LogExportStage = 'preparing' | 'uploading' | 'writing'
+
 export type AgentLogFeedbackResponse = {
   content?: string | null
   from_source: 'admin' | 'user'
   rating: 'dislike' | 'like'
+}
+
+export type AgentToolActivity = {
+  call_limit?: ToolCallLimitMetadata | null
+  error?: string | null
+  id: string
+  run_id: string
+  status: 'cancelled' | 'failed' | 'not_executed' | 'running' | 'started' | 'succeeded'
+  tool_call_id: string
+  tool_name: string
 }
 
 export type SimpleAccount = {
@@ -1604,6 +2009,7 @@ export type HumanInputFormDefinition = {
   form_content: string
   form_id: string
   form_token?: string | null
+  form_version?: '1' | '2'
   inputs?: Array<FormInputConfig>
   node_id: string
   node_title: string
@@ -1624,6 +2030,33 @@ export type HumanInputFormSubmissionData = {
 }
 
 export type ExecutionContentType = 'human_input'
+
+export type JsonValue = unknown
+
+export type AttachmentInfoDict = {
+  extension: string
+  id: string
+  mime_type: string | null
+  name: string
+  size: number
+  source_url: string
+}
+
+export type KnowledgeFsCitation = {
+  artifact_hash: string
+  control_space_id: string
+  document_asset_id: string
+  document_title?: string | null
+  document_version?: number | null
+  end_offset?: number | null
+  id: string
+  node_id: string
+  page_number?: number | null
+  parse_artifact_id?: string | null
+  section_path?: Array<string>
+  space_name: string
+  start_offset?: number | null
+}
 
 export type AgentAverageResponseTimeStatisticResponse = {
   date: string
@@ -1786,8 +2219,6 @@ export type AppWeightsResponse = {
   [key: string]: unknown
 }
 
-export type JsonValue = unknown
-
 export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
 
 export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
@@ -1903,6 +2334,14 @@ export type AgentKnowledgeSetConfig = {
   retrieval: AgentKnowledgeRetrievalConfig
 }
 
+export type AgentKnowledgeSpaceConfig = {
+  control_space_id: string
+  description?: string | null
+  id: string
+  is_missing?: boolean
+  name: string
+}
+
 export type AgentMemoryArtifactConfig = {
   id?: string | null
   name?: string | null
@@ -1921,7 +2360,7 @@ export type AgentSoulModelSettings = {
   frequency_penalty?: number | null
   max_tokens?: number | null
   presence_penalty?: number | null
-  response_format?: AgentModelResponseFormatConfig | null
+  response_format?: string | AgentModelResponseFormatConfig | null
   stop?: Array<string> | null
   temperature?: number | null
   top_p?: number | null
@@ -1941,6 +2380,8 @@ export type AgentSoulDifyToolConfig = {
   credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
   description?: string | null
   enabled?: boolean
+  last_max_calls_per_run?: number | null
+  max_calls_per_run?: number | null
   name?: string | null
   plugin_id?: string | null
   provider?: string | null
@@ -1956,6 +2397,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -2058,6 +2501,14 @@ export type AgentModerationIoConfig = {
   enabled?: boolean
   preset_response?: string | null
   [key: string]: unknown
+}
+
+export type ToolCallLimitMetadata = {
+  execution_status: 'executed' | 'not_executed' | 'unconfirmed'
+  limit: number
+  reason?: 'call_limit_reached' | 'duplicate_tool_call' | null
+  tool_identity: string
+  used: number
 }
 
 export type UserActionConfig = {
@@ -2188,6 +2639,26 @@ export type AgentSoulDifyToolCredentialRef = {
   id?: string | null
   provider?: string | null
   type?: 'provider' | 'tool'
+}
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
 }
 
 export type OutputErrorStrategy = 'default_value' | 'fail_branch' | 'stop'
@@ -2345,6 +2816,26 @@ export type AgentAppDetailWithSiteWritable = {
   updated_by: string | null
   use_icon_as_answer_icon: boolean
   workflow: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
+}
+
+export type ComposerSavePayloadWritable = {
+  agent_soul?: AgentSoulConfig | null
+  binding?: ComposerBindingPayload | null
+  client_revision_id?: string | null
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: AgentIconType | null
+  idempotency_key?: string | null
+  new_agent_name?: string | null
+  node_job?: WorkflowNodeJobConfigWritable | null
+  role?: string | null
+  save_strategy: ComposerSaveStrategy
+  soul_lock?: ComposerSoulLockPayload
+  variant: ComposerVariant
+  version_note?: string | null
 }
 
 export type AgentAppPartialWritable = {
@@ -2381,6 +2872,8 @@ export type AgentAppPartialWritable = {
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
   workflow?: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AppDetailSiteResponseWritable = {
@@ -2408,6 +2901,18 @@ export type AppDetailSiteResponseWritable = {
   updated_at: number
   updated_by: string | null
   use_icon_as_answer_icon: boolean
+}
+
+export type WorkflowNodeJobConfigWritable = {
+  continue_agent_session?: boolean
+  declared_outputs?: Array<DeclaredOutputConfig>
+  human_contacts?: Array<AgentHumanContactConfig>
+  metadata?: WorkflowNodeJobMetadata
+  mode?: WorkflowNodeJobMode
+  output_routes?: WorkflowOutputRoutes
+  previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
+  schema_version?: number
+  workflow_prompt?: string
 }
 
 export type GetAgentData = {
@@ -2480,6 +2985,7 @@ export type GetAgentInviteOptionsData = {
     keyword?: string
     limit?: number
     page?: number
+    tag_ids?: Array<string>
   }
   url: '/agent/invite-options'
 }
@@ -2510,6 +3016,8 @@ export type DeleteAgentByAgentIdData = {
 export type DeleteAgentByAgentIdErrors = {
   403: ErrorResponse
   404: AgentNotFoundError | ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2710,7 +3218,6 @@ export type PostAgentByAgentIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -2811,7 +3318,7 @@ export type GetAgentByAgentIdBuildDraftResponse =
   GetAgentByAgentIdBuildDraftResponses[keyof GetAgentByAgentIdBuildDraftResponses]
 
 export type PutAgentByAgentIdBuildDraftData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     agent_id: string
   }
@@ -2820,7 +3327,7 @@ export type PutAgentByAgentIdBuildDraftData = {
 }
 
 export type PutAgentByAgentIdBuildDraftErrors = {
-  400: AgentSoulLockedError | ErrorResponse
+  400: AgentSoulLockedError | InvalidComposerConfigError | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -2851,6 +3358,7 @@ export type PostAgentByAgentIdBuildDraftApplyErrors = {
     | AgentNotFoundError
     | AgentVersionNotFoundError
     | ErrorResponse
+  409: AgentVersionConflictError | ErrorResponse
   413: AgentHomeSnapshotTooLargeError | ErrorResponse
   502: AgentHomeSnapshotCreateFailedError | ErrorResponse
   default: ErrorResponse
@@ -2908,6 +3416,7 @@ export type GetAgentByAgentIdChatMessagesData = {
 }
 
 export type GetAgentByAgentIdChatMessagesErrors = {
+  400: AppUnavailableError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -3007,7 +3516,7 @@ export type GetAgentByAgentIdComposerResponse =
   GetAgentByAgentIdComposerResponses[keyof GetAgentByAgentIdComposerResponses]
 
 export type PutAgentByAgentIdComposerData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     agent_id: string
   }
@@ -3060,7 +3569,7 @@ export type GetAgentByAgentIdComposerCandidatesResponse =
   GetAgentByAgentIdComposerCandidatesResponses[keyof GetAgentByAgentIdComposerCandidatesResponses]
 
 export type PostAgentByAgentIdComposerValidateData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     agent_id: string
   }
@@ -3141,6 +3650,33 @@ export type PostAgentByAgentIdConfigFilesResponses = {
 
 export type PostAgentByAgentIdConfigFilesResponse =
   PostAgentByAgentIdConfigFilesResponses[keyof PostAgentByAgentIdConfigFilesResponses]
+
+export type PostAgentByAgentIdConfigFilesBatchData = {
+  body: AgentConfigFilesUploadPayload
+  path: {
+    agent_id: string
+  }
+  query?: {
+    draft_type?: 'debug_build' | 'draft'
+    version_id?: string
+  }
+  url: '/agent/{agent_id}/config/files/batch'
+}
+
+export type PostAgentByAgentIdConfigFilesBatchErrors = {
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdConfigFilesBatchError =
+  PostAgentByAgentIdConfigFilesBatchErrors[keyof PostAgentByAgentIdConfigFilesBatchErrors]
+
+export type PostAgentByAgentIdConfigFilesBatchResponses = {
+  201: AgentConfigFilesUploadResponse
+}
+
+export type PostAgentByAgentIdConfigFilesBatchResponse =
+  PostAgentByAgentIdConfigFilesBatchResponses[keyof PostAgentByAgentIdConfigFilesBatchResponses]
 
 export type DeleteAgentByAgentIdConfigFilesByNameData = {
   body?: never
@@ -3530,6 +4066,82 @@ export type PostAgentByAgentIdDebugConversationRefreshResponses = {
 export type PostAgentByAgentIdDebugConversationRefreshResponse =
   PostAgentByAgentIdDebugConversationRefreshResponses[keyof PostAgentByAgentIdDebugConversationRefreshResponses]
 
+export type DeleteAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type DeleteAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatError =
+  DeleteAgentByAgentIdDifyctlPatErrors[keyof DeleteAgentByAgentIdDifyctlPatErrors]
+
+export type DeleteAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatResponse =
+  DeleteAgentByAgentIdDifyctlPatResponses[keyof DeleteAgentByAgentIdDifyctlPatResponses]
+
+export type GetAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type GetAgentByAgentIdDifyctlPatErrors = {
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatError =
+  GetAgentByAgentIdDifyctlPatErrors[keyof GetAgentByAgentIdDifyctlPatErrors]
+
+export type GetAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatResponse =
+  GetAgentByAgentIdDifyctlPatResponses[keyof GetAgentByAgentIdDifyctlPatResponses]
+
+export type PostAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type PostAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatError =
+  PostAgentByAgentIdDifyctlPatErrors[keyof PostAgentByAgentIdDifyctlPatErrors]
+
+export type PostAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatResponse =
+  PostAgentByAgentIdDifyctlPatResponses[keyof PostAgentByAgentIdDifyctlPatResponses]
+
 export type PostAgentByAgentIdFeaturesData = {
   body: AgentAppFeaturesPayload
   path: {
@@ -3565,6 +4177,7 @@ export type PostAgentByAgentIdFeedbacksData = {
 }
 
 export type PostAgentByAgentIdFeedbacksErrors = {
+  400: AppUnavailableError | MessageFeedbackRatingRequiredError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -3578,6 +4191,202 @@ export type PostAgentByAgentIdFeedbacksResponses = {
 
 export type PostAgentByAgentIdFeedbacksResponse =
   PostAgentByAgentIdFeedbacksResponses[keyof PostAgentByAgentIdFeedbacksResponses]
+
+export type PostAgentByAgentIdLogExportsData = {
+  body: AgentLogExportCreatePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/log-exports'
+}
+
+export type PostAgentByAgentIdLogExportsErrors = {
+  400: ErrorResponse
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdLogExportsError =
+  PostAgentByAgentIdLogExportsErrors[keyof PostAgentByAgentIdLogExportsErrors]
+
+export type PostAgentByAgentIdLogExportsResponses = {
+  202: AgentLogExportTaskResponse
+}
+
+export type PostAgentByAgentIdLogExportsResponse =
+  PostAgentByAgentIdLogExportsResponses[keyof PostAgentByAgentIdLogExportsResponses]
+
+export type GetAgentByAgentIdLogExportsLatestData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/log-exports/latest'
+}
+
+export type GetAgentByAgentIdLogExportsLatestErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogExportsLatestError =
+  GetAgentByAgentIdLogExportsLatestErrors[keyof GetAgentByAgentIdLogExportsLatestErrors]
+
+export type GetAgentByAgentIdLogExportsLatestResponses = {
+  200: AgentLogExportLatestResponse
+}
+
+export type GetAgentByAgentIdLogExportsLatestResponse =
+  GetAgentByAgentIdLogExportsLatestResponses[keyof GetAgentByAgentIdLogExportsLatestResponses]
+
+export type GetAgentByAgentIdLogExportsPreviewData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: {
+    account_ids?: Array<string>
+    end?: string
+    end_user_ids?: Array<string>
+    sources?: Array<string>
+    start?: string
+  }
+  url: '/agent/{agent_id}/log-exports/preview'
+}
+
+export type GetAgentByAgentIdLogExportsPreviewErrors = {
+  400: ErrorResponse
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogExportsPreviewError =
+  GetAgentByAgentIdLogExportsPreviewErrors[keyof GetAgentByAgentIdLogExportsPreviewErrors]
+
+export type GetAgentByAgentIdLogExportsPreviewResponses = {
+  200: AgentLogExportPreviewResponse
+}
+
+export type GetAgentByAgentIdLogExportsPreviewResponse =
+  GetAgentByAgentIdLogExportsPreviewResponses[keyof GetAgentByAgentIdLogExportsPreviewResponses]
+
+export type GetAgentByAgentIdLogExportsByTaskIdData = {
+  body?: never
+  path: {
+    agent_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/log-exports/{task_id}'
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentLogExportTaskNotFoundError | AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdError =
+  GetAgentByAgentIdLogExportsByTaskIdErrors[keyof GetAgentByAgentIdLogExportsByTaskIdErrors]
+
+export type GetAgentByAgentIdLogExportsByTaskIdResponses = {
+  200: AgentLogExportStatusResponse
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdResponse =
+  GetAgentByAgentIdLogExportsByTaskIdResponses[keyof GetAgentByAgentIdLogExportsByTaskIdResponses]
+
+export type PutAgentByAgentIdLogExportsByTaskIdData = {
+  body: LogExportEmailNotificationPayload
+  path: {
+    agent_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/log-exports/{task_id}'
+}
+
+export type PutAgentByAgentIdLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentLogExportTaskNotFoundError | AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAgentByAgentIdLogExportsByTaskIdError =
+  PutAgentByAgentIdLogExportsByTaskIdErrors[keyof PutAgentByAgentIdLogExportsByTaskIdErrors]
+
+export type PutAgentByAgentIdLogExportsByTaskIdResponses = {
+  200: LogExportEmailNotificationResponse
+}
+
+export type PutAgentByAgentIdLogExportsByTaskIdResponse =
+  PutAgentByAgentIdLogExportsByTaskIdResponses[keyof PutAgentByAgentIdLogExportsByTaskIdResponses]
+
+export type PostAgentByAgentIdLogExportsByTaskIdCancelData = {
+  body?: never
+  path: {
+    agent_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/log-exports/{task_id}/cancel'
+}
+
+export type PostAgentByAgentIdLogExportsByTaskIdCancelErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentLogExportTaskNotFoundError | AgentNotFoundError | ErrorResponse
+  409: LogExportTaskNotCancelableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdLogExportsByTaskIdCancelError =
+  PostAgentByAgentIdLogExportsByTaskIdCancelErrors[keyof PostAgentByAgentIdLogExportsByTaskIdCancelErrors]
+
+export type PostAgentByAgentIdLogExportsByTaskIdCancelResponses = {
+  200: AgentLogExportStatusResponse
+}
+
+export type PostAgentByAgentIdLogExportsByTaskIdCancelResponse =
+  PostAgentByAgentIdLogExportsByTaskIdCancelResponses[keyof PostAgentByAgentIdLogExportsByTaskIdCancelResponses]
+
+export type GetAgentByAgentIdLogExportsByTaskIdFileData = {
+  body?: never
+  path: {
+    agent_id: string
+    task_id: string
+  }
+  query?: {
+    workspace_id?: string
+  }
+  url: '/agent/{agent_id}/log-exports/{task_id}/file'
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdFileErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404:
+    | AgentLogExportFileNotFoundError
+    | AgentLogExportTaskNotFoundError
+    | AgentNotFoundError
+    | ErrorResponse
+  409: AgentLogExportTaskNotReadyError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdFileError =
+  GetAgentByAgentIdLogExportsByTaskIdFileErrors[keyof GetAgentByAgentIdLogExportsByTaskIdFileErrors]
+
+export type GetAgentByAgentIdLogExportsByTaskIdFileResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAgentByAgentIdLogExportsByTaskIdFileResponse =
+  GetAgentByAgentIdLogExportsByTaskIdFileResponses[keyof GetAgentByAgentIdLogExportsByTaskIdFileResponses]
 
 export type GetAgentByAgentIdLogSourcesData = {
   body?: never
@@ -3609,7 +4418,9 @@ export type GetAgentByAgentIdLogsData = {
     agent_id: string
   }
   query?: {
+    account_ids?: Array<string>
     end?: string
+    end_user_ids?: Array<string>
     keyword?: string
     limit?: number
     page?: number
@@ -3638,6 +4449,33 @@ export type GetAgentByAgentIdLogsResponses = {
 
 export type GetAgentByAgentIdLogsResponse =
   GetAgentByAgentIdLogsResponses[keyof GetAgentByAgentIdLogsResponses]
+
+export type GetAgentByAgentIdLogsIdentityOptionsData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    keyword: string
+  }
+  url: '/agent/{agent_id}/logs/identity-options'
+}
+
+export type GetAgentByAgentIdLogsIdentityOptionsErrors = {
+  404: AgentNotFoundError | ErrorResponse
+  422: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogsIdentityOptionsError =
+  GetAgentByAgentIdLogsIdentityOptionsErrors[keyof GetAgentByAgentIdLogsIdentityOptionsErrors]
+
+export type GetAgentByAgentIdLogsIdentityOptionsResponses = {
+  200: AgentLogIdentitySearchResponse
+}
+
+export type GetAgentByAgentIdLogsIdentityOptionsResponse =
+  GetAgentByAgentIdLogsIdentityOptionsResponses[keyof GetAgentByAgentIdLogsIdentityOptionsResponses]
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesData = {
   body?: never
@@ -3687,6 +4525,7 @@ export type GetAgentByAgentIdMessagesByMessageIdData = {
 }
 
 export type GetAgentByAgentIdMessagesByMessageIdErrors = {
+  400: AppUnavailableError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -3718,6 +4557,7 @@ export type PostAgentByAgentIdPublishErrors = {
     | ErrorResponse
   403: ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
+  409: AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -3911,7 +4751,6 @@ export type PostAgentByAgentIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: ErrorResponse
@@ -3923,7 +4762,7 @@ export type PostAgentByAgentIdTextToAudioError =
   PostAgentByAgentIdTextToAudioErrors[keyof PostAgentByAgentIdTextToAudioErrors]
 
 export type PostAgentByAgentIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostAgentByAgentIdTextToAudioResponse =
@@ -3960,6 +4799,269 @@ export type GetAgentByAgentIdTextToAudioVoicesResponses = {
 
 export type GetAgentByAgentIdTextToAudioVoicesResponse =
   GetAgentByAgentIdTextToAudioVoicesResponses[keyof GetAgentByAgentIdTextToAudioVoicesResponses]
+
+export type GetAgentByAgentIdTraceData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/trace'
+}
+
+export type GetAgentByAgentIdTraceErrors = {
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdTraceError =
+  GetAgentByAgentIdTraceErrors[keyof GetAgentByAgentIdTraceErrors]
+
+export type GetAgentByAgentIdTraceResponses = {
+  200: AppTraceResponse
+}
+
+export type GetAgentByAgentIdTraceResponse =
+  GetAgentByAgentIdTraceResponses[keyof GetAgentByAgentIdTraceResponses]
+
+export type PostAgentByAgentIdTraceData = {
+  body: AppTracePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/trace'
+}
+
+export type PostAgentByAgentIdTraceErrors = {
+  400:
+    | InvalidTracingConfigError
+    | TracingProviderUnavailableError
+    | UnsupportedTracingProviderError
+    | ErrorResponse
+  404: TraceConfigNotFoundError | ErrorResponse
+  409: TracingConfigConflictError | ErrorResponse
+  500: TracingConfigProcessingFailedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdTraceError =
+  PostAgentByAgentIdTraceErrors[keyof PostAgentByAgentIdTraceErrors]
+
+export type PostAgentByAgentIdTraceResponses = {
+  200: AppTraceResponse
+}
+
+export type PostAgentByAgentIdTraceResponse =
+  PostAgentByAgentIdTraceResponses[keyof PostAgentByAgentIdTraceResponses]
+
+export type GetAgentByAgentIdTraceCapabilitiesData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    tracing_provider: string
+  }
+  url: '/agent/{agent_id}/trace-capabilities'
+}
+
+export type GetAgentByAgentIdTraceCapabilitiesErrors = {
+  400: TracingProviderUnavailableError | UnsupportedTracingProviderError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdTraceCapabilitiesError =
+  GetAgentByAgentIdTraceCapabilitiesErrors[keyof GetAgentByAgentIdTraceCapabilitiesErrors]
+
+export type GetAgentByAgentIdTraceCapabilitiesResponses = {
+  200: TraceProviderCapabilitiesResponse
+}
+
+export type GetAgentByAgentIdTraceCapabilitiesResponse =
+  GetAgentByAgentIdTraceCapabilitiesResponses[keyof GetAgentByAgentIdTraceCapabilitiesResponses]
+
+export type DeleteAgentByAgentIdTraceConfigData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    tracing_provider: string
+  }
+  url: '/agent/{agent_id}/trace-config'
+}
+
+export type DeleteAgentByAgentIdTraceConfigErrors = {
+  400: UnsupportedTracingProviderError | ErrorResponse
+  404: AppNotFoundError | TraceConfigNotFoundError | ErrorResponse
+  500: TracingConfigProcessingFailedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteAgentByAgentIdTraceConfigError =
+  DeleteAgentByAgentIdTraceConfigErrors[keyof DeleteAgentByAgentIdTraceConfigErrors]
+
+export type DeleteAgentByAgentIdTraceConfigResponses = {
+  204: void
+}
+
+export type DeleteAgentByAgentIdTraceConfigResponse =
+  DeleteAgentByAgentIdTraceConfigResponses[keyof DeleteAgentByAgentIdTraceConfigResponses]
+
+export type GetAgentByAgentIdTraceConfigData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    tracing_provider: string
+  }
+  url: '/agent/{agent_id}/trace-config'
+}
+
+export type GetAgentByAgentIdTraceConfigErrors = {
+  400: TracingProviderUnavailableError | UnsupportedTracingProviderError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  500: TracingConfigProcessingFailedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdTraceConfigError =
+  GetAgentByAgentIdTraceConfigErrors[keyof GetAgentByAgentIdTraceConfigErrors]
+
+export type GetAgentByAgentIdTraceConfigResponses = {
+  200: TraceAppConfigResponse
+}
+
+export type GetAgentByAgentIdTraceConfigResponse =
+  GetAgentByAgentIdTraceConfigResponses[keyof GetAgentByAgentIdTraceConfigResponses]
+
+export type PatchAgentByAgentIdTraceConfigData = {
+  body: TraceConfigPayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/trace-config'
+}
+
+export type PatchAgentByAgentIdTraceConfigErrors = {
+  400:
+    | InvalidTracingConfigError
+    | TracingConfigVerificationFailedError
+    | TracingProviderUnavailableError
+    | UnsupportedTracingProviderError
+    | ErrorResponse
+  404: AppNotFoundError | TraceConfigNotFoundError | ErrorResponse
+  409: TracingConfigConflictError | ErrorResponse
+  500: TracingConfigProcessingFailedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PatchAgentByAgentIdTraceConfigError =
+  PatchAgentByAgentIdTraceConfigErrors[keyof PatchAgentByAgentIdTraceConfigErrors]
+
+export type PatchAgentByAgentIdTraceConfigResponses = {
+  200: TraceAppConfigResponse
+}
+
+export type PatchAgentByAgentIdTraceConfigResponse =
+  PatchAgentByAgentIdTraceConfigResponses[keyof PatchAgentByAgentIdTraceConfigResponses]
+
+export type PostAgentByAgentIdTraceConfigData = {
+  body: TraceConfigPayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/trace-config'
+}
+
+export type PostAgentByAgentIdTraceConfigErrors = {
+  400:
+    | InvalidTracingConfigError
+    | TracingConfigVerificationFailedError
+    | TracingProviderUnavailableError
+    | UnsupportedTracingProviderError
+    | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  409: TraceConfigAlreadyExistsError | ErrorResponse
+  500: TracingConfigProcessingFailedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdTraceConfigError =
+  PostAgentByAgentIdTraceConfigErrors[keyof PostAgentByAgentIdTraceConfigErrors]
+
+export type PostAgentByAgentIdTraceConfigResponses = {
+  201: TraceAppConfigResponse
+}
+
+export type PostAgentByAgentIdTraceConfigResponse =
+  PostAgentByAgentIdTraceConfigResponses[keyof PostAgentByAgentIdTraceConfigResponses]
+
+export type GetAgentByAgentIdTraceRunsByMessageIdData = {
+  body?: never
+  path: {
+    agent_id: string
+    message_id: string
+  }
+  query?: {
+    node_execution_id?: string
+  }
+  url: '/agent/{agent_id}/trace-runs/{message_id}'
+}
+
+export type GetAgentByAgentIdTraceRunsByMessageIdErrors = {
+  404: TracingNodeNotFoundError | TracingSourceNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdTraceRunsByMessageIdError =
+  GetAgentByAgentIdTraceRunsByMessageIdErrors[keyof GetAgentByAgentIdTraceRunsByMessageIdErrors]
+
+export type GetAgentByAgentIdTraceRunsByMessageIdResponses = {
+  200: TraceRunStatusResponse
+}
+
+export type GetAgentByAgentIdTraceRunsByMessageIdResponse =
+  GetAgentByAgentIdTraceRunsByMessageIdResponses[keyof GetAgentByAgentIdTraceRunsByMessageIdResponses]
+
+export type PostAgentByAgentIdTraceRunsByMessageIdRetryData = {
+  body: TraceRunRetryPayload
+  path: {
+    agent_id: string
+    message_id: string
+  }
+  query?: {
+    node_execution_id?: string
+  }
+  url: '/agent/{agent_id}/trace-runs/{message_id}/retry'
+}
+
+export type PostAgentByAgentIdTraceRunsByMessageIdRetryErrors = {
+  404:
+    | TracingNodeNotFoundError
+    | TracingRunNotFoundError
+    | TracingSourceNotFoundError
+    | ErrorResponse
+  409:
+    | TracingAlreadyAcceptedError
+    | TracingDuplicateAcknowledgementRequiredError
+    | TracingRetryNotAllowedError
+    | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdTraceRunsByMessageIdRetryError =
+  PostAgentByAgentIdTraceRunsByMessageIdRetryErrors[keyof PostAgentByAgentIdTraceRunsByMessageIdRetryErrors]
+
+export type PostAgentByAgentIdTraceRunsByMessageIdRetryResponses = {
+  200: TraceRunStatusResponse
+}
+
+export type PostAgentByAgentIdTraceRunsByMessageIdRetryResponse =
+  PostAgentByAgentIdTraceRunsByMessageIdRetryResponses[keyof PostAgentByAgentIdTraceRunsByMessageIdRetryResponses]
 
 export type GetAgentByAgentIdVersionsData = {
   body?: never

@@ -1,18 +1,14 @@
-'use client'
-import type { FC } from 'react'
-import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import { RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/plugins/card/base/placeholder'
+import CardFrame from '@/app/components/plugins/card/base/frame'
 
-const LoadingError: FC = () => {
+const LoadingError = () => {
   const { t } = useTranslation(['plugin'])
   return (
     <div className="flex items-center space-x-2">
-      <CheckboxSkeleton className="shrink-0" />
-      <div className="relative grow rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 pb-3 shadow-xs">
-        <div className="flex">
+      <span className="size-4 shrink-0" />
+      <CardFrame className="grow p-4 pb-3">
+        <div className="flex pb-11">
           <div className="relative flex h-10 w-10 items-center justify-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-state-destructive-hover p-1 backdrop-blur-xs">
             <div className="flex size-5 items-center justify-center">
               <span
@@ -20,11 +16,14 @@ const LoadingError: FC = () => {
                 className="i-custom-vender-other-group h-4 w-3.5 text-text-quaternary"
               />
             </div>
-            <div className="absolute -right-1 -bottom-1 rounded-full border-2 border-components-panel-bg bg-state-destructive-solid">
-              <RiCloseLine className="size-3 text-text-primary-on-surface" />
+            <div className="absolute -inset-e-1 -bottom-1 rounded-full border-2 border-components-panel-bg bg-state-destructive-solid">
+              <span
+                aria-hidden="true"
+                className="i-ri-close-line size-3 text-text-primary-on-surface"
+              />
             </div>
           </div>
-          <div className="ml-3 grow">
+          <div className="ms-3 grow">
             <div className="flex h-5 items-center system-md-semibold text-text-destructive">
               {t(($) => $['installModal.pluginLoadError'], { ns: 'plugin' })}
             </div>
@@ -33,9 +32,8 @@ const LoadingError: FC = () => {
             </div>
           </div>
         </div>
-        <LoadingPlaceholder className="mt-3 w-105" />
-      </div>
+      </CardFrame>
     </div>
   )
 }
-export default React.memo(LoadingError)
+export default memo(LoadingError)

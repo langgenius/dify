@@ -1,18 +1,28 @@
 import type { Shape as HooksStoreShape } from '../../hooks-store/store'
 import type { RunFile } from '../../types'
 import type { FileUpload } from '@/app/components/base/features/types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { createStartNode } from '../../__tests__/fixtures'
-import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '../../__tests__/workflow-test-env'
 import { InputVarType, WorkflowRunningStatus } from '../../types'
 import InputsPanel from '../inputs-panel'
 
-const mockNotify = vi.fn()
+const navigation = createTestNavigation({ url: '/apps' })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({}),
+const mockNotify = vi.fn()
+const request = vi.hoisted(() => vi.fn<() => Promise<Response>>())
+
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request,
 }))
 
 vi.mock('@/app/notifications', async (importOriginal) => ({
@@ -66,6 +76,7 @@ const renderInputsPanel = (
 describe('InputsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    request.mockReset()
   })
 
   describe('Rendering', () => {
@@ -237,6 +248,114 @@ describe('InputsPanel', () => {
         files: [uploadedRunFile],
       })
     })
+  })
+
+  async function submitDefaultFileThenClear(required: boolean) {
+    const user = userEvent.setup()
+    const handleRun = vi.fn()
+    const defaultFile: FileEntity = {
+      id: 'default-file',
+      name: 'default.txt',
+      size: 10,
+      type: 'text/plain',
+      progress: 100,
+      transferMethod: TransferMethod.local_file,
+      supportFileType: 'document',
+      uploadedId: 'default-upload',
+    }
+    renderInputsPanel(
+      createStartNode({
+        data: {
+          variables: [
+            {
+              type: InputVarType.singleFile,
+              variable: 'file',
+              label: 'File',
+              required,
+              default: defaultFile,
+              allowed_file_types: ['document'],
+              allowed_file_upload_methods: [TransferMethod.remote_url],
+            },
+          ],
+        },
+      }),
+      { hooksStoreProps: createHooksStoreProps({ handleRun, fileSettings: { enabled: false } }) },
+    )
+    const runButton = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
+    await user.click(runButton)
+    expect(handleRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputs: {
+          file: {
+            type: 'document',
+            transfer_method: 'local_file',
+            url: '',
+            upload_file_id: 'default-upload',
+          },
+        },
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /remove.*default.txt/ }))
+    expect(screen.queryByText('default.txt')).not.toBeInTheDocument()
+    handleRun.mockClear()
+    await user.click(runButton)
+    return { user, handleRun, runButton }
+  }
+
+  async function replaceWithRemoteFileAndRun(
+    user: ReturnType<typeof userEvent.setup>,
+    runButton: HTMLElement,
+    handleRun: ReturnType<typeof vi.fn>,
+  ) {
+    const replacementUrl = 'https://example.com/replacement.txt'
+    request.mockResolvedValue(
+      Response.json({
+        id: 'replacement-upload',
+        name: 'replacement.txt',
+        mime_type: 'text/plain',
+        size: 10,
+        url: replacementUrl,
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /fileUploader.pasteFileLink/ }))
+    await user.type(screen.getByPlaceholderText(/pasteFileLinkInputPlaceholder/), replacementUrl)
+    await user.click(screen.getByRole('button', { name: 'common.operation.ok' }))
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+    await user.keyboard('{Escape}')
+    await user.click(runButton)
+    expect(handleRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputs: {
+          file: {
+            type: 'document',
+            transfer_method: 'remote_url',
+            url: replacementUrl,
+            upload_file_id: 'replacement-upload',
+          },
+        },
+      }),
+    )
+  }
+
+  it('submits the selected file and preserves clear semantics when optional', async () => {
+    const { user, handleRun, runButton } = await submitDefaultFileThenClear(false)
+
+    expect(handleRun).toHaveBeenCalledWith(expect.objectContaining({ inputs: { file: '' } }))
+
+    await replaceWithRemoteFileAndRun(user, runButton, handleRun)
+  })
+
+  it('submits the selected file and blocks empty submission after clearing when required', async () => {
+    const { user, handleRun, runButton } = await submitDefaultFileThenClear(true)
+
+    expect(handleRun).not.toHaveBeenCalled()
+    expect(mockNotify).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'appDebug.errorMessage.valueOfVarRequired:{"key":"File"}',
+    })
+
+    await replaceWithRemoteFileAndRun(user, runButton, handleRun)
   })
 
   it.each([false, true])(

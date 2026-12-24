@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Iterator
+from functools import cache
 from typing import Literal
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from controllers.common.app_access_error import register_app_access_error_metadata
 from libs.exception import BaseHTTPException
 from libs.external_api import ExternalApi
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 APP_ID = "9d6e3fb3-94ce-48f9-a958-58ca80b1c02e"
 TRUSTED = "172.18.0.0/16,10.0.0.0/8,2400:cb00::/32"
@@ -55,11 +56,13 @@ def _missing_app() -> ResponseReturnValue:
     raise NotFound("App not found.")
 
 
-def _create_app(responder: Callable[[], ResponseReturnValue] = _missing_app, *, use_proxy_fix: bool = False) -> Flask:
+@cache
+def _shared_access_error_app(*, use_proxy_fix: bool = False) -> Flask:
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.extensions["_responder"] = _missing_app
     if use_proxy_fix:
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)  # type: ignore[method-assign]
     for surface, prefix in (("web", "/api"), ("console", "/console/api"), ("service", "/v1")):
         bp = Blueprint(surface, __name__, url_prefix=prefix)
         if surface == "web":
@@ -70,15 +73,21 @@ def _create_app(responder: Callable[[], ResponseReturnValue] = _missing_app, *, 
 
         class AppResource(Resource):
             def get(self, **_kwargs: str | UUID) -> ResponseReturnValue:
-                return responder()
+                return app.extensions["_responder"]()
 
             def post(self, **_kwargs: str | UUID) -> ResponseReturnValue:
-                return responder()
+                return app.extensions["_responder"]()
 
         # Include the opposite surface's identity paths to prove the allowlists
         # are independent, not broad suffix/path matches.
         api.add_resource(AppResource, *WEB_IDENTITIES, *CONSOLE_IDENTITIES, *OTHER_ROUTES)
         app.register_blueprint(bp)
+    return app
+
+
+def _create_app(responder: Callable[[], ResponseReturnValue] = _missing_app, *, use_proxy_fix: bool = False) -> Flask:
+    app = _shared_access_error_app(use_proxy_fix=use_proxy_fix)
+    app.extensions["_responder"] = responder
     return app
 
 

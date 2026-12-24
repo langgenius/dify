@@ -107,9 +107,9 @@ export function registerLexicalTextEntity<T extends TextNode>(
           TextNode,
         ]
 
-      const replacementNode = createNode(nodeToReplace!)
-      replacementNode.setFormat(nodeToReplace!.getFormat())
-      nodeToReplace!.replace(replacementNode)
+      const replacementNode = createNode(nodeToReplace)
+      replacementNode.setFormat(nodeToReplace.getFormat())
+      nodeToReplace.replace(replacementNode)
 
       if (currentNode == null) return
     }
@@ -209,8 +209,8 @@ export const decoratorTransform = (
         CustomTextNode,
       ]
 
-    const replacementNode = createNode(nodeToReplace!)
-    nodeToReplace!.replace(replacementNode)
+    const replacementNode = createNode(nodeToReplace)
+    nodeToReplace.replace(replacementNode)
 
     if (currentNode == null) return
   }
@@ -241,7 +241,7 @@ export function $splitNodeContainingQuery(match: MenuTextMatch): TextNode | null
   if (startOffset === 0) [newNode] = anchorNode.splitText(selectionOffset)
   else [, newNode] = anchorNode.splitText(startOffset, selectionOffset)
 
-  return newNode!
+  return newNode ?? null
 }
 
 export function textToEditorState(text: string) {
@@ -276,4 +276,12 @@ export function textToEditorState(text: string) {
       version: 1,
     },
   })
+}
+
+/**
+ * Checks whether a Lexical node type is registered on the editor without importing the node class,
+ * avoiding circular imports between node definitions and their decorated React components.
+ */
+export function hasRegisteredNodeType(editor: LexicalEditor, nodeType: string): boolean {
+  return editor._nodes.has(nodeType)
 }

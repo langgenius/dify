@@ -1,0 +1,452 @@
+'use client'
+
+import type { InputGroupProps } from '../input-group'
+import type { MenuItemVariant as SharedMenuItemVariant } from '../internal/menu'
+import { Menu as BaseMenu } from '@base-ui/react/menu'
+import * as React from 'react'
+import { cn } from '../cn'
+import { InputGroup } from '../input-group'
+import {
+  filterClearClassName,
+  filterEmptyClassName,
+  filterInputGroupClassName,
+} from '../internal/filter'
+import { focusRingClassName } from '../internal/focus'
+import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
+import {
+  menuItemClassName,
+  menuItemDestructiveClassName,
+  menuPopupBaseClassName,
+  menuPopupSurfaceClassName,
+} from '../internal/menu'
+import {
+  floatingGroupLabelClassName,
+  floatingItemIndicatorClassName,
+  floatingPopupAnimationClassName,
+  floatingSeparatorClassName,
+  positionerClassName,
+} from '../internal/overlay'
+import { resolveClassName } from '../internal/resolve-class-name'
+
+/**
+ * Groups all parts of a dropdown menu supporting items, submenus, checkboxes, radios, and
+ * filtering.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Menu](https://base-ui.com/react/components/menu)
+ */
+const Menu = BaseMenu.Root
+const MenuPortal = BaseMenu.Portal
+const MenuSubmenu = BaseMenu.SubmenuRoot
+const MenuGroup = BaseMenu.Group
+const createMenuHandle = BaseMenu.createHandle
+
+const MenuFilterProvider = BaseMenu.FilterProvider
+/**
+ * Matches text against a query according to the user's locale, for filtering menu items yourself.
+ */
+const useMenuFilter = BaseMenu.useFilter
+
+type MenuHandle<Payload = unknown> = BaseMenu.Handle<Payload>
+
+type MenuActions = BaseMenu.Root.Actions
+type MenuChangeEventReason = BaseMenu.Root.ChangeEventReason
+type MenuChangeEventDetails = BaseMenu.Root.ChangeEventDetails
+type MenuHighlightEventReason = BaseMenu.Root.HighlightEventReason
+type MenuHighlightEventDetails = BaseMenu.Root.HighlightEventDetails
+
+type MenuProps<Payload = unknown> = BaseMenu.Root.Props<Payload>
+type MenuTriggerProps<Payload = unknown> = BaseMenu.Trigger.Props<Payload>
+
+function MenuTrigger<Payload = unknown>({ className, ...props }: MenuTriggerProps<Payload>) {
+  return (
+    <BaseMenu.Trigger
+      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+type MenuPortalProps = BaseMenu.Portal.Props
+type MenuSubmenuProps = BaseMenu.SubmenuRoot.Props
+type MenuSubmenuChangeEventReason = BaseMenu.SubmenuRoot.ChangeEventReason
+type MenuSubmenuChangeEventDetails = BaseMenu.SubmenuRoot.ChangeEventDetails
+type MenuGroupProps = BaseMenu.Group.Props
+type MenuFilterProviderProps = BaseMenu.FilterProvider.Props
+type MenuFilterProviderChangeEventReason = BaseMenu.FilterProvider.ChangeEventReason
+type MenuFilterProviderChangeEventDetails = BaseMenu.FilterProvider.ChangeEventDetails
+
+type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
+
+/**
+ * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
+ * `MenuFilterProvider`.
+ * Renders a `<div>` element.
+ */
+function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
+  return <InputGroup className={cn(filterInputGroupClassName, className)} {...props} />
+}
+
+type MenuInputProps = BaseMenu.Input.Props
+
+function MenuInput({ className, ...props }: MenuInputProps) {
+  const size = React.use(InputGroupSizeContext)
+  return (
+    <BaseMenu.Input
+      className={(state) =>
+        cn(inputGroupInputVariants({ size }), resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+type MenuClearProps = BaseMenu.Clear.Props
+
+function MenuClear({ className, children, ...props }: MenuClearProps) {
+  return (
+    <BaseMenu.Clear
+      className={(state) => cn(filterClearClassName, resolveClassName(className, state))}
+      {...props}
+    >
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
+    </BaseMenu.Clear>
+  )
+}
+
+type MenuEmptyProps = BaseMenu.Empty.Props
+
+function MenuEmpty({ className, ...props }: MenuEmptyProps) {
+  return (
+    <BaseMenu.Empty
+      className={(state) => cn(filterEmptyClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+type MenuListProps = BaseMenu.List.Props
+
+function MenuList({ className, ...props }: MenuListProps) {
+  return (
+    <BaseMenu.List
+      className={(state) =>
+        cn(
+          'max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain py-1 outline-hidden not-has-[[role^=menuitem]]:py-0',
+          '[&>:not([hidden])~[role=group]:not([hidden])>[role=separator]]:block [&>[role=group]>[role=separator]]:hidden',
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+type MenuRadioGroupChangeEventReason = BaseMenu.RadioGroup.ChangeEventReason
+type MenuRadioGroupChangeEventDetails = BaseMenu.RadioGroup.ChangeEventDetails
+type MenuRadioGroupProps<Value = unknown> = BaseMenu.RadioGroup.Props<Value>
+type MenuItemVariant = SharedMenuItemVariant
+
+function MenuRadioGroup<Value = unknown>(props: MenuRadioGroupProps<Value>): React.JSX.Element {
+  return <BaseMenu.RadioGroup {...props} />
+}
+
+type MenuRadioItemProps<Value = unknown> = Omit<BaseMenu.RadioItem.Props, 'value'> & {
+  /**
+   * The value set on the surrounding radio group when this item is selected.
+   */
+  value: Value
+}
+
+function MenuRadioItem<Value = unknown>({ className, ...props }: MenuRadioItemProps<Value>) {
+  return (
+    <BaseMenu.RadioItem
+      className={(state) => cn(menuItemClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+function MenuRadioItemIndicator({ className, ...props }: MenuRadioItemIndicatorProps) {
+  return (
+    <BaseMenu.RadioItemIndicator
+      className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
+      {...props}
+    >
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
+    </BaseMenu.RadioItemIndicator>
+  )
+}
+
+type MenuRadioItemIndicatorProps = Omit<BaseMenu.RadioItemIndicator.Props, 'children'>
+
+type MenuCheckboxItemProps = BaseMenu.CheckboxItem.Props
+type MenuCheckboxItemChangeEventReason = BaseMenu.CheckboxItem.ChangeEventReason
+type MenuCheckboxItemChangeEventDetails = BaseMenu.CheckboxItem.ChangeEventDetails
+
+function MenuCheckboxItem({ className, ...props }: MenuCheckboxItemProps) {
+  return (
+    <BaseMenu.CheckboxItem
+      className={(state) => cn(menuItemClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+function MenuCheckboxItemIndicator({ className, ...props }: MenuCheckboxItemIndicatorProps) {
+  return (
+    <BaseMenu.CheckboxItemIndicator
+      className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
+      {...props}
+    >
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
+    </BaseMenu.CheckboxItemIndicator>
+  )
+}
+
+type MenuCheckboxItemIndicatorProps = Omit<BaseMenu.CheckboxItemIndicator.Props, 'children'>
+
+type MenuGroupLabelProps = BaseMenu.GroupLabel.Props
+
+function MenuGroupLabel({ className, ...props }: MenuGroupLabelProps) {
+  return (
+    <BaseMenu.GroupLabel
+      className={(state) =>
+        cn(floatingGroupLabelClassName, 'px-3', resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+type MenuPositionerProps = BaseMenu.Positioner.Props
+
+function MenuPositioner({ className, ...props }: MenuPositionerProps) {
+  return (
+    <BaseMenu.Positioner
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+type MenuPopupProps = BaseMenu.Popup.Props
+
+function MenuPopup({ className, ...props }: MenuPopupProps) {
+  return (
+    <BaseMenu.Popup
+      className={(state) =>
+        cn(
+          menuPopupBaseClassName,
+          !state.nested && 'min-w-[min(var(--anchor-width),var(--available-width))]',
+          'not-[[role=menu]]:flex not-[[role=menu]]:flex-col not-[[role=menu]]:overflow-hidden not-[[role=menu]]:py-0',
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type MenuContentProps = Omit<MenuPopupProps, 'children'> &
+  Pick<MenuPositionerProps, 'side' | 'align' | 'alignOffset'> & {
+    /**
+     * Distance between the anchor and the popup in pixels.
+     * Also accepts a function that returns the distance.
+     * @default 4
+     */
+    sideOffset?: MenuPositionerProps['sideOffset']
+    /**
+     * The menu items, rendered inside the popup.
+     */
+    children: React.ReactNode
+  }
+
+/**
+ * A styled menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
+function MenuContent({
+  children,
+  side,
+  align,
+  sideOffset = 4,
+  alignOffset,
+  className,
+  ...props
+}: MenuContentProps) {
+  return (
+    <MenuPortal>
+      <MenuPositioner side={side} align={align} sideOffset={sideOffset} alignOffset={alignOffset}>
+        <MenuPopup
+          className={(state) => cn(menuPopupSurfaceClassName, resolveClassName(className, state))}
+          {...props}
+        >
+          {children}
+        </MenuPopup>
+      </MenuPositioner>
+    </MenuPortal>
+  )
+}
+
+type MenuSubmenuTriggerProps = BaseMenu.SubmenuTrigger.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
+  variant?: MenuItemVariant
+}
+
+function MenuSubmenuTrigger({
+  className,
+  variant = 'default',
+  children,
+  ...props
+}: MenuSubmenuTriggerProps) {
+  return (
+    <BaseMenu.SubmenuTrigger
+      data-variant={variant}
+      className={(state) =>
+        cn(menuItemClassName, menuItemDestructiveClassName, resolveClassName(className, state))
+      }
+      {...props}
+    >
+      {children}
+      <span
+        aria-hidden
+        className="ms-auto i-dify-ui-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
+      />
+    </BaseMenu.SubmenuTrigger>
+  )
+}
+
+type MenuItemProps = BaseMenu.Item.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
+  variant?: MenuItemVariant
+}
+
+function MenuItem({ className, variant = 'default', ...props }: MenuItemProps) {
+  return (
+    <BaseMenu.Item
+      data-variant={variant}
+      className={(state) =>
+        cn(menuItemClassName, menuItemDestructiveClassName, resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+type MenuLinkItemProps = Omit<BaseMenu.LinkItem.Props, 'closeOnClick'> & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
+  variant?: MenuItemVariant
+  /**
+   * Whether to close the menu when the item is clicked.
+   * @default true
+   */
+  closeOnClick?: BaseMenu.LinkItem.Props['closeOnClick']
+}
+
+function MenuLinkItem({
+  className,
+  variant = 'default',
+  closeOnClick = true,
+  ...props
+}: MenuLinkItemProps) {
+  return (
+    <BaseMenu.LinkItem
+      data-variant={variant}
+      className={(state) =>
+        cn(menuItemClassName, menuItemDestructiveClassName, resolveClassName(className, state))
+      }
+      closeOnClick={closeOnClick}
+      {...props}
+    />
+  )
+}
+
+type MenuSeparatorProps = BaseMenu.Separator.Props
+
+function MenuSeparator({ className, ...props }: MenuSeparatorProps) {
+  return (
+    <BaseMenu.Separator
+      className={(state) => cn(floatingSeparatorClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+export {
+  createMenuHandle,
+  Menu,
+  MenuCheckboxItem,
+  MenuCheckboxItemIndicator,
+  MenuClear,
+  MenuContent,
+  MenuEmpty,
+  MenuFilterProvider,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuInput,
+  MenuInputGroup,
+  MenuItem,
+  MenuLinkItem,
+  MenuList,
+  MenuPopup,
+  MenuPortal,
+  MenuPositioner,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSeparator,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+  MenuTrigger,
+  useMenuFilter,
+}
+
+export type {
+  MenuActions,
+  MenuChangeEventDetails,
+  MenuChangeEventReason,
+  MenuCheckboxItemChangeEventDetails,
+  MenuCheckboxItemChangeEventReason,
+  MenuCheckboxItemIndicatorProps,
+  MenuCheckboxItemProps,
+  MenuClearProps,
+  MenuContentProps,
+  MenuEmptyProps,
+  MenuFilterProviderChangeEventDetails,
+  MenuFilterProviderChangeEventReason,
+  MenuFilterProviderProps,
+  MenuGroupLabelProps,
+  MenuGroupProps,
+  MenuHandle,
+  MenuHighlightEventDetails,
+  MenuHighlightEventReason,
+  MenuInputGroupProps,
+  MenuInputProps,
+  MenuItemProps,
+  MenuLinkItemProps,
+  MenuListProps,
+  MenuPopupProps,
+  MenuPortalProps,
+  MenuPositionerProps,
+  MenuProps,
+  MenuRadioGroupChangeEventDetails,
+  MenuRadioGroupChangeEventReason,
+  MenuRadioGroupProps,
+  MenuRadioItemIndicatorProps,
+  MenuRadioItemProps,
+  MenuSeparatorProps,
+  MenuSubmenuChangeEventDetails,
+  MenuSubmenuChangeEventReason,
+  MenuSubmenuProps,
+  MenuSubmenuTriggerProps,
+  MenuTriggerProps,
+}

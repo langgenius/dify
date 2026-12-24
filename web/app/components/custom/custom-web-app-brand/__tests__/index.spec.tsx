@@ -1,15 +1,18 @@
 import type { WorkspaceCustomConfigPayload } from '@dify/contracts/api/console/workspaces/types.gen'
-import { ORPCError } from '@orpc/client'
+import type { ConsoleClient } from '@/service/console'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
-import { AppToastHost } from '@/app/notifications/host'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import CustomWebAppBrand from '../index'
 
-const upload = vi.hoisted(() => vi.fn<typeof import('@/service/base').upload>())
+const upload = vi.hoisted(() =>
+  vi.fn<ConsoleClient['workspaces']['customConfig']['webappLogo']['upload']['post']>(),
+)
 const updateConfig = vi.hoisted(() =>
   vi.fn<(input: { body: WorkspaceCustomConfigPayload }) => Promise<WorkspaceCustomConfigPayload>>(),
 )
@@ -17,19 +20,19 @@ let config: WorkspaceCustomConfigPayload
 const getConfig = vi.hoisted(() => vi.fn<() => Promise<WorkspaceCustomConfigPayload>>())
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.customConfig.webappLogo.upload.post': upload,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.customConfig.get': getConfig,
       'workspaces.customConfig.post': updateConfig,
     }),
   }
 })
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload,
-}))
 
 const renderBrand = ({
   canReplace = true,
@@ -44,7 +47,7 @@ const renderBrand = ({
   const rendered = renderWithConsoleQuery(
     <>
       <CustomWebAppBrand />
-      <AppToastHost timeout={0} />
+      <AppToaster timeout={0} />
     </>,
     {
       queryClient,
@@ -76,6 +79,22 @@ beforeEach(() => {
 })
 afterEach(() => toast.dismiss())
 
+it('opens the file chooser from the visible keyboard upload action', async () => {
+  const { user } = renderBrand()
+  const openChooser = vi.spyOn(uploadInput(), 'click').mockImplementation(() => {})
+  await user.tab()
+  expect(removalSwitch()).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'custom.restore' })).toHaveFocus()
+  await user.tab()
+  const changeButton = screen.getByRole('button', { name: 'custom.change' })
+  expect(changeButton).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(openChooser).toHaveBeenCalledOnce()
+  expect(changeButton).toHaveFocus()
+  openChooser.mockRestore()
+})
+
 it('cancels an upload, accepts the same file again, then applies and restores the logo', async () => {
   const { user } = renderBrand()
   const file = logoFile()
@@ -87,11 +106,10 @@ it('cancels an upload, accepts the same file again, then applies and restores th
   await user.upload(uploadInput(), file)
   expect(upload).toHaveBeenCalledTimes(2)
   expect(upload).toHaveBeenLastCalledWith(
-    expect.objectContaining({ data: expect.any(FormData) }),
-    false,
-    '/workspaces/custom-config/webapp-logo/upload',
+    { body: { file: expect.any(File) } },
+    { context: { onUploadProgress: expect.any(Function) } },
   )
-  const uploadedFile = upload.mock.lastCall?.[0].data.get('file')
+  const uploadedFile = upload.mock.lastCall?.[0].body.file
   expect(uploadedFile).toBeInstanceOf(File)
   expect(uploadedFile).toMatchObject({ name: file.name, size: file.size, type: file.type })
   await user.click(await screen.findByRole('button', { name: 'custom.apply' }))
@@ -127,6 +145,13 @@ it('removes branding from both previews and restores it when switched back on', 
 it('prefers workspace branding over the custom web app logo in both previews', () => {
   renderBrand({ workspaceLogo: 'https://example.com/workspace.png' })
   expectPreviewLogo('https://example.com/workspace.png')
+})
+
+it('exposes only named actions while preserving the branding preview', () => {
+  renderBrand()
+  for (const button of screen.getAllByRole('button')) expect(button).toHaveAccessibleName()
+  expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
+  expectPreviewLogo('https://example.com/logo.png')
 })
 
 it.each([
@@ -182,43 +207,74 @@ it('rejects an oversized logo before sending an upload', async () => {
   expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
 })
 
-it('shows upload progress and waits for a successful upload before offering Apply', async () => {
-  const request = createDeferred<Awaited<ReturnType<typeof upload>>>()
-  upload.mockImplementation((options) => {
-    options.onprogress?.call(
-      options.xhr,
-      new ProgressEvent('progress', { lengthComputable: true, loaded: 50, total: 100 }),
-    )
-    return request.promise
-  })
-  const { user } = renderBrand()
-  await user.upload(uploadInput(), logoFile())
-  expect(screen.getByRole('button', { name: 'custom.uploading' })).toBeDisabled()
-  expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
-  await act(async () => request.resolve({ id: 'new-logo' }))
-  expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
-  expect(screen.queryByRole('button', { name: 'custom.uploading' })).not.toBeInTheDocument()
-})
+it.each([0, 100])(
+  'announces uploading and waits for the response at %s percent',
+  async (loaded) => {
+    const request = createDeferred<Awaited<ReturnType<typeof upload>>>()
+    upload.mockImplementation((_input, options) => {
+      options?.context?.onUploadProgress?.({ loaded, total: 100 })
+      return request.promise
+    })
+    const { user } = renderBrand()
+    const changeButton = screen.getByRole('button', { name: 'custom.change' })
+    await user.click(changeButton)
+    await user.upload(uploadInput(), logoFile())
+    const pendingButton = screen.getByRole('button', { name: 'custom.uploading' })
+    expect(pendingButton).toBe(changeButton)
+    expect(pendingButton).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('custom.uploading')
+    expect(uploadInput()).toBeDisabled()
+    await user.click(pendingButton)
+    expect(upload).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
+    await act(async () => request.resolve({ id: 'new-logo' }))
+    expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
+    expect(changeButton).not.toHaveAttribute('aria-disabled', 'true')
+    expect(uploadInput()).toBeEnabled()
+    expect(screen.getByRole('status')).toHaveTextContent('custom.change')
+    expect(screen.queryByRole('button', { name: 'custom.uploading' })).not.toBeInTheDocument()
+  },
+)
 
 it.each([
   {
-    error: new ORPCError('forbidden', { message: 'Workspace upload denied' }),
-    message: 'Workspace upload denied',
+    error: createHttpError(new Response(null, { status: 403 }), {
+      code: 'bad_request',
+      message: 'Workspace upload denied',
+    }),
+    message: 'common.imageUploader.uploadFromComputerUploadError',
+  },
+  {
+    error: createHttpError(new Response(null, { status: 415 }), {
+      code: 'unsupported_file_type',
+      message: 'File type not allowed.',
+    }),
+    message: 'requestErrors.code.unsupported_file_type',
+  },
+  {
+    error: createHttpError(new Response(null, { status: 413 }), {
+      code: 'file_too_large',
+      message: 'File size exceeded.',
+    }),
+    message: 'File size exceeded.',
   },
   {
     error: new Error('Network unavailable'),
     message: 'common.imageUploader.uploadFromComputerUploadError',
   },
-])('shows $message and allows retry after an upload failure', async ({ error, message }) => {
-  upload.mockRejectedValueOnce(error)
-  const { user } = renderBrand()
-  const file = logoFile()
-  await user.upload(uploadInput(), file)
-  expect(await screen.findByText(message)).toBeVisible()
-  expect(screen.getByText('custom.uploadedFail')).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
-  expect(updateConfig).not.toHaveBeenCalled()
-  await user.upload(uploadInput(), file)
-  expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
-  expect(screen.queryByText('custom.uploadedFail')).not.toBeInTheDocument()
-})
+])(
+  'shows $message for $error.message and allows retry after an upload failure',
+  async ({ error, message }) => {
+    upload.mockRejectedValueOnce(error)
+    const { user } = renderBrand()
+    const file = logoFile()
+    await user.upload(uploadInput(), file)
+    expect(await screen.findByText(message)).toBeVisible()
+    expect(screen.getByText('custom.uploadedFail')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
+    expect(updateConfig).not.toHaveBeenCalled()
+    await user.upload(uploadInput(), file)
+    expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
+    expect(screen.queryByText('custom.uploadedFail')).not.toBeInTheDocument()
+  },
+)

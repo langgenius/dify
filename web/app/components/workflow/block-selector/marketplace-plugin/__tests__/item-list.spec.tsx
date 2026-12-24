@@ -2,32 +2,39 @@ import { renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { marketplaceLinks } from '@/features/marketplace/links'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createPlugin } from '../../__tests__/factories'
 import useStickyScroll, { ScrollPosition } from '../../use-sticky-scroll'
 import Item from '../item'
 import List from '../list'
 
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
   default: ({
+    open = true,
     uniqueIdentifier,
     onClose,
     onSuccess,
   }: {
+    open?: boolean
     uniqueIdentifier: string
     onClose: () => void
     onSuccess: () => void
-  }) => (
-    <div data-testid="install-from-marketplace">
-      {uniqueIdentifier}
-      <button type="button" onClick={onSuccess}>
-        install-success
-      </button>
-      <button type="button" onClick={onClose}>
-        install-close
-      </button>
-    </div>
-  ),
+  }) =>
+    !open ? null : (
+      <div data-testid="install-from-marketplace">
+        {uniqueIdentifier}
+        <button type="button" onClick={onSuccess}>
+          install-success
+        </button>
+        <button type="button" onClick={onClose}>
+          install-close
+        </button>
+      </div>
+    ),
 }))
 
 vi.mock(
@@ -72,6 +79,7 @@ describe('Marketplace plugin selector components', () => {
 
     render(
       <Item
+        marketplace={marketplaceLinks}
         payload={createPlugin({
           label: { en_US: 'Search Plugin', zh_Hans: '搜索插件', [language]: label },
           brief: { en_US: 'Searches documents', zh_Hans: '搜索文档', [language]: brief },
@@ -90,6 +98,7 @@ describe('Marketplace plugin selector components', () => {
 
     render(
       <Item
+        marketplace={marketplaceLinks}
         payload={createPlugin({
           label: { en_US: 'Search Plugin', zh_Hans: '搜索插件' },
           brief: { en_US: 'Searches documents', zh_Hans: '搜索文档' },
@@ -106,6 +115,7 @@ describe('Marketplace plugin selector components', () => {
 
     render(
       <Item
+        marketplace={marketplaceLinks}
         payload={createPlugin({
           org: 'LangGenius',
           latest_package_identifier: 'plugin-1@2.0.0',
@@ -147,6 +157,7 @@ describe('Marketplace plugin selector components', () => {
     try {
       render(
         <List
+          marketplace={marketplaceLinks}
           wrapElemRef={{ current: document.createElement('div') }}
           list={[createPlugin()]}
           searchText="filtered"
@@ -156,7 +167,9 @@ describe('Marketplace plugin selector components', () => {
       )
 
       const scrollButton = screen.getByRole('button', { name: 'plugin.fromMarketplace' })
-      const searchLink = screen.getByRole('link', { name: 'plugin.searchInMarketplace' })
+      const searchLink = screen.getByRole('link', {
+        name: 'plugin.searchInMarketplace common.operation.opensInNewTab',
+      })
 
       scrollButton.focus()
       await user.keyboard('{Enter}')
@@ -176,6 +189,7 @@ describe('Marketplace plugin selector components', () => {
 
     render(
       <List
+        marketplace={marketplaceLinks}
         wrapElemRef={{ current: document.createElement('div') }}
         list={[createPlugin()]}
         searchText="filtered"
@@ -198,6 +212,7 @@ describe('Marketplace plugin selector components', () => {
 
     const { rerender } = render(
       <List
+        marketplace={marketplaceLinks}
         wrapElemRef={wrapElemRef}
         list={[]}
         searchText=""
@@ -213,6 +228,7 @@ describe('Marketplace plugin selector components', () => {
 
     rerender(
       <List
+        marketplace={marketplaceLinks}
         wrapElemRef={wrapElemRef}
         list={[plugin]}
         searchText="filtered"
@@ -237,6 +253,7 @@ describe('Marketplace plugin selector components', () => {
   it('should hide the marketplace footer when requested and no filters are active', () => {
     const { container } = render(
       <List
+        marketplace={marketplaceLinks}
         wrapElemRef={{ current: document.createElement('div') }}
         list={[]}
         searchText=""

@@ -134,6 +134,78 @@ export type AgentWebApp = {
   use_icon_as_answer_icon?: boolean
 }
 
+export type AlreadySubmittedError = ErrorBody & {
+  code: 'already_submitted'
+  status: 409
+}
+
+export type ApiProviderSchemaType = 'openai_actions' | 'openai_plugin' | 'openapi' | 'swagger'
+
+export type ApiToolProviderListQuery = {
+  limit?: number
+  page?: number
+}
+
+export type ApiToolProviderListResponse = {
+  data: Array<ApiToolProviderRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type ApiToolProviderPayload = {
+  credentials: {
+    [key: string]: unknown
+  }
+  custom_disclaimer?: string | null
+  icon: ToolEmojiIcon
+  labels?: Array<string> | null
+  name: string
+  privacy_policy?: string | null
+  schema: string
+  schema_type: ApiProviderSchemaType
+}
+
+export type ApiToolProviderResponse = {
+  credentials: {
+    [key: string]: unknown
+  }
+  custom_disclaimer: string | null
+  description?: string | null
+  icon: ToolEmojiIcon
+  labels: Array<string>
+  name: string
+  privacy_policy: string | null
+  schema: string
+  schema_type: ApiProviderSchemaType
+  tools: Array<string>
+}
+
+export type ApiToolProviderRow = {
+  description: string | null
+  icon:
+    | {
+        [key: string]: string
+      }
+    | string
+  labels: Array<string>
+  name: string
+  tools: Array<string>
+}
+
+export type AppApiKeyListResponse = {
+  data: Array<AppApiKeyRow>
+}
+
+export type AppApiKeyRow = {
+  created_at?: number | null
+  id: string
+  last_used_at?: number | null
+  token: string
+}
+
 export type AppDescribeInfo = {
   description?: string | null
   id: string
@@ -195,6 +267,13 @@ export type AppDslImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
+export type AppFileMaxBytes = {
+  audio: number
+  image: number
+  other: number
+  video: number
+}
+
 export type AppInfo = {
   description?: string | null
   id: string
@@ -216,7 +295,7 @@ export type AppListQuery = {
   mode?: SupportedAppType | null
   name?: string | null
   page?: number
-  workspace_id: string
+  workspace_id?: string | null
 }
 
 export type AppListResponse = {
@@ -256,6 +335,10 @@ export type AppSettingsInfo = {
   max_active_requests?: number | null
   name: string
 }
+
+export type BinaryFileResponse = Blob | File
+
+export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
 
 export type ChatAppInfo = {
   description?: string | null
@@ -393,6 +476,115 @@ export type CustomModelRow = {
   model_type: string
 }
 
+export type DatasetCreatePayload = {
+  description?: string
+  embedding_model?: string | null
+  embedding_model_provider?: string | null
+  external_knowledge_api_id?: string | null
+  external_knowledge_id?: string | null
+  indexing_technique?: DatasetIndexingTechnique | null
+  name: string
+  permission?: DatasetPermission | null
+  provider?: DatasetProvider
+  retrieval_model?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type DatasetDetailResponse = {
+  created_at: number
+  description: string | null
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  partial_member_list?: Array<string> | null
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+}
+
+export type DatasetIndexingTechnique = 'economy' | 'high_quality'
+
+export type DatasetListQuery = {
+  limit?: number
+  page?: number
+  query?: string
+}
+
+export type DatasetListResponse = {
+  data: Array<DatasetResponse>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type DatasetPartialMemberPayload = {
+  user_id: string
+}
+
+export type DatasetPermission = 'all_team_members' | 'only_me' | 'partial_members'
+
+export type DatasetProvider = 'external' | 'vendor'
+
+export type DatasetResponse = {
+  created_at: number
+  description: string | null
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+}
+
+export type DatasetUpdatePayload = {
+  description?: string | null
+  external_knowledge_api_id?: string
+  external_knowledge_id?: string
+  external_retrieval_model?: {
+    [key: string]: unknown
+  } | null
+  icon_info?: {
+    [key: string]: unknown
+  } | null
+  name?: string
+  partial_member_list?: Array<DatasetPartialMemberPayload> | null
+  permission?: DatasetPermission | null
+  retrieval_model?: {
+    [key: string]: unknown
+  } | null
+  summary_index_setting?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type DefaultModelPayload = {
+  model: string
+  provider: string
+}
+
+export type DefaultModelResponse = {
+  model: string | null
+  model_type: string
+  provider: string | null
+}
+
 export type DeploymentEdition = 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
 
 export type DeviceCodeRequest = {
@@ -408,18 +600,21 @@ export type DeviceCodeResponse = {
   verification_uri: string
 }
 
+export type DeviceFlowError =
+  | 'access_denied'
+  | 'already_resolved'
+  | 'approval_outcome_unknown'
+  | 'approval_superseded'
+  | 'approve_in_progress'
+  | 'authorization_pending'
+  | 'expired_or_unknown'
+  | 'expired_token'
+  | 'slow_down'
+  | 'state_lost'
+  | 'unsupported_client'
+
 export type DeviceFlowErrorResponse = {
-  error:
-    | 'access_denied'
-    | 'already_resolved'
-    | 'approval_outcome_unknown'
-    | 'approve_in_progress'
-    | 'authorization_pending'
-    | 'expired_or_unknown'
-    | 'expired_token'
-    | 'slow_down'
-    | 'state_lost'
-    | 'unsupported_client'
+  error: DeviceFlowError
 }
 
 export type DeviceLookupQuery = {
@@ -455,6 +650,100 @@ export type DeviceTokenResponse = {
   token: string
   token_id: string
   workspaces?: Array<WorkspacePayload>
+}
+
+export type DocumentAndBatchResponse = {
+  batch: string
+  document: DocumentResponse
+}
+
+export type DocumentBatchItem = {
+  completed_segments: number | null
+  display_status: DocumentDisplayStatus | null
+  error: string | null
+  id: string
+  total_segments: number | null
+}
+
+export type DocumentCreateByTextPayload = {
+  doc_form?: DocumentForm | null
+  doc_language?: string | null
+  embedding_model?: string | null
+  embedding_model_provider?: string | null
+  indexing_technique?: DatasetIndexingTechnique | null
+  name: string
+  process_rule?: {
+    [key: string]: unknown
+  } | null
+  retrieval_model?: {
+    [key: string]: unknown
+  } | null
+  text: string
+}
+
+export type DocumentDisplayStatus =
+  | 'archived'
+  | 'available'
+  | 'disabled'
+  | 'error'
+  | 'indexing'
+  | 'paused'
+  | 'queuing'
+
+export type DocumentForm = 'hierarchical_model' | 'qa_model' | 'text_model'
+
+export type DocumentIndexingStatusResponse = {
+  batch: string
+  display_status: DocumentDisplayStatus
+  documents: Array<DocumentBatchItem>
+  error: string | null
+}
+
+export type DocumentListQuery = {
+  limit?: number
+  page?: number
+  query?: string
+}
+
+export type DocumentListResponse = {
+  data: Array<DocumentResponse>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type DocumentResponse = {
+  archived: boolean
+  completed_at: number | null
+  created_at: number | null
+  data_source_type: string | null
+  dataset_id: string
+  display_status: DocumentDisplayStatus | null
+  doc_form: string | null
+  doc_language: string | null
+  document_process_rule: {
+    [key: string]: unknown
+  } | null
+  enabled: boolean
+  error: string | null
+  id: string
+  name: string
+  updated_at: number | null
+}
+
+export type DocumentUpdateByTextPayload = {
+  doc_form?: DocumentForm | null
+  name?: string | null
+  process_rule?: {
+    [key: string]: unknown
+  } | null
+  text?: string | null
+}
+
+export type DocumentUpdateResponse = {
+  document: DocumentResponse
 }
 
 export type DraftWorkflowRunPayload = {
@@ -534,6 +823,28 @@ export type ErrorDetail = {
 
 export type EventStreamResponse = string
 
+export type ExpiredError = ErrorBody & {
+  code: 'expired'
+  status: 410
+}
+
+export type FileInputConfig = {
+  allowed_file_extensions?: Array<string>
+  allowed_file_types?: Array<FileType>
+  allowed_file_upload_methods?: Array<FileTransferMethod>
+  output_variable_name: string
+  type?: 'file'
+}
+
+export type FileListInputConfig = {
+  allowed_file_extensions?: Array<string>
+  allowed_file_types?: Array<FileType>
+  allowed_file_upload_methods?: Array<FileTransferMethod>
+  number_limits?: number
+  output_variable_name: string
+  type?: 'file-list'
+}
+
 export type FileResponse = {
   conversation_id?: string | null
   created_at?: number | null
@@ -552,9 +863,31 @@ export type FileResponse = {
   user_id?: string | null
 }
 
+export type FileResultResponse = {
+  file: TransferredFile
+}
+
+export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
+
+export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
+
 export type FileUploadPayload = {
   file: Blob | File
 }
+
+export type FormInputConfig =
+  | ({
+      type: 'paragraph'
+    } & ParagraphInputConfig)
+  | ({
+      type: 'select'
+    } & SelectInputConfig)
+  | ({
+      type: 'file'
+    } & FileInputConfig)
+  | ({
+      type: 'file-list'
+    } & FileListInputConfig)
 
 export type FormSubmitResponse = {
   hints?: Array<Hint>
@@ -578,15 +911,18 @@ export type Hint = {
 export type HumanInputFormDefinitionResponse = {
   expiration_time?: number | null
   form_content: string
-  inputs?: Array<{
-    [key: string]: unknown
-  }>
+  inputs?: Array<FormInputConfig>
   resolved_default_values: {
     [key: string]: string
   }
-  user_actions?: Array<{
-    [key: string]: unknown
-  }>
+  user_actions?: Array<UserActionConfig>
+}
+
+export type I18nObject = {
+  en_US: string
+  ja_JP?: string | null
+  pt_BR?: string | null
+  zh_Hans?: string | null
 }
 
 export type Import = {
@@ -602,6 +938,32 @@ export type Import = {
 }
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
+
+export type InvalidInputError = ErrorBody & {
+  code: 'invalid_input'
+  status: 400
+}
+
+export type JobState = {
+  answer?: string | null
+  conversation_id?: string | null
+  error?: string | null
+  hints?: Array<Hint>
+  id: string
+  message_id?: string | null
+  note?: string | null
+  outputs?: {
+    [key: string]: unknown
+  } | null
+  run_id?: string | null
+  status: JobStatus
+}
+
+export type JobStatus = 'failed' | 'paused' | 'running' | 'stopped' | 'succeeded'
+
+export type JobWaitQuery = {
+  wait_seconds?: number
+}
 
 export type JsonValue = unknown
 
@@ -631,6 +993,205 @@ export type KnowledgeBaseRow = {
   usable: boolean
 }
 
+export type KnowledgeFsConsistencyClass =
+  | 'cache-consistent'
+  | 'eventual-preview'
+  | 'path-consistent'
+  | 'snapshot-consistent'
+
+export type KnowledgeFsEntryComparePayload = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  include_semantic_summary?: boolean
+  mode?: 'line' | 'word' | null
+  new_path: string
+  old_path: string
+}
+
+export type KnowledgeFsEntryComparisonOperationResponse = {
+  kind: 'delete' | 'equal' | 'insert'
+  new_end?: number | null
+  new_start?: number | null
+  old_end?: number | null
+  old_start?: number | null
+  text: string
+}
+
+export type KnowledgeFsEntryComparisonResponse = {
+  mode: 'line' | 'word'
+  new_path: string
+  old_path: string
+  operations: Array<KnowledgeFsEntryComparisonOperationResponse>
+  semantic?: KnowledgeFsEntrySemanticSummaryResponse | null
+  stats: KnowledgeFsEntryComparisonStatsResponse
+}
+
+export type KnowledgeFsEntryComparisonStatsResponse = {
+  delete: number
+  equal: number
+  insert: number
+}
+
+export type KnowledgeFsEntryContentMatchResponse = {
+  end_offset: number
+  kind: 'node' | 'segment'
+  metadata: {
+    [key: string]: JsonValue
+  }
+  node_id?: string | null
+  path: string
+  segment_id?: string | null
+  snippet: string
+  start_offset: number
+}
+
+export type KnowledgeFsEntryContentSearchQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  page_size?: number
+  page_token?: string | null
+  path: string
+  text: string
+  timeout_ms?: number | null
+}
+
+export type KnowledgeFsEntryContentSearchResponse = {
+  data: Array<KnowledgeFsEntryContentMatchResponse>
+  has_more: boolean
+  next_page_token?: string | null
+  path: string
+  truncated: boolean
+}
+
+export type KnowledgeFsEntryInspectQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  path: string
+}
+
+export type KnowledgeFsEntryListQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  page_size?: number
+  page_token?: string | null
+  path: string
+}
+
+export type KnowledgeFsEntryListResponse = {
+  consistency_class?: string | null
+  data: Array<KnowledgeFsEntryResponse>
+  has_more: boolean
+  next_page_token?: string | null
+  path: string
+  preview?: boolean | null
+  truncated: boolean
+}
+
+export type KnowledgeFsEntryMetadataResponse = {
+  consistency_class?: string | null
+  content_type?: string | null
+  metadata: {
+    [key: string]: JsonValue
+  }
+  parser_status?: string | null
+  path: string
+  preview?: boolean | null
+  resource_type: string
+  sha256?: string | null
+  size_bytes?: number | null
+  target_id: string
+  version?: number | null
+}
+
+export type KnowledgeFsEntryReadContentQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  page_size?: number
+  page_token?: string | null
+  path: string
+}
+
+export type KnowledgeFsEntryReadContentResponse = {
+  content_type: string
+  has_more: boolean
+  next_page_token?: string | null
+  path: string
+  text: string
+  truncated: boolean
+}
+
+export type KnowledgeFsEntryResponse = {
+  kind: 'directory' | 'resource'
+  metadata: {
+    [key: string]: JsonValue
+  }
+  name: string
+  path: string
+  resource_type?: string | null
+  target_id?: string | null
+  version?: number | null
+}
+
+export type KnowledgeFsEntrySearchQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  metadata_key?: string | null
+  metadata_value?: string | null
+  name_contains?: string | null
+  page_size?: number
+  page_token?: string | null
+  path: string
+  resource_type?: KnowledgeFsResourceType | null
+}
+
+export type KnowledgeFsEntrySemanticChangeResponse = {
+  category: string
+  evidence: Array<string>
+  summary: string
+}
+
+export type KnowledgeFsEntrySemanticSummaryResponse = {
+  changes: Array<KnowledgeFsEntrySemanticChangeResponse>
+  metadata: {
+    [key: string]: JsonValue
+  }
+  model?: string | null
+  summary: string
+}
+
+export type KnowledgeFsEntryTreeNodeResponse = {
+  children?: Array<KnowledgeFsEntryTreeNodeResponse> | null
+  kind: 'directory' | 'resource'
+  metadata: {
+    [key: string]: JsonValue
+  }
+  name: string
+  path: string
+  resource_type?: string | null
+  target_id?: string | null
+  version?: number | null
+}
+
+export type KnowledgeFsEntryTreeQuery = {
+  consistency_class?: KnowledgeFsConsistencyClass | null
+  depth?: number | null
+  page_size?: number
+  page_token?: string | null
+  path: string
+}
+
+export type KnowledgeFsEntryTreeResponse = {
+  consistency_class?: string | null
+  has_more: boolean
+  next_page_token?: string | null
+  path: string
+  preview?: boolean | null
+  root: KnowledgeFsEntryTreeNodeResponse
+  truncated: boolean
+}
+
+export type KnowledgeFsResourceType =
+  | 'artifact'
+  | 'document'
+  | 'evidence'
+  | 'node'
+  | 'source'
+  | 'workspace'
+
 export type KnowledgeRetrievalFragment = {
   dataset_ids: Array<string>
   multiple_retrieval_config?: MultipleRetrievalFragment
@@ -644,6 +1205,39 @@ export type LlmModelBlock = {
   mode: string
   name: string
   provider: string
+}
+
+export type LoadBalancingEntry = {
+  credential_id: string | null
+  enabled: boolean
+  id: string
+  inherit: boolean
+  name: string
+}
+
+export type LoadBalancingEntryPayload = {
+  credential_id?: string | null
+  enabled: boolean
+}
+
+export type LoadBalancingPayload = {
+  enabled: boolean
+  entries: Array<LoadBalancingEntryPayload>
+}
+
+export type LoadBalancingSettings = {
+  enabled: boolean
+  entries: Array<LoadBalancingEntry>
+}
+
+export type McpAuthentication = {
+  client_id: string
+  client_secret?: string | null
+}
+
+export type McpConfiguration = {
+  sse_read_timeout?: number
+  timeout?: number
 }
 
 export type MarketplacePluginListResponse = {
@@ -675,6 +1269,42 @@ export type MarketplacePluginRow = {
   version: string
 }
 
+export type McpProviderPayload = {
+  authentication?: McpAuthentication | null
+  configuration?: McpConfiguration | null
+  headers?: {
+    [key: string]: string
+  } | null
+  icon: string
+  icon_background?: string
+  icon_type: string
+  name: string
+  server_identifier: string
+  server_url: string
+}
+
+export type McpProviderResponse = {
+  authentication: McpAuthentication | null
+  configuration: McpConfiguration | null
+  icon:
+    | string
+    | {
+        [key: string]: string
+      }
+  id: string
+  identity_mode: string
+  is_dynamic_registration: boolean
+  is_team_authorization: boolean
+  masked_headers: {
+    [key: string]: string
+  } | null
+  name: string
+  server_identifier: string | null
+  server_url: string | null
+  tools: Array<string>
+  updated_at: number
+}
+
 export type MemberActionResponse = {
   result?: 'success'
 }
@@ -686,7 +1316,7 @@ export type MemberInvitePayload = {
 
 export type MemberInviteResponse = {
   email: string
-  invite_url: string
+  invite_url: string | null
   member_id: string
   result?: 'success'
   role: string
@@ -726,6 +1356,8 @@ export type MessageMetadata = {
   }>
   usage?: UsageInfo | null
 }
+
+export type ModelConfigFrom = 'custom-model' | 'predefined-model'
 
 export type ModelCredentialCreatePayload = {
   credentials: {
@@ -788,6 +1420,11 @@ export type ModelRef = {
   model_type: ModelType
 }
 
+export type ModelRefQuery = {
+  model: string
+  model_type: ModelType
+}
+
 export type ModelRow = {
   features: Array<string>
   label: string | null
@@ -797,6 +1434,28 @@ export type ModelRow = {
   provider: string
   provider_label: string | null
   status: string
+}
+
+export type ModelSettingsPutPayload = {
+  config_from: ModelConfigFrom
+  enabled: boolean
+  load_balancing: LoadBalancingPayload
+  model: string
+  model_type: ModelType
+}
+
+export type ModelSettingsQuery = {
+  config_from: ModelConfigFrom
+  model: string
+  model_type: ModelType
+}
+
+export type ModelSettingsResponse = {
+  config_from: ModelConfigFrom
+  enabled: boolean
+  load_balancing: LoadBalancingSettings
+  model: string
+  model_type: ModelType
 }
 
 export type ModelType = 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
@@ -843,8 +1502,12 @@ export type NodeTypeRow = {
 }
 
 export type OpenApiErrorCode =
+  | 'agent_access_disabled'
   | 'agent_not_published'
+  | 'app_deploy_unavailable'
+  | 'app_in_use'
   | 'app_mode_mismatch'
+  | 'app_not_published'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'
@@ -855,23 +1518,39 @@ export type OpenApiErrorCode =
   | 'credential_invalid'
   | 'credential_not_found'
   | 'credential_oauth_only'
+  | 'download_link_expired'
   | 'draft_changed'
   | 'draft_not_found'
   | 'dsl_invalid'
+  | 'end_user_auth_in_trigger_workflow'
+  | 'end_user_auth_in_workflow_tool'
   | 'env_variable_not_found'
   | 'file_extension_blocked'
   | 'file_too_large'
+  | 'file_transfers_disabled'
   | 'filename_not_exists'
   | 'forbidden'
   | 'form_not_found'
   | 'internal_server_error'
   | 'invalid_param'
+  | 'job_not_found'
+  | 'job_not_supported'
+  | 'knowledge_base_agent_access_blocked'
+  | 'knowledge_fs_access_denied'
+  | 'knowledge_fs_conflict'
+  | 'knowledge_fs_invalid_request'
+  | 'knowledge_fs_request_rejected'
+  | 'knowledge_fs_request_too_large'
+  | 'knowledge_fs_resource_not_found'
+  | 'knowledge_fs_unavailable'
   | 'marketplace_disabled'
   | 'marketplace_unavailable'
+  | 'max_keys_exceeded'
   | 'member_license_exceeded'
   | 'member_limit_exceeded'
   | 'method_not_allowed'
   | 'model_currently_not_support'
+  | 'model_not_found'
   | 'no_file_uploaded'
   | 'node_not_found'
   | 'node_type_not_found'
@@ -880,6 +1559,7 @@ export type OpenApiErrorCode =
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
+  | 'private_app_access_denied'
   | 'provider_not_found'
   | 'provider_not_initialize'
   | 'provider_quota_exceeded'
@@ -887,16 +1567,40 @@ export type OpenApiErrorCode =
   | 'recipient_surface_mismatch'
   | 'request_entity_too_large'
   | 'run_not_found'
+  | 'run_not_stoppable'
   | 'secret_mask_not_secret'
   | 'secret_mask_unknown_id'
   | 'service_api_disabled'
+  | 'skill_name_conflict'
+  | 'skill_name_mismatch'
+  | 'skill_not_found'
+  | 'skill_package_invalid'
+  | 'skill_request_rejected'
+  | 'skill_version_not_found'
+  | 'skills_disabled'
+  | 'test_credentials_not_ready'
   | 'too_many_files'
   | 'too_many_requests'
+  | 'transfers_busy'
+  | 'trigger_subscription_conflict'
+  | 'trigger_subscription_limit_exceeded'
+  | 'trigger_subscription_not_found'
+  | 'trigger_subscription_provider_error'
   | 'trigger_workflow_service_mode_unavailable'
   | 'unauthorized'
   | 'unknown'
   | 'unsupported_file_type'
   | 'unsupported_media_type'
+  | 'upload_already_received'
+  | 'upload_archive_invalid'
+  | 'upload_field_too_long'
+  | 'upload_is_a_folder'
+  | 'upload_is_one_file'
+  | 'upload_link_expired'
+  | 'upload_not_a_zip'
+  | 'upload_not_found'
+  | 'upload_not_received'
+  | 'upload_too_large'
   | 'version_not_found'
   | 'version_not_restorable'
   | 'webapp_access_mode_console_only'
@@ -914,20 +1618,15 @@ export type OpenApiFormSubmitPayload = {
   }
 }
 
-export type PermittedExternalAppsListQuery = {
-  limit?: number
-  mode?: SupportedAppType | null
-  name?: string | null
-  page?: number
+export type PaidPlanRequiredError = ErrorBody & {
+  code: 'paid_plan_required'
+  status: 403
 }
 
-export type PermittedExternalAppsListResponse = {
-  data: Array<AppListRow>
-  has_more: boolean
-  hints?: Array<Hint>
-  limit: number
-  page: number
-  total: number
+export type ParagraphInputConfig = {
+  default?: StringSource | null
+  output_variable_name: string
+  type?: 'paragraph'
 }
 
 export type PluginCategory =
@@ -981,6 +1680,28 @@ export type PluginListQuery = {
 export type PluginListResponse = {
   data: Array<PluginRow>
   hints?: Array<Hint>
+}
+
+export type PluginParameterAutoGenerate = {
+  type: PluginParameterAutoGenerateType
+}
+
+export type PluginParameterAutoGenerateType = 'prompt_instruction'
+
+export type PluginParameterOption = {
+  icon?: string | null
+  label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
+  value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
+export type PluginParameterTemplate = {
+  enabled?: boolean
 }
 
 export type PluginProvides = {
@@ -1089,6 +1810,12 @@ export type RunListResponse = {
   limit: number
 }
 
+export type SelectInputConfig = {
+  option_source: StringListSource
+  output_variable_name: string
+  type?: 'select'
+}
+
 export type ServerVersionResponse = {
   edition: DeploymentEdition
   version: string
@@ -1097,6 +1824,11 @@ export type ServerVersionResponse = {
 export type ServiceApi = {
   base_url: string
   enabled: boolean
+}
+
+export type ServiceApiDisabledError = ErrorBody & {
+  code: 'service_api_disabled'
+  status: 403
 }
 
 export type ServiceApiPatch = {
@@ -1144,12 +1876,135 @@ export type SimpleResultResponse = {
   result: string
 }
 
+export type SkillDescribeResponse = {
+  description: string
+  display_name: string
+  draft_hash: string
+  hints?: Array<Hint>
+  icon: string | null
+  id: string
+  latest_published_version_id: string | null
+  latest_version: SkillVersionRow | null
+  name: string
+  tags: Array<string>
+  updated_at: number
+}
+
+export type SkillExportQuery = {
+  version_id?: string | null
+}
+
+export type SkillImportPayload = {
+  draft_hash?: string | null
+  files: {
+    [key: string]: Blob | File | Array<Blob | File>
+  }
+  skill_id?: string | null
+}
+
+export type SkillImportResponse = {
+  draft_hash: string
+  file_count: number
+  hints?: Array<Hint>
+  id: string
+  name: string
+}
+
+export type SkillListQuery = {
+  keyword?: string | null
+  limit?: number
+  page?: number
+  tag?: Array<string> | null
+}
+
+export type SkillListResponse = {
+  data: Array<SkillRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type SkillPublishPayload = {
+  publish_note?: string
+  version_name?: string | null
+}
+
+export type SkillPublishResponse = {
+  created_at: number
+  created_by: string | null
+  hints?: Array<Hint>
+  id: string
+  publish_note: string
+  version_name: string | null
+  version_number: number
+}
+
+export type SkillRow = {
+  description: string
+  display_name: string
+  icon: string | null
+  id: string
+  latest_published_version_id: string | null
+  name: string
+  tags: Array<string>
+  updated_at: number
+}
+
+export type SkillVersionListQuery = {
+  limit?: number
+  page?: number
+}
+
+export type SkillVersionListResponse = {
+  data: Array<SkillVersionRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type SkillVersionRow = {
+  created_at: number
+  created_by: string | null
+  id: string
+  publish_note: string
+  version_name: string | null
+  version_number: number
+}
+
+export type StringListSource = {
+  selector?: Array<string>
+  type: ValueSourceType
+  value?: Array<string>
+}
+
+export type StringSource = {
+  selector?: Array<string>
+  type: ValueSourceType
+  value?: string
+}
+
 export type SubjectType = 'account' | 'external_sso' | 'resource_access'
 
 export type SupportedAppType = 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
 
 export type TaskStopResponse = {
   result: 'success'
+}
+
+export type ToolApiEntity = {
+  author: string
+  description: I18nObject
+  label: I18nObject
+  labels?: Array<string>
+  name: string
+  output_schema?: {
+    [key: string]: unknown
+  }
+  parameters?: Array<ToolParameter> | null
 }
 
 export type ToolCredentialCreatePayload = {
@@ -1164,6 +2019,11 @@ export type ToolCredentialUpdatePayload = {
     [key: string]: unknown
   }
   name?: string | null
+}
+
+export type ToolEmojiIcon = {
+  background: string
+  content: string
 }
 
 export type ToolInputType = 'constant' | 'mixed' | 'variable'
@@ -1209,6 +2069,41 @@ export type ToolNodeTemplate = {
   type?: string
 }
 
+export type ToolParameter = {
+  auto_generate?: PluginParameterAutoGenerate | null
+  default?:
+    | number
+    | number
+    | string
+    | boolean
+    | Array<unknown>
+    | {
+        [key: string]: unknown
+      }
+    | null
+  form: ToolParameterForm
+  human_description?: I18nObject | null
+  input_schema?: {
+    [key: string]: unknown
+  } | null
+  label: I18nObject
+  llm_description?: string | null
+  max?: number | number | null
+  min?: number | number | null
+  multiple?: boolean
+  name: string
+  options?: Array<PluginParameterOption>
+  placeholder?: I18nObject | null
+  precision?: number | null
+  required?: boolean
+  scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
+  template?: PluginParameterTemplate | null
+  type: ToolParameterType
+}
+
+export type ToolParameterForm = 'form' | 'llm' | 'schema'
+
 export type ToolParameterRow = {
   default: unknown
   form: string
@@ -1221,6 +2116,25 @@ export type ToolParameterRow = {
   required: boolean
   type: string
 }
+
+export type ToolParameterType =
+  | 'any'
+  | 'app-selector'
+  | 'array'
+  | 'boolean'
+  | 'checkbox'
+  | 'date'
+  | 'date-range'
+  | 'dynamic-select'
+  | 'file'
+  | 'files'
+  | 'model-selector'
+  | 'number'
+  | 'object'
+  | 'secret-input'
+  | 'select'
+  | 'string'
+  | 'system-files'
 
 export type ToolProviderDetailResponse = {
   configured: boolean
@@ -1254,11 +2168,155 @@ export type ToolRow = {
 
 export type ToolSource = 'api' | 'builtin' | 'mcp' | 'workflow'
 
+export type TransferredFile = {
+  download_before: string
+  download_url: string
+  expires_at: string
+  id: string
+  name: string
+  sha256: string
+  size: number
+}
+
+export type TriggerApiKeySubscriptionCreatePayload = {
+  credentials: {
+    [key: string]: unknown
+  }
+  name: string
+  parameters?: {
+    [key: string]: unknown
+  }
+  verify?: boolean
+}
+
+export type TriggerEventRow = {
+  description: string
+  label: string
+  name: string
+}
+
+export type TriggerProviderDetailResponse = {
+  credential_form?: Array<CredentialFormField>
+  description: string
+  events?: Array<TriggerEventRow>
+  hints?: Array<Hint>
+  label: string
+  parameter_form?: Array<CredentialFormField>
+  plugin_id?: string | null
+  plugin_unique_identifier?: string | null
+  provider: string
+  subscription_form?: Array<CredentialFormField>
+  subscriptions?: Array<TriggerSubscriptionRow>
+  supported_creation_methods?: Array<string>
+}
+
+export type TriggerProviderListResponse = {
+  data: Array<TriggerProviderRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type TriggerProviderRow = {
+  description: string
+  event_count?: number
+  label: string
+  plugin_id?: string | null
+  plugin_unique_identifier?: string | null
+  provider: string
+  supported_creation_methods?: Array<string>
+}
+
+export type TriggerSubscriptionCreatePayload = {
+  name: string
+  properties?: {
+    [key: string]: unknown
+  }
+}
+
+export type TriggerSubscriptionListResponse = {
+  data: Array<TriggerSubscriptionRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type TriggerSubscriptionRow = {
+  credential_type: string
+  credentials?: {
+    [key: string]: unknown
+  }
+  endpoint: string
+  id: string
+  name: string
+  parameters?: {
+    [key: string]: unknown
+  }
+  properties?: {
+    [key: string]: unknown
+  }
+  provider: string
+  workflows_in_use?: number
+}
+
+export type TriggerSubscriptionUpdatePayload = {
+  credentials?: {
+    [key: string]: unknown
+  } | null
+  name?: string | null
+  parameters?: {
+    [key: string]: unknown
+  } | null
+  properties?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type UploadCommands = {
+  powershell: string
+  sh: string
+}
+
+export type UploadPreparePayload = {
+  folder?: boolean
+}
+
+export type UploadPrepared = {
+  app_file_max_bytes: AppFileMaxBytes
+  expires_at: string
+  id: string
+  max_bytes: number
+  upload_before: string
+  upload_commands: UploadCommands
+  upload_url: string
+}
+
+export type UploadReceived = {
+  expires_at: string
+  id: string
+  name: string
+  next: string
+  sha256: string
+  size: number
+}
+
 export type UsageInfo = {
   completion_tokens?: number
   prompt_tokens?: number
   total_tokens?: number
 }
+
+export type UserActionConfig = {
+  button_style?: ButtonStyle
+  id: string
+  title: string
+}
+
+export type ValueSourceType = 'constant' | 'variable'
 
 export type VersionListQuery = {
   limit?: number
@@ -1338,6 +2396,11 @@ export type WorkflowDiff = {
   nodes_changed: Array<NodeChange>
   nodes_removed: Array<NodeChange>
   published: boolean
+}
+
+export type WorkflowNotActiveError = ErrorBody & {
+  code: 'workflow_not_active'
+  status: 409
 }
 
 export type WorkflowRunData = {
@@ -1428,6 +2491,49 @@ export type WorkflowRunPayload = {
   }
   workflow_id?: string | null
   workspace_id?: string | null
+}
+
+export type WorkflowToolCreatePayload = {
+  description: string
+  icon: ToolEmojiIcon
+  label: string
+  labels?: Array<string> | null
+  name: string
+  parameters?: Array<WorkflowToolParameterConfiguration>
+  privacy_policy?: string | null
+  workflow_app_id: string
+}
+
+export type WorkflowToolParameterConfiguration = {
+  description: string
+  form: ToolParameterForm
+  name: string
+}
+
+export type WorkflowToolResponse = {
+  description: string
+  icon: ToolEmojiIcon
+  label: string
+  name: string
+  output_schema: {
+    [key: string]: unknown
+  }
+  parameters: Array<WorkflowToolParameterConfiguration>
+  privacy_policy: string | null
+  synced: boolean
+  tool: ToolApiEntity
+  workflow_app_id: string
+  workflow_tool_id: string
+}
+
+export type WorkflowToolSetPayload = {
+  description: string
+  icon: ToolEmojiIcon
+  label: string
+  labels?: Array<string> | null
+  name: string
+  parameters?: Array<WorkflowToolParameterConfiguration>
+  privacy_policy?: string | null
 }
 
 export type WorkflowWebApp = {
@@ -1645,12 +2751,12 @@ export type DeleteAccountSessionsBySessionIdResponse =
 export type GetAppsData = {
   body?: never
   path?: never
-  query: {
+  query?: {
     limit?: number
     mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
     name?: string
     page?: number
-    workspace_id: string
+    workspace_id?: string
   }
   url: '/apps'
 }
@@ -1667,6 +2773,27 @@ export type GetAppsResponses = {
 }
 
 export type GetAppsResponse = GetAppsResponses[keyof GetAppsResponses]
+
+export type DeleteAppsByAppIdData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}'
+}
+
+export type DeleteAppsByAppIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteAppsByAppIdError = DeleteAppsByAppIdErrors[keyof DeleteAppsByAppIdErrors]
+
+export type DeleteAppsByAppIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteAppsByAppIdResponse = DeleteAppsByAppIdResponses[keyof DeleteAppsByAppIdResponses]
 
 export type GetAppsByAppIdData = {
   body?: never
@@ -1715,6 +2842,76 @@ export type PostAppsByAppIdAdvancedChatRunResponses = {
 
 export type PostAppsByAppIdAdvancedChatRunResponse =
   PostAppsByAppIdAdvancedChatRunResponses[keyof PostAppsByAppIdAdvancedChatRunResponses]
+
+export type GetAppsByAppIdApiKeysData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/api-keys'
+}
+
+export type GetAppsByAppIdApiKeysErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdApiKeysError =
+  GetAppsByAppIdApiKeysErrors[keyof GetAppsByAppIdApiKeysErrors]
+
+export type GetAppsByAppIdApiKeysResponses = {
+  200: AppApiKeyListResponse
+}
+
+export type GetAppsByAppIdApiKeysResponse =
+  GetAppsByAppIdApiKeysResponses[keyof GetAppsByAppIdApiKeysResponses]
+
+export type PostAppsByAppIdApiKeysData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/api-keys'
+}
+
+export type PostAppsByAppIdApiKeysErrors = {
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdApiKeysError =
+  PostAppsByAppIdApiKeysErrors[keyof PostAppsByAppIdApiKeysErrors]
+
+export type PostAppsByAppIdApiKeysResponses = {
+  201: AppApiKeyRow
+}
+
+export type PostAppsByAppIdApiKeysResponse =
+  PostAppsByAppIdApiKeysResponses[keyof PostAppsByAppIdApiKeysResponses]
+
+export type DeleteAppsByAppIdApiKeysByApiKeyIdData = {
+  body?: never
+  path: {
+    api_key_id: string
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/api-keys/{api_key_id}'
+}
+
+export type DeleteAppsByAppIdApiKeysByApiKeyIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteAppsByAppIdApiKeysByApiKeyIdError =
+  DeleteAppsByAppIdApiKeysByApiKeyIdErrors[keyof DeleteAppsByAppIdApiKeysByApiKeyIdErrors]
+
+export type DeleteAppsByAppIdApiKeysByApiKeyIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteAppsByAppIdApiKeysByApiKeyIdResponse =
+  DeleteAppsByAppIdApiKeysByApiKeyIdResponses[keyof DeleteAppsByAppIdApiKeysByApiKeyIdResponses]
 
 export type GetAppsByAppIdAppInfoAdvancedChatData = {
   body?: never
@@ -2300,6 +3497,8 @@ export type GetAppsByAppIdHumanInputFormsByFormTokenData = {
 }
 
 export type GetAppsByAppIdHumanInputFormsByFormTokenErrors = {
+  409: AlreadySubmittedError | ErrorBody
+  410: ExpiredError | ErrorBody
   default: ErrorBody
 }
 
@@ -2324,6 +3523,9 @@ export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitData = {
 }
 
 export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitErrors = {
+  400: InvalidInputError | ErrorBody
+  409: AlreadySubmittedError | WorkflowNotActiveError | ErrorBody
+  410: ExpiredError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }
@@ -2337,6 +3539,57 @@ export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses = {
 
 export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse =
   PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses[keyof PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses]
+
+export type PostAppsByAppIdJobsByJobIdStopData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/jobs/{job_id}:stop'
+}
+
+export type PostAppsByAppIdJobsByJobIdStopErrors = {
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdJobsByJobIdStopError =
+  PostAppsByAppIdJobsByJobIdStopErrors[keyof PostAppsByAppIdJobsByJobIdStopErrors]
+
+export type PostAppsByAppIdJobsByJobIdStopResponses = {
+  200: JobState
+}
+
+export type PostAppsByAppIdJobsByJobIdStopResponse =
+  PostAppsByAppIdJobsByJobIdStopResponses[keyof PostAppsByAppIdJobsByJobIdStopResponses]
+
+export type GetAppsByAppIdJobsByJobIdWaitData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: {
+    wait_seconds?: number
+  }
+  url: '/apps/{app_id}/jobs/{job_id}:wait'
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitError =
+  GetAppsByAppIdJobsByJobIdWaitErrors[keyof GetAppsByAppIdJobsByJobIdWaitErrors]
+
+export type GetAppsByAppIdJobsByJobIdWaitResponses = {
+  200: JobState
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitResponse =
+  GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never
@@ -2413,6 +3666,34 @@ export type GetAppsByAppIdRunsByRunIdResponses = {
 export type GetAppsByAppIdRunsByRunIdResponse =
   GetAppsByAppIdRunsByRunIdResponses[keyof GetAppsByAppIdRunsByRunIdResponses]
 
+export type GetAppsByAppIdRunsByRunIdEventsData = {
+  body?: never
+  path: {
+    app_id: string
+    run_id: string
+  }
+  query?: {
+    continue_on_pause?: boolean
+    include_state_snapshot?: boolean
+  }
+  url: '/apps/{app_id}/runs/{run_id}/events'
+}
+
+export type GetAppsByAppIdRunsByRunIdEventsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdRunsByRunIdEventsError =
+  GetAppsByAppIdRunsByRunIdEventsErrors[keyof GetAppsByAppIdRunsByRunIdEventsErrors]
+
+export type GetAppsByAppIdRunsByRunIdEventsResponses = {
+  200: EventStreamResponse
+}
+
+export type GetAppsByAppIdRunsByRunIdEventsResponse =
+  GetAppsByAppIdRunsByRunIdEventsResponses[keyof GetAppsByAppIdRunsByRunIdEventsResponses]
+
 export type GetAppsByAppIdRunsByRunIdNodesData = {
   body?: never
   path: {
@@ -2436,6 +3717,30 @@ export type GetAppsByAppIdRunsByRunIdNodesResponses = {
 
 export type GetAppsByAppIdRunsByRunIdNodesResponse =
   GetAppsByAppIdRunsByRunIdNodesResponses[keyof GetAppsByAppIdRunsByRunIdNodesResponses]
+
+export type PostAppsByAppIdRunsByRunIdStopData = {
+  body?: never
+  path: {
+    app_id: string
+    run_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/runs/{run_id}:stop'
+}
+
+export type PostAppsByAppIdRunsByRunIdStopErrors = {
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdRunsByRunIdStopError =
+  PostAppsByAppIdRunsByRunIdStopErrors[keyof PostAppsByAppIdRunsByRunIdStopErrors]
+
+export type PostAppsByAppIdRunsByRunIdStopResponses = {
+  200: TaskStopResponse
+}
+
+export type PostAppsByAppIdRunsByRunIdStopResponse =
+  PostAppsByAppIdRunsByRunIdStopResponses[keyof PostAppsByAppIdRunsByRunIdStopResponses]
 
 export type GetAppsByAppIdServiceApiData = {
   body?: never
@@ -2530,34 +3835,6 @@ export type PatchAppsByAppIdServiceApiAgentResponses = {
 
 export type PatchAppsByAppIdServiceApiAgentResponse =
   PatchAppsByAppIdServiceApiAgentResponses[keyof PatchAppsByAppIdServiceApiAgentResponses]
-
-export type GetAppsByAppIdTasksByTaskIdEventsData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: {
-    continue_on_pause?: boolean
-    include_state_snapshot?: boolean
-  }
-  url: '/apps/{app_id}/tasks/{task_id}/events'
-}
-
-export type GetAppsByAppIdTasksByTaskIdEventsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdTasksByTaskIdEventsError =
-  GetAppsByAppIdTasksByTaskIdEventsErrors[keyof GetAppsByAppIdTasksByTaskIdEventsErrors]
-
-export type GetAppsByAppIdTasksByTaskIdEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetAppsByAppIdTasksByTaskIdEventsResponse =
-  GetAppsByAppIdTasksByTaskIdEventsResponses[keyof GetAppsByAppIdTasksByTaskIdEventsResponses]
 
 export type PostAppsByAppIdTasksByTaskIdStopData = {
   body?: never
@@ -3091,6 +4368,7 @@ export type PostAppsByAppIdPublishData = {
 }
 
 export type PostAppsByAppIdPublishErrors = {
+  403: PaidPlanRequiredError | ServiceApiDisabledError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }
@@ -3104,6 +4382,27 @@ export type PostAppsByAppIdPublishResponses = {
 
 export type PostAppsByAppIdPublishResponse =
   PostAppsByAppIdPublishResponses[keyof PostAppsByAppIdPublishResponses]
+
+export type PostMcpData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/mcp'
+}
+
+export type PostMcpErrors = {
+  default: ErrorBody
+}
+
+export type PostMcpError = PostMcpErrors[keyof PostMcpErrors]
+
+export type PostMcpResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostMcpResponse = PostMcpResponses[keyof PostMcpResponses]
 
 export type GetNodeTypesData = {
   body?: never
@@ -3258,58 +4557,75 @@ export type PostOauthDeviceTokenResponses = {
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
 
-export type GetPermittedExternalAppsData = {
-  body?: never
+export type PostTransfersData = {
+  body: UploadPreparePayload
   path?: never
-  query?: {
-    limit?: number
-    mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
-    name?: string
-    page?: number
-  }
-  url: '/permitted-external-apps'
+  query?: never
+  url: '/transfers'
 }
 
-export type GetPermittedExternalAppsErrors = {
+export type PostTransfersErrors = {
   422: ErrorBody
   default: ErrorBody
 }
 
-export type GetPermittedExternalAppsError =
-  GetPermittedExternalAppsErrors[keyof GetPermittedExternalAppsErrors]
+export type PostTransfersError = PostTransfersErrors[keyof PostTransfersErrors]
 
-export type GetPermittedExternalAppsResponses = {
-  200: PermittedExternalAppsListResponse
+export type PostTransfersResponses = {
+  201: UploadPrepared
 }
 
-export type GetPermittedExternalAppsResponse =
-  GetPermittedExternalAppsResponses[keyof GetPermittedExternalAppsResponses]
+export type PostTransfersResponse = PostTransfersResponses[keyof PostTransfersResponses]
 
-export type GetPermittedExternalAppsByAppIdData = {
+export type GetTransfersByTransferIdData = {
   body?: never
   path: {
-    app_id: string
+    transfer_id: string
   }
-  query?: {
-    fields?: string
-  }
-  url: '/permitted-external-apps/{app_id}'
+  query?: never
+  url: '/transfers/{transfer_id}'
 }
 
-export type GetPermittedExternalAppsByAppIdErrors = {
-  422: ErrorBody
+export type GetTransfersByTransferIdErrors = {
   default: ErrorBody
 }
 
-export type GetPermittedExternalAppsByAppIdError =
-  GetPermittedExternalAppsByAppIdErrors[keyof GetPermittedExternalAppsByAppIdErrors]
+export type GetTransfersByTransferIdError =
+  GetTransfersByTransferIdErrors[keyof GetTransfersByTransferIdErrors]
 
-export type GetPermittedExternalAppsByAppIdResponses = {
-  200: AppDescribeResponse
+export type GetTransfersByTransferIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
 }
 
-export type GetPermittedExternalAppsByAppIdResponse =
-  GetPermittedExternalAppsByAppIdResponses[keyof GetPermittedExternalAppsByAppIdResponses]
+export type GetTransfersByTransferIdResponse =
+  GetTransfersByTransferIdResponses[keyof GetTransfersByTransferIdResponses]
+
+export type PostTransfersByTransferIdData = {
+  body?: never
+  path: {
+    transfer_id: string
+  }
+  query?: never
+  url: '/transfers/{transfer_id}'
+}
+
+export type PostTransfersByTransferIdErrors = {
+  default: ErrorBody
+}
+
+export type PostTransfersByTransferIdError =
+  PostTransfersByTransferIdErrors[keyof PostTransfersByTransferIdErrors]
+
+export type PostTransfersByTransferIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostTransfersByTransferIdResponse =
+  PostTransfersByTransferIdResponses[keyof PostTransfersByTransferIdResponses]
 
 export type GetWorkspacesData = {
   body?: never
@@ -3356,6 +4672,130 @@ export type GetWorkspacesByWorkspaceIdResponses = {
 
 export type GetWorkspacesByWorkspaceIdResponse =
   GetWorkspacesByWorkspaceIdResponses[keyof GetWorkspacesByWorkspaceIdResponses]
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/api-tool-providers'
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersError =
+  GetWorkspacesByWorkspaceIdApiToolProvidersErrors[keyof GetWorkspacesByWorkspaceIdApiToolProvidersErrors]
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersResponses = {
+  200: ApiToolProviderListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersResponse =
+  GetWorkspacesByWorkspaceIdApiToolProvidersResponses[keyof GetWorkspacesByWorkspaceIdApiToolProvidersResponses]
+
+export type PostWorkspacesByWorkspaceIdApiToolProvidersData = {
+  body: ApiToolProviderPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/api-tool-providers'
+}
+
+export type PostWorkspacesByWorkspaceIdApiToolProvidersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdApiToolProvidersError =
+  PostWorkspacesByWorkspaceIdApiToolProvidersErrors[keyof PostWorkspacesByWorkspaceIdApiToolProvidersErrors]
+
+export type PostWorkspacesByWorkspaceIdApiToolProvidersResponses = {
+  201: ApiToolProviderResponse
+}
+
+export type PostWorkspacesByWorkspaceIdApiToolProvidersResponse =
+  PostWorkspacesByWorkspaceIdApiToolProvidersResponses[keyof PostWorkspacesByWorkspaceIdApiToolProvidersResponses]
+
+export type DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameData = {
+  body?: never
+  path: {
+    provider_name: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/api-tool-providers/{provider_name}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameError =
+  DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors[keyof DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors]
+
+export type DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponse =
+  DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses[keyof DeleteWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses]
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameData = {
+  body?: never
+  path: {
+    provider_name: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/api-tool-providers/{provider_name}'
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameError =
+  GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors[keyof GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors]
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses = {
+  200: ApiToolProviderResponse
+}
+
+export type GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponse =
+  GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses[keyof GetWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses]
+
+export type PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameData = {
+  body: ApiToolProviderPayload
+  path: {
+    provider_name: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/api-tool-providers/{provider_name}'
+}
+
+export type PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameError =
+  PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors[keyof PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameErrors]
+
+export type PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses = {
+  200: ApiToolProviderResponse
+}
+
+export type PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponse =
+  PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses[keyof PutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponses]
 
 export type PostWorkspacesByWorkspaceIdAppsAdvancedChatData = {
   body: CreateAppPayload
@@ -3480,6 +4920,337 @@ export type PostWorkspacesByWorkspaceIdAppsWorkflowResponses = {
 export type PostWorkspacesByWorkspaceIdAppsWorkflowResponse =
   PostWorkspacesByWorkspaceIdAppsWorkflowResponses[keyof PostWorkspacesByWorkspaceIdAppsWorkflowResponses]
 
+export type GetWorkspacesByWorkspaceIdDatasetsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+    query?: string
+  }
+  url: '/workspaces/{workspace_id}/datasets'
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsError =
+  GetWorkspacesByWorkspaceIdDatasetsErrors[keyof GetWorkspacesByWorkspaceIdDatasetsErrors]
+
+export type GetWorkspacesByWorkspaceIdDatasetsResponses = {
+  200: DatasetListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsResponse =
+  GetWorkspacesByWorkspaceIdDatasetsResponses[keyof GetWorkspacesByWorkspaceIdDatasetsResponses]
+
+export type PostWorkspacesByWorkspaceIdDatasetsData = {
+  body: DatasetCreatePayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets'
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsError =
+  PostWorkspacesByWorkspaceIdDatasetsErrors[keyof PostWorkspacesByWorkspaceIdDatasetsErrors]
+
+export type PostWorkspacesByWorkspaceIdDatasetsResponses = {
+  201: DatasetResponse
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsResponse =
+  PostWorkspacesByWorkspaceIdDatasetsResponses[keyof PostWorkspacesByWorkspaceIdDatasetsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdData = {
+  body?: never
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdError =
+  DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors[keyof DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse =
+  DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses[keyof DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdData = {
+  body?: never
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}'
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdError =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses = {
+  200: DatasetDetailResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses]
+
+export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdData = {
+  body: DatasetUpdatePayload
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}'
+}
+
+export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdError =
+  PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors[keyof PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdErrors]
+
+export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses = {
+  200: DatasetDetailResponse
+}
+
+export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse =
+  PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses[keyof PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchData = {
+  body?: never
+  path: {
+    batch: string
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}'
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchError =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchErrors[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchErrors]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchResponses = {
+  200: DocumentIndexingStatusResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchResponse =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchResponses[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchResponses]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsData = {
+  body?: never
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+    query?: string
+  }
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/documents'
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsError =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsErrors[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsErrors]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsResponses = {
+  200: DocumentListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsResponse =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsResponses[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdData = {
+  body?: never
+  path: {
+    dataset_id: string
+    document_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdError =
+  DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors[keyof DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponse =
+  DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses[keyof DeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdData = {
+  body?: never
+  path: {
+    dataset_id: string
+    document_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}'
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdError =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdErrors]
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses = {
+  200: DocumentResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponse =
+  GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses[keyof GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponses]
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextData = {
+  body: DocumentUpdateByTextPayload
+  path: {
+    dataset_id: string
+    document_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText'
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextErrors =
+  {
+    422: ErrorBody
+    default: ErrorBody
+  }
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextError =
+  PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextErrors[keyof PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextErrors]
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponses =
+  {
+    200: DocumentUpdateResponse
+  }
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponse =
+  PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponses[keyof PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponses]
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextData = {
+  body: DocumentCreateByTextPayload
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText'
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextError =
+  PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextErrors[keyof PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextErrors]
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponses = {
+  200: DocumentAndBatchResponse
+}
+
+export type PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponse =
+  PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponses[keyof PostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponses]
+
+export type GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeData = {
+  body?: never
+  path: {
+    model_type: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/default-models/{model_type}'
+}
+
+export type GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeError =
+  GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors[keyof GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors]
+
+export type GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses = {
+  200: DefaultModelResponse
+}
+
+export type GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponse =
+  GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses[keyof GetWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses]
+
+export type PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeData = {
+  body: DefaultModelPayload
+  path: {
+    model_type: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/default-models/{model_type}'
+}
+
+export type PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeError =
+  PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors[keyof PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeErrors]
+
+export type PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses = {
+  200: DefaultModelResponse
+}
+
+export type PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponse =
+  PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses[keyof PutWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponses]
+
 export type GetWorkspacesByWorkspaceIdKnowledgeBasesData = {
   body?: never
   path: {
@@ -3507,6 +5278,294 @@ export type GetWorkspacesByWorkspaceIdKnowledgeBasesResponses = {
 
 export type GetWorkspacesByWorkspaceIdKnowledgeBasesResponse =
   GetWorkspacesByWorkspaceIdKnowledgeBasesResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeBasesResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    page_size?: number
+    page_token?: string
+    path: string
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:cat'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatResponses = {
+  200: KnowledgeFsEntryReadContentResponse
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCatResponses]
+
+export type PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffData = {
+  body: KnowledgeFsEntryComparePayload
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:diff'
+}
+
+export type PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffError =
+  PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffErrors[keyof PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffErrors]
+
+export type PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponses =
+  {
+    200: KnowledgeFsEntryComparisonResponse
+  }
+
+export type PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponse =
+  PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponses[keyof PostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    metadata_key?: string
+    metadata_value?: string
+    name_contains?: string
+    page_size?: number
+    page_token?: string
+    path: string
+    resource_type?: 'artifact' | 'document' | 'evidence' | 'node' | 'source' | 'workspace'
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:find'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindResponses =
+  {
+    200: KnowledgeFsEntryListResponse
+  }
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFindResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    page_size?: number
+    page_token?: string
+    path: string
+    text: string
+    timeout_ms?: number
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:grep'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepResponses =
+  {
+    200: KnowledgeFsEntryContentSearchResponse
+  }
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrepResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    page_size?: number
+    page_token?: string
+    path: string
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:ls'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsResponses = {
+  200: KnowledgeFsEntryListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLsResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    path: string
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:stat'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatResponses =
+  {
+    200: KnowledgeFsEntryMetadataResponse
+  }
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStatResponses]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeData = {
+  body?: never
+  path: {
+    knowledge_space_id: string
+    workspace_id: string
+  }
+  query: {
+    consistency_class?:
+      | 'cache-consistent'
+      | 'eventual-preview'
+      | 'path-consistent'
+      | 'snapshot-consistent'
+    depth?: number
+    page_size?: number
+    page_token?: string
+    path: string
+  }
+  url: '/workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:tree'
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeErrors = {
+  400: ErrorBody
+  401: ErrorBody
+  403: ErrorBody
+  404: ErrorBody
+  409: ErrorBody
+  413: ErrorBody
+  422: ErrorBody
+  503: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeError =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeErrors[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeErrors]
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeResponses =
+  {
+    200: KnowledgeFsEntryTreeResponse
+  }
+
+export type GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeResponse =
+  GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeResponses[keyof GetWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTreeResponses]
 
 export type GetWorkspacesByWorkspaceIdMarketplacePluginsData = {
   body?: never
@@ -3536,6 +5595,127 @@ export type GetWorkspacesByWorkspaceIdMarketplacePluginsResponses = {
 
 export type GetWorkspacesByWorkspaceIdMarketplacePluginsResponse =
   GetWorkspacesByWorkspaceIdMarketplacePluginsResponses[keyof GetWorkspacesByWorkspaceIdMarketplacePluginsResponses]
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersData = {
+  body: McpProviderPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/mcp-providers'
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersError =
+  PostWorkspacesByWorkspaceIdMcpProvidersErrors[keyof PostWorkspacesByWorkspaceIdMcpProvidersErrors]
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersResponses = {
+  201: McpProviderResponse
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersResponse =
+  PostWorkspacesByWorkspaceIdMcpProvidersResponses[keyof PostWorkspacesByWorkspaceIdMcpProvidersResponses]
+
+export type DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdData = {
+  body?: never
+  path: {
+    provider_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/mcp-providers/{provider_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdError =
+  DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors[keyof DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponse =
+  DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses[keyof DeleteWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses]
+
+export type GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdData = {
+  body?: never
+  path: {
+    provider_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/mcp-providers/{provider_id}'
+}
+
+export type GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdError =
+  GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors[keyof GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors]
+
+export type GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses = {
+  200: McpProviderResponse
+}
+
+export type GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponse =
+  GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses[keyof GetWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses]
+
+export type PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdData = {
+  body: McpProviderPayload
+  path: {
+    provider_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/mcp-providers/{provider_id}'
+}
+
+export type PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdError =
+  PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors[keyof PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdErrors]
+
+export type PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses = {
+  200: McpProviderResponse
+}
+
+export type PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponse =
+  PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses[keyof PutWorkspacesByWorkspaceIdMcpProvidersByProviderIdResponses]
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshData = {
+  body?: never
+  path: {
+    provider_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh'
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshErrors = {
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshError =
+  PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshErrors[keyof PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshErrors]
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponses = {
+  200: McpProviderResponse
+}
+
+export type PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponse =
+  PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponses[keyof PostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponses]
 
 export type GetWorkspacesByWorkspaceIdMembersData = {
   body?: never
@@ -3686,6 +5866,32 @@ export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsRespon
 export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsResponse =
   PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsResponses]
 
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdData = {
+  body?: never
+  path: {
+    credential_id: string
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdError =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdErrors[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponses =
+  {
+    200: SimpleResultResponse
+  }
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponse =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponses[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponses]
+
 export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdData = {
   body: ProviderCredentialUpdatePayload
   path: {
@@ -3713,6 +5919,62 @@ export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCre
 export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponse =
   PatchWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponses[keyof PatchWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdResponses]
 
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateData =
+  {
+    body?: never
+    path: {
+      credential_id: string
+      provider: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate'
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateErrors =
+  {
+    default: ErrorBody
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateError =
+  PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateErrors[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateErrors]
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateResponses =
+  {
+    200: CredentialWriteResponse
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateResponse =
+  PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsByCredentialIdActivateResponses]
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query: {
+    model: string
+    model_type: 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
+  }
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/models'
+}
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsError =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsErrors[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsErrors]
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsResponse =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsResponses[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsResponses]
+
 export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsData = {
   body: ModelCredentialCreatePayload
   path: {
@@ -3737,6 +5999,38 @@ export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentials
 
 export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponse =
   PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdData =
+  {
+    body?: never
+    path: {
+      credential_id: string
+      provider: string
+      workspace_id: string
+    }
+    query: {
+      model: string
+      model_type: 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
+    }
+    url: '/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}'
+  }
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdErrors =
+  {
+    422: ErrorBody
+    default: ErrorBody
+  }
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdError =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdErrors[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponses =
+  {
+    200: SimpleResultResponse
+  }
+
+export type DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponse =
+  DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponses[keyof DeleteWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponses]
 
 export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdData =
   {
@@ -3766,6 +6060,89 @@ export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredential
 
 export type PatchWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponse =
   PatchWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponses[keyof PatchWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdResponses]
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateData =
+  {
+    body: ModelRef
+    path: {
+      credential_id: string
+      provider: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate'
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateErrors =
+  {
+    422: ErrorBody
+    default: ErrorBody
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateError =
+  PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateErrors[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateErrors]
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses =
+  {
+    200: CredentialWriteResponse
+  }
+
+export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponse =
+  PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses]
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query: {
+    config_from: 'custom-model' | 'predefined-model'
+    model: string
+    model_type: 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
+  }
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/models/settings'
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsError =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors]
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses = {
+  200: ModelSettingsResponse
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses]
+
+export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData = {
+  body: ModelSettingsPutPayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/models/settings'
+}
+
+export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsError =
+  PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors[keyof PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors]
+
+export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses = {
+  200: ModelSettingsResponse
+}
+
+export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse =
+  PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses[keyof PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponses]
 
 export type GetWorkspacesByWorkspaceIdModelsData = {
   body?: never
@@ -3895,6 +6272,164 @@ export type PostWorkspacesByWorkspaceIdPluginsInstallResponses = {
 export type PostWorkspacesByWorkspaceIdPluginsInstallResponse =
   PostWorkspacesByWorkspaceIdPluginsInstallResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallResponses]
 
+export type GetWorkspacesByWorkspaceIdSkillsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    keyword?: string
+    limit?: number
+    page?: number
+    tag?: Array<string>
+  }
+  url: '/workspaces/{workspace_id}/skills'
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsError =
+  GetWorkspacesByWorkspaceIdSkillsErrors[keyof GetWorkspacesByWorkspaceIdSkillsErrors]
+
+export type GetWorkspacesByWorkspaceIdSkillsResponses = {
+  200: SkillListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsResponse =
+  GetWorkspacesByWorkspaceIdSkillsResponses[keyof GetWorkspacesByWorkspaceIdSkillsResponses]
+
+export type PostWorkspacesByWorkspaceIdSkillsImportsData = {
+  body: SkillImportPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/skills/imports'
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsImportsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsImportsError =
+  PostWorkspacesByWorkspaceIdSkillsImportsErrors[keyof PostWorkspacesByWorkspaceIdSkillsImportsErrors]
+
+export type PostWorkspacesByWorkspaceIdSkillsImportsResponses = {
+  200: SkillImportResponse
+  201: SkillImportResponse
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsImportsResponse =
+  PostWorkspacesByWorkspaceIdSkillsImportsResponses[keyof PostWorkspacesByWorkspaceIdSkillsImportsResponses]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdData = {
+  body?: never
+  path: {
+    skill_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/skills/{skill_id}'
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdError =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdErrors[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdErrors]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdResponses = {
+  200: SkillDescribeResponse
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdResponse =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdResponses[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdResponses]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveData = {
+  body?: never
+  path: {
+    skill_id: string
+    workspace_id: string
+  }
+  query?: {
+    version_id?: string
+  }
+  url: '/workspaces/{workspace_id}/skills/{skill_id}/archive'
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveError =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveErrors[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveErrors]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveResponse =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveResponses[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveResponses]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsData = {
+  body?: never
+  path: {
+    skill_id: string
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/skills/{skill_id}/versions'
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsError =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsErrors[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsErrors]
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsResponses = {
+  200: SkillVersionListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsResponse =
+  GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsResponses[keyof GetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsResponses]
+
+export type PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishData = {
+  body: SkillPublishPayload
+  path: {
+    skill_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/skills/{skill_id}:publish'
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishError =
+  PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishErrors[keyof PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishErrors]
+
+export type PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponses = {
+  200: SkillPublishResponse
+}
+
+export type PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponse =
+  PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponses[keyof PostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponses]
+
 export type GetWorkspacesByWorkspaceIdToolProvidersByProviderData = {
   body?: never
   path: {
@@ -3943,6 +6478,32 @@ export type PostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsRespons
 
 export type PostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse =
   PostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponses[keyof PostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdData = {
+  body?: never
+  path: {
+    credential_id: string
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdError =
+  DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdErrors[keyof DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses =
+  {
+    200: SimpleResultResponse
+  }
+
+export type DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse =
+  DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses[keyof DeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses]
 
 export type PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdData = {
   body: ToolCredentialUpdatePayload
@@ -4000,3 +6561,337 @@ export type GetWorkspacesByWorkspaceIdToolsResponses = {
 
 export type GetWorkspacesByWorkspaceIdToolsResponse =
   GetWorkspacesByWorkspaceIdToolsResponses[keyof GetWorkspacesByWorkspaceIdToolsResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/trigger-providers'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersResponses = {
+  200: TriggerProviderListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses = {
+  200: TriggerProviderDetailResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsData = {
+  body: TriggerApiKeySubscriptionCreatePayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions'
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsError =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses = {
+  201: TriggerSubscriptionRow
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses = {
+  200: TriggerSubscriptionListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsData = {
+  body: TriggerSubscriptionCreatePayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions'
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsError =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses = {
+  201: TriggerSubscriptionRow
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body?: never
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    default: ErrorBody
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: SimpleResultResponse
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body?: never
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    default: ErrorBody
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: TriggerSubscriptionRow
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body: TriggerSubscriptionUpdatePayload
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    422: ErrorBody
+    default: ErrorBody
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: TriggerSubscriptionRow
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
+
+export type PostWorkspacesByWorkspaceIdWorkflowToolsData = {
+  body: WorkflowToolCreatePayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/workflow-tools'
+}
+
+export type PostWorkspacesByWorkspaceIdWorkflowToolsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdWorkflowToolsError =
+  PostWorkspacesByWorkspaceIdWorkflowToolsErrors[keyof PostWorkspacesByWorkspaceIdWorkflowToolsErrors]
+
+export type PostWorkspacesByWorkspaceIdWorkflowToolsResponses = {
+  201: WorkflowToolResponse
+}
+
+export type PostWorkspacesByWorkspaceIdWorkflowToolsResponse =
+  PostWorkspacesByWorkspaceIdWorkflowToolsResponses[keyof PostWorkspacesByWorkspaceIdWorkflowToolsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdData = {
+  body?: never
+  path: {
+    workflow_tool_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}'
+}
+
+export type DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors = {
+  default: ErrorBody
+}
+
+export type DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdError =
+  DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors[keyof DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse =
+  DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses[keyof DeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses]
+
+export type GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdData = {
+  body?: never
+  path: {
+    workflow_tool_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}'
+}
+
+export type GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdError =
+  GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors[keyof GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors]
+
+export type GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses = {
+  200: WorkflowToolResponse
+}
+
+export type GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse =
+  GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses[keyof GetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses]
+
+export type PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdData = {
+  body: WorkflowToolSetPayload
+  path: {
+    workflow_tool_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}'
+}
+
+export type PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdError =
+  PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors[keyof PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdErrors]
+
+export type PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses = {
+  200: WorkflowToolResponse
+}
+
+export type PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse =
+  PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses[keyof PutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponses]
+
+export type PostWorkspacesByWorkspaceIdSwitchData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}:switch'
+}
+
+export type PostWorkspacesByWorkspaceIdSwitchErrors = {
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdSwitchError =
+  PostWorkspacesByWorkspaceIdSwitchErrors[keyof PostWorkspacesByWorkspaceIdSwitchErrors]
+
+export type PostWorkspacesByWorkspaceIdSwitchResponses = {
+  200: WorkspaceDetailResponse
+}
+
+export type PostWorkspacesByWorkspaceIdSwitchResponse =
+  PostWorkspacesByWorkspaceIdSwitchResponses[keyof PostWorkspacesByWorkspaceIdSwitchResponses]

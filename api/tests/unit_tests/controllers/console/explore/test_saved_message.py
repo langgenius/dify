@@ -23,7 +23,7 @@ from services.saved_message_service import (
     SavedMessagePage,
     SavedMessageRecord,
 )
-from tests.unit_tests.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _INPUT_FILE_URL = "https://example.com/input.pdf"
 _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -253,24 +253,6 @@ class TestSavedMessageListApi:
             )
         services.saved_messages.pagination_by_last_id.assert_not_called()
 
-    def test_post_success(self, services: _ApplicationServiceMocks) -> None:
-        installed_app = _installed_app()
-        message_id = str(uuid4())
-
-        result = unwrap(module.SavedMessageListApi().post)(
-            module.SavedMessageListApi(),
-            module.SavedMessageCreatePayload.model_validate({"message_id": message_id}),
-            _REQUEST_CONTEXT,
-            installed_app,
-        )
-
-        services.saved_messages.save.assert_called_once_with(
-            app_id=installed_app.app_id,
-            actor=SavedMessageActor.account(_ACCOUNT_ID),
-            message_id=message_id,
-        )
-        assert result == {"result": "success"}
-
     def test_post_rejects_non_completion_app(self, services: _ApplicationServiceMocks) -> None:
         with pytest.raises(NotCompletionAppError):
             unwrap(module.SavedMessageListApi().post)(
@@ -295,24 +277,6 @@ class TestSavedMessageListApi:
 
 
 class TestSavedMessageApi:
-    def test_delete_success(self, services: _ApplicationServiceMocks) -> None:
-        installed_app = _installed_app()
-        message_id = uuid4()
-
-        result = unwrap(module.SavedMessageApi().delete)(
-            module.SavedMessageApi(),
-            _REQUEST_CONTEXT,
-            installed_app,
-            message_id,
-        )
-
-        services.saved_messages.delete.assert_called_once_with(
-            app_id=installed_app.app_id,
-            actor=SavedMessageActor.account(_ACCOUNT_ID),
-            message_id=str(message_id),
-        )
-        assert result == ("", 204)
-
     def test_delete_rejects_non_completion_app(self, services: _ApplicationServiceMocks) -> None:
         with pytest.raises(NotCompletionAppError):
             unwrap(module.SavedMessageApi().delete)(

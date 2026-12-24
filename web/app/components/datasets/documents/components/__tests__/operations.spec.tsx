@@ -4,16 +4,17 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { AppToastHost } from '@/app/notifications/host'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Operations from '../operations'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 type DocumentsClient = typeof consoleClient.datasets.byDatasetId.documents
 
@@ -21,7 +22,6 @@ const mockArchive = vi.fn<DocumentsClient['status']['byAction']['batch']['patch'
 const mockUnArchive = vi.fn<DocumentsClient['status']['byAction']['batch']['patch']>()
 const mockEnable = vi.fn<DocumentsClient['status']['byAction']['batch']['patch']>()
 const mockDisable = vi.fn<DocumentsClient['status']['byAction']['batch']['patch']>()
-const mockDelete = vi.fn<DocumentsClient['delete']>()
 const mockDownload = vi.fn<DocumentsClient['byDocumentId']['download']['get']>()
 const mockSync = vi.fn<DocumentsClient['byDocumentId']['notion']['sync']['get']>()
 const mockSyncWebsite = vi.fn<DocumentsClient['byDocumentId']['websiteSync']['get']>()
@@ -44,7 +44,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'datasets.byDatasetId.documents.status.byAction.batch.patch': (
         input: Parameters<DocumentsClient['status']['byAction']['batch']['patch']>[0],
       ) => statusMocks[input.params.action]!(input),
-      'datasets.byDatasetId.documents.delete': (input) => mockDelete(input),
       'datasets.byDatasetId.documents.byDocumentId.download.get': (input) => mockDownload(input),
       'datasets.byDatasetId.documents.byDocumentId.notion.sync.get': (input) => mockSync(input),
       'datasets.byDatasetId.documents.byDocumentId.websiteSync.get': (input) =>
@@ -63,7 +62,7 @@ const render = (ui: ReactElement) =>
   renderWithConsoleQuery(
     <>
       {ui}
-      <AppToastHost />
+      <AppToaster />
     </>,
   )
 
@@ -82,7 +81,6 @@ afterEach(async () => {
 
 describe('Operations', () => {
   const mockOnUpdate = vi.fn()
-  const mockOnSelectedIdChange = vi.fn()
 
   const defaultDetail = {
     id: 'doc-1',
@@ -95,10 +93,12 @@ describe('Operations', () => {
   }
 
   const defaultProps = {
+    onRename: vi.fn(),
     embeddingAvailable: true,
     datasetId: 'dataset-1',
     detail: defaultDetail,
     onUpdate: mockOnUpdate,
+    onDelete: vi.fn(),
     canEdit: true,
     canDownload: true,
     canDelete: true,
@@ -110,7 +110,6 @@ describe('Operations', () => {
     mockUnArchive.mockReset().mockResolvedValue({ result: 'success' })
     mockEnable.mockReset().mockResolvedValue({ result: 'success' })
     mockDisable.mockReset().mockResolvedValue({ result: 'success' })
-    mockDelete.mockReset().mockResolvedValue({ result: 'success' })
     mockDownload.mockResolvedValue({ url: 'https://example.com/download' })
     mockSync.mockReset().mockResolvedValue({ result: 'success' })
     mockSyncWebsite.mockReset().mockResolvedValue({ result: 'success' })
@@ -176,32 +175,62 @@ describe('Operations', () => {
   })
 
   describe('switch toggle', () => {
-    it.each([
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: true, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: false, canEdit: true },
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: false },
-    ])(
-      'allows toggling only editable, unarchived documents with embeddings: %j',
-      ({ enabled, archived, embeddingAvailable, canEdit }) => {
+    it.each([true, false])(
+      'allows toggling editable unarchived documents with embeddings (enabled=%s)',
+      (enabled) => {
         render(
           <Operations
             {...defaultProps}
-            detail={{ ...defaultDetail, enabled, archived }}
-            embeddingAvailable={embeddingAvailable}
-            canEdit={canEdit}
+            detail={{ ...defaultDetail, enabled, archived: false }}
+            embeddingAvailable
+            canEdit
           />,
         )
         const toggle = screen.getByRole('switch', {
           name: 'datasetDocuments.list.status.enabled: Test Document',
         })
         expect(toggle).toHaveAttribute('aria-checked', String(enabled))
-        if (archived || !embeddingAvailable || !canEdit)
-          expect(toggle).toHaveAttribute('aria-disabled', 'true')
-        else expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
+        expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
       },
     )
+
+    it.each([
+      {
+        reason: 'archived',
+        enabled: false,
+        archived: true,
+        embeddingAvailable: true,
+        canEdit: true,
+      },
+      {
+        reason: 'embeddings are unavailable',
+        enabled: false,
+        archived: false,
+        embeddingAvailable: false,
+        canEdit: true,
+      },
+      {
+        reason: 'edit permission is absent',
+        enabled: true,
+        archived: false,
+        embeddingAvailable: true,
+        canEdit: false,
+      },
+    ])('disables toggling when $reason', ({ enabled, archived, embeddingAvailable, canEdit }) => {
+      render(
+        <Operations
+          {...defaultProps}
+          detail={{ ...defaultDetail, enabled, archived }}
+          embeddingAvailable={embeddingAvailable}
+          canEdit={canEdit}
+        />,
+      )
+      const toggle = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(toggle).toHaveAttribute('aria-checked', String(enabled))
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    })
 
     it('should call enable when switch is toggled on', async () => {
       const user = userEvent.setup()
@@ -236,6 +265,30 @@ describe('Operations', () => {
         }),
       )
     })
+
+    it('optimistically updates switch state before request resolves and rolls back on failure', async () => {
+      const user = userEvent.setup()
+      const pendingEnable = createDeferred<{ result: 'success' }>()
+      mockEnable.mockReturnValueOnce(pendingEnable.promise)
+      render(
+        <Operations {...defaultProps} scene="list" detail={{ ...defaultDetail, enabled: false }} />,
+      )
+      const switchElement = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(switchElement).toHaveAttribute('aria-checked', 'false')
+
+      await user.click(switchElement)
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'true'))
+
+      await act(async () => {
+        pendingEnable.reject(new Error('Switch failed'))
+      })
+
+      expect(await screen.findByText('Switch failed')).toBeInTheDocument()
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'false'))
+      expect(mockOnUpdate).not.toHaveBeenCalled()
+    })
   })
 
   describe('settings navigation', () => {
@@ -247,7 +300,9 @@ describe('Operations', () => {
         name: 'datasetDocuments.list.action.settings',
       })
       await user.click(settingsButton)
-      expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/documents/doc-1/settings')
+      expect(testNavigation.router.push).toHaveBeenCalledWith(
+        '/datasets/dataset-1/documents/doc-1/settings',
+      )
     })
 
     it('should hide document settings when settings permission is not granted', async () => {
@@ -308,49 +363,36 @@ describe('Operations', () => {
       })
     })
 
-    it('should close delete modal when cancel is clicked', async () => {
+    it('optimistically disables switch and switches action to unarchive before archive settles, rolling back on error', async () => {
       const user = userEvent.setup()
-      render(<Operations {...defaultProps} />)
+      const pendingArchive = createDeferred<{ result: 'success' }>()
+      mockArchive.mockReturnValueOnce(pendingArchive.promise)
+      render(<Operations {...defaultProps} scene="list" />)
+
       await openPopover(user)
-      const deleteButton = screen.getByRole('menuitem', {
-        name: 'datasetDocuments.list.action.delete',
-      })
-      await user.click(deleteButton)
-
-      expect(screen.getByText('datasetDocuments.list.delete.title')).toBeInTheDocument()
-
-      const cancelButton = screen.getByRole('button', { name: 'common.operation.cancel' })
-      await user.click(cancelButton)
-
-      await waitFor(() => {
-        expect(screen.queryByText('datasetDocuments.list.delete.title')).not.toBeInTheDocument()
-        expect(mockDelete).not.toHaveBeenCalled()
-      })
-    })
-
-    it('should update selectedIds after delete operation', async () => {
-      const user = userEvent.setup()
-      render(
-        <Operations
-          {...defaultProps}
-          selectedIds={['doc-1', 'doc-2']}
-          onSelectedIdChange={mockOnSelectedIdChange}
-        />,
+      await user.click(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.archive' }),
       )
-      await openPopover(user)
-      const deleteButton = screen.getByRole('menuitem', {
-        name: 'datasetDocuments.list.action.delete',
-      })
-      await user.click(deleteButton)
-      const confirmButton = screen.getByRole('button', { name: 'common.operation.sure' })
-      await user.click(confirmButton)
-      await waitFor(() => {
-        expect(mockOnSelectedIdChange).toHaveBeenCalledWith(['doc-2'])
-        expect(mockDelete).toHaveBeenCalledWith({
-          params: { dataset_id: 'dataset-1' },
-          query: { document_id: ['doc-1'] },
+
+      const getSwitch = () =>
+        screen.getByRole('switch', {
+          name: 'datasetDocuments.list.status.enabled: Test Document',
         })
-        expect(mockOnUpdate).toHaveBeenCalledWith('delete')
+      await waitFor(() => expect(getSwitch()).toHaveAttribute('aria-disabled', 'true'))
+
+      await openPopover(user)
+      expect(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.unarchive' }),
+      ).toBeInTheDocument()
+
+      await act(async () => {
+        pendingArchive.reject(new Error('Archive failed'))
+      })
+
+      expect(await screen.findByText('Archive failed')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(getSwitch()).not.toHaveAttribute('aria-disabled', 'true')
+        expect(getSwitch()).toHaveAttribute('aria-checked', 'true')
       })
     })
 
@@ -445,6 +487,41 @@ describe('Operations', () => {
       })
     })
 
+    it('should keep a converted file downloadable after its source data refreshes', async () => {
+      const user = userEvent.setup()
+      const { rerender } = render(<Operations {...defaultProps} />)
+      await openPopover(user)
+      expect(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.download' }),
+      ).toBeInTheDocument()
+
+      rerender(
+        <>
+          <Operations
+            {...defaultProps}
+            detail={{
+              ...defaultDetail,
+              data_source_type: 'local_file',
+              data_source_info: { real_file_id: 'file-1' },
+            }}
+          />
+          <AppToaster />
+        </>,
+      )
+      await user.click(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.download' }),
+      )
+
+      await waitFor(() => {
+        expect(mockDownload).toHaveBeenCalledWith({
+          params: { dataset_id: 'dataset-1', document_id: 'doc-1' },
+        })
+        expect(downloads).toEqual([
+          { url: 'https://example.com/download', fileName: 'Test Document' },
+        ])
+      })
+    })
+
     it('should show settings for archived non-file data source', async () => {
       const user = userEvent.setup()
       render(
@@ -494,7 +571,7 @@ describe('Operations', () => {
       })
       await user.click(archiveButton)
       await waitFor(() => {
-        expect(screen.getByText('common.actionMsg.modifiedUnsuccessfully')).toBeInTheDocument()
+        expect(screen.getByText('API Error')).toBeInTheDocument()
         expect(mockOnUpdate).not.toHaveBeenCalled()
       })
     })
@@ -509,7 +586,7 @@ describe('Operations', () => {
       })
       await user.click(downloadButton)
       await waitFor(() => {
-        expect(screen.getByText('common.actionMsg.downloadUnsuccessfully')).toBeInTheDocument()
+        expect(screen.getByText('Download Error')).toBeInTheDocument()
         expect(downloads).toEqual([])
       })
     })

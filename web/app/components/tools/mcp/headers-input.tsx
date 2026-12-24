@@ -1,10 +1,7 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
-import { RiAddLine, RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 
@@ -14,12 +11,12 @@ export type HeaderItem = {
   value: string
 }
 
-type Props = Readonly<{
+type Props = {
   headersItems: HeaderItem[]
   onChange: (headerItems: HeaderItem[]) => void
   readonly?: boolean
   isMasked?: boolean
-}>
+}
 
 const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = false }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
@@ -50,8 +47,8 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
           {t(($) => $['mcp.modal.noHeaders'], { ns: 'tools' })}
         </div>
         {!readonly && (
-          <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-            <RiAddLine className="size-4" />
+          <Button variant="secondary" size="sm" onClick={handleAddItem} className="w-full">
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
           </Button>
         )}
@@ -66,12 +63,12 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
           {t(($) => $['mcp.modal.maskedHeadersTip'], { ns: 'tools' })}
         </div>
       )}
-      <div className="overflow-hidden rounded-lg border border-divider-regular">
-        <div className="bg-background-secondary flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary">
-          <div className="h-full w-1/2 border-r border-divider-regular pl-3">
+      <div className="rounded-lg border border-divider-regular">
+        <div className="flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary">
+          <div className="h-full w-1/2 border-e border-divider-regular ps-3">
             {t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })}
           </div>
-          <div className="h-full w-1/2 pr-1 pl-3">
+          <div className="h-full w-1/2 ps-3">
             {t(($) => $['mcp.modal.headerValue'], { ns: 'tools' })}
           </div>
         </div>
@@ -79,45 +76,55 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
           <div
             key={item.id}
             className={cn(
-              'flex items-center border-divider-regular',
-              index < headersItems.length - 1 && 'border-b',
+              'group relative flex min-h-7 border-t border-divider-regular last:rounded-b-[7px]',
+              !readonly && 'hover:bg-state-base-hover',
             )}
           >
-            <div className="w-1/2 border-r border-divider-regular">
-              <Input
+            <div className="w-1/2 shrink-0 border-e border-divider-regular ps-3 group-last:rounded-es-[7px] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid">
+              <input
+                type="text"
                 aria-label={t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })}
                 value={item.key}
                 onChange={(e) => handleItemChange(index, 'key', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerKeyPlaceholder'], { ns: 'tools' })}
-                className="rounded-none border-0"
                 readOnly={readonly}
+                className="h-7 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
               />
             </div>
-            <div className="flex w-1/2 items-center">
-              <Input
+            <div
+              className={cn(
+                'w-1/2 shrink-0 ps-3 group-last:rounded-ee-[7px] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
+                !readonly && 'pe-8',
+              )}
+            >
+              <input
+                type="text"
                 aria-label={t(($) => $['mcp.modal.headerValue'], { ns: 'tools' })}
                 value={item.value}
                 onChange={(e) => handleItemChange(index, 'value', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerValuePlaceholder'], { ns: 'tools' })}
-                className="flex-1 rounded-none border-0"
                 readOnly={readonly}
+                className="h-7 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
               />
-              {!readonly && !!headersItems.length && (
+            </div>
+            {!readonly && (
+              <div className="absolute inset-e-2 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                 <IconButton
+                  size="sm"
+                  tone="destructive"
                   aria-label={`${t(($) => $['operation.delete'], { ns: 'common' })} ${item.key.trim() || t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })} ${index + 1}`}
                   onClick={() => handleRemoveItem(index)}
-                  className="mr-2"
                 >
-                  <RiDeleteBinLine aria-hidden className="size-4 text-text-destructive" />
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                 </IconButton>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
       {!readonly && (
-        <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-          <RiAddLine className="size-4" />
+        <Button variant="secondary" size="sm" onClick={handleAddItem} className="w-full">
+          <span aria-hidden="true" className="i-ri-add-line size-4" />
           {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
         </Button>
       )}
@@ -125,4 +132,4 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
   )
 }
 
-export default React.memo(HeadersInput)
+export default memo(HeadersInput)

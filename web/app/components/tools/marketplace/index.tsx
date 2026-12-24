@@ -1,27 +1,33 @@
 import type { SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { ToolsContentInset } from '../content-inset'
-import type { useMarketplace } from './hooks'
+import type { useToolMarketplace } from './hooks'
+import type { MarketplaceLinks } from '@/features/marketplace/links'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useTheme } from 'next-themes'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
+import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
-import { useRouter } from '@/next/navigation'
-import { getMarketplaceUrl } from '@/utils/var'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { consoleQuery } from '@/service/console'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 
 type MarketplaceProps = {
+  marketplace: MarketplaceLinks
   searchPluginText: string
   filterPluginTags: string[]
   isMarketplaceArrowVisible: boolean
   showMarketplacePanel: () => void
-  marketplaceContext: ReturnType<typeof useMarketplace>
+  marketplaceContext: ReturnType<typeof useToolMarketplace>
   contentInset?: ToolsContentInset
 }
 const Marketplace = ({
+  marketplace,
   searchPluginText,
   filterPluginTags,
   isMarketplaceArrowVisible,
@@ -31,11 +37,18 @@ const Marketplace = ({
 }: MarketplaceProps) => {
   const locale = useLocale()
   const { t } = useTranslation(['common', 'plugin'])
-  const { theme } = useTheme()
-  const router = useRouter()
+  const theme = useResolvedTheme()
+  const navigate = useNavigate()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const { isLoading, marketplaceCollections, marketplaceCollectionPluginsMap, plugins, page } =
     marketplaceContext
+  // The panel requests these once it is in view; here only a failure matters.
+  const installedPluginIds = useQuery(
+    consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
+      input: { query: { category: 'tool' } },
+      enabled: false,
+    }),
+  )
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const marketplaceFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
   const cardContainerClassName = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3'
@@ -46,7 +59,7 @@ const Marketplace = ({
     if (searchParams?.sort_by) params.set('sort_by', searchParams.sort_by)
     if (searchParams?.sort_order) params.set('sort_order', searchParams.sort_order)
 
-    router.push(`/marketplace?${params.toString()}`)
+    void navigate(`/marketplace?${params.toString()}`)
   }
 
   return (
@@ -69,57 +82,74 @@ const Marketplace = ({
           </div>
           <div className="flex items-center text-center body-md-regular text-text-tertiary">
             {t(($) => $['marketplace.discover'], { ns: 'plugin' })}
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.models'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.tools'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.datasources'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.triggers'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.agents'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 me-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.extensions'], { ns: 'plugin' })}
             </span>
             {t(($) => $['marketplace.and'], { ns: 'plugin' })}
-            <span className="relative mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
+            <span className="relative ms-1 me-1 body-md-medium text-text-secondary after:absolute after:inset-s-0 after:bottom-[1.5px] after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.bundles'], { ns: 'plugin' })}
             </span>
             {t(($) => $['operation.in'], { ns: 'common' })}
-            <a
-              href={getMarketplaceUrl('', {
+            <TextLink
+              href={marketplace.page('', {
                 language: locale,
                 q: searchPluginText,
                 tags: filterPluginTags.join(','),
                 theme,
               })}
-              className="ml-1 flex items-center system-sm-medium text-text-accent"
+              className="ms-1 system-sm-medium"
               target="_blank"
             >
               {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4" />
-            </a>
+            </TextLink>
           </div>
         </div>
       </div>
       <div className="-mt-3.5 shrink-0 grow bg-background-default-subtle pb-2">
-        {isLoading && page === 1 && (
-          <div className="absolute top-1/2 left-1/2 -translate-1/2">
-            <LoadingPlaceholder />
+        {isLoading && page === 1 ? (
+          <div
+            role="status"
+            aria-label={t(($) => $.loading, { ns: 'common' })}
+            className={marketplaceFrameClassName}
+          >
+            <CollectionSkeleton
+              cardContainerClassName={cardContainerClassName}
+              showTitle={!searchPluginText && filterPluginTags.length === 0}
+            />
           </div>
-        )}
-        {(!isLoading || page > 1) && (
+        ) : installedPluginIds.isLoadingError ? (
+          <div className={cn('flex flex-col items-center gap-2 py-4', marketplaceFrameClassName)}>
+            <span className="system-sm-regular text-text-tertiary" role="alert">
+              {t(($) => $['errorBoundary.title'], { ns: 'common' })}
+            </span>
+            <Button
+              loading={installedPluginIds.isFetching}
+              onClick={() => void installedPluginIds.refetch()}
+            >
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
+          </div>
+        ) : (
           <div className={marketplaceFrameClassName}>
             <List
               marketplaceCollections={marketplaceCollections || []}

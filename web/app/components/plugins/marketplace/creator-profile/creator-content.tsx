@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin, MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type {
   CreatorCreation,
@@ -10,13 +8,13 @@ import type {
 } from './model'
 import type { Plugin } from '@/app/components/plugins/types'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuRadioItemIndicator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { parseAsStringEnum, useQueryStates } from 'nuqs'
 import { useMemo, useState } from 'react'
 import { useTranslation } from '#i18n'
@@ -68,7 +66,7 @@ export default function CreatorContent({
   const [pluginNextPage, setPluginNextPage] = useState(inventory?.pluginNextPage ?? 2)
   const [templateNextPage, setTemplateNextPage] = useState(inventory?.templateNextPage ?? 2)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const [loadMoreFailed, setLoadMoreFailed] = useState(false)
+  const [loadMoreFailed, setLoadMoreFailed] = useState(inventory?.loadFailed ?? false)
   if (creations !== sourceCreations) {
     setSourceCreations(creations)
     setLoadedCreations(creations)
@@ -76,7 +74,7 @@ export default function CreatorContent({
     setTemplateHasMore(inventory?.templateHasMore ?? false)
     setPluginNextPage(inventory?.pluginNextPage ?? 2)
     setTemplateNextPage(inventory?.templateNextPage ?? 2)
-    setLoadMoreFailed(false)
+    setLoadMoreFailed(inventory?.loadFailed ?? false)
   }
   const sortOptions: Array<{ value: CreatorSortField; label: string }> = [
     {
@@ -161,42 +159,38 @@ export default function CreatorContent({
         </h2>
 
         <div className="flex h-8 items-center">
-          <DropdownMenu>
-            <DropdownMenuTrigger
+          <Menu>
+            <MenuTrigger
               aria-label={`${t(($) => $['marketplace.creatorProfile.sortBy'], { ns: 'plugin' })} ${selectedSort.label}`}
               className="flex h-8 items-center rounded-lg px-2 hover:bg-state-base-hover"
             >
-              <span className="mr-1 system-sm-regular text-text-tertiary">
+              <span className="me-1 system-sm-regular text-text-tertiary">
                 {t(($) => $['marketplace.creatorProfile.sortBy'], { ns: 'plugin' })}
               </span>
               <span className="system-sm-medium text-text-secondary">{selectedSort.label}</span>
-              <span aria-hidden className="ml-1 i-ri-arrow-down-s-line size-4 text-text-tertiary" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              placement="bottom-end"
-              sideOffset={4}
-              className="min-w-[176px] p-1"
-            >
-              <DropdownMenuRadioGroup<CreatorSortField>
+              <span aria-hidden className="ms-1 i-ri-arrow-down-s-line size-4 text-text-tertiary" />
+            </MenuTrigger>
+            <MenuContent>
+              <MenuRadioGroup<CreatorSortField>
                 value={sortField}
                 onValueChange={(nextField) => {
                   void setSort({ sort_by: nextField, sort_order: sortOrder })
                 }}
               >
                 {sortOptions.map((option) => (
-                  <DropdownMenuRadioItem<CreatorSortField>
+                  <MenuRadioItem<CreatorSortField>
                     key={option.value}
                     value={option.value}
                     closeOnClick
-                    className="justify-between px-3 pr-2 system-md-regular text-text-primary"
+                    className="justify-between px-3 pe-2 system-md-regular text-text-primary"
                   >
                     {option.label}
-                    <DropdownMenuRadioItemIndicator className="ml-2" />
-                  </DropdownMenuRadioItem>
+                    <MenuRadioItemIndicator className="ms-2" />
+                  </MenuRadioItem>
                 ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
 
           <div className="mx-1 h-4 w-px bg-divider-regular" />
           <button
@@ -207,7 +201,7 @@ export default function CreatorContent({
             title={t(($) => $[`marketplace.creatorProfile.sort.${nextSortOrder}`], {
               ns: 'plugin',
             })}
-            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => {
               void setSort({ sort_by: sortField, sort_order: nextSortOrder })
             }}
@@ -231,9 +225,11 @@ export default function CreatorContent({
           ))}
         </div>
       ) : (
-        <div className="w-full py-12 text-center system-sm-regular text-text-tertiary">
-          {t(($) => $['marketplace.creatorProfile.empty'], { ns: 'plugin' })}
-        </div>
+        !loadMoreFailed && (
+          <div className="w-full py-12 text-center system-sm-regular text-text-tertiary">
+            {t(($) => $['marketplace.creatorProfile.empty'], { ns: 'plugin' })}
+          </div>
+        )
       )}
 
       {hasMore && (
@@ -242,7 +238,7 @@ export default function CreatorContent({
             type="button"
             aria-busy={isLoadingMore || undefined}
             disabled={isLoadingMore}
-            className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:opacity-50"
+            className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:opacity-50"
             onClick={() => {
               void loadMore()
             }}

@@ -1,14 +1,12 @@
 import uuid
-from dataclasses import asdict
 from http import HTTPStatus
 from typing import Literal, Self, override
 
-from flask import request, send_file
+from flask import send_file
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator, model_validator
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
-from configs import dify_config
 from controllers.common.fields import RedirectUrlResponse, SimpleResultResponse
 from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import (
@@ -19,7 +17,18 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, TracingProviderUnavailableError
+from controllers.console.app.error import (
+    AppDeployUnavailableError,
+    AppInUseError,
+    AppNotFoundError,
+    InvalidTracingConfigError,
+    TracingConfigConflictError,
+    TracingConfigNotFoundError,
+    TracingConfigProcessingError,
+    TracingProviderUnavailableError,
+    UnsupportedTracingProviderError,
+)
+from controllers.console.app.response import app_detail_response
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
@@ -49,12 +58,12 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
-from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from models import DatasetPermissionEnum
 from models.account import TenantAccountRole
 from models.model import IconType
-from services.agent.errors import RosterAgentPackageExportFailedError
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError, RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
@@ -64,21 +73,27 @@ from services.app.console_service import (
     InvalidAppExportError,
 )
 from services.app_tracing_config_service import (
+    AppTraceSettings,
+    AppTracingConfigAppNotFoundError,
+    AppTracingConfigConflictError,
+    AppTracingConfigInvalidConfigurationError,
     AppTracingConfigInvalidProviderError,
+    AppTracingConfigNotFoundError,
+    AppTracingConfigProcessingError,
     AppTracingConfigProviderUnavailableError,
 )
 from services.entities.app_entities import (
     AppExportOptions,
     AppListParams,
     AppListSortBy,
-    AppRecord,
-    AppTraceSettings,
     CopyAppParams,
     CreateAppParams,
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
     DataSource,
@@ -95,7 +110,6 @@ from services.knowledge.entities.knowledge_entities import (
 
 register_enum_models(console_ns, IconType)
 
-AppListMode = Literal["completion", "chat", "advanced-chat", "workflow", "agent-chat", "agent", "channel", "all"]
 DEFAULT_APP_LIST_MODE: AppListMode = "all"
 APP_LIST_QUERY_ARRAY_FIELDS = ("tag_ids", "creator_ids")
 
@@ -156,10 +170,13 @@ class RecentAppListQuery(BaseModel):
 
 
 class AppListQuery(AppListBaseQuery):
-    pass
+    published: bool | None = Field(
+        default=None,
+        description="Filter workflow and advanced-chat apps by whether they have a published version",
+    )
 
 
-class StarredAppListQuery(AppListBaseQuery):
+class StarredAppListQuery(AppListQuery):
     pass
 
 
@@ -232,13 +249,14 @@ class AppApiStatusPayload(BaseModel):
 class AppTracePayload(BaseModel):
     enabled: bool = Field(..., description="Enable or disable tracing")
     tracing_provider: str | None = Field(default=None, description="Tracing provider")
+    capture_content: bool = Field(default=False, description="Include prompt, output and tool content in new traces")
+    capture_agent: bool = Field(default=True, description="Capture Agent internals when deployment support is enabled")
 
-    @field_validator("tracing_provider")
-    @classmethod
-    def validate_tracing_provider(cls, value: str | None, info) -> str | None:
-        if info.data.get("enabled") and not value:
+    @model_validator(mode="after")
+    def validate_tracing_provider(self) -> "AppTracePayload":
+        if self.enabled and not self.tracing_provider:
             raise ValueError("tracing_provider is required when enabled is True")
-        return value
+        return self
 
 
 register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, DatasetPermissionEnum)
@@ -301,16 +319,6 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 _ADMIN_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
 
-def _app_detail_response(app: AppRecord) -> AppDetailWithSite:
-    """Resolve transport URLs here so repositories work without a Flask request."""
-    data = asdict(app)
-    data["api_base_url"] = normalize_api_base_url(dify_config.SERVICE_API_URL or request.host_url.rstrip("/"))
-    data["app_id"] = None
-    if data["site"] is not None:
-        data["site"]["app_base_url"] = dify_config.APP_WEB_URL or request.url_root.rstrip("/")
-    return AppDetailWithSite.model_validate(data)
-
-
 class AppResource(Resource):
     """Translate application failures at the HTTP boundary for all app routes."""
 
@@ -318,6 +326,10 @@ class AppResource(Resource):
     def dispatch_request(self, *args, **kwargs):
         try:
             return super().dispatch_request(*args, **kwargs)
+        except AgentAppNameConflictError as error:
+            raise AgentNameConflictError from error
+        except AgentAppAccessNotReadyError as error:
+            raise AgentAccessNotReadyError from error
         except AppExportAgentNotFoundError as error:
             raise NotFound(str(error)) from error
         except ConsoleAppNotFoundError as error:
@@ -360,7 +372,7 @@ class AppListApi(AppResource):
     def post(self, context: RequestContext):
         payload = validate_request(CreateAppPayload)
         params = CreateAppParams.model_validate(payload.model_dump())
-        response = _app_detail_response(application_services().apps.console.create(context, params))
+        response = app_detail_response(application_services().apps.console.create(context, params))
         return dump_response(AppDetailWithSite, response), HTTPStatus.CREATED
 
 
@@ -424,7 +436,7 @@ class AppApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AppDetailWithSite.__name__])
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, context: RequestContext, app_id: uuid.UUID):
-        response = _app_detail_response(application_services().apps.console.get(context, str(app_id)))
+        response = app_detail_response(application_services().apps.console.get(context, str(app_id)))
         return dump_response(AppDetailWithSite, response)
 
     @console_ns.doc("update_app")
@@ -452,7 +464,7 @@ class AppApi(AppResource):
             use_icon_as_answer_icon=payload.use_icon_as_answer_icon or False,
             max_active_requests=payload.max_active_requests or 0,
         )
-        response = _app_detail_response(application_services().apps.console.update(context, str(app_id), params))
+        response = app_detail_response(application_services().apps.console.update(context, str(app_id), params))
         return dump_response(AppDetailWithSite, response)
 
     @console_ns.doc("delete_app")
@@ -460,6 +472,7 @@ class AppApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @error_responses(AppInUseError, AppDeployUnavailableError)
     @console_account_admission(
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
@@ -468,7 +481,12 @@ class AppApi(AppResource):
         ],
     )
     def delete(self, context: RequestContext, app_id: uuid.UUID):
-        application_services().apps.console.delete(context, str(app_id))
+        try:
+            application_services().apps.console.delete(context, str(app_id))
+        except AppStillDeployedError as error:
+            raise AppInUseError from error
+        except AppDeploymentCheckError as error:
+            raise AppDeployUnavailableError from error
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -497,7 +515,7 @@ class AppCopyApi(AppResource):
         if result.status == ImportStatus.PENDING:
             return dump_response(AppImportResponse, result), HTTPStatus.ACCEPTED
         assert copied is not None
-        return dump_response(AppDetailWithSite, _app_detail_response(copied)), HTTPStatus.CREATED
+        return dump_response(AppDetailWithSite, app_detail_response(copied)), HTTPStatus.CREATED
 
 
 @console_ns.route("/apps/<uuid:app_id>/export")
@@ -657,7 +675,15 @@ class AppTraceApi(AppResource):
     def get(self, context: RequestContext, app_id: uuid.UUID):
         return dump_response(AppTraceResponse, application_services().apps.console.get_trace(context, str(app_id)))
 
-    @error_responses(TracingProviderUnavailableError)
+    @error_responses(
+        AppNotFoundError,
+        TracingProviderUnavailableError,
+        TracingConfigNotFoundError,
+        TracingConfigConflictError,
+        TracingConfigProcessingError,
+        InvalidTracingConfigError,
+        UnsupportedTracingProviderError,
+    )
     @console_ns.doc("update_app_trace")
     @console_ns.doc(description="Update app tracing configuration")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -679,6 +705,18 @@ class AppTraceApi(AppResource):
                 str(app_id),
                 AppTraceSettings(**payload.model_dump()),
             )
+        except AppTracingConfigAppNotFoundError as error:
+            raise AppNotFoundError() from error
+        except AppTracingConfigConflictError as error:
+            raise TracingConfigConflictError() from error
+        except AppTracingConfigNotFoundError as error:
+            raise TracingConfigNotFoundError() from error
+        except AppTracingConfigProcessingError as error:
+            raise TracingConfigProcessingError() from error
+        except AppTracingConfigInvalidConfigurationError as error:
+            raise InvalidTracingConfigError() from error
+        except AppTracingConfigInvalidProviderError as error:
+            raise UnsupportedTracingProviderError() from error
         except AppTracingConfigProviderUnavailableError as error:
             raise TracingProviderUnavailableError() from error
         return SimpleResultResponse(result="success").model_dump(mode="json")

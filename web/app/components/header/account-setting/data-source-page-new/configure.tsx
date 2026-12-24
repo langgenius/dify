@@ -1,15 +1,14 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { ReactNode } from 'react'
-import type {
-  AddApiKeyButtonProps,
-  AddOAuthButtonProps,
-  PluginPayload,
-} from '@/app/components/plugins/plugin-auth/types'
+import type { AddApiKeyButtonProps } from '@/app/components/plugins/plugin-auth/authorize/add-api-key-button'
+import type { AddOAuthButtonProps } from '@/app/components/plugins/plugin-auth/authorize/add-oauth-button'
+import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AddApiKeyButton, AddOAuthButton } from '@/app/components/plugins/plugin-auth'
+import AddApiKeyButton from '@/app/components/plugins/plugin-auth/authorize/add-api-key-button'
+import AddOAuthButton from '@/app/components/plugins/plugin-auth/authorize/add-oauth-button'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { providerConfigToFormSchema } from './utils'
 
@@ -41,7 +40,7 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
   const apiKeyButtonProps: AddApiKeyButtonProps = useMemo(() => {
     return {
       pluginPayload,
-      buttonText: t(($) => $['auth.addApi'], { ns: 'plugin' }),
+      buttonText: t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
     }
   }, [pluginPayload, t])
 
@@ -66,7 +65,7 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
           }
         />
         <PopoverContent
-          placement="bottom-end"
+          align="end"
           sideOffset={4}
           alignOffset={-4}
           className="border-none bg-transparent shadow-none"
@@ -75,9 +74,9 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
             {!!canOAuth && oAuthTrigger}
             {!!canApiKey && !!canOAuth && (
               <div className="flex h-4 items-center p-2 system-2xs-medium-uppercase text-text-quaternary">
-                <div className="mr-2 h-px grow bg-linear-to-l from-[rgba(16,24,40,0.08)]" />
+                <div className="me-2 h-px grow bg-linear-to-l from-[rgba(16,24,40,0.08)] rtl:bg-linear-to-r" />
                 OR
-                <div className="ml-2 h-px grow bg-linear-to-r from-[rgba(16,24,40,0.08)]" />
+                <div className="ms-2 h-px grow bg-linear-to-r from-[rgba(16,24,40,0.08)] rtl:bg-linear-to-l" />
               </div>
             )}
             {!!canApiKey && (

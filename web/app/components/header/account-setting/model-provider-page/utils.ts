@@ -8,7 +8,6 @@ import type {
   ParameterRule,
   ProviderResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { StaticImageData } from 'next/image'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaSelect,
@@ -32,8 +31,6 @@ import {
   ModelTypeEnum,
 } from './declarations'
 
-export { ModelProviderQuotaGetPaid } from '@/types/model-provider'
-
 export const MODEL_PROVIDER_QUOTA_GET_PAID = [
   ModelProviderQuotaGetPaid.OPENAI,
   ModelProviderQuotaGetPaid.ANTHROPIC,
@@ -45,16 +42,16 @@ export const MODEL_PROVIDER_QUOTA_GET_PAID = [
 
 export const providerLogoMap: Record<
   ModelProviderQuotaGetPaid,
-  { iconClassName: string } | { image: StaticImageData }
+  { iconClassName: string } | { imageUrl: string }
 > = {
-  [ModelProviderQuotaGetPaid.OPENAI]: { image: openaiLogo },
+  [ModelProviderQuotaGetPaid.OPENAI]: { imageUrl: openaiLogo },
   [ModelProviderQuotaGetPaid.ANTHROPIC]: {
     iconClassName: 'i-custom-public-llm-anthropic-short-light',
   },
   [ModelProviderQuotaGetPaid.GEMINI]: { iconClassName: 'i-custom-public-llm-gemini' },
   [ModelProviderQuotaGetPaid.X]: { iconClassName: 'i-custom-public-llm-grok' },
   [ModelProviderQuotaGetPaid.DEEPSEEK]: { iconClassName: 'i-custom-public-llm-deepseek' },
-  [ModelProviderQuotaGetPaid.TONGYI]: { image: tongyiLogo },
+  [ModelProviderQuotaGetPaid.TONGYI]: { imageUrl: tongyiLogo },
 }
 
 export const providerKeyToPluginId: Record<ModelProviderQuotaGetPaid, string> = {
@@ -238,7 +235,6 @@ export const modelParameterRulesQueryOptions = ({
 }) =>
   consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.queryOptions({
     input: provider && model && enabled ? { params: { provider }, query: { model } } : skipToken,
-    context: { silent: true },
     select: (response) => ({ data: response.data.map(normalizeModelParameterRule) }),
   })
 

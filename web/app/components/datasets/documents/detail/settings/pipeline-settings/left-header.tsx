@@ -1,9 +1,8 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import Effect from '@/app/components/base/effect'
-import { useRouter } from '@/next/navigation'
 
 type LeftHeaderProps = {
   title: string
@@ -11,11 +10,11 @@ type LeftHeaderProps = {
 
 const LeftHeader = ({ title }: LeftHeaderProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
-  const { back } = useRouter()
+  const navigate = useNavigate()
 
   const navigateBack = useCallback(() => {
-    back()
-  }, [back])
+    void navigate(-1)
+  }, [navigate])
 
   return (
     <div className="relative flex flex-col gap-y-0.5 pt-4 pb-2">
@@ -28,15 +27,15 @@ const LeftHeader = ({ title }: LeftHeaderProps) => {
       <IconButton
         variant="secondary-accent"
         size="xl"
-        className="absolute top-3.5 -left-11 rounded-full"
+        className="absolute -inset-s-11 top-3.5 rounded-full"
         onClick={navigateBack}
         aria-label={t(($) => $['operation.back'], { ns: 'common' })}
       >
         <span aria-hidden className="i-ri-arrow-left-line size-5" />
       </IconButton>
-      <Effect className="-top-8.5 left-8 opacity-20" />
+      <Effect className="inset-s-8 -top-8.5 opacity-20" />
     </div>
   )
 }
 
-export default React.memo(LeftHeader)
+export default memo(LeftHeader)

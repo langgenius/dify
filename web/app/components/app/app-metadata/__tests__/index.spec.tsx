@@ -6,12 +6,13 @@ import { useMutation } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { mockEmojiData } from '@/test/emoji-picker'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AppMetadataForm } from '../index'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const app: ComponentProps<typeof AppMetadataForm>['appDetail'] = {
   name: 'Test App',
@@ -24,12 +25,10 @@ const app: ComponentProps<typeof AppMetadataForm>['appDetail'] = {
 function setup({
   source = app,
   onConfirm = vi.fn<(body: UpdateAppPayload) => Promise<void>>().mockResolvedValue(undefined),
-  cloud = false,
   quota = { size: 1, limit: 10 },
 }: {
   source?: ComponentProps<typeof AppMetadataForm>['appDetail']
   onConfirm?: Mock<(body: UpdateAppPayload) => Promise<void>>
-  cloud?: boolean
   quota?: { size: number; limit: number }
 } = {}) {
   function Entry() {
@@ -71,7 +70,6 @@ function setup({
       <Entry />
     </UrlState>,
     {
-      systemFeatures: { deployment_edition: cloud ? 'CLOUD' : 'COMMUNITY' },
       features: { apps: quota },
     },
   )
@@ -191,18 +189,14 @@ it.each([
   },
 )
 
-it.each([
-  { cloud: true, quota: { size: 10, limit: 10 }, disabled: true },
-  { cloud: true, quota: { size: 10, limit: 0 }, disabled: false },
-  { cloud: false, quota: { size: 10, limit: 10 }, disabled: false },
-])(
-  'applies cloud creation quota without treating zero as a limit: %j',
-  async ({ cloud, quota, disabled }) => {
-    setup({ cloud, quota })
-    const create = await screen.findByRole('button', { name: /common.operation.create/ })
-    if (disabled) expect(create).toBeDisabled()
-    else expect(create).toBeEnabled()
-  },
-)
+it('disables creation when the app quota is reached', async () => {
+  setup({ quota: { size: 10, limit: 10 } })
+  expect(await screen.findByRole('button', { name: /common.operation.create/ })).toBeDisabled()
+})
+
+it('enables creation without treating zero quota limit as full', async () => {
+  setup({ quota: { size: 10, limit: 0 } })
+  expect(await screen.findByRole('button', { name: /common.operation.create/ })).toBeEnabled()
+})
 
 mockEmojiData()

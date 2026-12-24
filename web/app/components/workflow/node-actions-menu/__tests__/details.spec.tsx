@@ -7,11 +7,12 @@ import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { seedTriggerPlugins } from '@/test/console/trigger-plugins'
 import { BlockClassification } from '../../block-selector/types'
 import { useAvailableBlocks } from '../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
 import { useNodeMetaData } from '../../hooks/use-nodes-meta-data'
-import { NodeActionsDropdown } from '../index'
+import { NodeActionsMenu } from '../index'
 
 vi.mock('../../hooks/use-available-blocks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../hooks/use-available-blocks')>()
@@ -47,26 +48,19 @@ let workflowTools: ToolProviderListResponse = []
 const renderWorkflowFlowComponent: typeof renderWorkflowFlow = (ui, options) => {
   const { queryClient } = createConsoleQueryWrapper()
   seedToolProviders(queryClient, { builtInTools: [], customTools: [], workflowTools, mcpTools: [] })
+  seedTriggerPlugins(queryClient)
   return renderWorkflowFlow(ui, { ...options, queryClient })
 }
 
-vi.mock('@/service/use-plugins', () => ({
-  useFeaturedToolsRecommendations: () => ({ plugins: [], isLoading: false }),
-  useFeaturedTriggersRecommendations: () => ({ plugins: [], isLoading: false }),
-}))
 vi.mock('@/app/components/plugins/marketplace/query', () => ({
   useMarketplacePlugins: () => ({ data: undefined }),
-}))
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-  useInvalidateAllTriggerPlugins: () => vi.fn(),
 }))
 
 const mockUseAvailableBlocks = vi.mocked(useAvailableBlocks)
 const mockUseNodeMetaData = vi.mocked(useNodeMetaData)
 const mockUseNodesInteractions = vi.mocked(useNodesInteractions)
 
-async function renderDropdownContent(
+async function renderMenuContent(
   user: ReturnType<typeof userEvent.setup>,
   {
     showHelpLink = true,
@@ -79,7 +73,7 @@ async function renderDropdownContent(
   } = {},
 ) {
   const result = renderWorkflowFlowComponent(
-    <NodeActionsDropdown
+    <NodeActionsMenu
       id="node-1"
       data={{ type: BlockEnum.Code, title: 'Code Node', desc: '', ...data }}
       onOpenChange={(open) => !open && onClose()}
@@ -141,7 +135,7 @@ describe('node actions menu details', () => {
       })),
       availablePrevBlocks: [BlockEnum.HttpRequest],
       availableNextBlocks: [BlockEnum.HttpRequest],
-    } as ReturnType<typeof useAvailableBlocks>)
+    })
     mockUseNodeMetaData.mockReturnValue({
       isTypeFixed: false,
       isSingleton: false,
@@ -149,7 +143,7 @@ describe('node actions menu details', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
     mockUseNodesInteractions.mockReturnValue({
       handleNodeChange,
       handleNodeDelete,
@@ -163,10 +157,7 @@ describe('node actions menu details', () => {
   it('keeps the menu after Escape and closes both surfaces after changing a node', async () => {
     const user = userEvent.setup()
     renderWorkflowFlowComponent(
-      <NodeActionsDropdown
-        id="node-1"
-        data={{ type: BlockEnum.Code, title: 'Code Node', desc: '' }}
-      />,
+      <NodeActionsMenu id="node-1" data={{ type: BlockEnum.Code, title: 'Code Node', desc: '' }} />,
       {
         resource: {
           kind: 'app',
@@ -247,7 +238,7 @@ describe('node actions menu details', () => {
 
   it('links the help menu item to the node documentation', async () => {
     const user = userEvent.setup()
-    await renderDropdownContent(user)
+    await renderMenuContent(user)
 
     expect(screen.getByRole('menuitem', { name: 'workflow.panel.helpLink' })).toHaveAttribute(
       'href',
@@ -257,7 +248,7 @@ describe('node actions menu details', () => {
 
   it('should stop the current single run from the run action when the node is running', async () => {
     const user = userEvent.setup()
-    const { store } = await renderDropdownContent(user, {
+    const { store } = await renderMenuContent(user, {
       data: {
         _singleRunningStatus: NodeRunningStatus.Running,
       },
@@ -278,9 +269,9 @@ describe('node actions menu details', () => {
       isUndeletable: true,
       description: 'Undeletable node',
       author: 'Dify',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
 
-    await renderDropdownContent(user, { showHelpLink: false })
+    await renderMenuContent(user, { showHelpLink: false })
 
     expect(screen.getByText('workflow.panel.runThisStep')).toBeInTheDocument()
     expect(
@@ -300,7 +291,7 @@ describe('node actions menu details', () => {
     ]
 
     renderWorkflowFlowComponent(
-      <NodeActionsDropdown
+      <NodeActionsMenu
         id="node-2"
         data={{
           type: BlockEnum.Tool,
@@ -361,7 +352,7 @@ describe('node actions menu details', () => {
 
   it('removes editing and run actions when the canvas becomes readonly', async () => {
     const user = userEvent.setup()
-    const { store } = await renderDropdownContent(user)
+    const { store } = await renderMenuContent(user)
     expect(screen.getByRole('menuitem', { name: 'workflow.panel.runThisStep' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /workflow.common.copy/ })).toBeInTheDocument()
 

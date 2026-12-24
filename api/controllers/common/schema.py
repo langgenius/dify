@@ -7,7 +7,7 @@ These helpers keep that translation centralized so models registered through
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, override
 from weakref import WeakKeyDictionary
@@ -16,6 +16,12 @@ from flask import request
 from flask_restx import Namespace
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import CoreModeRef, DefsRef, GenerateJsonSchema
+
+from libs.flask_restx_compat import (
+    BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY,
+    JSON_NULL_RESPONSE_VENDOR_KEY,
+    TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY,
+)
 
 DEFAULT_REF_TEMPLATE_OPENAPI_3_0 = "#/components/schemas/{model}"
 
@@ -63,18 +69,47 @@ class SchemaNameCollisionError(ValueError):
 # names depending on which model pulled it in. Types that share a class name with
 # another documented type get a fixed, unique component name here instead.
 SCHEMA_NAME_OVERRIDES: Mapping[str, str] = {
+    "services.external_agents.io_contracts.JsonValue": "ExternalAgentJsonValue",
+    "services.external_agents.io_contracts.JsonObject": "ExternalAgentJsonObject",
+    "services.external_agents.io_contracts.OutputField": "ExternalAgentOutputField",
+    "services.external_agents.runtime_contracts.WaitPolicy": "ExternalAgentWaitPolicy",
+    "services.external_agents.runtime_contracts.TimeoutPolicy": "ExternalAgentTimeoutPolicy",
+    "services.agent.agent_config_contracts.AgentConfigVersionKind": "AgentConfigTargetVersionKind",
     "graphon.model_runtime.entities.common_entities.I18nObject": "ModelRuntimeI18nObject",
     "services.knowledge.entities.knowledge_entities.FileInfo": "KnowledgeFileInfo",
+    "services.entities.knowledge_entities.rag_pipeline_entities.IconInfo": "RagPipelineIconInfo",
     "core.plugin.entities.plugin.PluginDependency.Github": "PluginDependencyGithub",
     "core.plugin.entities.plugin.PluginDependency.Marketplace": "PluginDependencyMarketplace",
     "core.plugin.entities.plugin.PluginDependency.Package": "PluginDependencyPackage",
     "core.plugin.entities.bundle.PluginBundleDependency.Github": "PluginBundleDependencyGithub",
     "core.plugin.entities.bundle.PluginBundleDependency.Marketplace": "PluginBundleDependencyMarketplace",
     "core.plugin.entities.bundle.PluginBundleDependency.Package": "PluginBundleDependencyPackage",
+    "core.app.entities.task_entities.AgentLogStreamResponse.Data": "AgentLogStreamResponseData",
+    "core.app.entities.task_entities.HumanInputFormFilledResponse.Data": "HumanInputFormFilledResponseData",
+    "core.app.entities.task_entities.HumanInputFormTimeoutResponse.Data": "HumanInputFormTimeoutResponseData",
+    "core.app.entities.task_entities.HumanInputRequiredResponse.Data": "HumanInputRequiredResponseData",
+    "core.app.entities.task_entities.IterationNodeCompletedStreamResponse.Data": (
+        "IterationNodeCompletedStreamResponseData"
+    ),
+    "core.app.entities.task_entities.IterationNodeNextStreamResponse.Data": "IterationNodeNextStreamResponseData",
+    "core.app.entities.task_entities.IterationNodeStartStreamResponse.Data": "IterationNodeStartStreamResponseData",
+    "core.app.entities.task_entities.LoopNodeCompletedStreamResponse.Data": "LoopNodeCompletedStreamResponseData",
+    "core.app.entities.task_entities.LoopNodeNextStreamResponse.Data": "LoopNodeNextStreamResponseData",
+    "core.app.entities.task_entities.LoopNodeStartStreamResponse.Data": "LoopNodeStartStreamResponseData",
+    "core.app.entities.task_entities.NodeFinishStreamResponse.Data": "NodeFinishStreamResponseData",
+    "core.app.entities.task_entities.NodeRetryStreamResponse.Data": "NodeRetryStreamResponseData",
+    "core.app.entities.task_entities.NodeStartStreamResponse.Data": "NodeStartStreamResponseData",
+    "core.app.entities.task_entities.ReasoningChunkStreamResponse.Data": "ReasoningChunkStreamResponseData",
+    "core.app.entities.task_entities.TextChunkStreamResponse.Data": "TextChunkStreamResponseData",
+    "core.app.entities.task_entities.TextReplaceStreamResponse.Data": "TextReplaceStreamResponseData",
     "core.app.entities.task_entities.WorkflowAppBlockingResponse.Data": "WorkflowAppBlockingResponseData",
+    "core.app.entities.task_entities.WorkflowFinishStreamResponse.Data": "WorkflowFinishStreamResponseData",
+    "core.app.entities.task_entities.WorkflowPauseStreamResponse.Data": "WorkflowPauseStreamResponseData",
+    "core.app.entities.task_entities.WorkflowStartStreamResponse.Data": "WorkflowStartStreamResponseData",
 }
 
-_REF_ID_SUFFIX = re.compile(r":\d+(?=$|[\[\],])")
+# Pydantic can append metadata such as "_Strict(strict=False)" after a process-local type ID.
+_REF_ID_SUFFIX = re.compile(r":\d+(?=$|[\[\],_])")
 _MODULE_PREFIX = re.compile(r"(?:[^.[\],]+\.)+([^.[\],]+)")
 
 # Normalized component name -> (component name, fully qualified source type, schema), per namespace.
@@ -193,6 +228,19 @@ def register_response_schema_models(namespace: Namespace, *models: type[BaseMode
 
     for model in models:
         register_response_schema_model(namespace, model)
+
+
+def typed_event_stream_response(namespace: Namespace, event_model: type[BaseModel]):
+    """Document a pure SSE response whose data frames have a registered schema.
+
+    Flask-RESTX applies ``produces`` to every status. The OpenAPI finalizer uses
+    this marker to retain the 2xx event schema and document pre-stream errors as
+    JSON responses.
+    """
+    return namespace.doc(
+        produces=["text/event-stream"],
+        vendor={TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY: event_model.__name__},
+    )
 
 
 def get_or_create_model(model_name: str, field_def):
@@ -319,15 +367,9 @@ def _query_param_from_property(
             items = param_schema.get("items")
             if isinstance(items, Mapping):
                 item_schema = _resolve_schema_ref(items, definitions)
-                item_type = item_schema.get("type")
-                if isinstance(item_type, str):
-                    param_doc["items"] = {"type": item_type}
-                item_enum = item_schema.get("enum")
-                if isinstance(item_enum, list):
-                    param_doc.setdefault("items", {})["enum"] = item_enum
-                item_format = item_schema.get("format")
-                if isinstance(item_format, str):
-                    param_doc.setdefault("items", {})["format"] = item_format
+                item_doc = _query_param_item_schema(item_schema)
+                if item_doc:
+                    param_doc["items"] = item_doc
 
     enum = param_schema.get("enum")
     if isinstance(enum, list):
@@ -388,6 +430,31 @@ def _query_param_from_property(
     return param_doc
 
 
+def _query_param_item_schema(item_schema: Mapping[str, Any]) -> dict[str, object]:
+    item_doc: dict[str, object] = {}
+
+    for key in ("type", "format", "pattern"):
+        value = item_schema.get(key)
+        if isinstance(value, str):
+            item_doc[key] = value
+
+    enum = item_schema.get("enum")
+    if isinstance(enum, list):
+        item_doc["enum"] = enum
+
+    for key in ("minLength", "maxLength"):
+        value = item_schema.get(key)
+        if isinstance(value, int):
+            item_doc[key] = value
+
+    for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"):
+        value = item_schema.get(key)
+        if isinstance(value, int | float):
+            item_doc[key] = value
+
+    return item_doc
+
+
 def _resolve_schema_ref(property_schema: Mapping[str, Any], definitions: Mapping[str, Any]) -> Mapping[str, Any]:
     ref = property_schema.get("$ref")
     if not isinstance(ref, str):
@@ -417,10 +484,19 @@ def _nullable_property_schema(property_schema: Mapping[str, Any]) -> Mapping[str
     return property_schema
 
 
+def binary_response(namespace: Namespace, media_type: str | Sequence[str], *, json_null: bool = False):
+    media_types = [media_type] if isinstance(media_type, str) else list(media_type)
+    vendor: dict[str, object] = {BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: media_types}
+    if json_null:
+        vendor[JSON_NULL_RESPONSE_VENDOR_KEY] = True
+    return namespace.doc(produces=[*media_types, "application/json"] if json_null else media_types, vendor=vendor)
+
+
 __all__ = [
     "DEFAULT_REF_TEMPLATE_OPENAPI_3_0",
     "SCHEMA_NAME_OVERRIDES",
     "SchemaNameCollisionError",
+    "binary_response",
     "get_or_create_model",
     "query_params_from_model",
     "query_params_from_request",

@@ -92,11 +92,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -105,11 +100,6 @@ export type ProviderQuotaExceededError = ErrorResponse & {
 export type SpeechToTextDisabledError = ErrorResponse & {
   code: 'speech_to_text_disabled'
   status: 400
-}
-
-export type AgentVersionNotFoundError = ErrorResponse & {
-  code: 'agent_version_not_found_error'
-  status: 404
 }
 
 export type AudioTooLargeError = ErrorResponse & {
@@ -123,6 +113,10 @@ export type UnsupportedAudioTypeError = ErrorResponse & {
 }
 
 export type ChatMessageExplorePayload = {
+  connection_revision?: string | null
+  connections?: {
+    [key: string]: string | null
+  } | null
   conversation_id?: string | null
   files?: Array<{
     [key: string]: unknown
@@ -135,14 +129,55 @@ export type ChatMessageExplorePayload = {
   retriever_from?: string
 }
 
+export type ConnectionConfigurationInvalidError = ErrorResponse & {
+  code: 'connection_configuration_invalid'
+  status: 400
+}
+
+export type ConnectionCredentialsInvalidError = ErrorResponse & {
+  code: 'connection_credentials_invalid'
+  status: 400
+}
+
+export type ConnectionRequiredError = ErrorResponse & {
+  code: 'connection_required'
+  status: 400
+}
+
 export type NotChatAppError = ErrorResponse & {
   code: 'not_chat_app'
   status: 400
 }
 
+export type ConnectionNotFoundError = ErrorResponse & {
+  code: 'connection_not_found'
+  status: 404
+}
+
+export type ConnectionConflictError = ErrorResponse & {
+  code: 'connection_conflict'
+  status: 409
+}
+
+export type ConnectionReauthorizationRequiredError = ErrorResponse & {
+  code: 'connection_reauthorization_required'
+  status: 409
+}
+
+export type ConnectionRevisionChangedError = ErrorResponse & {
+  code: 'connection_revision_changed'
+  details?: ConnectionRevisionChangeDetails
+  status: 409
+}
+
 export type RateLimitError = ErrorResponse & {
   code: 'rate_limit_error'
   status: 429
+}
+
+export type CredentialCheckUnavailableError = ErrorResponse & {
+  code: 'credential_check_unavailable'
+  status: 503
 }
 
 export type SimpleResultResponse = {
@@ -164,6 +199,41 @@ export type CompletionMessageExplorePayload = {
 export type NotCompletionAppError = ErrorResponse & {
   code: 'not_completion_app'
   status: 400
+}
+
+export type EndUserConnectionListResponse = {
+  data: Array<EndUserConnectionResponse>
+  has_more: boolean
+  next_cursor: string | null
+}
+
+export type ConnectionConfigurationResponse = {
+  connections: {
+    [key: string]: EndUserConnectionResponse | null
+  }
+  reauthorization_required: boolean
+}
+
+export type InstalledConnectionConfigurationPayload = {
+  connection_revision: string
+  connections: {
+    [key: string]: string | null
+  }
+  conversation_id?: string | null
+}
+
+export type InstalledConnectionPreflightPayload = {
+  connection_revision: string
+  connections: {
+    [key: string]: string | null
+  }
+  conversation_id?: string | null
+}
+
+export type InstalledConnectionPreflightResponse = {
+  connection_revision: string
+  connections: Array<ConnectionPreflightStatus>
+  readonly ready: boolean
 }
 
 export type ConversationInfiniteScrollPagination = {
@@ -272,10 +342,12 @@ export type ExploreAppMetaResponse = {
   }
 }
 
-export type Parameters = {
+export type InstalledAppParametersResponse = {
   annotation_reply: {
     enabled?: boolean
   }
+  connection_requirements: Array<WebAppConnectionRequirement>
+  connection_revision: string | null
   file_upload: {
     allowed_file_extensions?: Array<string>
     allowed_file_types?: Array<'audio' | 'custom' | 'document' | 'image' | 'video'>
@@ -293,10 +365,14 @@ export type Parameters = {
     enabled?: boolean
   }
   opening_statement?: string | null
+  requires_end_user_connections: boolean
   retriever_resource: {
     enabled?: boolean
   }
   sensitive_word_avoidance: {
+    enabled?: boolean
+  }
+  show_thoughts?: {
     enabled?: boolean
   }
   speech_to_text: {
@@ -613,14 +689,11 @@ export type TextToAudioPayload = {
   voice?: string | null
 }
 
-export type AudioBinaryResponse = Blob | File
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
-}
-
-export type WorkflowRunPayload = {
+export type InstalledAppWorkflowRunPayload = {
+  connection_revision?: string | null
+  connections?: {
+    [key: string]: string | null
+  } | null
   files?: Array<
     | {
         remote_url?: string
@@ -673,6 +746,31 @@ export type InstalledAppInfoResponse = {
   use_icon_as_answer_icon: boolean
 }
 
+export type ConnectionRevisionChangeDetails = {
+  connection_revision: string | null
+}
+
+export type EndUserConnectionResponse = {
+  account_label: string | null
+  created_at: number
+  credential_status: ConnectionCredentialStatus | null
+  credential_type: ConnectionCredentialType
+  expires_at: number | null
+  id: string
+  last_active_at: number | null
+  manual_revocation_required_on_expiry?: boolean
+  name: string
+  provider: string
+  updated_at: number
+}
+
+export type ConnectionPreflightStatus = {
+  check: CredentialCheckResult | null
+  connection_id: string | null
+  node_id: string
+  status: NodeConnectionStatus | null
+}
+
 export type AnyJsonValue = unknown
 
 export type ExploreMessageListItem = {
@@ -699,6 +797,20 @@ export type ExploreMessageListItem = {
   status: string
   total_price?: string | null
   readonly total_tokens: number
+}
+
+export type WebAppConnectionRequirement = {
+  allowed_credential_types: Array<ConnectionCredentialType>
+  icon: string
+  icon_dark: string | null
+  node_id: string
+  node_ids: Array<string>
+  plugin_unique_identifier: string
+  provider: string
+  provider_label: string
+  purpose: string
+  title: string
+  verified: boolean
 }
 
 export type SystemParameters = {
@@ -733,6 +845,19 @@ export type AppMode =
   | 'rag-pipeline'
   | 'workflow'
 
+export type ConnectionCredentialStatus = 'connected' | 'invalid' | 'reconnect_required'
+
+export type ConnectionCredentialType = 'api-key' | 'oauth2'
+
+export type CredentialCheckResult = {
+  checked_at: number
+  reason_code: AuthReasonCode | null
+  retryable: boolean
+  status: CredentialCheckStatus
+}
+
+export type NodeConnectionStatus = 'connected' | 'disconnected' | 'invalid' | 'reconnect_required'
+
 export type AgentThought = {
   answer?: string | null
   chain_id?: string | null
@@ -744,6 +869,7 @@ export type AgentThought = {
   position: number
   thought?: string | null
   tool?: string | null
+  tool_activity?: AgentToolActivity | null
   tool_input?: string | null
   tool_labels: AnyJsonValue
 }
@@ -783,14 +909,18 @@ export type RetrieverResource = {
   doc_metadata?: {
     [key: string]: JsonValueType
   } | null
+  document_asset_id?: string | null
   document_id?: string | null
   document_name?: string | null
+  document_revision?: number | null
+  document_version?: number | null
   files?: Array<{
     [key: string]: JsonValueType
   }> | null
   hit_count?: number | null
   id?: string
   index_node_hash?: string | null
+  knowledge_fs_citation?: KnowledgeFsCitation | null
   message_id?: string
   page?: number | null
   position: number
@@ -803,6 +933,27 @@ export type RetrieverResource = {
   word_count?: number | null
 }
 
+export type AuthReasonCode =
+  | 'credential_expired'
+  | 'credential_invalid'
+  | 'credential_revoked'
+  | 'provider_network_error'
+  | 'provider_rate_limited'
+  | 'provider_timeout'
+  | 'provider_unavailable'
+
+export type CredentialCheckStatus = 'invalid' | 'temporarily_unavailable' | 'unsupported' | 'valid'
+
+export type AgentToolActivity = {
+  call_limit?: ToolCallLimitMetadata | null
+  error?: string | null
+  id: string
+  run_id: string
+  status: 'cancelled' | 'failed' | 'not_executed' | 'running' | 'started' | 'succeeded'
+  tool_call_id: string
+  tool_name: string
+}
+
 export type HumanInputFormDefinition = {
   actions?: Array<UserActionConfig>
   display_in_ui?: boolean
@@ -810,6 +961,7 @@ export type HumanInputFormDefinition = {
   form_content: string
   form_id: string
   form_token?: string | null
+  form_version?: '1' | '2'
   inputs?: Array<FormInputConfig>
   node_id: string
   node_title: string
@@ -830,6 +982,30 @@ export type HumanInputFormSubmissionData = {
 }
 
 export type ExecutionContentType = 'human_input'
+
+export type KnowledgeFsCitation = {
+  artifact_hash: string
+  control_space_id: string
+  document_asset_id: string
+  document_title?: string | null
+  document_version?: number | null
+  end_offset?: number | null
+  id: string
+  node_id: string
+  page_number?: number | null
+  parse_artifact_id?: string | null
+  section_path?: Array<string>
+  space_name: string
+  start_offset?: number | null
+}
+
+export type ToolCallLimitMetadata = {
+  execution_status: 'executed' | 'not_executed' | 'unconfirmed'
+  limit: number
+  reason?: 'call_limit_reached' | 'duplicate_tool_call' | null
+  tool_identity: string
+  used: number
+}
 
 export type UserActionConfig = {
   button_style?: ButtonStyle
@@ -917,6 +1093,11 @@ export type InstalledAppResponseWritable = {
   last_used_at: number | null
 }
 
+export type InstalledConnectionPreflightResponseWritable = {
+  connection_revision: string
+  connections: Array<ConnectionPreflightStatus>
+}
+
 export type ExploreMessageInfiniteScrollPaginationWritable = {
   data: Array<ExploreMessageListItemWritable>
   has_more: boolean
@@ -966,7 +1147,17 @@ export type GetInstalledAppsData = {
     app_id?: string
     cursor?: string
     limit?: number
+    mode?:
+      | 'advanced-chat'
+      | 'agent'
+      | 'agent-chat'
+      | 'all'
+      | 'channel'
+      | 'chat'
+      | 'completion'
+      | 'workflow'
     name?: string
+    sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
   }
   url: '/installed-apps'
 }
@@ -1038,7 +1229,9 @@ export type PatchInstalledAppsByInstalledAppIdResponse =
   PatchInstalledAppsByInstalledAppIdResponses[keyof PatchInstalledAppsByInstalledAppIdResponses]
 
 export type PostInstalledAppsByInstalledAppIdAudioToTextData = {
-  body?: never
+  body: {
+    file: Blob | File
+  }
   path: {
     installed_app_id: string
   }
@@ -1053,12 +1246,11 @@ export type PostInstalledAppsByInstalledAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: AgentVersionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  404: InstalledAppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
@@ -1088,15 +1280,23 @@ export type PostInstalledAppsByInstalledAppIdChatMessagesErrors = {
   400:
     | AppUnavailableError
     | CompletionRequestError
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
     | ModelCurrentlyNotSupportError
     | NotChatAppError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: InstalledAppNotFoundError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
   429: RateLimitError | ErrorResponse
-  503: WebAppAccessUnavailableError | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1203,6 +1403,156 @@ export type PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopRespo
 
 export type PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse =
   PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponses[keyof PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponses]
+
+export type GetInstalledAppsByInstalledAppIdConnectionsData = {
+  body?: never
+  path: {
+    installed_app_id: string
+  }
+  query?: {
+    cursor?: string
+    limit?: number
+    provider?: string
+  }
+  url: '/installed-apps/{installed_app_id}/connections'
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsErrors = {
+  400:
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
+    | ErrorResponse
+  403: AccessDeniedError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsError =
+  GetInstalledAppsByInstalledAppIdConnectionsErrors[keyof GetInstalledAppsByInstalledAppIdConnectionsErrors]
+
+export type GetInstalledAppsByInstalledAppIdConnectionsResponses = {
+  200: EndUserConnectionListResponse
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsResponse =
+  GetInstalledAppsByInstalledAppIdConnectionsResponses[keyof GetInstalledAppsByInstalledAppIdConnectionsResponses]
+
+export type GetInstalledAppsByInstalledAppIdConnectionsConfigurationData = {
+  body?: never
+  path: {
+    installed_app_id: string
+  }
+  query?: {
+    conversation_id?: string
+  }
+  url: '/installed-apps/{installed_app_id}/connections/configuration'
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsConfigurationErrors = {
+  400:
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
+    | ErrorResponse
+  403: AccessDeniedError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsConfigurationError =
+  GetInstalledAppsByInstalledAppIdConnectionsConfigurationErrors[keyof GetInstalledAppsByInstalledAppIdConnectionsConfigurationErrors]
+
+export type GetInstalledAppsByInstalledAppIdConnectionsConfigurationResponses = {
+  200: ConnectionConfigurationResponse
+}
+
+export type GetInstalledAppsByInstalledAppIdConnectionsConfigurationResponse =
+  GetInstalledAppsByInstalledAppIdConnectionsConfigurationResponses[keyof GetInstalledAppsByInstalledAppIdConnectionsConfigurationResponses]
+
+export type PutInstalledAppsByInstalledAppIdConnectionsConfigurationData = {
+  body: InstalledConnectionConfigurationPayload
+  path: {
+    installed_app_id: string
+  }
+  query?: never
+  url: '/installed-apps/{installed_app_id}/connections/configuration'
+}
+
+export type PutInstalledAppsByInstalledAppIdConnectionsConfigurationErrors = {
+  400:
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
+    | ErrorResponse
+  403: AccessDeniedError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutInstalledAppsByInstalledAppIdConnectionsConfigurationError =
+  PutInstalledAppsByInstalledAppIdConnectionsConfigurationErrors[keyof PutInstalledAppsByInstalledAppIdConnectionsConfigurationErrors]
+
+export type PutInstalledAppsByInstalledAppIdConnectionsConfigurationResponses = {
+  200: ConnectionConfigurationResponse
+}
+
+export type PutInstalledAppsByInstalledAppIdConnectionsConfigurationResponse =
+  PutInstalledAppsByInstalledAppIdConnectionsConfigurationResponses[keyof PutInstalledAppsByInstalledAppIdConnectionsConfigurationResponses]
+
+export type PostInstalledAppsByInstalledAppIdConnectionsPreflightData = {
+  body: InstalledConnectionPreflightPayload
+  path: {
+    installed_app_id: string
+  }
+  query?: never
+  url: '/installed-apps/{installed_app_id}/connections/preflight'
+}
+
+export type PostInstalledAppsByInstalledAppIdConnectionsPreflightErrors = {
+  400:
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
+    | ErrorResponse
+  403: AccessDeniedError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostInstalledAppsByInstalledAppIdConnectionsPreflightError =
+  PostInstalledAppsByInstalledAppIdConnectionsPreflightErrors[keyof PostInstalledAppsByInstalledAppIdConnectionsPreflightErrors]
+
+export type PostInstalledAppsByInstalledAppIdConnectionsPreflightResponses = {
+  200: InstalledConnectionPreflightResponse
+}
+
+export type PostInstalledAppsByInstalledAppIdConnectionsPreflightResponse =
+  PostInstalledAppsByInstalledAppIdConnectionsPreflightResponses[keyof PostInstalledAppsByInstalledAppIdConnectionsPreflightResponses]
 
 export type GetInstalledAppsByInstalledAppIdConversationsData = {
   body?: never
@@ -1365,7 +1715,7 @@ export type GetInstalledAppsByInstalledAppIdMessagesData = {
 }
 
 export type GetInstalledAppsByInstalledAppIdMessagesErrors = {
-  400: NotChatAppError | ErrorResponse
+  400: AppUnavailableError | NotChatAppError | ErrorResponse
   403: AccessDeniedError | ErrorResponse
   404:
     | ConversationNotFoundError
@@ -1397,7 +1747,7 @@ export type PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksData = 
 }
 
 export type PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksErrors = {
-  400: MessageFeedbackRatingRequiredError | ErrorResponse
+  400: AppUnavailableError | MessageFeedbackRatingRequiredError | ErrorResponse
   403: AccessDeniedError | ErrorResponse
   404: InstalledAppNotFoundError | MessageNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
@@ -1536,7 +1886,7 @@ export type GetInstalledAppsByInstalledAppIdParametersError =
   GetInstalledAppsByInstalledAppIdParametersErrors[keyof GetInstalledAppsByInstalledAppIdParametersErrors]
 
 export type GetInstalledAppsByInstalledAppIdParametersResponses = {
-  200: Parameters
+  200: InstalledAppParametersResponse
 }
 
 export type GetInstalledAppsByInstalledAppIdParametersResponse =
@@ -1642,11 +1992,10 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: AgentVersionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  404: InstalledAppNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
@@ -1655,14 +2004,14 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioError =
   PostInstalledAppsByInstalledAppIdTextToAudioErrors[keyof PostInstalledAppsByInstalledAppIdTextToAudioErrors]
 
 export type PostInstalledAppsByInstalledAppIdTextToAudioResponses = {
-  200: AudioBinaryResponse
+  200: null | Blob | File
 }
 
 export type PostInstalledAppsByInstalledAppIdTextToAudioResponse =
   PostInstalledAppsByInstalledAppIdTextToAudioResponses[keyof PostInstalledAppsByInstalledAppIdTextToAudioResponses]
 
 export type PostInstalledAppsByInstalledAppIdWorkflowsRunData = {
-  body: WorkflowRunPayload
+  body: InstalledAppWorkflowRunPayload
   path: {
     installed_app_id: string
   }
@@ -1673,15 +2022,23 @@ export type PostInstalledAppsByInstalledAppIdWorkflowsRunData = {
 export type PostInstalledAppsByInstalledAppIdWorkflowsRunErrors = {
   400:
     | CompletionRequestError
+    | ConnectionConfigurationInvalidError
+    | ConnectionCredentialsInvalidError
+    | ConnectionRequiredError
     | ModelCurrentlyNotSupportError
     | NotWorkflowAppError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: InstalledAppNotFoundError | ErrorResponse
+  404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  409:
+    | ConnectionConflictError
+    | ConnectionReauthorizationRequiredError
+    | ConnectionRevisionChangedError
+    | ErrorResponse
   429: RateLimitError | ErrorResponse
-  503: WebAppAccessUnavailableError | ErrorResponse
+  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

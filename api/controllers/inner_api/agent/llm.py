@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Generator
 
 from flask import Response, stream_with_context
@@ -11,24 +12,25 @@ from pydantic import ValidationError
 
 from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.agent.errors import (
+    AgentInnerAppNotFoundHttpError,
+    AgentInnerAppTenantMismatchHttpError,
+    AgentLLMInvalidModelRequestHttpError,
+    AgentLLMModelNotFoundHttpError,
+    AgentLLMQuotaExceededHttpError,
+    InvalidAgentRequestError,
+)
 from controllers.inner_api.wraps import agent_inner_api_only
 from core.errors.error import QuotaExceededError
-from libs.exception import BaseHTTPException
-from services.agent_llm_inner_service import AgentLLMInnerService, AgentLLMInnerServiceError
+from extensions.ext_application_services import application_services
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
+from services.errors.agent_inner import (
+    AgentInnerAppNotFoundError,
+    AgentInnerAppTenantMismatchError,
+    AgentLLMModelNotFoundError,
+)
 
-
-class AgentLLMInvokeHttpError(BaseHTTPException):
-    error_code = "agent_llm_invoke_failed"
-    description = "Agent LLM invocation failed."
-    code = 500
-
-    def __init__(self, *, error_code: str, description: str, status_code: int) -> None:
-        self.error_code = error_code
-        self.description = description
-        self.code = status_code
-        super().__init__(description)
-
+logger = logging.getLogger(__name__)
 
 register_schema_models(inner_api_ns, AgentLLMInvokeRequest)
 
@@ -42,41 +44,48 @@ class AgentLLMInvokeApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[AgentLLMInvokeRequest.__name__])
     @inner_api_ns.produces(["text/event-stream"])
     def post(self) -> Response:
+        """Validate an Agent request and stream model envelopes, logging unexpected prepare/invoke failures."""
         try:
             payload = AgentLLMInvokeRequest.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="invalid_request",
-                description=str(exc),
-                status_code=400,
-            ) from exc
+            raise InvalidAgentRequestError(description=str(exc)) from exc
 
-        service = AgentLLMInnerService()
+        service = application_services().agent_llm
         try:
             prepared = service.prepare(payload)
-        except AgentLLMInnerServiceError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code=exc.error_code,
-                description=exc.description,
-                status_code=exc.status_code,
-            ) from exc
+        except AgentInnerAppNotFoundError as exc:
+            raise AgentInnerAppNotFoundHttpError(description=str(exc)) from exc
+        except AgentInnerAppTenantMismatchError as exc:
+            raise AgentInnerAppTenantMismatchHttpError(description=str(exc)) from exc
+        except AgentLLMModelNotFoundError as exc:
+            raise AgentLLMModelNotFoundHttpError(description=str(exc)) from exc
         except QuotaExceededError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="agent_llm_quota_exceeded",
-                description=str(exc) or "Insufficient Message Credits.",
-                status_code=429,
-            ) from exc
+            raise AgentLLMQuotaExceededHttpError(description=str(exc) or "Insufficient AI Credits.") from exc
         except ValueError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="invalid_model_request",
-                description=str(exc),
-                status_code=400,
-            ) from exc
+            raise AgentLLMInvalidModelRequestHttpError(description=str(exc)) from exc
+        except Exception:
+            logger.exception(
+                "Unexpected Agent LLM preparation failure: agent_run_id=%s invocation_id=%s "
+                "app_id=%s provider=%s model=%s trace_id=%s",
+                payload.caller.agent_run_id,
+                payload.caller.invocation_id,
+                payload.caller.app_id,
+                payload.target.provider,
+                payload.target.model,
+                payload.caller.trace_id,
+            )
+            raise
 
         def generate() -> Generator[str]:
             try:
                 for chunk in service.invoke(prepared):
-                    envelope = {"code": 0, "message": "", "data": chunk.model_dump(mode="json")}
+                    # Agent owns its history. Do not reserialize opaque request
+                    # messages through the runtime's typed PromptMessage field.
+                    envelope = {
+                        "code": 0,
+                        "message": "",
+                        "data": chunk.model_dump(mode="json", exclude={"prompt_messages"}),
+                    }
                     yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
             except GeneratorExit:
                 raise
@@ -92,6 +101,16 @@ class AgentLLMInvokeApi(Resource):
                 }
                 yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
             except Exception as exc:
+                logger.exception(
+                    "Unexpected Agent LLM invocation failure: agent_run_id=%s invocation_id=%s "
+                    "app_id=%s provider=%s model=%s trace_id=%s",
+                    payload.caller.agent_run_id,
+                    payload.caller.invocation_id,
+                    payload.caller.app_id,
+                    payload.target.provider,
+                    payload.target.model,
+                    payload.caller.trace_id,
+                )
                 error = {
                     "error_type": type(exc).__name__,
                     "message": str(exc) or "Agent LLM invocation failed.",
@@ -108,6 +127,3 @@ class AgentLLMInvokeApi(Resource):
             content_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-
-
-__all__ = ["AgentLLMInvokeApi", "AgentLLMInvokeHttpError"]

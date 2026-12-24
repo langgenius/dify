@@ -9,6 +9,15 @@ from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig
 
+_DEFAULT_FILE_UPLOAD = {
+    "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
+    "allowed_file_types": ["document", "image", "audio", "video"],
+    "allowed_file_upload_methods": ["local_file", "remote_url"],
+    "enabled": True,
+    "image": {"enabled": True},
+    "number_limits": 3,
+}
+
 
 def _soul() -> AgentSoulConfig:
     return AgentSoulConfig.model_validate(
@@ -35,7 +44,7 @@ def _app_model_config(**values: object) -> AppModelConfig:
     return config
 
 
-def test_model_and_prompt_come_from_soul():
+def test_model_and_prompt_come_from_soul() -> None:
     d = AgentAppConfigManager._synthesize_config_dict(_soul(), None, annotation_reply=None)
     assert d["model"] == {
         "provider": "langgenius/openai/openai",
@@ -44,13 +53,16 @@ def test_model_and_prompt_come_from_soul():
         "completion_params": {"temperature": 0.2},
     }
     assert d["pre_prompt"] == "You are Iris."
+    # PromptTemplateConfigManager.convert requires prompt_type; an Agent App with
+    # no legacy app_model_config must still get the "simple" slot synthesized.
+    assert d["prompt_type"] == "simple"
     assert d["user_input_form"] == [
         {"text-input": {"label": "topic", "variable": "topic", "required": True}},
         {"number": {"label": "count", "variable": "count", "required": False, "default": 3}},
     ]
 
 
-def test_feature_flags_come_from_app_model_config_when_present():
+def test_feature_flags_come_from_app_model_config_when_present() -> None:
     # Q3: opener/follow-up/etc. live on app_model_config; model/prompt stay from Soul.
     app_model_config = _app_model_config(
         opening_statement="Hi, I'm Iris.",
@@ -71,21 +83,14 @@ def test_feature_flags_come_from_app_model_config_when_present():
     assert d["pre_prompt"] == "You are Iris."
 
 
-def test_missing_soul_model_leaves_no_model_key():
+def test_missing_soul_model_leaves_no_model_key() -> None:
     d = AgentAppConfigManager._synthesize_config_dict(AgentSoulConfig(), None, annotation_reply=None)
     assert "model" not in d
     assert d["pre_prompt"] == ""
-    assert d["file_upload"] == {
-        "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
-        "allowed_file_types": ["document", "image", "audio", "video"],
-        "allowed_file_upload_methods": ["local_file", "remote_url"],
-        "enabled": True,
-        "image": {"enabled": True},
-        "number_limits": 3,
-    }
+    assert d["file_upload"] == _DEFAULT_FILE_UPLOAD
 
 
-def test_soul_file_upload_overrides_legacy_app_model_config():
+def test_soul_file_upload_overrides_legacy_app_model_config() -> None:
     app_model_config = _app_model_config(
         file_upload={
             "enabled": False,
@@ -99,24 +104,10 @@ def test_soul_file_upload_overrides_legacy_app_model_config():
         annotation_reply={"enabled": False},  # type: ignore[arg-type]
     )
 
-    assert d["file_upload"] == {
-        "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
-        "allowed_file_types": ["document", "image", "audio", "video"],
-        "allowed_file_upload_methods": ["local_file", "remote_url"],
-        "enabled": True,
-        "image": {"enabled": True},
-        "number_limits": 3,
-    }
+    assert d["file_upload"] == _DEFAULT_FILE_UPLOAD
 
 
-def test_prompt_type_defaults_to_simple():
-    # PromptTemplateConfigManager.convert requires prompt_type; an Agent App with
-    # no legacy app_model_config must still get the "simple" slot synthesized.
-    d = AgentAppConfigManager._synthesize_config_dict(_soul(), None, annotation_reply=None)
-    assert d["prompt_type"] == "simple"
-
-
-def test_get_app_config_has_null_model_config_id_without_legacy_row():
+def test_get_app_config_has_null_model_config_id_without_legacy_row() -> None:
     # An Agent App has no app_model_config row; the conversation's
     # app_model_config_id (a UUID column) must be NULL, not "".
     app_model = App(

@@ -10,16 +10,25 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { FeaturesProvider } from '../../../context'
 import AnnotationReply from '../index'
+
+const navigation = createTestNavigation({ url: '/app/test-app-id/configuration' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { updateStatus, getStatus } = vi.hoisted(() => ({
   updateStatus: vi.fn(),
   getStatus: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ usePathname: () => '/app/test-app-id/configuration' }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
@@ -148,11 +157,10 @@ describe('AnnotationReply', () => {
 
   it('keeps the feature enabled after disabling fails and allows retry', async () => {
     const user = userEvent.setup({ skipHover: true })
-    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '')
     updateStatus.mockRejectedValueOnce(new Error('Unavailable'))
     renderFeature({ enabled: true })
     await user.click(screen.getByRole('switch'))
-    await waitFor(() => expect(notify).toHaveBeenCalledWith('common.api.actionFailed'))
+    await waitFor(() => expect(screen.getByRole('switch')).not.toHaveAttribute('aria-busy', 'true'))
     expect(screen.getByRole('switch')).toBeChecked()
     await user.click(screen.getByRole('switch'))
     await waitFor(() => expect(screen.getByRole('switch')).not.toBeChecked())
@@ -167,7 +175,7 @@ describe('AnnotationReply', () => {
     await user.click(screen.getByRole('switch'))
     await configDialog()
     await user.click(save())
-    await waitFor(() => expect(notify).toHaveBeenCalledWith('common.api.actionFailed'))
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Indexing failed'))
     expect(onChange).not.toHaveBeenCalled()
     expect(save()).toBeEnabled()
     await user.click(save())

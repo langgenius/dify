@@ -2,12 +2,13 @@ import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/a
 import type { ComponentProps, ReactElement } from 'react'
 import type { DataSourceNotionWorkspace } from '@/models/common'
 import { zNotionIntegrateInfoListResponse } from '@dify/contracts/api/console/notion/zod.gen'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import NotionPageSelector from '../base'
 
@@ -114,8 +115,8 @@ function render(ui: ReactElement<ComponentProps<typeof NotionPageSelector>>) {
       consoleQuery.notion.preImport.pages.get.queryKey({
         input: {
           query: {
-            dataset_id: ui.props.datasetId ?? '',
             credential_id: ui.props.credentialList[0]?.id ?? '',
+            ...(ui.props.datasetId && { dataset_id: ui.props.datasetId }),
           },
         },
       }),
@@ -140,22 +141,77 @@ describe('NotionPageSelector Base', () => {
     expect(screen.getByTestId('notion-page-selector-loading')).toBeInTheDocument()
   })
 
-  it('should render connector and open settings when fetch fails', async () => {
+  it('shows the connector without requesting pages when no credential exists', () => {
     seedPages = false
-    fetchPages.mockRejectedValue(new Error('Notion unavailable'))
+
+    render(<NotionPageSelector credentialList={[]} onSelect={vi.fn()} />)
+
+    expect(
+      screen.getByRole('button', { name: 'datasetCreation.stepOne.connect' }),
+    ).toBeInTheDocument()
+    expect(fetchPages).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, ''])(
+    'omits an absent dataset ID when loading pages for a new dataset',
+    async (datasetId) => {
+      seedPages = false
+
+      render(
+        <NotionPageSelector
+          credentialList={mockCredentialList}
+          onSelect={vi.fn()}
+          datasetId={datasetId}
+        />,
+      )
+
+      expect(await screen.findByText('Root 1')).toBeInTheDocument()
+      expect(fetchPages).toHaveBeenCalledWith({ query: { credential_id: 'c1' } })
+    },
+  )
+
+  it('shows a retryable error instead of a connector when page loading fails', async () => {
+    seedPages = false
+    fetchPages.mockRejectedValueOnce(new Error('Notion unavailable'))
 
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
 
-    const connectButton = await screen.findByRole('button', {
-      name: 'datasetCreation.stepOne.connect',
-    })
-    await user.click(connectButton)
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(
+      screen.queryByRole('button', { name: 'datasetCreation.stepOne.connect' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
 
-    await waitFor(() =>
-      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
-    )
+    expect(await screen.findByText('Root 1')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it.each(['succeeds', 'fails'])(
+    'keeps the page tree as it is when a background refresh %s',
+    async (outcome) => {
+      const user = userEvent.setup()
+      const { queryClient } = render(
+        <NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />,
+      )
+      await user.click(screen.getAllByRole('button', { name: 'Root 1' })[0]!)
+      expect(await screen.findByText('Child 1')).toBeInTheDocument()
+
+      const refresh = createDeferred<ReturnType<typeof response>>()
+      fetchPages.mockReturnValueOnce(refresh.promise)
+      const pages = { queryKey: consoleQuery.notion.preImport.pages.get.key({ type: 'query' }) }
+      act(() => void queryClient.refetchQueries(pages))
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(1))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+
+      await act(async () => {
+        if (outcome === 'fails') refresh.reject(new Error('Notion unavailable'))
+        else refresh.resolve(response())
+      })
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(0))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+    },
+  )
 
   it('should render page selector and allow selecting a page tree', async () => {
     const handleSelect = vi.fn()

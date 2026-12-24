@@ -4,7 +4,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from typing import Any, final
+from typing import TYPE_CHECKING, Any, Protocol, final, runtime_checkable
 
 from configs import dify_config
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
@@ -16,9 +16,14 @@ from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_INVOCATION_ID_KEY,
 )
 from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, get_default_root_node_id
-from core.workflow.node_runtime import resolve_dify_run_context
+from core.workflow.node_runtime import build_knowledge_index_files, resolve_dify_run_context
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from core.workflow.nodes.human_input_v2.events import (
+    NodeRunHumanInputV2FormFilledEvent,
+    NodeRunHumanInputV2FormRequiredEvent,
+    NodeRunHumanInputV2FormTimeoutEvent,
+)
 from core.workflow.snippet_start import get_compatible_start_aliases
 from core.workflow.system_variables import (
     SystemVariableKey,
@@ -32,7 +37,7 @@ from graphon.engine.frame import ExecutionFrame, FrameRegistry
 from graphon.engine.ready_queue import ResumeTask
 from graphon.engine_events.base import NodeEvent
 from graphon.engine_events.node import NodeRunFailedEvent, NodeRunPauseRequestedEvent
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
 from graphon.graph import Graph
@@ -58,12 +63,20 @@ from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+
 logger = logging.getLogger(__name__)
 
 _file_access_controller = DatabaseFileAccessController()
 _RESERVED_TOOL_OUTPUTS = frozenset(("text", "json", "files"))
 _FAILURE_SELECTOR_PREFIX = "__workflow_tool_container__"
 _HIDDEN_CHILD_EVENT_KEY = "__dify_workflow_tool_child__"
+_FORM_PRESENTATION_EVENTS = (
+    NodeRunHumanInputV2FormRequiredEvent,
+    NodeRunHumanInputV2FormFilledEvent,
+    NodeRunHumanInputV2FormTimeoutEvent,
+)
 _CONTAINER_METADATA_KEYS = frozenset(
     (
         WorkflowNodeExecutionMetadataKey.LOOP_ID,
@@ -74,6 +87,12 @@ _CONTAINER_METADATA_KEYS = frozenset(
 )
 
 type WorkflowToolEventListenerFactory = Callable[[WorkflowToolSource, str, str], Callable[[NodeEvent], None]]
+
+
+@runtime_checkable
+class _KnowledgeRetrievalNodeFactory(Protocol):
+    @property
+    def knowledge_retrieval(self) -> KnowledgeRetriever: ...
 
 
 def _save_workflow_tool_event(event: NodeEvent, listeners: Mapping[str, Callable[[NodeEvent], None]]) -> None:
@@ -90,7 +109,7 @@ def _save_workflow_tool_event(event: NodeEvent, listeners: Mapping[str, Callable
 
 @final
 class WorkflowToolNestedContainerHandler:
-    """Suppress Workflow Tool events emitted through a nested built-in container."""
+    """Hide source node events while forwarding caller-owned form presentation."""
 
     def __init__(
         self,
@@ -117,8 +136,11 @@ class WorkflowToolNestedContainerHandler:
             self._handler.prepare_frame_event(frame=frame, event=event)
 
     def should_emit(self, *, event: NodeEvent) -> bool:
+        """Forward form presentation from source frames while hiding source lifecycle events."""
         should_emit = self._handler.should_emit(event=event)
         if should_emit and _HIDDEN_CHILD_EVENT_KEY in event.node_run_result.process_data:
+            if isinstance(event, _FORM_PRESENTATION_EVENTS):
+                return True
             _save_workflow_tool_event(event, self._event_listeners)
             if self._hidden_event_listener is not None:
                 self._hidden_event_listener(event)
@@ -224,9 +246,10 @@ class WorkflowToolContainerHandler:
         if is_direct_workflow_tool_child and isinstance(event, NodeRunFailedEvent):
             # Graphon increments immediately after container preparation; only the outer Tool failure belongs here.
             frame.state.graph_execution.exceptions_count -= 1
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if isinstance(event, NodeRunPauseRequestedEvent) and isinstance(event.reason, HitlRequired):
             # Keep source identity in Graphon; persist form ownership for Dify's response boundary.
-            form_id = default_session_binding.resolve_form_id_from_session_id(session_id=event.reason.session_id)
+            _, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=event.reason.session_id)
             self._root_runtime_state().variable_pool.add(human_input_container_selector(form_id), frame.container_id)
         # Preserve source ownership before outer containers add their own metadata.
         event.node_run_result.process_data = {
@@ -243,6 +266,14 @@ class WorkflowToolContainerHandler:
         }
 
     def should_emit(self, *, event: NodeEvent) -> bool:
+        """Persist hidden source events; forward form snapshots and outcomes to the caller.
+
+        The caller needs the required snapshot before persisting a durable pause,
+        and needs completion events to update the same form after resumption.
+        Ordinary source node lifecycle events remain hidden.
+        """
+        if isinstance(event, _FORM_PRESENTATION_EVENTS):
+            return True
         _save_workflow_tool_event(event, self._event_listeners)
         if self._hidden_event_listener is not None:
             self._hidden_event_listener(event)
@@ -305,6 +336,11 @@ class WorkflowToolContainerHandler:
         runtime_data: FrameRuntimeData | None = None,
         variable_pool: VariablePool | None = None,
     ) -> ExecutionFrame:
+        """Create a child frame from a known source and a retrieval-capable parent factory.
+
+        Missing sources, invalid factories, or excessive depth fail before a child
+        frame is published; valid frames inherit the parent's retrieval dependency.
+        """
         if payload.call_depth > dify_config.WORKFLOW_CALL_MAX_DEPTH:
             raise ValueError(f"Max workflow call depth {dify_config.WORKFLOW_CALL_MAX_DEPTH} reached.")
 
@@ -335,11 +371,20 @@ class WorkflowToolContainerHandler:
             update={"app_id": source.app_id, "workflow_tool_invocation_id": run_state.invocation_id}
         )
         parent_factory = parent_frame.graph.node_factory
+        if not isinstance(parent_factory, _KnowledgeRetrievalNodeFactory):
+            raise TypeError("Workflow tool node factory must provide knowledge retrieval.")
+        knowledge_retrieval = parent_factory.knowledge_retrieval
         graph_init_context = DifyGraphInitContext(
             workflow_id=source.workflow_id,
             graph_config=graph_config,
             run_context=source_run_context,
             call_depth=payload.call_depth,
+            knowledge_retrieval=knowledge_retrieval,
+            knowledge_index_files=(
+                parent_factory.knowledge_index_files
+                if isinstance(parent_factory, DifyNodeFactory)
+                else build_knowledge_index_files()
+            ),
             execution_driver=parent_factory.execution_driver if isinstance(parent_factory, DifyNodeFactory) else None,
         )
         human_input_run_context = (

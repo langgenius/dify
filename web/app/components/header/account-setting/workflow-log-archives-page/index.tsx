@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   WorkflowRunArchiveDownloadStatus,
   WorkflowRunArchiveDownloadTaskResponse,
@@ -19,13 +17,13 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -35,6 +33,8 @@ import { API_PREFIX } from '@/config'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
+import { getErrorMessage } from '@/utils/error-message'
 
 const numberFormatter = new Intl.NumberFormat()
 const byteFormatter = new Intl.NumberFormat(undefined, {
@@ -71,6 +71,17 @@ function formatDate(value: string | null | undefined) {
 
 function isPreparingStatus(status: WorkflowRunArchiveDownloadStatus | undefined) {
   return status === 'pending' || status === 'processing'
+}
+
+function latestDownloadTask(
+  snapshot: WorkflowRunArchiveDownloadTaskResponse | null | undefined,
+  candidate: WorkflowRunArchiveDownloadTaskResponse | null | undefined,
+) {
+  if (!candidate) return snapshot
+  if (!snapshot || Date.parse(candidate.updated_at) >= Date.parse(snapshot.updated_at)) {
+    return candidate
+  }
+  return snapshot
 }
 
 function isDeletingStatus(status: WorkflowRunArchiveMonthResponse['deletion_status']) {
@@ -110,6 +121,7 @@ export default function WorkflowLogArchivesPage() {
   const summary = archiveData?.summary
   const isLoading =
     (deploymentEdition === 'CLOUD' && plan === undefined) || archiveListQuery.isLoading
+  const isEmpty = !isLoading && !archiveListQuery.isError && archiveMonths.length === 0
   const hasMoreArchives = visibleArchiveMonths.length < archiveMonths.length
 
   useEffect(() => {
@@ -177,7 +189,7 @@ export default function WorkflowLogArchivesPage() {
               <div className="system-xs-medium text-text-tertiary">{item.label}</div>
               <div className="flex min-h-6 items-center">
                 {isLoading ? (
-                  <SkeletonRectangle className="h-5 w-20 animate-pulse rounded-md" />
+                  <SkeletonText className="w-20 system-md-semibold" />
                 ) : (
                   <div className="system-md-semibold whitespace-nowrap text-text-primary">
                     {item.value}
@@ -190,8 +202,8 @@ export default function WorkflowLogArchivesPage() {
       </div>
 
       <div className="overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-140 table-auto">
+        <div className="@container overflow-x-auto">
+          <table className="w-full min-w-140 table-auto" aria-busy={isLoading || undefined}>
             <colgroup>
               <col />
               <col />
@@ -224,16 +236,16 @@ export default function WorkflowLogArchivesPage() {
                       aria-hidden="true"
                     >
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-16 animate-pulse" />
+                        <SkeletonText className="mx-auto w-14 system-sm-semibold" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-16 animate-pulse" />
+                        <SkeletonText className="mx-auto w-13 system-sm-medium" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-14 animate-pulse" />
+                        <SkeletonText className="mx-auto w-14 system-sm-medium" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-8 w-24 animate-pulse rounded-lg" />
+                        <Skeleton className="mx-auto h-6 w-28 rounded-md" />
                       </td>
                     </tr>
                   ))}
@@ -242,7 +254,7 @@ export default function WorkflowLogArchivesPage() {
               {!isLoading && archiveListQuery.isError && (
                 <tr>
                   <td colSpan={4}>
-                    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 text-center">
+                    <div className="sticky inset-s-0 flex min-h-36 max-w-[100cqw] flex-col items-center justify-center gap-2 px-4 py-4 text-center">
                       <span
                         className="i-ri-error-warning-line size-6 text-text-tertiary"
                         aria-hidden="true"
@@ -257,24 +269,6 @@ export default function WorkflowLogArchivesPage() {
                   </td>
                 </tr>
               )}
-              {!isLoading && !archiveListQuery.isError && archiveMonths.length === 0 && (
-                <tr>
-                  <td colSpan={4}>
-                    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 text-center">
-                      <span
-                        className="i-ri-archive-line size-6 text-text-tertiary"
-                        aria-hidden="true"
-                      />
-                      <div className="system-sm-semibold text-text-secondary">
-                        {t(($) => $['archives.empty.title'], { ns: 'appLog' })}
-                      </div>
-                      <div className="system-xs-regular text-text-tertiary">
-                        {t(($) => $['archives.empty.description'], { ns: 'appLog' })}
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
               {!isLoading &&
                 visibleArchiveMonths.map((archive) => {
                   const archiveMonth = formatMonth(archive.year, archive.month)
@@ -284,17 +278,25 @@ export default function WorkflowLogArchivesPage() {
               {!isLoading && !archiveListQuery.isError && hasMoreArchives && (
                 <tr aria-hidden="true">
                   <td colSpan={4}>
-                    <div
-                      ref={loadMoreRef}
-                      className="flex h-10 items-center justify-center border-t border-divider-subtle bg-components-card-bg"
-                    >
-                      <SkeletonRectangle className="h-4 w-20 animate-pulse rounded-md" />
-                    </div>
+                    <div ref={loadMoreRef} className="h-10 border-t border-divider-subtle" />
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+        <div role="status" aria-atomic="true" className={isEmpty ? 'p-px' : undefined}>
+          {isEmpty && (
+            <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 py-4 text-center">
+              <span className="i-ri-archive-line size-6 text-text-tertiary" aria-hidden="true" />
+              <div className="system-sm-semibold text-text-secondary">
+                {t(($) => $['archives.empty.title'], { ns: 'appLog' })}
+              </div>
+              <div className="system-xs-regular text-text-tertiary">
+                {t(($) => $['archives.empty.description'], { ns: 'appLog' })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -306,18 +308,18 @@ function ArchivedLogsUpgradeBanner() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2 p-4 pl-6 shadow-lg backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-4 rounded-xl bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2 p-4 ps-6 shadow-lg backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
       <div className="space-y-1 text-text-primary-on-surface">
-        <div className="title-xl-semi-bold">
+        <h4 className="title-xl-semi-bold">
           {t(($) => $['archives.upgradeTip.title'], { ns: 'appLog' })}
-        </div>
+        </h4>
         <div className="system-sm-regular">
           {t(($) => $['archives.upgradeTip.description'], { ns: 'appLog' })}
         </div>
       </div>
       <button
         type="button"
-        className="flex h-10 w-30 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
+        className="flex h-10 w-30 shrink-0 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
         onClick={() => setPricing('open')}
       >
         {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
@@ -331,6 +333,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const archiveMonthLabelId = useId()
   const downloadActionLabelId = useId()
+  const downloadHintId = useId()
   const deleteActionLabelId = useId()
   const confirmDeleteLabelId = useId()
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
@@ -340,14 +343,18 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
   const archiveMonth = formatMonth(archive.year, archive.month)
   const deleteArchiveMutation = useMutation(
     consoleQuery.workflowRunArchives.byYear.byMonth.delete.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
+  )
+  const deleteErrorMessage = useRequestErrorMessage(
+    deleteArchiveMutation.error,
+    t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' }),
   )
   const isDeletionActive = isDeletingStatus(archive.deletion_status)
   const isDeleting = deleteArchiveMutation.isPending || isDeletionActive
   const isDownloadUnavailable = deleteArchiveMutation.isPending || archive.deletion_status != null
 
-  const cachedTask = downloadTask ?? archive.download_task ?? null
+  const cachedTask = latestDownloadTask(archive.download_task, downloadTask)
   const downloadTaskId = cachedTask?.download_id
   const taskQuery = useQuery(
     consoleQuery.workflowRunArchives.downloads.byDownloadId.get.queryOptions({
@@ -358,18 +365,38 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
             },
           }
         : skipToken,
-      enabled: !!downloadTaskId && !isDownloadUnavailable && isPreparingStatus(cachedTask?.status),
+      enabled: (query) =>
+        !!downloadTaskId &&
+        !isDownloadUnavailable &&
+        isPreparingStatus(latestDownloadTask(cachedTask, query.state.data)?.status),
       refetchInterval: (query) =>
-        !isDownloadUnavailable && isPreparingStatus(query.state.data?.status ?? cachedTask?.status)
+        !isDownloadUnavailable &&
+        isPreparingStatus(latestDownloadTask(cachedTask, query.state.data)?.status)
           ? DOWNLOAD_TASK_POLLING_INTERVAL
           : false,
     }),
   )
   const createDownloadMutation = useMutation(
-    consoleQuery.workflowRunArchives.downloads.post.mutationOptions(),
+    consoleQuery.workflowRunArchives.downloads.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
-  const currentTask = taskQuery.data ?? cachedTask
-  const isPreparing = createDownloadMutation.isPending || isPreparingStatus(currentTask?.status)
+  const currentTask = latestDownloadTask(cachedTask, taskQuery.data)
+  const isTaskPreparing = isPreparingStatus(currentTask?.status)
+  const isPreparing = createDownloadMutation.isPending || isTaskPreparing
+  const [observedPreparingTaskId, setObservedPreparingTaskId] = useState(
+    isTaskPreparing ? currentTask?.download_id : undefined,
+  )
+  // A list refresh can replace every preparing snapshot with the completed task.
+  if (
+    isTaskPreparing &&
+    !createDownloadMutation.isPending &&
+    observedPreparingTaskId !== currentTask?.download_id
+  ) {
+    setObservedPreparingTaskId(currentTask?.download_id)
+  } else if (observedPreparingTaskId && observedPreparingTaskId !== currentTask?.download_id) {
+    setObservedPreparingTaskId(undefined)
+  }
   const isReady = currentTask?.status === 'ready'
   const isFailed = currentTask?.status === 'failed'
   const failureReason = isFailed ? currentTask?.error?.trim() : undefined
@@ -389,10 +416,16 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
         : isPreparing
           ? t(($) => $['archives.downloadHint.preparing'], { ns: 'appLog' })
           : t(($) => $['archives.downloadHint.prepare'], { ns: 'appLog' })
+  const announceDownloadResult =
+    !createDownloadMutation.isPending &&
+    !isDownloadUnavailable &&
+    observedPreparingTaskId === currentTask?.download_id &&
+    (isReady || isFailed)
 
   const prepareDownload = () => {
     if (createDownloadMutation.isPending || isDownloadUnavailable) return
 
+    setObservedPreparingTaskId(undefined)
     createDownloadMutation.mutate(
       {
         body: {
@@ -409,8 +442,11 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
               : t(($) => $['archives.action.prepareStarted'], { ns: 'appLog' }),
           )
         },
-        onError: () => {
-          toast.error(t(($) => $['archives.action.prepareFailed'], { ns: 'appLog' }))
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $['archives.action.prepareFailed'], { ns: 'appLog' }),
+          )
         },
       },
     )
@@ -456,18 +492,22 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
       </td>
       <td className="px-2 py-3 text-center">
         <div className="flex flex-col items-center gap-2">
+          <span role="status" aria-atomic="true" className="sr-only">
+            {announceDownloadResult ? `${archiveMonth}: ${downloadHint}` : ''}
+          </span>
           <div className="flex items-center justify-center gap-1">
             <Tooltip>
               <TooltipTrigger
                 render={
                   <Button
-                    size="small"
+                    size="sm"
                     variant="secondary"
                     loading={isPreparing}
                     disabled={isDownloadUnavailable}
                     focusableWhenDisabled
                     className="shrink-0 px-2"
                     aria-labelledby={`${downloadActionLabelId} ${archiveMonthLabelId}`}
+                    aria-describedby={downloadHintId}
                     onClick={onAction}
                   />
                 }
@@ -480,21 +520,28 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                 )}
                 <span id={downloadActionLabelId}>{buttonContent}</span>
               </TooltipTrigger>
-              <TooltipContent>{downloadHint}</TooltipContent>
+              <TooltipContent id={downloadHintId} role="tooltip">
+                {downloadHint}
+              </TooltipContent>
             </Tooltip>
             {isCurrentWorkspaceOwner && (
               <AlertDialog
                 open={deleteDialogOpen}
-                onOpenChange={(open) => {
-                  if (deleteArchiveMutation.isPending) return
-                  if (open) deleteArchiveMutation.reset()
+                onOpenChange={(open, details) => {
+                  if (deleteArchiveMutation.isPending) {
+                    details.cancel()
+                    return
+                  }
                   setDeleteDialogOpen(open)
+                }}
+                onOpenChangeComplete={(open) => {
+                  if (!open) deleteArchiveMutation.reset()
                 }}
               >
                 <AlertDialogTrigger
                   render={
                     <Button
-                      size="small"
+                      size="sm"
                       variant="tertiary"
                       tone="destructive"
                       className="shrink-0"
@@ -526,7 +573,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                   {deleteArchiveMutation.isError && (
                     <AlertDialogBody>
                       <div role="alert" className="system-sm-regular text-text-destructive">
-                        {t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' })}
+                        {deleteErrorMessage}
                       </div>
                     </AlertDialogBody>
                   )}

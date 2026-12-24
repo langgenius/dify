@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { AppSourceType } from '@/service/share'
 import GenerationActionGroups from '../action-groups'
 
-const mockWriteText = vi.fn()
 const mockSuccess = vi.fn()
 const mockOnFeedback = vi.fn()
 const mockOnMoreLikeThis = vi.fn()
@@ -21,14 +20,10 @@ vi.mock('@/app/notifications', () => ({
 describe('GenerationActionGroups', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockWriteText.mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: mockWriteText },
-    })
   })
 
   it('should copy content and show copied feedback on the button', async () => {
+    const user = userEvent.setup()
     render(
       <GenerationActionGroups
         appSourceType={AppSourceType.webApp}
@@ -47,9 +42,9 @@ describe('GenerationActionGroups', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /(?:^|\.)operation\.copy(?=$|:)/ }))
+    await user.click(screen.getByRole('button', { name: /(?:^|\.)operation\.copy(?=$|:)/ }))
 
-    expect(mockWriteText).toHaveBeenCalledWith('hello world')
+    expect(await navigator.clipboard.readText()).toBe('hello world')
     expect(
       await screen.findByRole('button', { name: /(?:^|\.)operation\.copied(?=$|:)/ }),
     ).toBeInTheDocument()
@@ -130,7 +125,8 @@ describe('GenerationActionGroups', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('should stringify non-string content before copying', () => {
+  it('should stringify non-string content before copying', async () => {
+    const user = userEvent.setup()
     render(
       <GenerationActionGroups
         appSourceType={AppSourceType.webApp}
@@ -146,9 +142,9 @@ describe('GenerationActionGroups', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /(?:^|\.)operation\.copy(?=$|:)/ }))
+    await user.click(screen.getByRole('button', { name: /(?:^|\.)operation\.copy(?=$|:)/ }))
 
-    expect(mockWriteText).toHaveBeenCalledWith(JSON.stringify({ result: 'hello world' }))
+    expect(await navigator.clipboard.readText()).toBe(JSON.stringify({ result: 'hello world' }))
   })
 
   it('should expose retry and disagree actions in the appropriate states', () => {

@@ -1,59 +1,26 @@
+import type { Ref } from 'react'
 import type { ShortcutMapping } from './test-run-menu-helpers'
+import type { TestRunMenuRef, TestRunOptions, TriggerOption } from './test-run-menu.types'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuGroupLabel,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import {
-  forwardRef,
-  isValidElement,
-  useCallback,
-  useImperativeHandle,
-  useMemo,
-  useState,
-} from 'react'
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { isValidElement, useCallback, useImperativeHandle, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
-import { handleShortcutMenuKeyDown, SingleOptionTrigger } from './test-run-menu-helpers'
-
-export const TriggerType = {
-  UserInput: 'user_input',
-  Schedule: 'schedule',
-  Webhook: 'webhook',
-  Plugin: 'plugin',
-  All: 'all',
-} as const
-
-export type TriggerType = (typeof TriggerType)[keyof typeof TriggerType]
-
-export type TriggerOption = {
-  id: string
-  type: TriggerType
-  name: string
-  icon: React.ReactNode
-  nodeId?: string
-  relatedNodeIds?: string[]
-  enabled: boolean
-}
-
-export type TestRunOptions = {
-  userInput?: TriggerOption
-  triggers: TriggerOption[]
-  runAll?: TriggerOption
-}
+import { SingleOptionTrigger } from './single-option-trigger'
+import { handleShortcutMenuKeyDown } from './test-run-menu-helpers'
 
 type TestRunMenuProps = {
   options: TestRunOptions
   onSelect: (option: TriggerOption) => void
   children: React.ReactNode
-}
-
-export type TestRunMenuRef = {
-  toggle: () => void
+  ref?: Ref<TestRunMenuRef>
 }
 
 const OptionRow = ({
@@ -66,7 +33,7 @@ const OptionRow = ({
   onSelect: (option: TriggerOption) => void
 }) => {
   return (
-    <DropdownMenuItem
+    <MenuItem
       className="h-auto gap-3 px-3 py-1.5 system-md-regular"
       onClick={() => onSelect(option)}
     >
@@ -74,8 +41,8 @@ const OptionRow = ({
         <div className="flex size-6 shrink-0 items-center justify-center">{option.icon}</div>
         <span className="truncate">{option.name}</span>
       </div>
-      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} textColor="secondary" />}
-    </DropdownMenuItem>
+      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} />}
+    </MenuItem>
   )
 }
 
@@ -116,111 +83,104 @@ const buildShortcutMappings = (options: TestRunOptions): ShortcutMapping[] => {
   return mappings
 }
 
-// oxlint-disable-next-line eslint-react/no-forward-ref
-const TestRunMenu = forwardRef<TestRunMenuRef, TestRunMenuProps>(
-  ({ options, onSelect, children }, ref) => {
-    const { t } = useTranslation(['workflow'])
-    const [open, setOpen] = useState(false)
-    const shortcutMappings = useMemo(() => buildShortcutMappings(options), [options])
-    const shortcutKeyById = useMemo(() => {
-      const map = new Map<string, string>()
-      shortcutMappings.forEach(({ option, shortcutKey }) => {
-        map.set(option.id, shortcutKey)
-      })
-      return map
-    }, [shortcutMappings])
+const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => {
+  const { t } = useTranslation(['workflow'])
+  const [open, setOpen] = useState(false)
+  const shortcutMappings = useMemo(() => buildShortcutMappings(options), [options])
+  const shortcutKeyById = useMemo(() => {
+    const map = new Map<string, string>()
+    shortcutMappings.forEach(({ option, shortcutKey }) => {
+      map.set(option.id, shortcutKey)
+    })
+    return map
+  }, [shortcutMappings])
 
-    const handleSelect = useCallback(
-      (option: TriggerOption) => {
-        onSelect(option)
-        setOpen(false)
+  const handleSelect = useCallback(
+    (option: TriggerOption) => {
+      onSelect(option)
+      setOpen(false)
+    },
+    [onSelect],
+  )
+
+  const enabledOptions = useMemo(() => getEnabledOptions(options), [options])
+
+  const hasSingleEnabledOption = enabledOptions.length === 1
+  const soleEnabledOption = hasSingleEnabledOption ? enabledOptions[0] : undefined
+
+  const runSoleOption = useCallback(() => {
+    if (soleEnabledOption) handleSelect(soleEnabledOption)
+  }, [handleSelect, soleEnabledOption])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      toggle: () => {
+        if (hasSingleEnabledOption) {
+          runSoleOption()
+          return
+        }
+
+        setOpen((prev) => !prev)
       },
-      [onSelect],
-    )
+    }),
+    [hasSingleEnabledOption, runSoleOption],
+  )
 
-    const enabledOptions = useMemo(() => getEnabledOptions(options), [options])
-
-    const hasSingleEnabledOption = enabledOptions.length === 1
-    const soleEnabledOption = hasSingleEnabledOption ? enabledOptions[0] : undefined
-
-    const runSoleOption = useCallback(() => {
-      if (soleEnabledOption) handleSelect(soleEnabledOption)
-    }, [handleSelect, soleEnabledOption])
-
-    useImperativeHandle(
-      ref,
-      () => ({
-        toggle: () => {
-          if (hasSingleEnabledOption) {
-            runSoleOption()
-            return
-          }
-
-          setOpen((prev) => !prev)
-        },
-      }),
-      [hasSingleEnabledOption, runSoleOption],
-    )
-
-    const renderOption = (option: TriggerOption) => {
-      return (
-        <OptionRow
-          key={option.id}
-          option={option}
-          shortcutKey={shortcutKeyById.get(option.id)}
-          onSelect={handleSelect}
-        />
-      )
-    }
-
-    const { hasUserInput, hasTriggers, hasRunAll } = useMemo(
-      () => getMenuVisibility(options),
-      [options],
-    )
-
-    if (hasSingleEnabledOption && soleEnabledOption) {
-      return <SingleOptionTrigger runSoleOption={runSoleOption}>{children}</SingleOptionTrigger>
-    }
-
+  const renderOption = (option: TriggerOption) => {
     return (
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        {isValidElement(children) ? (
-          <DropdownMenuTrigger render={children} style={{ userSelect: 'none' }} />
-        ) : (
-          <DropdownMenuTrigger style={{ userSelect: 'none' }}>{children}</DropdownMenuTrigger>
-        )}
-        <DropdownMenuContent
-          onKeyDown={(event) => handleShortcutMenuKeyDown(event, shortcutMappings, handleSelect)}
-          placement="bottom-start"
-          sideOffset={8}
-          alignOffset={-4}
-          className="w-71 px-1"
-        >
-          <DropdownMenuGroup className="flex flex-col gap-1">
-            <DropdownMenuGroupLabel className="pt-2 text-sm font-medium text-text-primary">
-              {t(($) => $['common.chooseStartNodeToRun'], { ns: 'workflow' })}
-            </DropdownMenuGroupLabel>
-            <div>
-              {hasUserInput && renderOption(options.userInput!)}
-
-              {(hasTriggers || hasRunAll) && hasUserInput && (
-                <DropdownMenuSeparator className="mx-3" />
-              )}
-
-              {hasRunAll && renderOption(options.runAll!)}
-
-              {hasTriggers &&
-                options.triggers
-                  .filter((trigger) => trigger.enabled !== false)
-                  .map((trigger) => renderOption(trigger))}
-            </div>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <OptionRow
+        key={option.id}
+        option={option}
+        shortcutKey={shortcutKeyById.get(option.id)}
+        onSelect={handleSelect}
+      />
     )
-  },
-)
+  }
 
-TestRunMenu.displayName = 'TestRunMenu'
+  const { hasUserInput, hasTriggers, hasRunAll } = useMemo(
+    () => getMenuVisibility(options),
+    [options],
+  )
+
+  if (hasSingleEnabledOption && soleEnabledOption) {
+    return <SingleOptionTrigger runSoleOption={runSoleOption}>{children}</SingleOptionTrigger>
+  }
+
+  return (
+    <Menu open={open} onOpenChange={setOpen}>
+      {isValidElement(children) ? (
+        <MenuTrigger render={children} style={{ userSelect: 'none' }} />
+      ) : (
+        <MenuTrigger style={{ userSelect: 'none' }}>{children}</MenuTrigger>
+      )}
+      <MenuContent
+        onKeyDown={(event) => handleShortcutMenuKeyDown(event, shortcutMappings, handleSelect)}
+        align="start"
+        sideOffset={8}
+        alignOffset={-4}
+        className="w-71"
+      >
+        <MenuGroup className="flex flex-col gap-1">
+          <MenuGroupLabel className="pt-2 text-sm font-medium text-text-primary">
+            {t(($) => $['common.chooseStartNodeToRun'], { ns: 'workflow' })}
+          </MenuGroupLabel>
+          <div>
+            {hasUserInput && renderOption(options.userInput!)}
+
+            {(hasTriggers || hasRunAll) && hasUserInput && <MenuSeparator className="mx-3" />}
+
+            {hasRunAll && renderOption(options.runAll!)}
+
+            {hasTriggers &&
+              options.triggers
+                .filter((trigger) => trigger.enabled !== false)
+                .map((trigger) => renderOption(trigger))}
+          </div>
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
+  )
+}
 
 export default TestRunMenu

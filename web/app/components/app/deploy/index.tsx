@@ -1,14 +1,13 @@
-'use client'
-
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { useLocale } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
 import { getEnterpriseDocUrl } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getDocLanguage } from '@/i18n/language'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { BuiltInEnvironmentCard } from './built-in-environment-card'
@@ -42,14 +41,9 @@ function AppDeployContent({
         </div>
         <p className="flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
           <span>{t(($) => $['studio.description'])}</span>
-          <a
-            href={deployOverviewDocUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center text-text-accent hover:underline focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          >
+          <TextLink href={deployOverviewDocUrl} target="_blank">
             {tCommon(($) => $['operation.learnMore'])}
-          </a>
+          </TextLink>
         </p>
       </header>
 
@@ -66,7 +60,7 @@ function AppDeployContent({
 }
 
 export default function AppDeploy() {
-  const { appId } = useParams<{ appId: string }>()
+  const { appId = '' } = useParams<{ appId: string }>()
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )

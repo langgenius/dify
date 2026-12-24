@@ -10,8 +10,8 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { consoleQuery } from '@/service/console'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
+import { useStore } from '../../store/workflow'
 import { VarType } from '../../types'
 import { toNodeOutputVars } from '../_base/components/variable/utils'
 import useNodeCrud from '../_base/hooks/use-node-crud'
@@ -53,7 +53,7 @@ const useConfig = (id: string, payload: IterationNodeType) => {
   )
 
   // output
-  const { getIterationNodeChildren } = useWorkflow()
+  const { getIterationNodeChildren } = useWorkflowGraph()
   const iterationChildrenNodes = getIterationNodeChildren(id)
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
@@ -91,7 +91,7 @@ const useConfig = (id: string, payload: IterationNodeType) => {
 
   const handleOutputVarChange = useCallback(
     (output: ValueSelector | string, _varKindType: VarKindType, varInfo?: Var) => {
-      if (isEqual(inputs.output_selector, output as ValueSelector)) return
+      if (isEqual(inputs.output_selector, output)) return
 
       const newInputs = produce(inputs, (draft) => {
         draft.output_selector = (output as ValueSelector) || []

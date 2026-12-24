@@ -1,10 +1,9 @@
-'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,10 +12,9 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 // Tiny utility to judge whether a cell value is effectively present
@@ -109,7 +107,8 @@ const renderInputCell = (
   handleChange: (value: unknown) => void,
 ) => {
   return (
-    <Input
+    <input
+      type="text"
       aria-label={column.title}
       value={(value as string) || ''}
       onChange={(e) => {
@@ -125,11 +124,7 @@ const renderInputCell = (
       }}
       placeholder={column.placeholder}
       disabled={readonly}
-      className={cn(
-        'h-6 min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none',
-        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:ring-0',
-        'system-sm-regular text-text-secondary placeholder:text-text-quaternary',
-      )}
+      className="h-6 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled"
     />
   )
 }
@@ -150,13 +145,14 @@ const renderSelectCell = (
       disabled={readonly}
     >
       <SelectTrigger
-        size="small"
+        size="sm"
         className={cn(
-          'h-6 w-full min-w-0 rounded-none bg-transparent py-0 pr-6 pl-0 text-text-secondary',
+          'min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
           'hover:bg-transparent focus-visible:bg-transparent',
         )}
       >
-        {selectedOption?.name ?? column.placeholder}
+        <SelectValue>{selectedOption?.name ?? column.placeholder ?? ''}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner className="-translate-x-3">
@@ -205,7 +201,7 @@ const renderCustomCell = (
   return column.render ? column.render(value, row, dataIndex ?? -1, handleChange) : null
 }
 
-const GenericTable: FC<GenericTableProps> = ({
+const GenericTable = ({
   title,
   columns,
   data,
@@ -215,7 +211,7 @@ const GenericTable: FC<GenericTableProps> = ({
   emptyRowData,
   className,
   showHeader = false,
-}) => {
+}: GenericTableProps) => {
   const displayRows = useMemo<DisplayRow[]>(() => {
     return getDisplayRows(data, emptyRowData, readonly)
   }, [data, emptyRowData, readonly])
@@ -284,11 +280,11 @@ const GenericTable: FC<GenericTableProps> = ({
               <div
                 key={column.key}
                 className={cn(
-                  'flex h-full items-center pl-3',
+                  'flex h-full items-center ps-3',
                   column.width && column.width.startsWith('w-') ? 'shrink-0' : 'flex-1',
                   column.width,
                   // Add right border except for last column
-                  index < columns.length - 1 && 'border-r border-divider-regular',
+                  index < columns.length - 1 && 'border-e border-divider-regular',
                 )}
               >
                 {column.title}
@@ -308,7 +304,7 @@ const GenericTable: FC<GenericTableProps> = ({
               <div
                 key={rowKey}
                 className={cn(
-                  'group relative flex border-t border-divider-regular',
+                  'group relative flex border-t border-divider-regular last:rounded-b-[7px]',
                   hasContent ? 'hover:bg-state-destructive-hover' : 'hover:bg-state-base-hover',
                 )}
                 style={{ minHeight: '28px' }}
@@ -317,25 +313,29 @@ const GenericTable: FC<GenericTableProps> = ({
                   <div
                     key={column.key}
                     className={cn(
-                      'shrink-0 pl-3 has-[input:focus]:ring-2 has-[input:focus]:ring-state-accent-solid has-[input:focus]:ring-inset',
+                      'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                       column.width,
+                      columnIndex === 0 && 'group-last:rounded-es-[7px]',
                       // Add right border except for last column
-                      columnIndex < columns.length - 1 && 'border-r border-divider-regular',
+                      columnIndex < columns.length - 1 && 'border-e border-divider-regular',
+                      columnIndex === columns.length - 1 && 'group-last:rounded-ee-[7px]',
                     )}
                   >
                     {renderCell(column, row, dataIndex)}
                   </div>
                 ))}
                 {!readonly && dataIndex !== null && hasContent && (
-                  <div className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  <div className="absolute inset-e-2 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                     <button
                       type="button"
                       onClick={() => removeRow(dataIndex)}
-                      className="rounded-sm p-1 focus-visible:ring-2 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                      className="rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                       aria-label="Delete row"
                     >
-                      {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}
-                      <RiDeleteBinLine className="size-3.5 text-text-destructive" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-delete-bin-line size-3.5 text-text-destructive"
+                      />
                     </button>
                   </div>
                 )}
@@ -367,4 +367,4 @@ const GenericTable: FC<GenericTableProps> = ({
   )
 }
 
-export default React.memo(GenericTable)
+export default memo(GenericTable)

@@ -23,6 +23,7 @@ class CreditUsageCreatedBy(StrEnum):
     AUDIO = "audio"
     MODERATION = "moderation"
     PLUGIN_API = "plugin_api"
+    EVALUATION = "evaluation"
     UNKNOWN = "unknown"
 
 
@@ -40,6 +41,7 @@ class CreditUsageAppType(StrEnum):
     COMPLETION = "completion"
     CHANNEL = "channel"
     RAG_PIPELINE = "rag_pipeline"
+    NEW_RAG = "new_rag"
     UNKNOWN = "unknown"
 
 

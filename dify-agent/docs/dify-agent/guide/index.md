@@ -43,17 +43,17 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_REDIS_URL` | `redis://localhost:6379/0` | Redis connection URL. |
 | `DIFY_AGENT_REDIS_PREFIX` | `dify-agent` | Prefix for Redis record and event keys. |
 | `DIFY_AGENT_SHUTDOWN_GRACE_SECONDS` | `30` | Seconds to wait for active local runs during graceful shutdown before cancellation. |
-| `DIFY_AGENT_RUN_RETENTION_SECONDS` | `7200` | Seconds to retain Redis run records and per-run event streams after their last write; defaults to 2 hours. |
+| `DIFY_AGENT_RUN_RETENTION_SECONDS` | `7200` | Retention window in seconds shared by Redis run records, event streams, cancellation intents, and idempotency claims; defaults to 2 hours. |
 | `DIFY_AGENT_RUN_EVENT_STREAM_MAX_LENGTH` | `5000` | Approximate target maximum for replayable events retained in each per-run Redis Stream. |
 | `DIFY_AGENT_STREAM_TEXT_DELTA_COALESCING_ENABLED` | `true` | Set `false` to publish each text delta without coalescing. |
 | `DIFY_AGENT_STREAM_TEXT_DELTA_FLUSH_INTERVAL_MS` | `100` | Soft debounce interval for compatible text deltas. Already-ready source events may continue to merge after this interval; a waiting source triggers the timed flush. Must be greater than zero; use `DIFY_AGENT_STREAM_TEXT_DELTA_COALESCING_ENABLED=false` to disable coalescing. |
 | `DIFY_AGENT_STREAM_TEXT_DELTA_MAX_CHARS` | `4096` | Character threshold that flushes a buffered text-delta event immediately. |
 | `DIFY_AGENT_RUN_TIMEOUT_SECONDS` | `3600` | Wall-clock deadline in seconds for the Pydantic AI `agent.run(...)` model/tool loop. Deadline failures use `agent_run_limit_exceeded`. Its default intentionally matches `DIFY_AGENT_E2B_ACTIVE_TIMEOUT_SECONDS`, but the settings are independently configurable. |
 | `DIFY_AGENT_BINDING_FILE_DOWNLOAD_COMMAND_TIMEOUT_SECONDS` | `210` | Shell command deadline for running the sandbox `dify-agent file upload --no-download-link` conversion. Keep it above the CLI's 180-second upload deadline. |
-| `DIFY_AGENT_API_TOKEN` | empty | Optional Bearer token required by private run, Execution Binding, Home Snapshot, and Binding file control-plane routes. Must match Dify API `AGENT_BACKEND_API_TOKEN`. |
+| `DIFY_AGENT_API_TOKEN` | empty | Required Bearer token for private run, Execution Binding, Home Snapshot, Binding file, and internal usage control-plane routes; requests fail closed with HTTP 503 when unset or blank. Must match Dify API `AGENT_BACKEND_API_TOKEN`. |
 | `DIFY_AGENT_PLUGIN_DAEMON_URL` | `http://localhost:5002` | Base URL for the Dify plugin daemon. |
 | `DIFY_AGENT_PLUGIN_DAEMON_API_KEY` | empty | API key sent to the Dify plugin daemon. |
-| `DIFY_AGENT_INNER_API_URL` | `http://localhost:5001` | Dify API service root used when dify-agent calls `/inner/api/...` endpoints. |
+| `DIFY_AGENT_INNER_API_URL` | `http://localhost:5001` | Dify API service root used when dify-agent calls `/inner/api/...` endpoints and proxies reverse-tunnel `/difyctl/openapi/v1/*` requests. |
 | `DIFY_AGENT_INNER_API_KEY` | empty | API key sent to Dify API inner plugin endpoints. Set this to Dify API `INNER_API_KEY_FOR_PLUGIN` (Docker: `PLUGIN_DIFY_INNER_API_KEY`). |
 | `DIFY_AGENT_RUNTIME_BACKEND` | `local` | Selects one coherent `local`, `enterprise`, `e2b`, or `openshell` Home Snapshot + Execution Binding backend profile. |
 | `DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT` | empty | Local shellctl data-plane URL. With the default Local selection, leaving it empty disables `dify.runtime` and resource endpoints. |
@@ -61,7 +61,7 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_LOCAL_SANDBOX_MATERIALIZED_HOME_ROOT` | `/home/dify` | Root directory, on the Local shellctl filesystem, for per-Binding materialized Homes. |
 | `DIFY_AGENT_LOCAL_SANDBOX_WORKSPACE_ROOT` | `/workspace` | Root directory, on the Local shellctl filesystem, for mutable Workspaces. |
 | `DIFY_AGENT_LOCAL_SANDBOX_HOME_SNAPSHOT_ROOT` | `/home/dify/.snapshots` | Root directory, on the Local shellctl filesystem, for immutable Home Snapshots. |
-| `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_ENDPOINT` | empty | Enterprise Gateway endpoint required by configuration. Default-Home Bindings are supported; immutable Home Snapshot operations remain unsupported. |
+| `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_ENDPOINT` | empty | Enterprise Gateway endpoint required by configuration. Home Snapshot support depends on the Gateway's storage configuration. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_AUTH_TOKEN` | empty | Optional `X-Inner-Api-Key` sent to the Enterprise Gateway. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_TIMEOUT` | `30` | Enterprise control-plane timeout in seconds. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_PROXY_TIMEOUT` | `60` | Enterprise shellctl-proxy timeout in seconds. |
@@ -70,10 +70,11 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_E2B_ACTIVE_TIMEOUT_SECONDS` | `3600` | Maximum continuous active time for the RuntimeLease spanning one complete Agent run. Its default intentionally matches `DIFY_AGENT_RUN_TIMEOUT_SECONDS`, but the settings are independently configurable. Binding resources pause on timeout; this setting does not own the run terminal state and is not a retention TTL. |
 | `DIFY_AGENT_E2B_SHELLCTL_PORT` | `5004` | shellctl port exposed by the E2B template. |
 | `DIFY_AGENT_SHELL_REDACT_PATTERNS` | empty | JSON array of additional regex patterns redacted from Shell output. |
-| `DIFY_AGENT_STUB_API_BASE_URL` | empty | HTTP(S) Agent Stub API base URL reachable from the Sandbox. It may be the service root or `/agent-stub`. Enables `DIFY_AGENT_STUB_*` env injection for user `shell.run` jobs. |
-| `DIFY_AGENT_SANDBOX_FILES_BASE_URL` | empty | Dify API base URL reachable from the Sandbox for signed `/files/*` upload/download bytes, including Config file and skill pulls. Required when Agent Stub file operations are enabled. May include an ingress path prefix, but not a query or fragment. |
-| `DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT` | `50` | Agent service-owned maximum Agent Stub upload size in MiB. The file-request handler factory converts it to bytes and sends it to Dify API as the required `max_size` used to sign a size-limited upload URL. |
-| `DIFY_AGENT_SERVER_SECRET_KEY` | empty | Security-sensitive server-wide root secret used to derive the JWE encryption key for Agent Stub bearer tokens; required when `DIFY_AGENT_STUB_API_BASE_URL` is set. The supplied default config uses a development value; set a unique unpadded base64url 32-byte secret in production. |
+| `DIFY_AGENT_STUB_CHANNEL_MODE` | `auto` | Controls how sandbox jobs reach Agent Stub: `auto` prefers the shellctl reverse tunnel when `GET /healthz` advertises `tunnel_v1` and falls back to direct HTTP(S) if configured; `tunnel` requires the reverse tunnel, never mounts external `/agent-stub/*` routes, and fails fast without falling back; `direct` uses only direct HTTP(S) with JWE tokens. |
+| `DIFY_AGENT_STUB_API_BASE_URL` | empty | Direct HTTP(S) Agent Stub API base URL reachable from the Sandbox (service root or `/agent-stub`). Used in `direct` mode and as the fallback in `auto` mode; ignored in `tunnel` mode. External `/agent-stub/*` routes are mounted only when `DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` and this URL is set. |
+| `DIFY_AGENT_SANDBOX_FILES_BASE_URL` | empty | Dify API base URL reachable from the Sandbox for signed `/files/*` upload/download bytes, including Config file and skill pulls. Required whenever `DIFY_AGENT_INNER_API_KEY` is set and Agent Stub is reachable (either `DIFY_AGENT_STUB_API_BASE_URL` is set, or `DIFY_AGENT_STUB_CHANNEL_MODE != "direct"` with a configured runtime backend). Signed file bytes still travel directly to this URL in tunnel mode. May include an ingress path prefix, but not a query or fragment. |
+| `DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT` | `50` | Agent service-owned maximum size in MiB for Agent Stub uploads and plugin tool `BLOB` persistence. The service converts it to bytes and sends it to Dify API as the required `max_size` used to sign a size-limited upload URL. Oversized plugin blobs return a text observation without allocating an upload URL. |
+| `DIFY_AGENT_SERVER_SECRET_KEY` | empty | Security-sensitive server-wide root secret used to derive the JWE encryption key for direct-mode Agent Stub bearer tokens; required when `DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` and `DIFY_AGENT_STUB_API_BASE_URL` is set (optional in tunnel-only deployments). The supplied default config uses a development value; set a unique unpadded base64url 32-byte secret in production. |
 | `DIFY_AGENT_OUTBOUND_HTTP_CONNECT_TIMEOUT` | `10` | Shared outbound HTTP connect timeout in seconds. |
 | `DIFY_AGENT_OUTBOUND_HTTP_READ_TIMEOUT` | `600` | Shared outbound HTTP read timeout in seconds. |
 | `DIFY_AGENT_OUTBOUND_HTTP_WRITE_TIMEOUT` | `30` | Shared outbound HTTP write timeout in seconds. |
@@ -82,6 +83,7 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_OUTBOUND_HTTP_MAX_KEEPALIVE_CONNECTIONS` | `20` | Maximum idle shared outbound HTTP connections. |
 | `DIFY_AGENT_OUTBOUND_HTTP_KEEPALIVE_EXPIRY` | `30` | Idle keep-alive expiry in seconds. |
 | `DIFY_AGENT_TRAJECTORY_ENABLED` | `false` | Opt-in switch for the separate Agent trajectory export pipeline. |
+| `DIFY_AGENT_APPLICATION_TRACING_ENABLED` | `false` | Collect API-authorized application spans into the Dify inner API tracing inbox. Requires the server inner API URL and key. |
 | `DIFY_AGENT_TRAJECTORY_OTLP_TRACES_ENDPOINT` | empty | Full HTTP(S) OTLP traces endpoint required when trajectory export is enabled. |
 | `DIFY_AGENT_TRAJECTORY_OTLP_HEADERS` | `{}` | JSON object of request headers sent with Agent OTLP trace exports. |
 | `DIFY_AGENT_TRAJECTORY_SERVICE_NAME` | `dify-agent-trajectory` | Resource service name attached to Agent trajectory spans. |
@@ -119,6 +121,48 @@ separate. The mode is fixed at process initialization and requires a restart
 to change. No extra shared root span is added; incomplete traces may still
 appear temporarily while a run or export is in progress.
 
+Application tracing is a third, independent pipeline. When enabled, a run's
+API-issued `execution_context.tracing` supplies its durable run/invocation IDs,
+OpenTelemetry parent, session and content/sampling policy. Its spans are sent as
+JSON to `POST /inner/api/agent/tracing/batches`, authenticated with the server's
+`DIFY_AGENT_INNER_API_KEY` in `X-Inner-Api-Key`. Provider credentials and routing
+remain in the Dify API. Application spans do not inherit platform or deployment
+trajectory destinations, and one Agent is never instrumented by both application
+and deployment pipelines. Binary content is excluded.
+
+The actual model-call span also carries the Dify gateway's billed amount as
+`dify.llm.total_price` (a decimal string) and `dify.llm.currency` when a usage
+payload is returned. `gen_ai.response.time_to_first_token` is measured in seconds
+(`dify.llm.time_to_first_token_unit=s`): gateway-provided TTFT takes precedence;
+otherwise it measures request issue to the first content/tool-call chunk.
+`dify.llm.time_to_first_token_source` distinguishes those two sources. Missing
+accounting is left absent. The current Graphon LLM gateway does not expose cache
+token counters, so the Agent adapter does not manufacture them.
+
+Each batch has a stable `batch_id`. Retries reuse the same payload, and a 2xx
+response is accepted only with `{result: "success", batch_id, accepted_spans}`
+matching that batch. An invocation emits an empty `final: true` batch after its
+ended spans are flushed and acknowledged, before its normal terminal event when
+delivery completes within five seconds. Failure or cancellation still flushes.
+Collection failures do not fail the Agent run; outstanding delivery can finish
+in the background after the terminal-event deadline. A full in-memory queue or
+unacknowledged data suppresses completion instead of claiming a complete trace.
+The queue is bounded (2048 spans, batches of at most 128), with up to 128 unacknowledged
+batches retained until invocation finalization. Batches are split below 1 MiB
+of UTF-8 JSON. A single oversized span is dropped and marks its invocation
+incomplete rather than silently truncating content or sending a success marker.
+This is not a durable local
+spool: process loss can leave an incomplete trace in the API. Shutdown drains the
+collector after active runs finish.
+
+If setup fails or cancellation arrives before Pydantic AI starts its Agent span,
+the collector emits one failed `invoke_agent` span with the measured setup
+interval, then finalizes normally. It records `dify.agent.execution_state` as
+`initialization_failed` or `cancelled`. Runs that already started their native
+Agent span keep that span without an extra wrapper. Sampling-off invocations
+remain span-free; successful but unexplained empty collections are not converted
+to synthetic success.
+
 Example `.env`:
 
 ```env
@@ -142,19 +186,28 @@ DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=replace-with-shellctl-token
 DIFY_AGENT_LOCAL_SANDBOX_MATERIALIZED_HOME_ROOT=/tmp/dify-agent/materialized-homes
 DIFY_AGENT_LOCAL_SANDBOX_WORKSPACE_ROOT=/tmp/dify-agent/workspaces
 DIFY_AGENT_LOCAL_SANDBOX_HOME_SNAPSHOT_ROOT=/tmp/dify-agent/home-snapshots
+DIFY_AGENT_STUB_CHANNEL_MODE=auto
 DIFY_AGENT_STUB_API_BASE_URL=https://agent.example.com/agent-stub
 DIFY_AGENT_SANDBOX_FILES_BASE_URL=https://dify.example.com
 DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT=50
-# This is security-sensitive: it derives the JWE encryption key for Agent Stub bearer tokens.
-# Replace this development default in production.
+# This is security-sensitive: it derives the JWE encryption key for direct-mode Agent Stub bearer tokens.
+# Replace this development default in production (optional in tunnel-only deployments).
 # Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(32))'
 DIFY_AGENT_SERVER_SECRET_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY
 ```
 
-The two Sandbox-facing base URLs have different owners. Agent Stub control
-requests use `DIFY_AGENT_STUB_API_BASE_URL`; signed file bytes use
-`DIFY_AGENT_SANDBOX_FILES_BASE_URL`. `DIFY_AGENT_INNER_API_URL` remains a
-trusted service-to-service URL and is never returned to the Sandbox.
+The two Sandbox-facing URLs have different roles. In `tunnel` mode (and in `auto`
+mode when `shellctl` advertises `tunnel_v1`), Agent Stub control requests travel
+from the Sandbox CLI over a local Unix domain socket into `shellctl` and back to
+the Agent Backend's in-process embedded Agent Stub ASGI app over a reversed
+HTTP/2-over-WebSocket tunnel — `DIFY_AGENT_STUB_API_BASE_URL` and
+`DIFY_AGENT_SERVER_SECRET_KEY` are not required, and the Agent Backend does not
+need to expose `/agent-stub/*` externally. In `direct` mode (or `auto` fallback
+against legacy `shellctl` without `tunnel_v1`), Agent Stub control requests use
+`DIFY_AGENT_STUB_API_BASE_URL` with JWE bearer tokens derived from
+`DIFY_AGENT_SERVER_SECRET_KEY`. In all modes, signed file bytes travel directly
+to `DIFY_AGENT_SANDBOX_FILES_BASE_URL`, and `DIFY_AGENT_INNER_API_URL` remains
+a trusted service-to-service URL that is never returned to the Sandbox.
 
 Config file and skill pulls use the same split: Agent Stub authorizes the
 Config target and returns a short-lived URL, then the Sandbox fetches the bytes
@@ -164,8 +217,13 @@ Removing Agent Stub gRPC is a breaking transport migration: replace every
 `grpc://` Agent Stub URL with HTTP(S), remove
 `DIFY_AGENT_STUB_GRPC_BIND_ADDRESS`, and deploy without a gRPC fallback.
 
-For a remote Sandbox, expose only `/agent-stub/*` from Agent Backend and the
-existing `/files/*` Dify API data plane. The `/files/*` ingress must preserve
+For a remote Sandbox in tunnel-only mode (`DIFY_AGENT_STUB_CHANNEL_MODE=tunnel`,
+or `auto` with `DIFY_AGENT_STUB_API_BASE_URL` unset), external `/agent-stub/*`
+routes are not mounted on the Agent Backend; only the existing `/files/*` Dify
+API data plane needs to be reachable from the Sandbox. When direct HTTP(S) mode
+is enabled (`DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` with
+`DIFY_AGENT_STUB_API_BASE_URL` set), expose only `/agent-stub/*` from Agent
+Backend alongside `/files/*`. The `/files/*` ingress must preserve
 the complete signed query string and set its request-body limit above the
 configured file-size limit to leave room for multipart framing and headers; the
 two limits need not be numerically equal. Use response streaming and timeouts
@@ -208,10 +266,24 @@ only the opaque `backend_binding_ref` resolved by Dify API. See
 [Runtime resources](../concepts/runtime-resources/index.md) for the ownership
 and lifecycle contract.
 
-Run records and event streams use the same retention. Status writes refresh the
-record TTL, and event writes refresh both the stream TTL and the corresponding
-record TTL so active runs that keep producing events remain observable. Text
-deltas for the same response part and provider metadata are coalesced within a
+Run records, event streams, and pending cancellation intents share the same
+`DIFY_AGENT_RUN_RETENTION_SECONDS` retention. Status writes refresh the record
+TTL, and event writes refresh both the stream TTL and the corresponding record
+TTL so active runs that keep producing events remain observable. While a run is
+`running`, accepted non-terminal event appends also atomically refresh any
+existing pending cancellation intent's TTL alongside the stream and record TTLs;
+they do not create an intent when none exists. Late appends rejected after a
+terminal transition do not refresh retention.
+
+Idempotency claims share that TTL. Event appends, accepted cancellation intents,
+and terminal success/failure/cancellation writes refresh a claim only when it is
+unowned or still belongs to the writing run; an older run cannot overwrite a newer
+owner after claim expiry. Passive admission replays extend neither the claim nor
+the run record TTL. Redis stores only the key digest, normalized request
+fingerprint, and run id for admission, never raw keys, layer Config, prompts,
+snapshots, or credentials.
+
+Text deltas for the same response part and provider metadata are coalesced within a
 soft debounce/size window before being published. The debounce timer flushes
 when reading the next source event would block; already-ready events may keep
 merging until the character threshold or a non-compatible event is reached.
@@ -377,8 +449,16 @@ blocks.
 
 ## Scheduling and shutdown semantics
 
-`POST /runs` persists a `running` run record and starts an `asyncio` task in the
-same process. There is no Redis job stream, consumer group, pending reclaim, or
+For a new admission, `POST /runs` persists a `running` run record and starts an
+`asyncio` task in the same process. An optional `idempotency_key` makes admission
+atomic across concurrent callers and server processes sharing the Redis prefix.
+The fingerprint includes the validated request with defaults and normalized
+snapshots, excluding `idempotency_key`. JSON object key order does not matter;
+list order, including `composition.layers`, is preserved. A matching retained
+request returns the original run and its current status without scheduling
+another task. Omitting the key or passing `null` creates a new run each time.
+
+There is no Redis job stream, consumer group, pending reclaim, or
 automatic retry layer. Request-shaped runtime failures such as bad composition,
 prompt, output, or snapshot inputs are reported later as failed runs rather than
 rejected synchronously once the request DTO itself is accepted.
@@ -416,11 +496,12 @@ response confirms that cancellation intent is durable; `GET /runs/{run_id}` may
 still report `running` until cleanup finishes. Retrying an accepted or completed
 cancellation is idempotent.
 
-Atomic terminal finalization currently assumes the configured Redis URL targets
-one Redis deployment that can execute all run-coordination keys in a Lua script.
-The record and event key names are unchanged, and cancellation adds a private
-cancel-intent key. These keys do not contain a shared Redis Cluster hash tag, so
-Redis Cluster is not supported for this transition. During
+Atomic admission, active-write retention refresh, and terminal finalization
+assume the configured Redis URL targets one Redis deployment that can execute
+all coordination keys in a Lua script, including the idempotency claim and its
+referenced run record. Record, event, cancel-intent, and claim keys do not contain
+a shared Redis Cluster hash tag, so Redis Cluster is not supported for these
+operations. During
 a rolling upgrade, older processes can still use the former split event/status
 writes; treat the single-terminal invariant as active only after those processes
 have exited. Deploy atomic terminal finalization everywhere first, then ensure
@@ -488,7 +569,14 @@ is presented, independently of its file `type` (`image`, `document`, `audio`,
 - `delivery: "download"` preserves the original file `type`, including `image`
   when the selected model has no Vision feature. It contains either
   `transfer_method: "remote_url"` with `url`, or a `local_file`, `tool_file`, or
-  `datasource_file` transfer method with a canonical `reference`.
+  `datasource_file` transfer method with a canonical `reference`. An optional
+  `filename` identifies the attachment in the rendered file locators.
+
+When an Agent App has KnowledgeFS spaces, each uploaded `local_file` image sent
+as multimodal content also has a named download entry. The model receives the
+image directly and can use its canonical `reference` with
+`dify-agent knowledge search --image-file-id`. Remote URLs and tool/datasource
+file references are not valid upload references for KnowledgeFS image search.
 
 The module appends sandbox file-download instructions for download attachments
 and adds multimodal attachments as structured model content. Callers keep
@@ -513,7 +601,13 @@ returned. Product Workspace retirement remains owned by the API.
 Use the HTTP status endpoint for coarse state and the event endpoints for detailed
 progress:
 
-- `POST /runs` creates a running run and schedules it locally.
+- `POST /runs` returns HTTP `202` with a new running run scheduled locally, or
+  the original `run_id` and current `RunStatus` (`running`, `succeeded`, `failed`,
+  or `cancelled`) on an exact keyed replay within retention. Reusing the same
+  `idempotency_key` with a different normalized payload while its claimed run
+  record remains live returns HTTP `409 Conflict`. Empty or whitespace-only
+  keys return HTTP `422` referencing `idempotency_key`; nonblank keys are used
+  verbatim, including surrounding whitespace.
 - `GET /runs/{run_id}` returns `running`, `succeeded`, `failed`, or `cancelled`.
   Failed records can also expose a stable machine-readable `error_type` alongside
   the diagnostic `error` text.
@@ -573,3 +667,49 @@ The repository includes simple consumers that print observed output/events:
 
 The create-run examples submit Dify plugin model modules, so they require Redis,
 the Agent server, Dify API gateway settings, and a configured model provider in Dify.
+
+### Automatic KnowledgeFS quality reporting
+
+Knowledge CLI calls now contribute bounded, server-owned investigation observations.
+The Stub records command IDs, queries/paths, outcomes, error codes, timing, small text
+snippets and receipt IDs. The runtime separately marks which observations were delivered
+to the model. This ledger survives the consumable tool-result queue and session cleanup.
+It shares the knowledge budget's two-hour retention and identity boundary. A human-input
+pause retains the investigation; a resumed run continues it. A new user turn gets a fresh
+investigation. Images and bearer capabilities are never included in these observations.
+
+After the authoritative final-answer event, the runtime submits the original question,
+final answer and observations to the private Dify API. Failed runs submit an interrupted
+report; cancellation leaves a bounded diagnostic ledger and does not create quality cases.
+A human-input pause does not submit a final report. Queue admission is retried with the same
+investigation ID, and submission failures do not change the completed Agent result.
+
+The existing `dataset` Celery workers process one job per investigated knowledge space.
+Each attempt reconstructs the Agent/app/configuration ownership and reissues a capability.
+An authorization fingerprint binds observations to the original caller, ACL/content policy
+revisions and content scopes; a changed scope rejects publication of old observations.
+Agent applications, Workflow Agent nodes and interactive previews use their actual caller
+identities and a dedicated `queries.agent_investigation.capture` action.
+
+KnowledgeFS makes one batched assessment of the space's complete investigation using its
+configured reasoning model with a 60-second model budget. The worker uses the existing
+`KNOWLEDGE_FS_RETRIEVAL_TEST_TIMEOUT_SECONDS` transport timeout for this operation.
+Query rewrites and recovered empty searches are grouped. An
+unresolved subquestion produces a failed-query record; only `retrieval-miss` produces a
+quality bad case tagged `agent`, `auto-captured`, `retrieval-miss`. Coverage gaps, unrelated
+questions and uncertain issues do not become retrieval bad cases. Tool errors, directory
+probing, unobserved results, image-only investigations and interruptions cannot by themselves
+produce a bad case. If the model is unavailable or returns an invalid assessment, the trace
+is retained as uncertain without automatic cases.
+
+The committed assessment and stable child IDs fence retries, so projection retries do not
+create duplicate failed queries/cases or repeat the committed judgment. Separate unanswered
+subquestions remain separate, with at most eight issues per space. The original question and
+bounded command history remain linked to each issue trace. The final answer is used for
+assessment but is not copied into a knowledge space's shared trace, since it may contain
+content from other spaces. Document snippets likewise remain transient classifier input;
+shared traces retain command metadata and receipt IDs without copying document text outside
+the existing evidence permission projection. Reports are best-effort: after bounded dispatch retries, an
+undelivered report remains only in the expiring runtime ledger. Deploy matching Agent,
+Dify API/worker and KnowledgeFS versions to enable the complete path; no new environment
+variable or Agent tool is required.

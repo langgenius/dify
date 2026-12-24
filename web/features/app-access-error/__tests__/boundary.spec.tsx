@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { StrictMode } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import enCommon from '@/i18n/locales/en-US/common.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { I18nClientProvider } from '@/test/i18n-provider'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AppAccessBoundary from '../boundary'
 import { captureAppAccessScope, handleAppAccessError } from '../state'
+
+const testNavigation = createTestNavigation()
 
 vi.unmock('react-i18next')
 vi.mock('@/i18n/load-resource', () => ({
@@ -14,12 +18,15 @@ vi.mock('@/i18n/load-resource', () => ({
     default: namespace === 'share' ? enShare : enCommon,
   }),
 }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
 
 const i18n = createInstance()
+
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
+
+function visit(path: string) {
+  window.history.replaceState({}, '', path)
+  act(() => testNavigation.navigate(path))
+}
 
 function AppBootstrap({ request }: { request: () => Promise<never> }) {
   useQuery(queryOptions({ queryKey: ['app-bootstrap'], queryFn: request }))
@@ -42,6 +49,7 @@ describe('IP denial page boundary', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it.each([
@@ -52,13 +60,13 @@ describe('IP denial page boundary', () => {
     '/agents/app/access',
     '/explore/installed/app',
   ])('replaces %s and stops query retries after the first IP rejection', async (path) => {
-    window.history.replaceState({}, '', path)
+    visit(path)
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: 3, retryDelay: 100 } },
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },
@@ -93,7 +101,7 @@ describe('IP denial page boundary', () => {
   })
 
   it('renders the new app immediately and ignores the old app response after navigation', async () => {
-    window.history.replaceState({}, '', '/chat/first')
+    visit('/chat/first')
     const previousScope = captureAppAccessScope()
     const contents = (
       <I18nextProvider i18n={i18n}>
@@ -110,7 +118,7 @@ describe('IP denial page boundary', () => {
       await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] }),
     ).toBeInTheDocument()
 
-    window.history.replaceState({}, '', '/agent/second')
+    visit('/agent/second')
     rerender(
       <I18nextProvider i18n={i18n}>
         <AppAccessBoundary>
@@ -128,14 +136,18 @@ describe('IP denial page boundary', () => {
   })
 
   it('starts a new visit after leaving for a console page with no public requests', async () => {
-    window.history.replaceState({}, '', '/chat/app')
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ar-TN'])
+    visit('/chat/app')
     const previousScope = captureAppAccessScope()
     const application = (
-      <I18nextProvider i18n={i18n}>
+      <I18nClientProvider
+        locale="en-US"
+        resource={{ 'en-US': { share: enShare, common: enCommon } }}
+      >
         <AppAccessBoundary>
           <p>Current application</p>
         </AppAccessBoundary>
-      </I18nextProvider>
+      </I18nClientProvider>
     )
     const { rerender } = render(application)
     act(() => {
@@ -144,18 +156,28 @@ describe('IP denial page boundary', () => {
     expect(
       await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] }),
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: enShare['appNotAccessible.title'] }).closest('[dir]'),
+    ).toHaveAttribute('dir', 'rtl')
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(document.documentElement.dir).toBe('ltr')
 
-    window.history.replaceState({}, '', '/apps')
+    visit('/apps')
     rerender(
-      <I18nextProvider i18n={i18n}>
+      <I18nClientProvider
+        locale="en-US"
+        resource={{ 'en-US': { share: enShare, common: enCommon } }}
+      >
         <AppAccessBoundary>
           <p>Console</p>
         </AppAccessBoundary>
-      </I18nextProvider>,
+      </I18nClientProvider>,
     )
     expect(screen.getByText('Console')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(document.documentElement.dir).toBe('ltr')
 
-    window.history.replaceState({}, '', '/chat/app')
+    visit('/chat/app')
     rerender(application)
     const currentScope = captureAppAccessScope()
     expect(currentScope?.key).toBe(previousScope?.key)
@@ -177,13 +199,13 @@ describe('IP denial page boundary', () => {
   })
 
   it('preserves a bootstrap rejection when Strict Mode replays effects', async () => {
-    window.history.replaceState({}, '', '/chat/app')
+    visit('/chat/app')
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },

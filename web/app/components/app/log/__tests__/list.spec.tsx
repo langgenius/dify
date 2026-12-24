@@ -13,19 +13,31 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
-import { AppToastHost } from '@/app/notifications/host'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { createHttpError } from '@/service/http-error'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import ConversationList from '../list'
 
+const testNavigation = createTestNavigation({ url: '/app/app-1/logs', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
+
 const api = vi.hoisted(() => ({
+  externalTrace: vi.fn<typeof consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get>(),
   messages: vi.fn<typeof consoleClient.apps.byAppId.chatMessages.get>(),
   feedback: vi.fn<typeof consoleClient.apps.byAppId.feedbacks.post>(),
   addAnnotation: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
@@ -39,19 +51,26 @@ const api = vi.hoisted(() => ({
   tracing: vi.fn<typeof import('@/service/log').fetchTracingList>(),
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/logs',
+vi.mock('@/service/log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/log')>()),
+  fetchRunDetail: api.run,
+  fetchTracingList: api.tracing,
 }))
-vi.mock('@/service/log', () => ({ fetchRunDetail: api.run, fetchTracingList: api.tracing }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
+  const { createFeaturesFixture } = await import('@/test/console/features-fixture')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.agent.logs.get': (input) => api.agentLog(input),
+      'features.get': () => createFeaturesFixture(),
+      'apps.byAppId.annotations.post': (input) => api.addAnnotation(input),
+      'apps.byAppId.feedbacks.post': (input) => api.feedback(input),
+      'apps.byAppId.annotations.byAnnotationId.post': (input) => api.editAnnotation(input),
+      'apps.byAppId.annotations.byAnnotationId.delete': (input) => api.removeAnnotation(input),
+      'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': (input) => api.externalTrace(input),
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
       'apps.byAppId.chatConversations.byConversationId.get': (input) => api.chatDetail(input),
       'apps.byAppId.completionConversations.byConversationId.get': (input) =>
@@ -59,11 +78,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
-      'apps.byAppId.feedbacks.post': (input) => api.feedback(input),
-      'apps.byAppId.annotations.post': (input) => api.addAnnotation(input),
-      'apps.byAppId.annotations.byAnnotationId.post': (input) => api.editAnnotation(input),
-      'apps.byAppId.annotations.byAnnotationId.delete': (input) => api.removeAnnotation(input),
-      'apps.byAppId.agent.logs.get': (input) => api.agentLog(input),
     }),
   }
 })
@@ -218,7 +232,7 @@ function renderConversationList({
   const rendered = renderWithConsoleQuery(
     <UrlState>
       <ConversationList appDetail={appDetail} logs={logs} onRefresh={onRefresh} />
-      <AppToastHost />
+      <AppToaster />
     </UrlState>,
     { queryClient: createClient() },
   )
@@ -227,6 +241,13 @@ function renderConversationList({
 
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset()
+  api.externalTrace.mockReset().mockResolvedValue({
+    status: 'accepted',
+    source_kind: 'workflow',
+    source_id: 'run-1',
+    provider: 'langfuse',
+    trace_url: 'https://cloud.langfuse.com/trace/run-1',
+  })
   onRefresh.mockClear()
   api.chatDetail.mockImplementation(async ({ params }) =>
     createChatDetail({ id: params.conversation_id }),
@@ -292,15 +313,15 @@ it('exposes the unread marker only for unread conversations', () => {
 })
 
 it.each(['keyboard', 'row'])(
-  'restores focus to the entry and refreshes after closing a conversation opened by %s',
+  'restores focus without refreshing again when closing a conversation opened by %s',
   async (opening) => {
     const user = userEvent.setup()
     const { onUrlUpdate } = renderConversationList()
-    const trigger = within(screen.getByRole('row', { name: /hello world/ })).getByRole('button')
+    const trigger = screen.getByRole('button', { name: 'hello world' })
     if (opening === 'keyboard') {
       trigger.focus()
       await user.keyboard('{Enter}')
-    } else await user.click(screen.getByText('hello world'))
+    } else await user.click(screen.getByText('demo-user'))
     await screen.findByText('Assistant reply message-1')
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -309,7 +330,7 @@ it.each(['keyboard', 'row'])(
       ).not.toBeInTheDocument(),
     )
     expect(trigger).toHaveFocus()
-    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onRefresh).not.toHaveBeenCalled()
     const update = onUrlUpdate.mock.calls.at(-1)![0]
     expect(update.searchParams.has('conversation_id')).toBe(false)
     expect(update.searchParams.get('page')).toBe('2')
@@ -346,18 +367,24 @@ it.each([true, false])(
   },
 )
 
-it.each(['chat', 'agent-chat', 'advanced-chat'] as const)(
-  'exposes run details only for chatflow answers (%s)',
+it('exposes run details for chatflow answers', async () => {
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'advanced-chat' }),
+    searchParams: '?conversation_id=conversation-1',
+  })
+  await screen.findByText('Assistant reply message-1')
+  expect(screen.getByRole('button', { name: 'common.operation.log' })).toBeVisible()
+})
+
+it.each(['chat', 'agent-chat'] as const)(
+  'hides run details for non-chatflow answers (%s)',
   async (mode) => {
     renderConversationList({
       appDetail: createAppDetailFixture({ id: 'app-1', mode }),
       searchParams: '?conversation_id=conversation-1',
     })
     await screen.findByText('Assistant reply message-1')
-    if (mode === 'advanced-chat')
-      expect(screen.getByRole('button', { name: 'common.operation.log' })).toBeVisible()
-    else
-      expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
   },
 )
 
@@ -399,10 +426,11 @@ it('adds, edits and removes an annotation from a conversation answer', async () 
   await user.click(await screen.findByRole('button', { name: 'appDebug.feature.annotation.edit' }))
   const editor = await screen.findByRole('dialog', { name: 'appAnnotation.editModal.title' })
   await user.click(within(editor).getAllByRole('button', { name: 'common.operation.edit' })[1]!)
-  await user.type(
-    within(editor).getByRole('textbox', { name: 'appAnnotation.editModal.yourAnswer' }),
-    'Improved answer',
-  )
+  const answerInput = within(editor).getByRole('textbox', {
+    name: 'appAnnotation.editModal.yourAnswer',
+  })
+  await user.clear(answerInput)
+  await user.type(answerInput, 'Improved answer')
   await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() =>
     expect(api.editAnnotation).toHaveBeenCalledExactlyOnceWith({
@@ -502,6 +530,36 @@ it('loads older messages at the top using the oldest answer as the pagination cu
   expect(api.messages).toHaveBeenCalledTimes(2)
 })
 
+it('reports a failed request for older messages', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  api.messages
+    .mockResolvedValueOnce({
+      data: [
+        createChatMessage('message-1', { parent_message_id: 'older-message' }),
+        createChatMessage('message-2', { parent_message_id: 'message-1' }),
+        createChatMessage('message-3', { parent_message_id: 'message-2' }),
+        createChatMessage('message-4', { parent_message_id: 'message-3' }),
+      ],
+      has_more: true,
+      limit: 10,
+    })
+    .mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 500 }), { message: 'History unavailable' }),
+    )
+  renderConversationList({ searchParams: '?conversation_id=conversation-1' })
+  const history = await screen.findByRole('log')
+  await within(history).findByText('Assistant reply message-4')
+  Object.defineProperties(history, {
+    clientHeight: { configurable: true, value: 100 },
+    scrollHeight: { configurable: true, value: 500 },
+    scrollTop: { configurable: true, value: -400 },
+  })
+  fireEvent.scroll(history)
+  expect(await screen.findByText('History unavailable')).toBeInTheDocument()
+  expect(api.messages).toHaveBeenCalledTimes(2)
+  consoleError.mockRestore()
+})
+
 it('opens and closes the workflow run selected from an answer', async () => {
   api.messages.mockResolvedValue({
     data: [createChatMessage('message-1', { workflow_run_id: 'run-1' })],
@@ -522,10 +580,18 @@ it('opens and closes the workflow run selected from an answer', async () => {
     'aria-selected',
     'true',
   )
-  await waitFor(() => expect(api.run).toHaveBeenCalledWith('/apps/app-1/workflow-runs/run-1'))
-  expect(api.tracing).toHaveBeenCalledWith({
-    url: '/apps/app-1/workflow-runs/run-1/node-executions',
+  await waitFor(() =>
+    expect(api.run).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1'),
+  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/run-1')
+  expect(api.externalTrace).toHaveBeenCalledWith({
+    params: { app_id: 'app-1', source_kind: 'workflow', source_id: 'run-1' },
   })
+  expect(api.tracing).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
   await user.click(within(runDialog).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(runDialog).not.toBeInTheDocument())
 })
@@ -612,44 +678,48 @@ it('discards a selected log when URL navigation changes or closes the conversati
   await screen.findByText('Assistant reply message-1')
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })
-it('shows each chatflow status and its conversation feedback counts', () => {
-  const states = [
-    ['Paused conversation', { paused: 4, success: 0, failed: 0, partial_success: 0 }, 'Pending'],
-    [
-      'Successful conversation',
-      { paused: 0, success: 5, failed: 0, partial_success: 0 },
-      'Success',
-    ],
-    [
-      'Partial conversation',
-      { paused: 0, success: 6, failed: 0, partial_success: 1 },
-      'Partial Success',
-    ],
-    ['Failed conversation', { paused: 0, success: 6, failed: 2, partial_success: 0 }, '2 Failures'],
-  ] as const
-  const base = createLogs().data[0]!
+
+it('shows the positive feedback rates for users and operators on chatflow logs', () => {
+  const logs = createLogs()
+  logs.data[0]!.user_feedback_stats = { like: 2, dislike: 1 }
+  logs.data[0]!.admin_feedback_stats = { like: 0, dislike: 3 }
   renderConversationList({
     appDetail: createAppDetailFixture({ id: 'app-1', mode: 'advanced-chat' }),
+    logs,
+  })
+  const row = within(screen.getByRole('row', { name: /hello world/ }))
+  expect(row.getByRole('cell', { name: '67%' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '0%' })).toBeVisible()
+})
+
+it('uses the account ID only when the completion log has no account name', () => {
+  const logs = createCompletionLogs()
+  const log = { ...logs.data[0]!, from_source: 'console', from_account_id: 'account-1' }
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'completion' }),
     logs: {
-      ...createLogs(),
-      total: states.length,
-      data: states.map(([name, status_count]) => ({
-        ...base,
-        id: name,
-        name,
-        status_count,
-        message_count: Object.values(status_count).reduce<number>((sum, count) => sum + count, 0),
-        user_feedback_stats: { like: 2, dislike: 0 },
-        admin_feedback_stats: { like: 0, dislike: 3 },
-      })),
+      ...logs,
+      total: 2,
+      data: [
+        log,
+        { ...log, id: 'conversation-2', from_account_id: 'account-2', from_account_name: '' },
+      ],
     },
   })
-  for (const [name, , status] of states) {
-    const row = within(screen.getByRole('row', { name: new RegExp(name) }))
-    expect(row.getByText(status)).toBeVisible()
-    expect(row.getByText('2')).toBeVisible()
-    expect(row.getByText('3')).toBeVisible()
-  }
+  expect(screen.getByRole('cell', { name: 'demo-user' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'account-2' })).toBeVisible()
+})
+
+it('distinguishes missing feedback from positive feedback on completion logs', () => {
+  const logs = createCompletionLogs()
+  logs.data[0]!.admin_feedback_stats = { like: 1, dislike: 0 }
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'completion' }),
+    logs,
+  })
+  const row = within(screen.getByRole('row', { name: /Question/ }))
+  expect(row.getByRole('cell', { name: 'N/A' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '100%' })).toBeVisible()
 })
 
 it('keeps the table and close action available while conversation requests resolve independently', async () => {
@@ -727,4 +797,55 @@ it('keeps desktop details open while interacting outside and switching to anothe
   expect(await screen.findByText('Assistant reply message-2')).toBeVisible()
   expect(screen.queryByText('Assistant reply message-1')).not.toBeInTheDocument()
   expect(onRefresh).not.toHaveBeenCalled()
+})
+
+describe('Intent prefetching', () => {
+  async function hoverAndFocusRowWithoutPrefetch(
+    mode: 'chat' | 'completion',
+    logs: ReturnType<typeof createLogs> | ReturnType<typeof createCompletionLogs>,
+    rowPattern: RegExp,
+  ) {
+    renderConversationList({
+      appDetail: createAppDetailFixture({ id: 'app-1', mode }),
+      logs,
+      searchParams: '',
+    })
+    const row = screen.getByRole('row', { name: rowPattern })
+    const triggerButton = within(row).getByRole('button', { name: rowPattern })
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerEnter(row)
+      fireEvent.focus(triggerButton)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+
+      expect(api.chatDetail).not.toHaveBeenCalled()
+      expect(api.completionDetail).not.toHaveBeenCalled()
+      expect(api.messages).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const user = userEvent.setup()
+    await user.click(triggerButton)
+  }
+
+  it('does not prefetch chat conversation detail on hover or focus so unread logs stay unread until opened', async () => {
+    await hoverAndFocusRowWithoutPrefetch('chat', createLogs(), /hello world/)
+    expect(
+      await screen.findByRole('dialog', { name: 'appLog.detail.conversationId' }),
+    ).toBeVisible()
+    expect(await screen.findByText('Assistant reply message-1')).toBeVisible()
+    expect(api.chatDetail).toHaveBeenCalledTimes(1)
+    expect(api.messages).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not prefetch completion conversation detail on hover or focus so unread logs stay unread until opened', async () => {
+    await hoverAndFocusRowWithoutPrefetch('completion', createCompletionLogs(), /Question/)
+    expect(await screen.findByRole('dialog', { name: 'appLog.detail.time' })).toBeVisible()
+    expect(await screen.findByText('Generated output')).toBeVisible()
+    expect(api.completionDetail).toHaveBeenCalledTimes(1)
+  })
 })

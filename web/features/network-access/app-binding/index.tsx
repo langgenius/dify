@@ -1,6 +1,5 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { AccessControlAssignment } from './chip-status'
 import type { AccessControlDraft } from './draft'
 import type { AppIconProps } from '@/app/components/base/app-icon'
@@ -14,7 +13,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -36,15 +37,18 @@ import {
   getProtectedAccessPoints,
   trackNetworkAccessEvent,
 } from '@/features/network-access/analytics'
-import { getNetworkAccessErrorStatus } from '@/features/network-access/errors'
 import {
   canManageNetworkAccessPoliciesAtom,
   canReadNetworkAccessAtom,
   canViewNetworkAccessStatusAtom,
 } from '@/features/network-access/permissions'
-import { IpPolicyDialog } from '@/features/network-access/policy-editor'
-import { startIpPolicyForm } from '@/features/network-access/policy-editor/policy-form-analytics'
+import { IpPolicyDialogContent, IpPolicyForm } from '@/features/network-access/policy-editor'
+import {
+  recordPolicyValidation,
+  startIpPolicyForm,
+} from '@/features/network-access/policy-editor/policy-form-analytics'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { AccessControlChipAffix } from './chip-affix'
 import { getAccessControlChipState, getAccessControlStatusChipState } from './chip-status'
 import { AccessControlConfigPanel } from './config-panel'
@@ -66,6 +70,13 @@ type AccessControlEntryProps = {
   appIcon: AccessControlAppIcon
   canEditBinding: boolean
   isPublished: boolean
+}
+
+type LockoutConfirmation = {
+  draft: AccessControlDraft
+  clientIp: string
+  policyVersion: number
+  changed: boolean
 }
 
 type GtagHandler = (command: 'event', action: 'click_upgrade_btn', payload: { loc: string }) => void
@@ -133,7 +144,6 @@ function AccessControlSession({
   const bindingQuery = useQuery(
     consoleQuery.apps.byAppId.networkAccessGroup.get.queryOptions({
       input: { params: { app_id: appId } },
-      context: { silent: true },
       retry: false,
       enabled: canFetchNetworkAccess && Boolean(appId),
     }),
@@ -149,14 +159,10 @@ function AccessControlSession({
   const [view, setView] = useState<'config' | 'status'>('status')
   const [showBack, setShowBack] = useState(false)
   const [draft, setDraft] = useState<AccessControlDraft | null>(null)
-  const [policyFormSession, setPolicyFormSession] = useState<IpPolicyFormSession | null>(null)
   const [policySelectOpen, setPolicySelectOpen] = useState(false)
-  const [confirmation, setConfirmation] = useState<{
-    draft: AccessControlDraft
-    clientIp: string
-    policyVersion: number
-    changed: boolean
-  } | null>(null)
+  const [policyDialogHandle] = useState(() => createDialogHandle<IpPolicyFormSession>())
+  const [pauseDialogHandle] = useState(() => createAlertDialogHandle())
+  const [lockoutDialogHandle] = useState(() => createAlertDialogHandle<LockoutConfirmation>())
   const saveAttemptRef = useRef(0)
   const editingRef = useRef(false)
   const policyDialogSessionRef = useRef(0)
@@ -165,28 +171,28 @@ function AccessControlSession({
     consoleQuery.workspaces.current.networkAccessGroups.byGroupId.checkCurrentIp.get
   const ipCheck = useQuery(
     checkCurrentIp.queryOptions({
-      input: selectedPolicyId ? { params: { group_id: selectedPolicyId } } : skipToken,
-      enabled:
+      input:
         canFetchNetworkAccess &&
         canEditBinding &&
         bindingQuery.data?.entitled === true &&
         open &&
-        view === 'config',
-      context: { silent: true },
-      staleTime: 0,
+        view === 'config' &&
+        selectedPolicyId
+          ? { params: { group_id: selectedPolicyId } }
+          : skipToken,
+      meta: { errorToast: false },
       retry: false,
     }),
   )
-  const saveCheck = useMutation(checkCurrentIp.mutationOptions({ context: { silent: true } }))
-
-  const bindingErrorStatus = getNetworkAccessErrorStatus(bindingQuery.error)
-  const hideForUnsupportedApp =
-    canFetchNetworkAccess &&
-    Boolean(appId) &&
-    (bindingErrorStatus === 400 || bindingErrorStatus === 403 || bindingErrorStatus === 404)
+  const saveCheck = useMutation(checkCurrentIp.mutationOptions({ meta: { errorToast: false } }))
+  const currentIpErrorFallback = t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' })
+  const ipCheckErrorMessage = useRequestErrorMessage(
+    saveCheck.error ?? ipCheck.error,
+    currentIpErrorFallback,
+  )
+  const saveCheckErrorMessage = useRequestErrorMessage(saveCheck.error, currentIpErrorFallback)
 
   if (!canFetchNetworkAccess) return null
-  if (hideForUnsupportedApp) return null
   if (groupsQuery.isPending || bindingQuery.isPending) return null
   if (groupsQuery.isError || bindingQuery.isError || !groupsQuery.data || !bindingQuery.data)
     return null
@@ -265,7 +271,7 @@ function AccessControlSession({
     editingRef.current = false
     saveAttemptRef.current += 1
     saveCheck.reset()
-    setConfirmation(null)
+    lockoutDialogHandle.close()
     setPolicySelectOpen(false)
     setDraft(null)
     setShowBack(false)
@@ -301,7 +307,7 @@ function AccessControlSession({
     if (!canMutate || !canManagePolicies) return
     policyDialogSessionRef.current += 1
     setOpen(false)
-    setPolicyFormSession(
+    policyDialogHandle.openWithPayload(
       startIpPolicyForm({
         mode: 'create',
         source: groups.length ? 'access_control_dropdown' : 'access_control_empty_state',
@@ -321,10 +327,9 @@ function AccessControlSession({
     void setSettingsDestination('ip-policies')
   }
 
-  const handlePolicyDialogOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) return
+  const handlePolicyDialogOpenChange = (nextOpen: boolean, details: DialogChangeEventDetails) => {
+    if (nextOpen || details.reason === 'imperative-action') return
     policyDialogSessionRef.current += 1
-    setPolicyFormSession(null)
     setOpen(true)
   }
 
@@ -354,40 +359,19 @@ function AccessControlSession({
             expected_version: binding?.version ?? 0,
           },
         },
-        {
-          onSuccess: (data) => {
-            queryClient.setQueryData(
-              consoleQuery.apps.byAppId.networkAccessGroup.get.queryKey({
-                input: { params: { app_id: appId } },
-              }),
-              (current) => (current ? { ...current, ...data } : current),
-            )
-            onSuccess?.()
-          },
-          onError: (error) => {
-            if (getNetworkAccessErrorStatus(error) !== 409) return
-            void queryClient.invalidateQueries({
-              queryKey: consoleQuery.apps.byAppId.networkAccessGroup.get.queryKey({
-                input: { params: { app_id: appId } },
-              }),
-            })
-            void queryClient.invalidateQueries({
-              queryKey: consoleQuery.workspaces.current.networkAccessGroups.get.queryKey(),
-            })
-          },
-        },
+        { onSuccess: () => onSuccess?.() },
       )
       .then(
         () => {
           if (analytics)
             trackNetworkAccessEvent('access_control_save', { ...analytics, result: 'success' })
         },
-        async (error: unknown) => {
+        (error: unknown) => {
           if (analytics)
             trackNetworkAccessEvent('access_control_save', {
               ...analytics,
               result: 'failed',
-              fail_reason: await getAccessControlFailReason(error),
+              fail_reason: getAccessControlFailReason(error),
             })
         },
       )
@@ -420,8 +404,9 @@ function AccessControlSession({
     )
   }
 
-  const handleSave = (acceptedVersion?: number) => {
-    const nextDraft = confirmation?.draft ?? resolvedDraft
+  const handleSave = (confirmationPayload?: LockoutConfirmation) => {
+    const nextDraft = confirmationPayload?.draft ?? resolvedDraft
+    const acceptedVersion = confirmationPayload?.policyVersion
     if (
       !canMutate ||
       !canSave ||
@@ -436,13 +421,14 @@ function AccessControlSession({
       { params: { group_id: groupId } },
       {
         onSuccess: (check) => {
+          // Only the current attempt shows its result; a discarded one must not overwrite it.
           if (saveAttemptRef.current !== attempt) return
           queryClient.setQueryData(
             checkCurrentIp.queryKey({ input: { params: { group_id: groupId } } }),
             check,
           )
           if (isPublished && !check.allowed && acceptedVersion !== check.policy_version) {
-            setConfirmation({
+            lockoutDialogHandle.openWithPayload({
               draft: nextDraft,
               clientIp: check.client_ip,
               policyVersion: check.policy_version,
@@ -451,7 +437,7 @@ function AccessControlSession({
             setOpen(false)
             return
           }
-          setConfirmation(null)
+          lockoutDialogHandle.close()
           saveDraft(nextDraft, check.allowed)
         },
       },
@@ -517,7 +503,7 @@ function AccessControlSession({
         >
           <TooltipTrigger
             render={
-              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid" />
+              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs hover:bg-state-base-hover" />
             }
           >
             <span aria-hidden className="i-ri-shield-keyhole-line size-4 text-text-secondary" />
@@ -533,7 +519,7 @@ function AccessControlSession({
             initialFocus={(interactionType) =>
               interactionType === 'keyboard' || interactionType === '' ? true : panelRef.current
             }
-            placement="bottom-end"
+            align="end"
             className="w-100 rounded-2xl border-divider-regular p-0 backdrop-blur-[5px] transition-none data-starting-style:scale-100 data-starting-style:opacity-100"
           >
             {showPaywall ? (
@@ -555,6 +541,7 @@ function AccessControlSession({
                 enabled={bindingQuery.data.effective_enabled}
                 updating={updateBinding.isPending}
                 readOnly={!canMutate}
+                pauseDialogHandle={pauseDialogHandle}
                 onEnabledChange={handleEnabledChange}
                 onEdit={() => {
                   if (!canMutate) return
@@ -580,6 +567,7 @@ function AccessControlSession({
                       ? 'error'
                       : undefined
                 }
+                ipCheckErrorMessage={ipCheckErrorMessage}
                 onRetryIpCheck={() => {
                   saveCheck.reset()
                   void ipCheck.refetch()
@@ -608,116 +596,166 @@ function AccessControlSession({
         </Popover>
         <TooltipContent>{tooltip}</TooltipContent>
       </Tooltip>
-      {policyFormSession && canMutate && canManagePolicies && (
-        <IpPolicyDialog
-          analyticsSession={policyFormSession}
-          mode="create"
-          open
-          isPending={createGroup.isPending}
-          onOpenChange={handlePolicyDialogOpenChange}
-          onSubmit={(payload) => {
-            if (!canMutate || !canManagePolicies) return
-            const session = policyDialogSessionRef.current
-            const analytics = {
-              ...policyFormSession.context,
-              mode: 'create' as const,
-              entry_count: payload.allowed_cidrs.length,
-              validation_error_types: [...policyFormSession.validationErrors],
-            }
-            void createGroup
-              .mutateAsync(
-                {
-                  body: {
-                    name: payload.name,
-                    description: '',
-                    allowed_cidrs: payload.allowed_cidrs,
-                  },
-                },
-                {
-                  onSuccess: (data) => {
-                    queryClient.setQueryData(
-                      consoleQuery.workspaces.current.networkAccessGroups.get.queryOptions()
-                        .queryKey,
-                      (current) => {
-                        if (!current) return current
-                        if (current.groups.some((group) => group.id === data.group.id))
-                          return current
-                        return {
-                          ...current,
-                          groups: [...current.groups, data.group],
-                        }
+      <Dialog
+        handle={policyDialogHandle}
+        disablePointerDismissal
+        onOpenChange={handlePolicyDialogOpenChange}
+      >
+        {({ payload: policyFormSession }) =>
+          policyFormSession &&
+          canMutate &&
+          canManagePolicies && (
+            <IpPolicyDialogContent>
+              <IpPolicyForm
+                mode="create"
+                isPending={createGroup.isPending}
+                onValidateEntries={(entries) => recordPolicyValidation(policyFormSession, entries)}
+                onSubmit={(payload) => {
+                  if (!canMutate || !canManagePolicies) return
+                  const session = policyDialogSessionRef.current
+                  const analytics = {
+                    ...policyFormSession.context,
+                    mode: 'create' as const,
+                    entry_count: payload.allowed_cidrs.length,
+                    validation_error_types: [...policyFormSession.validationErrors],
+                  }
+                  void createGroup
+                    .mutateAsync(
+                      {
+                        body: {
+                          name: payload.name,
+                          description: '',
+                          allowed_cidrs: payload.allowed_cidrs,
+                        },
+                      },
+                      {
+                        onSuccess: () => {
+                          if (policyDialogSessionRef.current !== session) return
+                          policyDialogHandle.close()
+                          setView('config')
+                          setPolicySelectOpen(true)
+                          setOpen(true)
+                        },
                       },
                     )
-                    if (policyDialogSessionRef.current !== session) return
-                    setPolicyFormSession(null)
-                    setView('config')
-                    setPolicySelectOpen(true)
-                    setOpen(true)
-                  },
-                },
-              )
-              .then(
-                (data) =>
-                  trackNetworkAccessEvent('ip_policy_save', {
-                    ...analytics,
-                    result: 'success',
-                    policy_id: data.group.id,
-                  }),
-                async (error: unknown) =>
-                  trackNetworkAccessEvent('ip_policy_save', {
-                    ...analytics,
-                    result: 'failed',
-                    fail_reason: await getIpPolicyFailReason(error),
-                  }),
-              )
-          }}
-        />
-      )}
+                    .then(
+                      (data) =>
+                        trackNetworkAccessEvent('ip_policy_save', {
+                          ...analytics,
+                          result: 'success',
+                          policy_id: data.group.id,
+                        }),
+                      (error: unknown) =>
+                        trackNetworkAccessEvent('ip_policy_save', {
+                          ...analytics,
+                          result: 'failed',
+                          fail_reason: getIpPolicyFailReason(error),
+                        }),
+                    )
+                }}
+              />
+            </IpPolicyDialogContent>
+          )
+        }
+      </Dialog>
       <AlertDialog
-        open={confirmation !== null}
+        handle={pauseDialogHandle}
         onOpenChange={(nextOpen) => {
-          if (nextOpen) return
-          saveAttemptRef.current += 1
-          saveCheck.reset()
-          setConfirmation(null)
-          setOpen(true)
+          setOpen(!nextOpen)
         }}
       >
         <AlertDialogContent className="w-100">
           <div className="flex flex-col gap-2 p-6 pb-4">
             <AlertDialogTitle>
-              {t(($) => $['studio.accessControl.saveWithoutOwnIp'], { ns: 'deployments' })}
+              {t(($) => $['studio.accessControl.turnOffTitle'], { ns: 'deployments' })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t(($) => $['studio.accessControl.lockoutWarning'], {
+              {t(($) => $['studio.accessControl.turnOffDescription'], {
                 ns: 'deployments',
-                ip: confirmation?.clientIp ?? '',
               })}
             </AlertDialogDescription>
-            {confirmation?.changed && (
-              <p role="status" className="system-sm-regular text-text-warning">
-                {t(($) => $['studio.accessControl.policyChanged'], { ns: 'deployments' })}
-              </p>
-            )}
-            {saveCheck.isError && (
-              <p role="alert" className="system-sm-regular text-text-warning">
-                {t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' })}
-              </p>
-            )}
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton
+              variant="secondary"
+              onClick={() => {
+                if (resolvedDraft.selectedPolicyId)
+                  trackNetworkAccessEvent('access_control_interaction', {
+                    ...analyticsContext,
+                    action: 'turn_off_cancelled',
+                    policy_id: resolvedDraft.selectedPolicyId,
+                  })
+              }}
+            >
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton
-              loading={saveCheck.isPending || updateBinding.isPending}
-              disabled={!canMutate}
-              onClick={() => handleSave(confirmation?.policyVersion)}
+              disabled={!canMutate || updateBinding.isPending}
+              onClick={() => {
+                if (!canMutate || updateBinding.isPending) return
+                if (resolvedDraft.selectedPolicyId)
+                  trackNetworkAccessEvent('access_control_interaction', {
+                    ...analyticsContext,
+                    action: 'turn_off_confirmed',
+                    policy_id: resolvedDraft.selectedPolicyId,
+                  })
+                handleEnabledChange(false)
+                pauseDialogHandle.close()
+              }}
             >
-              {t(($) => $['studio.accessControl.saveAnyway'], { ns: 'deployments' })}
+              {t(($) => $['studio.accessControl.turnOffConfirm'], { ns: 'deployments' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>
         </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        handle={lockoutDialogHandle}
+        onOpenChange={(nextOpen, details) => {
+          if (nextOpen || details.reason === 'imperative-action') return
+          saveAttemptRef.current += 1
+          saveCheck.reset()
+          setOpen(true)
+        }}
+      >
+        {({ payload: confirmation }) =>
+          confirmation && (
+            <AlertDialogContent className="w-100">
+              <div className="flex flex-col gap-2 p-6 pb-4">
+                <AlertDialogTitle>
+                  {t(($) => $['studio.accessControl.saveWithoutOwnIp'], { ns: 'deployments' })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t(($) => $['studio.accessControl.lockoutWarning'], {
+                    ns: 'deployments',
+                    ip: confirmation.clientIp,
+                  })}
+                </AlertDialogDescription>
+                {confirmation.changed && (
+                  <p role="status" className="system-sm-regular text-text-warning">
+                    {t(($) => $['studio.accessControl.policyChanged'], { ns: 'deployments' })}
+                  </p>
+                )}
+                {saveCheck.isError && (
+                  <p role="alert" className="system-sm-regular text-text-warning">
+                    {saveCheckErrorMessage}
+                  </p>
+                )}
+              </div>
+              <AlertDialogFooter>
+                <AlertDialogCancelButton>
+                  {t(($) => $['operation.cancel'], { ns: 'common' })}
+                </AlertDialogCancelButton>
+                <AlertDialogConfirmButton
+                  loading={saveCheck.isPending || updateBinding.isPending}
+                  disabled={!canMutate}
+                  onClick={() => handleSave(confirmation)}
+                >
+                  {t(($) => $['studio.accessControl.saveAnyway'], { ns: 'deployments' })}
+                </AlertDialogConfirmButton>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          )
+        }
       </AlertDialog>
     </>
   )
