@@ -44,13 +44,20 @@ class Services:
 type Routes = tuple[FlaskClient, dict[str, Recorder], Account]
 
 
-@pytest.fixture
-def routes(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> Routes:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+@pytest.fixture(scope="module")
+def _datasource_auth_app() -> Flask:
     app = Flask(__name__)
     api = Api(app)
     api.error_handlers = console_api.error_handlers.copy()
     api.add_namespace(console_ns, path="/console/api")
+    return app
+
+
+@pytest.fixture
+def routes(
+    _datasource_auth_app: Flask, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> Routes:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
     account = make_account(role=TenantAccountRole.EDITOR)
     identity = AccountWithTenant(account=account, tenant_id="workspace")
     monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
@@ -71,8 +78,10 @@ def routes(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None
             "authorize",
         )
     }
-    app.extensions["application_services"] = Services(DataSources(FakeComponent(**operations)))
-    return app.test_client(), operations, account
+    monkeypatch.setitem(
+        _datasource_auth_app.extensions, "application_services", Services(DataSources(FakeComponent(**operations)))
+    )
+    return _datasource_auth_app.test_client(), operations, account
 
 
 _CREDENTIAL = "aaaaaaaa-aaaa-4bbb-8ccc-aaaaaaaaaaaa"

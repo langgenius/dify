@@ -155,6 +155,18 @@ CONTEXT = RequestContext("request-1", "trace-1", "account-1", "workspace-1")
 NOW = datetime(2026, 1, 1)
 
 
+@pytest.fixture(scope="module")
+def workspace_activation_app() -> Flask:
+    from controllers.console import bp as console_bp
+    from dify_app import DifyApp
+    from extensions import ext_login
+
+    app = DifyApp("workspace-activation")
+    app.register_blueprint(console_bp)
+    ext_login.init_app(app)
+    return app
+
+
 @pytest.mark.parametrize(
     ("scenario", "expected_status"),
     [
@@ -169,6 +181,7 @@ NOW = datetime(2026, 1, 1)
     ],
 )
 def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
+    workspace_activation_app: Flask,
     account_domain: AccountDomain,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -177,8 +190,6 @@ def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
     expected_status: int,
     account_application_services: ApplicationServices,
 ) -> None:
-    from controllers.console import bp as console_bp
-    from dify_app import DifyApp
     from extensions import ext_login
     from services.account.adapters import AccountIdentityGateway
     from services.account.login_adapters import RedisAccountSessionGateway
@@ -206,10 +217,8 @@ def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     redis, _ = redis_transport
     identity = AccountIdentityGateway(accounts=account_domain.repository, redis=redis)
-    app = DifyApp("workspace-activation")
+    app = workspace_activation_app
     monkeypatch.setitem(app.extensions, "application_services", services)
-    app.register_blueprint(console_bp)
-    ext_login.init_app(app)
     ext_login.bind_account_loader(app, identity.load_user)
     ext_login.bind_account_only_loader(app, identity.load_account)
     monkeypatch.setattr(ext_login.session_factory, "create_session", account_domain.repository._session_factory)

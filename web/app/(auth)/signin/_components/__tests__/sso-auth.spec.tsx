@@ -1,20 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SSOAuth from '../sso-auth'
+
+const navigation = createTestNavigation({ url: '/signin' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
-  searchParams: new URLSearchParams(),
   toastError: vi.fn(),
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    searchParams: () => mocks.searchParams,
-  })
-})
 
 vi.mock('@/app/notifications', () => ({
   toast: { error: mocks.toastError },
@@ -44,7 +40,7 @@ describe('SSOAuth', () => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
     vi.spyOn(window.location, 'assign').mockImplementation(mocks.assign)
-    mocks.searchParams = new URLSearchParams()
+    navigation.navigate('?')
   })
 
   async function expectSSORedirectWithoutInvite(protocol: 'saml' | 'oidc' | 'oauth2') {
@@ -78,9 +74,11 @@ describe('SSOAuth', () => {
   it.each(['saml', 'oidc', 'oauth2'] as const)(
     'should forward the invite token for %s when present',
     async (protocol) => {
-      mocks.searchParams = new URLSearchParams({
-        invite_token: encodeURIComponent('a+b/c=d&next=/apps'),
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          invite_token: encodeURIComponent('a+b/c=d&next=/apps'),
+        })}`,
+      )
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(jsonResponse({ url: 'https://idp.example.com/login', state: 'state' }))

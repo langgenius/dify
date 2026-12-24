@@ -1,6 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import PublicV2Page from '../form-v2/[token]/page'
 import ConsolePage from '../human-input/[formToken]/page'
+
+const navigation = createTestNavigation({ url: '/form/token', params: { formToken: 'token' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const config = vi.hoisted(() => ({ enabled: false, publicForm: vi.fn(), consoleForm: vi.fn() }))
 vi.mock('@/config', async (importOriginal) => ({
@@ -9,12 +13,6 @@ vi.mock('@/config', async (importOriginal) => ({
     return config.enabled
   },
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ formToken: 'token' }),
-  })
-})
 vi.mock('../form-v2/[token]/form', () => ({
   default: () => {
     config.publicForm()

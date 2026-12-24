@@ -1,13 +1,11 @@
 import type { CreatorProfileViewModel } from '../model'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToStaticMarkup as renderToStaticMarkupWithoutRouter } from 'react-dom/server'
 import { describe, expect, it } from 'vite-plus/test'
+import { createRouterTestRenderer } from '@/test/navigation'
 import CreatorProfileView from '../view'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderToStaticMarkup = createRouterTestRenderer(renderToStaticMarkupWithoutRouter)
 
 const profile: CreatorProfileViewModel = {
   profile: {

@@ -226,9 +226,8 @@ class TestMcpToolCases:
             {"type": ["array", "string"], "items": _STRING},
         ],
     )
-    @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, Any], domain: list[str] | str
+        sqlite_session: Session, domain_schema: dict[str, Any]
     ) -> None:
         tool = _build_mcp_tool()
         schema: dict[str, Any] = {
@@ -239,13 +238,17 @@ class TestMcpToolCases:
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
         result = CallToolResult(content=[TextContent(type="text", text="ok")])
 
-        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
-            list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1}))
+        domains: tuple[list[str] | str, ...] = (["light", "cover"], "light")
+        for domain in domains:
+            with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+                list(
+                    tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1})
+                )
 
-        sent = invoke_remote.call_args.args[0]
-        assert sent["domain"] == domain
-        # Parameters with a single declared type keep the existing cast.
-        assert sent["name"] == "1"
+            sent = invoke_remote.call_args.args[0]
+            assert sent["domain"] == domain
+            # Parameters with a single declared type keep the existing cast.
+            assert sent["name"] == "1"
 
     @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:

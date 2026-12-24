@@ -6,7 +6,7 @@ import { createRef, useImperativeHandle } from 'react'
 import { useReactFlow } from 'reactflow'
 import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { PipelineInputVarType } from '@/models/pipeline'
@@ -16,20 +16,19 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useSnippetDraftStore } from '../../draft-store'
 import { useSnippetRefreshDraft } from '../use-snippet-refresh-draft'
+
+const navigation = createTestNavigation({ url: '/snippets/snippet-1' })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const { fetchDraft } = vi.hoisted(() => ({
   fetchDraft: vi.fn<() => Promise<SnippetWorkflow | undefined>>(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    searchParams: () => new URLSearchParams(),
-    pathname: () => '/snippets/snippet-1',
-    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
-  })
-})
 vi.mock('@/service/snippet-queries', () => ({ fetchSnippetDraftWorkflow: fetchDraft }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),

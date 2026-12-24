@@ -22,6 +22,7 @@ import type { DeepPartial } from './system-features'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
+import { createElement, Fragment } from 'react'
 import { consoleQuery } from '@/service/console'
 import { createTestQueryClient } from '@/test/query-client'
 import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
@@ -363,7 +364,8 @@ export const renderWithConsoleQuery = (
 
 export const renderHookWithConsoleQuery = <Result, Props = void>(
   callback: (props: Props) => Result,
-  options: ConsoleQueryTestOptions & Omit<RenderHookOptions<Props>, 'wrapper'> = {},
+  /** `wrapper` renders inside the console providers, such as a `NavigationProvider`. */
+  options: ConsoleQueryTestOptions & RenderHookOptions<Props> = {},
 ): RenderHookResult<Result, Props> & {
   queryClient: QueryClient
   systemFeatures: GetSystemFeaturesResponse | null
@@ -380,9 +382,14 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     workspacePermissionKeys,
     appDslVersion,
     queryClient: qc,
+    wrapper: InnerWrapper = Fragment,
     ...hookOptions
   } = options
-  const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
+  const {
+    wrapper: ConsoleWrapper,
+    queryClient,
+    systemFeatures,
+  } = createConsoleQueryWrapper({
     systemFeatures: sf,
     knowledgeFsFeatures,
     accountProfile,
@@ -395,6 +402,8 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     appDslVersion,
     queryClient: qc,
   })
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ConsoleWrapper, null, createElement(InnerWrapper, null, children))
   const rendered = renderHook(callback, { wrapper, ...hookOptions })
   return { ...rendered, queryClient, systemFeatures }
 }

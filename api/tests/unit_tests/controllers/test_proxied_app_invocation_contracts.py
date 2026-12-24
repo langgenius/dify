@@ -240,12 +240,18 @@ class _FakeServicesContainer:
     resource_access_tokens: ResourceAccessTokenService
 
 
+_ROUTE_APP: Flask | None = None
+
+
 def _build_route_app() -> Flask:
     """Register all API blueprints carrying proxied surfaces on an isolated Flask app."""
-    flask_app = Flask(__name__)
-    for blueprint in (service_api_bp, web_bp, console_bp, openapi_bp, mcp_bp, inner_api_bp):
-        flask_app.register_blueprint(blueprint)
-    return flask_app
+    global _ROUTE_APP
+    if _ROUTE_APP is None:
+        flask_app = Flask(__name__)
+        for blueprint in (service_api_bp, web_bp, console_bp, openapi_bp, mcp_bp, inner_api_bp):
+            flask_app.register_blueprint(blueprint)
+        _ROUTE_APP = flask_app
+    return _ROUTE_APP
 
 
 def _iter_registered_routes(flask_app: Flask) -> frozenset[tuple[str, str]]:

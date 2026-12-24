@@ -1196,11 +1196,10 @@ def test_conversation_scope_first_turn_creates_binding_without_existing_workspac
     assert request.existing_workspace_ref is None
 
 
-@pytest.mark.parametrize("caller_app", ["app-1", "unrelated-app"])
 @pytest.mark.parametrize("root_marker", [None, "app-1", "mismatched-app"])
 @pytest.mark.parametrize("persist_run", [False, True])
 def test_retire_workflow_tool_workspace_follows_persisted_run_owner(
-    sqlite_session: Session, caller_app: str, root_marker: str | None, persist_run: bool
+    sqlite_session: Session, root_marker: str | None, persist_run: bool
 ) -> None:
     run = WorkflowRun(
         id="run-1",
@@ -1234,20 +1233,32 @@ def test_retire_workflow_tool_workspace_follows_persisted_run_owner(
         sqlite_session.add(run)
     sqlite_session.commit()
 
+    # An unrelated caller app must never retire the workspace.
+    unrelated_result = WorkflowAgentWorkspaceStore().retire_workflow_run(
+        tenant_id="tenant-1", app_id="unrelated-app", workflow_run_id=run.id
+    )
+    sqlite_session.expire_all()
+    assert unrelated_result == []
+    assert unlinked_workspace.status is AgentWorkingResourceStatus.ACTIVE
+    assert workspace.status is AgentWorkingResourceStatus.ACTIVE
+    assert binding.status is AgentWorkingResourceStatus.ACTIVE
+
     result = WorkflowAgentWorkspaceStore().retire_workflow_run(
-        tenant_id="tenant-1", app_id=caller_app, workflow_run_id=run.id
+        tenant_id="tenant-1", app_id="app-1", workflow_run_id=run.id
     )
 
     sqlite_session.expire_all()
     assert unlinked_workspace.status is AgentWorkingResourceStatus.ACTIVE
-    if caller_app == "app-1" and (root_marker == "app-1" or (root_marker is None and persist_run)):
+    final_workspace = sqlite_session.get_one(AgentWorkspace, workspace.id)
+    final_binding = sqlite_session.get_one(AgentWorkspaceBinding, binding.id)
+    if root_marker == "app-1" or (root_marker is None and persist_run):
         assert result == [workspace.id]
-        assert workspace.status is AgentWorkingResourceStatus.RETIRED
-        assert binding.status is AgentWorkingResourceStatus.RETIRED
+        assert final_workspace.status is AgentWorkingResourceStatus.RETIRED
+        assert final_binding.status is AgentWorkingResourceStatus.RETIRED
     else:
         assert result == []
-        assert workspace.status is AgentWorkingResourceStatus.ACTIVE
-        assert binding.status is AgentWorkingResourceStatus.ACTIVE
+        assert final_workspace.status is AgentWorkingResourceStatus.ACTIVE
+        assert final_binding.status is AgentWorkingResourceStatus.ACTIVE
 
 
 @pytest.mark.parametrize(

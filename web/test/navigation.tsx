@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { NavigateOptions, Navigator, To } from 'react-router'
 import type { Mock } from 'vite-plus/test'
 import { useSyncExternalStore } from 'react'
@@ -140,4 +140,43 @@ export function createTestNavigation({
     url: () => `${snapshot.url.pathname}${snapshot.url.search}`,
     navigate,
   }
+}
+
+/**
+ * Runs a suite's render helper, and its rerenders, inside a real router. Pass the suite's
+ * `createTestNavigation` when it sets the URL or asserts navigation; otherwise every render gets
+ * its own router at `/`.
+ */
+export function createRouterTestRenderer<Options extends unknown[], Result>(
+  renderOwner: (ui: ReactElement, ...options: Options) => Result,
+  navigation?: Pick<TestNavigation, 'NavigationProvider'>,
+) {
+  return (ui: ReactNode, ...options: Options): Result => {
+    const { NavigationProvider } = navigation ?? createTestNavigation()
+    const wrap = (element: ReactNode) => <NavigationProvider>{element}</NavigationProvider>
+    const rendered = renderOwner(wrap(ui), ...options)
+    if (!hasRerender(rendered)) return rendered
+    return { ...rendered, rerender: (element: ReactNode) => rendered.rerender(wrap(element)) }
+  }
+}
+
+/**
+ * Puts a real router inside a suite's provider wrapper, for `renderHook`. Pass the suite's
+ * `createTestNavigation` when it sets the URL or asserts navigation.
+ */
+export function createRouterTestWrapper(
+  Wrapper: (props: { children: ReactNode }) => ReactNode,
+  { NavigationProvider }: Pick<TestNavigation, 'NavigationProvider'> = createTestNavigation(),
+) {
+  return ({ children }: { children: ReactNode }) => (
+    <Wrapper>
+      <NavigationProvider>{children}</NavigationProvider>
+    </Wrapper>
+  )
+}
+
+function hasRerender<Result>(
+  rendered: Result,
+): rendered is Result & { rerender: (ui: ReactElement) => void } {
+  return typeof rendered === 'object' && rendered !== null && 'rerender' in rendered
 }

@@ -7,7 +7,7 @@ import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { seedFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
@@ -57,6 +57,7 @@ async function renderDemo({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient, { role, plan: 'professional' })
+  seedSystemFeatures(queryClient)
   seedFeatures(
     queryClient,
     upgrade

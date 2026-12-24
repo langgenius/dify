@@ -49,25 +49,34 @@ def metadata_account() -> Account:
     return account
 
 
-@pytest.fixture
-def routes(
-    monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
-    metadata_account: Account,
-) -> tuple[FlaskClient, Mock]:
-
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+@pytest.fixture(scope="module")
+def _metadata_app() -> Flask:
     app = Flask(__name__)
     app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
     api = Api(app)
     api.error_handlers = console_api.error_handlers.copy()
     api.add_namespace(console_ns, path="/console/api")
+    return app
+
+
+@pytest.fixture
+def routes(
+    _metadata_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    metadata_account: Account,
+) -> tuple[FlaskClient, Mock]:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
     identity = AccountWithTenant(account=metadata_account, tenant_id="tenant-1")
     monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
     service = create_autospec(MetadataService, instance=True, spec_set=True)
-    app.extensions["application_services"] = ApplicationServicesStub(knowledge=KnowledgeServicesStub(metadata=service))
-    return app.test_client(), service
+    monkeypatch.setitem(
+        _metadata_app.extensions,
+        "application_services",
+        ApplicationServicesStub(knowledge=KnowledgeServicesStub(metadata=service)),
+    )
+    return _metadata_app.test_client(), service
 
 
 @pytest.mark.parametrize(

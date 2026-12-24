@@ -7,8 +7,11 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import ProviderList from '../tool-provider-list'
+
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter)
 
 const api = vi.hoisted(() => ({
   createMCP:
@@ -132,12 +135,6 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
     ...actual,
     marketplaceClient: { ...actual.marketplaceClient, collections: api.collections },
   }
-})
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: vi.fn() }),
-  })
 })
 
 const pluginEntity = createPluginEntity()

@@ -54,14 +54,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    pathname: () => '/app/app-1/workflow',
-  })
-})
-
 const inlineBinding = {
   binding_type: 'inline_agent' as const,
   agent_id: 'inline-agent',

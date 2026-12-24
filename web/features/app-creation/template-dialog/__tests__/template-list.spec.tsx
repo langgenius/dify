@@ -12,11 +12,15 @@ import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Apps from '../template-list'
 
-const { request, locale, toast, checkDependencies, getRedirectionPath, trackCreateApp, push } =
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
+
+const { request, locale, toast, checkDependencies, getRedirectionPath, trackCreateApp } =
   vi.hoisted(() => ({
     request: vi.fn(),
     locale: { value: 'en-US' },
@@ -24,7 +28,6 @@ const { request, locale, toast, checkDependencies, getRedirectionPath, trackCrea
     checkDependencies: vi.fn(),
     getRedirectionPath: vi.fn(() => '/created-app'),
     trackCreateApp: vi.fn(),
-    push: vi.fn(),
   }))
 const agentPermissions = vi.hoisted(() => ({ canImport: false }))
 vi.mock('@/service/base', () => ({ request }))
@@ -70,13 +73,6 @@ vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
 }))
 vi.mock('@/utils/app-redirection', () => ({ getRedirectionPath }))
 vi.mock('@/utils/create-app-tracking', () => ({ trackCreateApp }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push }),
-    params: () => ({}),
-  })
-})
 
 const createEntry = (
   name: string,
@@ -317,7 +313,7 @@ it('fetches fresh detail by canonical app_id and submits the actual form with an
   await user.clear(screen.getByPlaceholderText('app.newApp.appNamePlaceholder'))
   await user.type(screen.getByPlaceholderText('app.newApp.appNamePlaceholder'), 'My app')
   await user.click(screen.getByRole('button', { name: /common\.operation\.create/ }))
-  await waitFor(() => expect(push).toHaveBeenCalledWith('/created-app'))
+  await waitFor(() => expect(testNavigation.router.push).toHaveBeenCalledWith('/created-app'))
   expect(
     request.mock.calls
       .map(([url]) => new URL(url).pathname.replace('/console/api', ''))
@@ -367,7 +363,7 @@ it('reports an Agent template created without a bound agent so the roster can cl
   await openFirst(user)
   await user.click(screen.getByRole('button', { name: /common\.operation\.create/ }))
 
-  await waitFor(() => expect(push).toHaveBeenCalledWith('/created-app'))
+  await waitFor(() => expect(testNavigation.router.push).toHaveBeenCalledWith('/created-app'))
   expect(getRedirectionPath).toHaveBeenCalledWith(
     expect.not.objectContaining({ bound_agent_id: expect.anything() }),
     expect.any(Object),
@@ -394,7 +390,7 @@ it('keeps the submitted modal and draft while reporting detail failure without i
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Unavailable'))
   expect(request).toHaveBeenCalledOnce()
   expect(trackCreateApp).not.toHaveBeenCalled()
-  expect(push).not.toHaveBeenCalled()
+  expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
 
 it('does not import an Agent detail through the Studio App template picker', async () => {

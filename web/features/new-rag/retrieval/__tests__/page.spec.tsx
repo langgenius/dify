@@ -6,17 +6,26 @@ import type { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { MemoryRouter } from 'react-router'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createQueryTestWrapper } from '@/test/query-state-testing'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
+
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/retrieval' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const apiMock = vi.hoisted(() => ({
   cancelResearch: vi.fn(),
@@ -26,7 +35,6 @@ const apiMock = vi.hoisted(() => ({
   planResearch: vi.fn(),
   readinessRefetch: vi.fn(),
   resolveDocumentReference: vi.fn(),
-  routerPush: vi.fn(),
   partials: [] as Array<Record<string, unknown>>,
   queryAdmission: vi.fn(),
   refetchPartials: vi.fn(),
@@ -84,14 +92,6 @@ const knowledgeSpacePermissionState = vi.hoisted(() => ({
 vi.mock('../services/knowledge-query-events', () => ({
   streamKnowledgeQuery: apiMock.streamQuery,
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/datasets/new/space-1/retrieval',
-    navigation: () => ({ push: apiMock.routerPush }),
-  })
-})
 
 vi.mock('../services/research-task-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/research-task-events')>()),
@@ -295,17 +295,15 @@ async function renderPage({
 }: { errorToasts?: boolean; searchParams?: string } = {}) {
   const { onUrlUpdate, wrapper: QueryWrapper } = createQueryTestWrapper({ searchParams })
   const view = renderWithConsoleQuery(
-    <MemoryRouter>
-      <QueryWrapper>
-        <KnowledgeSpaceTestProvider
-          space={createKnowledgeSpaceFixture({
-            permission_keys: knowledgeSpacePermissionState.keys,
-          })}
-        >
-          <RetrievalTestPage knowledgeSpaceId="space-1" />
-        </KnowledgeSpaceTestProvider>
-      </QueryWrapper>
-    </MemoryRouter>,
+    <QueryWrapper>
+      <KnowledgeSpaceTestProvider
+        space={createKnowledgeSpaceFixture({
+          permission_keys: knowledgeSpacePermissionState.keys,
+        })}
+      >
+        <RetrievalTestPage knowledgeSpaceId="space-1" />
+      </KnowledgeSpaceTestProvider>
+    </QueryWrapper>,
     { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
@@ -1820,11 +1818,9 @@ describe('RetrievalTestPage', () => {
     }
 
     renderWithConsoleQuery(
-      <MemoryRouter>
-        <KnowledgeSpaceTestProvider>
-          <NavigationHarness />
-        </KnowledgeSpaceTestProvider>
-      </MemoryRouter>,
+      <KnowledgeSpaceTestProvider>
+        <NavigationHarness />
+      </KnowledgeSpaceTestProvider>,
     )
     await settle()
 
@@ -2829,7 +2825,7 @@ describe('RetrievalTestPage', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.open' }))
 
     await waitFor(() =>
-      expect(apiMock.routerPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/datasets/new/space-1/documents/document-1?revision=1&chunk=chunk-1',
       ),
     )
@@ -2888,7 +2884,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() =>
       expect(errorToast).toHaveBeenCalledExactlyOnceWith('Document access has been revoked'),
     )
-    expect(apiMock.routerPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   // spec: knowledge-retrieval/a-run-fails

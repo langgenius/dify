@@ -14,7 +14,14 @@ import {
   createConsoleQueryWrapper,
   seedEducationStatus,
 } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const renderWithConsoleState = createRouterTestRenderer(
+  renderWithConsoleStateWithoutRouter,
+  navigation,
+)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
@@ -43,14 +50,6 @@ const renderWithoutPricing = (ui: ReactElement, options: RenderOptions = {}) => 
 vi.mock('@/context/workspace-state', async () => {
   const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
   return createWorkspaceStateModuleMock(() => mockConsoleState)
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/billing',
-    searchParams: () => new URLSearchParams(),
-  })
 })
 
 type BillingOverrides = DeepPartial<GetFeaturesResponse> & {
