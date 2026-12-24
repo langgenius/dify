@@ -40,17 +40,14 @@ vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: vi.fn(),
+    }),
+  })
+})
 
 vi.mock('../../log/retention-upgrade-notice', () => ({
   RetentionUpgradeNotice: () => <div>retention-upgrade-notice</div>,

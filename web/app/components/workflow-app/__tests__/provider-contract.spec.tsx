@@ -48,11 +48,13 @@ vi.mock('@/context/permission-state', async () => {
   }))
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => ({ get: () => null }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    searchParams: () => ({ get: () => null }),
+  })
+})
 
 vi.mock('../hooks/use-workflow-init', async () => {
   const { useEffect } = await import('react')

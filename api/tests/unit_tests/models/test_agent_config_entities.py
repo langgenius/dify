@@ -488,3 +488,61 @@ def test_mixed_bindings_cannot_share_identity(overrides: dict[str, str]) -> None
                 ],
             }
         )
+
+
+# spec: agent-v2-composer/select-a-tool-model-and-reopen-the-draft
+def test_selectors_round_trip_without_ui_markers_or_changes_to_environment_values() -> None:
+    model = {"provider": "p", "model": "m", "model_type": "llm", "completion_params": {"temperature": 0}}
+    app: dict[str, object] = {"app_id": "app", "inputs": {"count": 0}, "files": []}
+    tool = AgentSoulDifyToolConfig.model_validate(
+        _dify_tool_config(
+            tool_parameters={
+                "model": {**model, "type": "model-selector"},
+                "app": {**app, "type": "app-selector"},
+                "enabled": False,
+                "limit": 0,
+                "tags": ["a", "b"],
+            }
+        )
+    )
+    assert AgentSoulDifyToolConfig.model_validate_json(tool.model_dump_json()).runtime_parameters == {
+        "model": model,
+        "app": app,
+        "enabled": False,
+        "limit": 0,
+        "tags": ["a", "b"],
+    }
+    with pytest.raises(ValidationError):
+        AgentSoulConfig.model_validate({"env": {"variables": [{"name": "VAR", "value": app}]}})
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"resource": {"kind": "knowledge_fs", "control_space_id": "forged"}},
+        {"model": {"model": "m"}},
+        {"app": {"app_id": "id", "arbitrary": "key"}},
+        {"app": {"app_id": "id", "inputs": {"nested": [{"api_key": "plaintext"}]}}},
+        {"model": {"model": "m", "provider": "p", "model_type": "llm", "completion_params": {"token": "plaintext"}}},
+    ],
+)
+def test_reject_arbitrary_tool_objects_and_embedded_secrets(setting: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        AgentSoulDifyToolConfig.model_validate(_dify_tool_config(runtime_parameters=setting))
+
+
+def test_resource_selector_is_reserved_only_for_the_knowledge_research_tool() -> None:
+    selector = {"app_id": "app", "type": "app-selector"}
+    tool = AgentSoulDifyToolConfig.model_validate(_dify_tool_config(runtime_parameters={"resource": selector}))
+    assert tool.runtime_parameters == {"resource": {"app_id": "app"}}
+
+    for forged in (selector, {"kind": "knowledge_fs", "control_space_id": "forged"}):
+        with pytest.raises(ValidationError):
+            AgentSoulDifyToolConfig.model_validate(
+                _dify_tool_config(
+                    provider_type="builtin",
+                    provider_id="knowledge_fs",
+                    tool_name="create_research_task",
+                    tool_parameters={"resource": forged},
+                )
+            )

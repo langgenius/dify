@@ -22,10 +22,13 @@ const serviceMock = vi.hoisted(() => ({
   getSpace: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: navigationMock.replace }),
-  useSearchParams: () => navigationMock.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: navigationMock.replace }),
+    searchParams: () => navigationMock.searchParams,
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

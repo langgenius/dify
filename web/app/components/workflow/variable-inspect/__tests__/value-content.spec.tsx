@@ -52,9 +52,12 @@ vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () =>
   ),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: '' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: '' }),
+  })
+})
 
 const createVar = (overrides: Partial<VarInInspect> = {}): VarInInspect => ({
   id: 'var-default',

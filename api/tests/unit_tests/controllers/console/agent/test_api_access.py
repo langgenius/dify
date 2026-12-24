@@ -162,10 +162,12 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.observability_contracts import AgentLogExportFilters
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
@@ -1107,6 +1109,111 @@ def test_agent_composer_reads_snapshot_and_commits_only_the_shared_draft(harness
         "warnings": [],
         "knowledge_retrieval_placeholder": [],
     }
+
+
+@pytest.mark.parametrize(
+    ("provider_type", "provider_id"),
+    [("api", "bd2d8b55-5f78-4c31-a8bc-84b2947a1231"), ("workflow", "absent"), ("workflow", "not-a-uuid")],
+)
+# spec: agent-v2-composer/repair-a-draft-with-a-missing-operation
+def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(
+    harness: Harness, provider_type: str, provider_id: str
+) -> None:
+    agent_id, _ = harness.create_agent()
+    snapshot_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        session.add(
+            AgentConfigSnapshot(
+                id=snapshot_id,
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                version=1,
+                config_snapshot=AgentSoulConfig(),
+            )
+        )
+        session.get_one(Agent, agent_id).active_config_snapshot_id = snapshot_id
+    path = f"/console/api/agent/{agent_id}"
+    payload = {
+        "variant": "agent_app",
+        "save_strategy": "save_to_current_version",
+        "agent_soul": {
+            "model": {
+                "plugin_id": "langgenius/openai",
+                "model_provider": "langgenius/openai/openai",
+                "model": "gpt-4o",
+            },
+            "tools": {
+                "dify_tools": [
+                    {
+                        "provider_type": provider_type,
+                        "provider_id": provider_id,
+                        "tool_name": "op1",
+                        "credential_type": "unauthorized",
+                        "runtime_parameters": {} if provider_type == "workflow" else {"setting": "private-value"},
+                    }
+                ]
+            },
+        },
+    }
+    saved = harness.client.put(f"{path}/composer", headers=harness.headers, json=payload)
+    assert saved.status_code == HTTPStatus.OK
+    checked = harness.client.post(f"{path}/composer/validate", headers=harness.headers, json=payload)
+    assert checked.status_code == HTTPStatus.OK
+    assert checked.get_json()["result"] == "invalid"
+    issue = checked.get_json()["tool_issues"][0]
+    assert issue["code"] == "agent_tool_declaration_not_found"
+    assert issue["tool_name"] == "op1"
+    assert issue["provider_id"] == provider_id
+    assert issue["retryable"] is False
+    assert "private-value" not in checked.get_data(as_text=True)
+    published = harness.client.post(f"{path}/publish", headers=harness.headers, json={})
+    assert published.status_code == HTTPStatus.BAD_REQUEST
+    assert published.get_json()["code"] == "invalid_composer_config_error"
+    assert "agent_tool_declaration_not_found" in published.get_data(as_text=True)
+    with harness.sessions() as session:
+        assert session.get_one(Agent, agent_id).active_config_snapshot_id == snapshot_id
+        draft = session.get_one(AgentConfigDraft, saved.get_json()["draft"]["id"])
+        assert draft.config_snapshot_dict["tools"]["dify_tools"][0]["provider_id"] == provider_id
+
+
+def test_agent_tool_draft_rejects_foreign_app_and_plaintext_secrets(harness: Harness) -> None:
+    agent_id, app_id = harness.create_agent()
+    _, foreign_app_id = harness.create_agent(tenant_id=str(uuid4()))
+    with harness.sessions.begin() as session:
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.add(snapshot)
+        session.flush()
+        session.get_one(Agent, agent_id).active_config_snapshot_id = snapshot.id
+
+    def save(settings: dict[str, object]) -> int:
+        return harness.client.put(
+            f"/console/api/agent/{agent_id}/composer",
+            headers=harness.headers,
+            json={
+                "variant": "agent_app",
+                "save_strategy": "save_to_current_version",
+                "agent_soul": {
+                    "tools": {
+                        "dify_tools": [
+                            {
+                                "provider_type": "api",
+                                "provider_id": "provider",
+                                "tool_name": "call",
+                                "credential_type": "unauthorized",
+                                "runtime_parameters": settings,
+                            }
+                        ]
+                    }
+                },
+            },
+        ).status_code
+
+    for invalid_id in (foreign_app_id, "not-a-uuid", "", "   "):
+        assert save({"app": {"app_id": invalid_id}}) == HTTPStatus.BAD_REQUEST
+    assert save({"api_key": "plaintext"}) == HTTPStatus.BAD_REQUEST
+    assert save({"app": {"type": "app-selector", "app_id": app_id}}) == HTTPStatus.OK
 
 
 def test_agent_composer_rejects_a_foreign_agent(harness: Harness) -> None:
@@ -4151,6 +4258,7 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
         ),
         authorize_knowledge=knowledge.authorize,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(harness.sessions)),
         authorize_publication_bindings=authorize_with_concurrent_save,
     )
     app.extensions["application_services"] = replace(

@@ -8,12 +8,15 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import NewChildSegmentModal from '../new-child-segment'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    datasetId: 'test-dataset-id',
-    documentId: 'test-document-id',
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({
+      datasetId: 'test-dataset-id',
+      documentId: 'test-document-id',
+    }),
+  })
+})
 
 const toastErrorSpy = vi.spyOn(toast, 'error')
 const toastSuccessSpy = vi.spyOn(toast, 'success')

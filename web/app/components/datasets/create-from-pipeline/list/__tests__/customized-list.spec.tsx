@@ -7,7 +7,12 @@ import { createDeferred } from '@/test/deferred'
 import CustomizedList from '../customized-list'
 
 const { getTemplates } = vi.hoisted(() => ({ getTemplates: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+  })
+})
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn() }),
 }))

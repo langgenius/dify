@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense, useEffect } from 'react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -19,15 +19,15 @@ let mockPathname = '/app/app-1/workflow'
 let mockIsRbacEnabled = true
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
-const mockNavigation = vi.hoisted(() => ({
-  usePathname: vi.fn(),
-}))
+const mockUsePathname = vi.hoisted(() => vi.fn())
 
 const mockRedirect = vi.fn()
+const { useLocation: useRouterLocation } =
+  await vi.importActual<typeof import('react-router')>('react-router')
 
 /** Reports where a redirect lands. The mounted layout keeps its own mocked pathname. */
 function RedirectProbe() {
-  const { pathname, search } = useLocation()
+  const { pathname, search } = useRouterLocation()
   useEffect(() => {
     if (pathname !== '/test-origin') mockRedirect(`${pathname}${search}`)
   }, [pathname, search])
@@ -59,9 +59,13 @@ const render = (
   return { ...view, rerender: (next: ReactElement) => view.rerender(withRouter(next)) }
 }
 
-vi.mock('@/next/navigation', () => mockNavigation)
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: mockUsePathname,
+  })
+})
 
-const mockUsePathname = mockNavigation.usePathname
 const createAppDetail = (overrides: Partial<AppDetailWithSite> = {}) =>
   createAppDetailFixture({
     id: 'app-1',

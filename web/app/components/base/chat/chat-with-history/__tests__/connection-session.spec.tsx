@@ -13,12 +13,15 @@ import { chatConnectionEntry, checkedRevision, selectedConnectionId } from './co
 const { post } = vi.hoisted(() => ({
   post: vi.fn<RecordedStreamCall>(),
 }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/chat/session-app',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: 'session-app' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+    pathname: () => '/chat/session-app',
+    searchParams: () => new URLSearchParams(),
+    params: () => ({ token: 'session-app' }),
+  })
+})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post, get: vi.fn() })

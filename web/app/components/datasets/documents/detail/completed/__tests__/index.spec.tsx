@@ -13,7 +13,12 @@ const { getSegments, changeStatus, deleteSegments } = vi.hoisted(() => ({
   changeStatus: vi.fn(),
   deleteSegments: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ usePathname: () => '/datasets/ds-1/documents/doc-1' }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/ds-1/documents/doc-1',
+  })
+})
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 // Cards and editing drawers have independent suites; this owner integrates the
 // real list queries, filters, selection, pagination and batch controls.

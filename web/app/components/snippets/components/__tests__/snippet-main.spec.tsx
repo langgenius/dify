@@ -40,13 +40,15 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.snippets.bySnippetId.workflows.draft.get
     >(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ snippetId: 'snippet-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/snippets/snippet-1/orchestrate',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ snippetId: 'snippet-1' }),
+    searchParams: () => new URLSearchParams(),
+    pathname: () => '/snippets/snippet-1/orchestrate',
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

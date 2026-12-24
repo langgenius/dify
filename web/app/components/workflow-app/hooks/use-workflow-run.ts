@@ -9,6 +9,7 @@ import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
+import { useLocation } from 'react-router'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import { v4 as uuidV4 } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -30,7 +31,6 @@ import {
   toGraphEdges,
   toStoredViewport,
 } from '@/app/components/workflow/utils/published-workflow'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -117,7 +117,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const reactflow = useReactFlow()
   const featuresStore = useFeaturesStore()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const { appId } = useAtomValue(workflowAppIdentityAtom)
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),

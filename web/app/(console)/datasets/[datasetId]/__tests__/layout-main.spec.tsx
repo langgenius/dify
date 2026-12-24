@@ -14,9 +14,8 @@ import DatasetDetailLayout from '../layout-main'
 const mockReplace = vi.fn()
 let mockIsRbacEnabled = true
 const mockNavigation = vi.hoisted(() => ({
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  usePathname: vi.fn(),
-  useRouter: vi.fn(),
+  pathname: vi.fn(),
+  navigation: vi.fn(),
 }))
 
 const onUrlUpdate = vi.fn()
@@ -51,7 +50,13 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
 }
 
-vi.mock('@/next/navigation', () => mockNavigation)
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    ...mockNavigation,
+    params: () => ({ datasetId: 'dataset-1' }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -92,8 +97,7 @@ vi.mock('@/context/permission-state', async () => {
   }))
 })
 
-const mockUseRouter = mockNavigation.useRouter
-const mockUsePathname = mockNavigation.usePathname
+const mockUsePathname = mockNavigation.pathname
 
 describe('DatasetDetailLayout', () => {
   beforeEach(() => {
@@ -103,7 +107,7 @@ describe('DatasetDetailLayout', () => {
     document.title = ''
     mockIsRbacEnabled = true
     mockUsePathname.mockReturnValue('/datasets/dataset-1/documents')
-    mockUseRouter.mockReturnValue({
+    mockNavigation.navigation.mockReturnValue({
       replace: mockReplace,
     })
   })

@@ -37,11 +37,13 @@ const api = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.trackEvent }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/workflow',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    pathname: () => '/app/app-1/workflow',
+  })
+})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

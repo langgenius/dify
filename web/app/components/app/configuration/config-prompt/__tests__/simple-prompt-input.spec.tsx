@@ -34,10 +34,12 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const existingVariable: PromptVariable = {
   key: 'existing_var',

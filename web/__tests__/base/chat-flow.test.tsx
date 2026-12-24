@@ -31,16 +31,19 @@ vi.mock('@langgenius/dify-ui/use-media-query', () => ({
   useMediaQuery: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-  useParams: vi.fn(() => ({})),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: vi.fn(() => ({
+      push: vi.fn(),
+      replace: vi.fn(),
+      prefetch: vi.fn(),
+    })),
+    pathname: vi.fn(() => '/'),
+    searchParams: vi.fn(() => new URLSearchParams()),
+    params: vi.fn(() => ({})),
+  })
+})
 
 type HookReturn = ReturnType<typeof useChatWithHistory>
 

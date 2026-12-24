@@ -8,10 +8,10 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { traceCapabilitiesQueryOptions } from './capabilities'
@@ -138,7 +138,7 @@ export function InheritedTracingSummary({
           <SkeletonText className="w-24 system-xs-medium" />
         ) : canMonitor && canConfigureTracing ? (
           <Link
-            href={serializeTracingSearchParams(`/app/${appId}/overview`, {
+            to={serializeTracingSearchParams(`/app/${appId}/overview`, {
               tracing: 'configure',
             })}
             target="_blank"

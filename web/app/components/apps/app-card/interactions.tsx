@@ -23,6 +23,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
@@ -36,7 +37,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { AccessMode } from '@/models/access-control'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
 import {
@@ -253,7 +253,7 @@ export function AppCardInteractions({
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const handleStarError = useCallback(
     (error: unknown) => {
       toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
@@ -401,7 +401,7 @@ export function AppCardInteractions({
     onExport: exportCheck,
     onSwitch: () => dialogs.switchApp.openWithPayload(app),
     onDelete,
-    onAccessConfig: () => push(`/app/${app.id}/access-config`),
+    onAccessConfig: () => void navigate(`/app/${app.id}/access-config`),
   }
 
   return (

@@ -45,10 +45,13 @@ vi.mock('@/context/workspace-state', async () => {
   return createWorkspaceStateModuleMock(() => mockConsoleState)
 })
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/billing',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 type BillingOverrides = DeepPartial<GetFeaturesResponse> & {
   vectorSpace?: Partial<GetFeaturesVectorSpaceResponse>

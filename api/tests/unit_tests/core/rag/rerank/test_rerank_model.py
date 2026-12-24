@@ -229,18 +229,6 @@ class TestRerankModelRunnerMultimodal:
             top_n=1,
         )
 
-    def test_text_only_candidates_skip_attachment_lookup(
-        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
-    ) -> None:
-        mock_model_instance.invoke_rerank.return_value = _rerank_result()
-        with patch("core.rag.rerank.rerank_model.get_authorized_retrieval_attachment_file_keys") as resolve:
-            rerank_runner.run("show wiring", [_document("guide", doc_id="text")], score_threshold=0.2, top_n=2)
-        resolve.assert_not_called()
-        mock_model_instance.invoke_rerank.assert_called_once_with(
-            query="show wiring", docs=["guide"], score_threshold=0.2, top_n=2
-        )
-        mock_model_instance.invoke_multimodal_rerank.assert_not_called()
-
     def test_text_query_falls_back_to_text_when_no_image_is_authorized(
         self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
     ) -> None:

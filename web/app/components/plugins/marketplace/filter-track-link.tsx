@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { markMarketplaceSiteFilter } from '@/utils/marketplace-site-track'
 
 type MarketplaceFilterTrackLinkProps = ComponentProps<typeof Link> & {

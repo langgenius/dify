@@ -9,9 +9,12 @@ import SnippetEvaluationPage from '../snippet-evaluation-page'
 const mockReplace = vi.fn()
 const mockGetSnippet = vi.fn()
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: mockReplace }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

@@ -11,6 +11,11 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { AppACLPermission } from '@/utils/permission'
 import { InheritedTracingSummary } from '../inherited-tracing-summary'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const { request } = vi.hoisted(() => ({
   request:
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),

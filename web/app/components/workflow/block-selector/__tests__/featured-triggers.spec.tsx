@@ -8,6 +8,11 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import { BlockEnum } from '../../types'
 import FeaturedTriggers from '../featured-triggers'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', () => ({
   default: () => <button type="button" aria-label="common.operation.more" />,
 }))

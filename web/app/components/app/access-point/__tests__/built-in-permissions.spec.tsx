@@ -15,6 +15,11 @@ import {
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { BuiltInAccessPoints } from '../built-in-access-points'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('@/context/i18n', () => ({ useDocLink: () => (path: string) => path }))
 vi.mock('@/app/components/app/overview/customize', () => ({

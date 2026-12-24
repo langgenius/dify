@@ -10,10 +10,13 @@ import Footer from '../footer'
 
 const mocks = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), importDSL: vi.fn() }))
 let searchParams = new URLSearchParams()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-  useSearchParams: () => searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: mocks.replace, push: mocks.push }),
+    searchParams: () => searchParams,
+  })
+})
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn(async () => true) }),
 }))

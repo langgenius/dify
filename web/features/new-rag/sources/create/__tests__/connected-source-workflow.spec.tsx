@@ -27,6 +27,11 @@ import { render } from '@/test/console/render'
 import { createTestQueryClient } from '@/test/query-client'
 import { ConnectedSourceWorkflow } from '../connected-source-workflow'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const clientMock = vi.hoisted(() => ({
   createConnection: vi.fn(),
   createSource: vi.fn(),

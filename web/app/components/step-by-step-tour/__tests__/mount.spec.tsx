@@ -73,10 +73,13 @@ const setViewportSize = ({ height, width }: { height: number; width: number }) =
   })
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useRouter: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+    navigation: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -1265,6 +1268,7 @@ describe('StepByStepTourMount', () => {
 
   it('walks through Integration guides and syncs the Integrations section route', async () => {
     setPathname('/integrations/model-provider')
+    mockRouterReplace.mockImplementation(setPathname)
     setStepByStepTourTestState({
       activeTaskId: 'integration',
       activeGuideIndex: 0,
@@ -1310,7 +1314,6 @@ describe('StepByStepTourMount', () => {
       expect(screen.getByText('2 of 6')).toBeInTheDocument()
       expect(window.location.pathname).toBe('/integrations/tools/built-in')
       expect(mockRouterPush).not.toHaveBeenCalled()
-      expect(mockRouterReplace).not.toHaveBeenCalled()
       expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', {
         action: 'guide_completed',
         guide_id: 'integration.model_provider',

@@ -20,11 +20,14 @@ vi.mock('@/app/notifications', () => ({
   toast: toastMock,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: routerPushMock,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: routerPushMock,
+    }),
+  })
+})
 
 vi.mock('@/utils/create-app-tracking', () => ({
   trackCreateApp: trackCreateAppMock,

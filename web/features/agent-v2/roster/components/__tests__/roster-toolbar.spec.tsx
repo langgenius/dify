@@ -43,11 +43,14 @@ vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: vi.fn(),
+    }),
+  })
+})
 
 const renderToolbar = ({
   canImport = true,

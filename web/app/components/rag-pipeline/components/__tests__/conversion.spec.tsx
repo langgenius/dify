@@ -17,9 +17,12 @@ vi.mock('@/context/workspace-state', async () => {
   }))
 })
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ datasetId: 'ds-123' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'ds-123' }),
+  })
+})
 
 let mockDatasetDetailState = {
   dataset: {

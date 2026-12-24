@@ -33,10 +33,13 @@ vi.mock('../content-switch', async (importOriginal) => {
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({ appId: 'test-app' })),
-  usePathname: vi.fn(() => '/apps/test-app'),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: vi.fn(() => ({ appId: 'test-app' })),
+    pathname: vi.fn(() => '/apps/test-app'),
+  })
+})
 
 const createConversation = (turns = 10): ChatItem[] => {
   const items: ChatItem[] = []

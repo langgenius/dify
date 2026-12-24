@@ -45,16 +45,19 @@ vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
   return createPermissionStateModuleMock(() => mockConsoleState.current ?? {})
 })
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useParams: vi.fn(() => ({})),
-  useSearchParams: vi.fn(() => ({ get: vi.fn() })),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: vi.fn(() => ({
+      push: vi.fn(),
+      replace: vi.fn(),
+      prefetch: vi.fn(),
+    })),
+    pathname: vi.fn(() => '/'),
+    params: vi.fn(() => ({})),
+    searchParams: vi.fn(() => ({ get: vi.fn() })),
+  })
+})
 
 vi.mock('@/features/contacts/im-platform/account-setting-page', () => ({
   ContactsImPlatformAccountSettingPage: ({ canManage }: { canManage: boolean }) =>

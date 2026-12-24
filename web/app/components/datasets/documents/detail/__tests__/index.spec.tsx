@@ -11,6 +11,7 @@ import {
 } from '@dify/contracts/api/console/datasets/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -72,13 +73,15 @@ const mocks = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'ds-1', documentId: 'doc-1' }),
-  usePathname: () => '/datasets/ds-1/documents/doc-1',
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(mocks.state.searchParams),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'ds-1', documentId: 'doc-1' }),
+    pathname: () => '/datasets/ds-1/documents/doc-1',
+    navigation: () => ({ push: mocks.push }),
+    searchParams: () => new URLSearchParams(mocks.state.searchParams),
+  })
+})
 
 const render = (ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()
@@ -108,10 +111,12 @@ const render = (ui: ReactElement) => {
           : undefined,
       }}
     >
-      <EventEmitterContextProvider>
-        {ui}
-        <AppToaster timeout={0} />
-      </EventEmitterContextProvider>
+      <NuqsTestingAdapter searchParams={mocks.state.searchParams}>
+        <EventEmitterContextProvider>
+          {ui}
+          <AppToaster timeout={0} />
+        </EventEmitterContextProvider>
+      </NuqsTestingAdapter>
     </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
@@ -384,12 +389,12 @@ describe('DocumentDetail', () => {
       expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
     })
 
-    it('should preserve query params when navigating back', async () => {
+    it('returns to the list with its filters but without the state of a dialog opened here', async () => {
       const user = userEvent.setup()
-      mocks.state.searchParams = 'page=2&status=active'
+      mocks.state.searchParams = 'page=2&status=error&settings=members'
       render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=active')
+      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=error')
     })
   })
 

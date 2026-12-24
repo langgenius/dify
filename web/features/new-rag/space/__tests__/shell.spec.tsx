@@ -17,9 +17,12 @@ const service = vi.hoisted(() => ({
 }))
 const pathnameMock = vi.hoisted(() => ({ value: '/datasets/new/space-1/sources' }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => pathnameMock.value,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => pathnameMock.value,
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

@@ -20,9 +20,12 @@ const service = vi.hoisted(() => ({
   exportApp: vi.fn(),
   notify: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: service.replace, push: service.push }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: service.replace, push: service.push }),
+  })
+})
 vi.mock('@/app/notifications', () => ({
   toast: { error: service.notify, success: service.notify },
 }))

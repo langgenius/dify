@@ -1,14 +1,21 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { webAppClient } from '@/service/webapp'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import ChangePasswordForm from '../page'
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(),
-  useSearchParams: vi.fn(),
+const mockRouter = vi.hoisted(() => ({
+  navigation: vi.fn(),
+  searchParams: vi.fn(),
 }))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: mockRouter.navigation,
+    searchParams: mockRouter.searchParams,
+  })
+})
 
 vi.mock('@/service/webapp', () => ({
   webAppClient: {
@@ -23,12 +30,8 @@ vi.mock('@/service/webapp', () => ({
 describe('Webapp Reset Password Set Password Page', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(useRouter).mockReturnValue({ replace: vi.fn() } as unknown as ReturnType<
-      typeof useRouter
-    >)
-    vi.mocked(useSearchParams).mockReturnValue(
-      new URLSearchParams({ token: 'reset-token' }) as ReturnType<typeof useSearchParams>,
-    )
+    mockRouter.navigation.mockReturnValue({ replace: vi.fn() })
+    mockRouter.searchParams.mockReturnValue(new URLSearchParams({ token: 'reset-token' }))
     vi.mocked(webAppClient.forgotPassword.resets.post).mockResolvedValue({ result: 'success' })
   })
 
