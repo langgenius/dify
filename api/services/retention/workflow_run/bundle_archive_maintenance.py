@@ -11,6 +11,9 @@ Each bundle is processed in its own database transaction. A failed bundle leaves
 transaction has already committed; marker handling makes the next run able to reconcile the common committed-but-marker
 not-updated case. Restore never skips a bundle with a missing deleted marker when deletion started or source rows have
 drifted, so an external cursor cannot pass an interrupted delete.
+
+Delete copies offloaded node payloads into the bundle before it removes the rows that keep them alive, and restore puts
+back the ones that orphan cleanup reclaimed; see `offload_file_archive`.
 """
 
 import datetime
@@ -58,6 +61,7 @@ from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_RESTORED_MARKER_NAME,
     ARCHIVE_BUNDLE_SCHEMA_VERSION,
 )
+from services.retention.workflow_run.offload_file_archive import archive_offload_files, restore_offload_files
 
 logger = logging.getLogger(__name__)
 
@@ -592,6 +596,13 @@ class WorkflowRunBundleArchiveMaintenance:
                 return result
 
             if not self.dry_run:
+                archive_offload_files(
+                    session,
+                    storage,
+                    tenant_id=manifest["tenant_id"],
+                    object_prefix=bundle_ref.object_prefix,
+                    file_ids=[str(record["file_id"]) for record in live_records["workflow_node_execution_offload"]],
+                )
                 self._put_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_DELETE_STARTED_MARKER_NAME)
                 expected_deleted_counts = {table_name: len(live_records[table_name]) for table_name in ARCHIVED_TABLES}
                 deleted_counts = self._delete_bundle_rows(session, live_records)
@@ -666,6 +677,12 @@ class WorkflowRunBundleArchiveMaintenance:
                 self._validate_live_counts(session, manifest, expected_present=True)
                 if self.strict_content_validation:
                     self._validate_live_content(session, table_records)
+                restore_offload_files(
+                    session,
+                    storage,
+                    tenant_id=manifest["tenant_id"],
+                    object_prefix=bundle_ref.object_prefix,
+                )
                 session.commit()
                 self._mark_restored(storage, bundle_ref.object_prefix)
             result.success = True
