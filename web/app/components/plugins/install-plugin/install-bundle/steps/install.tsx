@@ -5,7 +5,6 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useInstallOrUpdate, usePluginTaskList } from '@/service/use-plugins'
 import { TaskStatus } from '../../../types'
@@ -131,7 +130,6 @@ const Install = ({
       installedInfo,
     })
   }
-  const { canInstall: mayInstall } = usePluginAccess()
   const marketplace = useMarketplace()
   return (
     <CheckboxGroup
@@ -160,6 +158,7 @@ const Install = ({
             allPlugins={allPlugins}
             plugins={plugins}
             errorIndexes={errorIndexes}
+            installableIndexes={installableIndexes}
             getVersionInfo={getVersionInfo}
             onGitHubPluginFetched={handleGitHubPluginFetched}
             onGitHubPluginFetchError={handleGitHubPluginFetchError}
@@ -195,13 +194,7 @@ const Install = ({
             <Button
               variant="primary"
               className="flex min-w-18"
-              disabled={
-                !canInstall ||
-                isInstalling ||
-                selectedPlugins.length === 0 ||
-                !marketplace ||
-                !mayInstall
-              }
+              disabled={!canInstall || isInstalling || selectedPlugins.length === 0 || !marketplace}
               onClick={handleInstall}
             >
               {isInstalling && (

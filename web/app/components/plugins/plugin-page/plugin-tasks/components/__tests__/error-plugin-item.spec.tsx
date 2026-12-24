@@ -1,6 +1,7 @@
 import type { PluginInfoFromMarketPlace } from '@dify/contracts/marketplace'
 import type { PluginStatus } from '@/app/components/plugins/types'
-import { screen, waitFor } from '@testing-library/react'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   PermissionType,
@@ -71,6 +72,7 @@ describe('ErrorPluginItem', () => {
   const renderError = (
     overrides: Partial<PluginStatus> = {},
     installPolicy: PermissionType = PermissionType.everyone,
+    features: ConsoleQueryTestOptions['features'] = { plugin_github_install_enabled: true },
   ) => {
     const onClear = vi.fn()
     renderWithConsoleQuery(
@@ -81,6 +83,7 @@ describe('ErrorPluginItem', () => {
         onClear={onClear}
       />,
       {
+        features,
         pluginPolicy: {
           install_permission: installPolicy,
           debug_permission: PermissionType.everyone,
@@ -205,5 +208,35 @@ describe('ErrorPluginItem', () => {
     await user.click(retry())
     expect(mockFetch).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('opens the GitHub installer for a failed GitHub task and keeps the task', async () => {
+    const user = userEvent.setup()
+    const { onClear } = renderError({ source: PluginSource.github })
+    await user.click(screen.getByRole('button', { name: 'plugin.task.installFromGithub' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'plugin.installFromGitHub.installPlugin',
+    })
+    expect(
+      within(dialog).getByRole('textbox', { name: 'plugin.installFromGitHub.gitHubRepo' }),
+    ).toHaveValue('')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(onClear).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      name: 'the workspace policy excludes the member',
+      policy: PermissionType.admin,
+      github: true,
+    },
+    { name: 'GitHub installs are off', policy: PermissionType.everyone, github: false },
+  ])('offers no GitHub install when $name', ({ policy, github }) => {
+    renderError({ source: PluginSource.github }, policy, { plugin_github_install_enabled: github })
+    expect(screen.getByText('plugin.task.errorMsg.github')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /plugin.task.installFromGithub/ }),
+    ).not.toBeInTheDocument()
   })
 })

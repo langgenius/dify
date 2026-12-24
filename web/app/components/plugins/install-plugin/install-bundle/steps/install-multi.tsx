@@ -16,6 +16,7 @@ type Props = {
   allPlugins: Dependency[]
   plugins: InstallMultiState['plugins']
   errorIndexes: InstallMultiState['errorIndexes']
+  installableIndexes: InstallMultiState['installableIndexes']
   getVersionInfo: InstallMultiState['getVersionInfo']
   onGitHubPluginFetched: InstallMultiState['handleGitHubPluginFetched']
   onGitHubPluginFetchError: InstallMultiState['handleGitHubPluginFetchError']
@@ -26,6 +27,7 @@ const InstallByDSLList = ({
   allPlugins,
   plugins,
   errorIndexes,
+  installableIndexes,
   getVersionInfo,
   onGitHubPluginFetched,
   onGitHubPluginFetchError,
@@ -38,6 +40,8 @@ const InstallByDSLList = ({
 
         const plugin = plugins[index]
         const value = String(index)
+        // Nothing is known about an item that is still loading.
+        const canInstall = !plugin || installableIndexes.includes(index)
         const versionInfo = getVersionInfo(getPluginKey(plugin))
 
         if (d.type === 'github') {
@@ -45,6 +49,7 @@ const InstallByDSLList = ({
             <GithubItem
               key={index}
               value={value}
+              canInstall={canInstall}
               dependency={d as GitHubItemAndMarketPlaceDependency}
               onFetchedPayload={onGitHubPluginFetched(index)}
               onFetchError={onGitHubPluginFetchError(index)}
@@ -58,6 +63,7 @@ const InstallByDSLList = ({
             <MarketplaceItem
               key={index}
               value={value}
+              canInstall={canInstall}
               payload={plugin}
               version={
                 (d as GitHubItemAndMarketPlaceDependency).value.version! || plugin?.version || ''
@@ -71,6 +77,7 @@ const InstallByDSLList = ({
           <PackageItem
             key={index}
             value={value}
+            canInstall={canInstall}
             payload={d as PackageDependency}
             isFromMarketPlace={isFromMarketPlace}
             versionInfo={versionInfo}

@@ -1,14 +1,20 @@
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginSource } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
+import { beginGitHubPluginIntent } from '../../../update-plugin/check-github-update'
+import { usePluginInstallSources } from '../../install-sources'
+import { PluginUpgradeBadge } from '../../plugin-upgrade-badge'
 import PluginItem from './plugin-item'
 
 type ErrorPluginItemProps = {
@@ -97,13 +103,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
       )
     }
     if (source === PluginSource.github && canInstall) {
-      return (
-        <div className="pt-1">
-          <Button variant="secondary" size="sm">
-            {t(($) => $['task.installFromGithub'], { ns: 'plugin' })}
-          </Button>
-        </div>
-      )
+      return <InstallFromGitHubAction />
     }
     return undefined
   }
@@ -141,6 +141,42 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
         />
       )}
     </>
+  )
+}
+
+// The task does not know the repository, so the dialog asks for it.
+function InstallFromGitHubAction() {
+  const { t } = useTranslation(['plugin'])
+  const queryClient = useQueryClient()
+  const { sources, openPricing } = usePluginInstallSources()
+  const source = sources.find(({ action }) => action === 'github')
+  if (!source) return null
+
+  const label = t(($) => $['task.installFromGithub'], { ns: 'plugin' })
+
+  return (
+    <div className="pt-1">
+      {source.requiresUpgrade ? (
+        <Button variant="secondary" size="sm" onClick={openPricing}>
+          {label}
+          <PluginUpgradeBadge />
+        </Button>
+      ) : (
+        <GitHubInstallDialog>
+          <DialogTrigger
+            render={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => beginGitHubPluginIntent(queryClient)}
+              />
+            }
+          >
+            {label}
+          </DialogTrigger>
+        </GitHubInstallDialog>
+      )}
+    </div>
   )
 }
 

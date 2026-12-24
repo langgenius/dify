@@ -207,6 +207,7 @@ describe('bundle metadata', () => {
     const input = params([githubDependency, packageDependency])
     const { result } = renderHook(() => useInstallMultiState(input), {
       features: { plugin_github_install_enabled: false },
+      workspacePermissionKeys: ['plugin.install'],
     })
     await waitFor(() => expect(result.current.installedInfo).toEqual({}))
     expect(requests.installed).toHaveBeenCalledWith({ body: { plugin_ids: ['test/local'] } })

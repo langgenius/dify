@@ -13,6 +13,7 @@ import {
   pluginManifestToCardPluginProps,
 } from '@/app/components/plugins/install-plugin/utils'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { usePluginInstallAccess } from '@/app/components/plugins/plugin-page/install-sources'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { marketplacePluginsByInfoQueryOptions } from '@/service/plugin-list-queries'
@@ -92,6 +93,8 @@ export function useInstallMultiState({
 }: UseInstallMultiStateParams) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { github: canInstallGitHub } = usePluginInstallAccess()
+  const { canInstall, canReplaceWithPackage, canUpdate, canUpdateFromGitHub, isInstallPending } =
+    usePluginAccess()
 
   // Marketplace plugins filtering and index mapping
   const marketplacePlugins = useMemo(
@@ -265,13 +268,20 @@ export function useInstallMultiState({
     [installedInfo],
   )
 
-  const installableIndexes = useMemo(
-    () =>
-      plugins.flatMap((plugin, index) =>
-        plugin && pluginInstallLimit(plugin, systemFeatures).canInstall ? [index] : [],
-      ),
-    [plugins, systemFeatures],
-  )
+  // What the member may do is only known together with what is installed.
+  const isReady = isLoadedAllData && installedInfo !== undefined && !isInstallPending
+  const mayReplace = {
+    marketplace: canUpdate,
+    github: canUpdateFromGitHub,
+    package: canReplaceWithPackage,
+  }
+  const installableIndexes = plugins.flatMap((plugin, index) => {
+    if (!plugin || !pluginInstallLimit(plugin, systemFeatures).canInstall) return []
+    const isAllowed = installedInfo?.[getPluginKey(plugin)]
+      ? mayReplace[allPlugins[index]!.type]
+      : canInstall
+    return !isReady || isAllowed ? [index] : []
+  })
 
   return {
     plugins,
@@ -280,7 +290,7 @@ export function useInstallMultiState({
     handleGitHubPluginFetchError,
     getVersionInfo,
     installableIndexes,
-    installedInfo: isLoadedAllData ? installedInfo : undefined,
+    installedInfo: isReady ? installedInfo : undefined,
     isLoadedAllData,
   }
 }

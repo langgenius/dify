@@ -6,16 +6,18 @@ import LoadedItem from './loaded-item'
 
 type Props = {
   value: ComponentProps<typeof LoadedItem>['value']
+  canInstall: boolean
   payload?: Plugin
   version: string
   versionInfo: VersionProps
 }
 
-const MarketPlaceItem = ({ value, payload, version, versionInfo }: Props) => {
+const MarketPlaceItem = ({ value, canInstall, payload, version, versionInfo }: Props) => {
   if (!payload) return <Loading />
   return (
     <LoadedItem
       value={value}
+      canInstall={canInstall}
       payload={{ ...payload, version }}
       isFromMarketPlace
       versionInfo={versionInfo}

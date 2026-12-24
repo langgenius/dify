@@ -1,13 +1,13 @@
 import type { Dependency, PackageDependency, Plugin } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
-import { PermissionType, PluginCategoryEnum, TaskStatus } from '../../../types'
+import { PluginCategoryEnum, TaskStatus } from '../../../types'
 import InstallBundle from '../index'
 
 const {
@@ -20,6 +20,9 @@ const {
   installPackage,
   installedPlugins,
   upgrade,
+  upgradeGithub,
+  uninstall,
+  policy,
 } = vi.hoisted(() => ({
   marketplace: vi.fn(),
   checkTask: vi.fn(),
@@ -30,6 +33,9 @@ const {
   installPackage: vi.fn(),
   installedPlugins: vi.fn(),
   upgrade: vi.fn(),
+  upgradeGithub: vi.fn(),
+  uninstall: vi.fn(),
+  policy: vi.fn(),
 }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
@@ -52,10 +58,9 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.install.github.post': installGithub,
       'workspaces.current.plugin.install.pkg.post': installPackage,
       'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: PermissionType.everyone,
-        debug_permission: PermissionType.everyone,
-      }),
+      'workspaces.current.plugin.upgrade.github.post': upgradeGithub,
+      'workspaces.current.plugin.uninstall.post': uninstall,
+      'workspaces.current.plugin.permission.fetch.get': policy,
     }),
   }
 })
@@ -389,7 +394,9 @@ it('keeps mixed-source results and version changes aligned with their dependenci
   installPackage.mockResolvedValue({ all_installed: true, task_id: '' })
   upgrade.mockResolvedValue({ all_installed: true, task_id: '' })
   installGithub.mockRejectedValue(new Error('Package rejected'))
-  const { onInstalled } = renderInstall([packageDependency, dependencies[0]!, githubDependency])
+  const { onInstalled } = renderInstall([packageDependency, dependencies[0]!, githubDependency], {
+    workspacePermissionKeys: ['plugin.install', 'plugin.model_config'],
+  })
   const button = screen.getByRole('button', { name: 'plugin.installModal.install' })
   await waitFor(() => expect(button).toBeEnabled())
   for (const name of ['local', 'finished', 'github']) {
@@ -500,22 +507,141 @@ it('excludes restricted plugins when selecting all and prevents selecting them i
   })
 })
 
-it.each([
-  { name: 'the marketplace is off', marketplaceEnabled: false, keys: ['plugin.install'] },
-  { name: 'the member may not install', marketplaceEnabled: true, keys: [] },
-])('keeps installation disabled when $name', async ({ marketplaceEnabled, keys }) => {
+it('keeps installation disabled when the marketplace is off', async () => {
   renderInstall([packageDependency], {
-    workspacePermissionKeys: keys,
-    systemFeatures: {
-      enable_marketplace: marketplaceEnabled,
-      rbac_enabled: true,
-      plugin_installation_permission: {
-        plugin_installation_scope: 'all',
-        restrict_to_marketplace_only: false,
-      },
-    },
+    systemFeatures: { enable_marketplace: false, rbac_enabled: true },
   })
   // Everything else the button waits for is ready.
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'local' })).toBeChecked())
   expect(screen.getByRole('button', { name: 'plugin.installModal.install' })).toBeDisabled()
+})
+
+const githubPackage = {
+  unique_identifier: 'test/github:3.0.0',
+  manifest: createPluginDeclarationFixture({ author: 'test', name: 'github', version: '3.0.0' }),
+}
+const installedVersion = (name: string) => {
+  const installed = createPluginEntity({
+    plugin_id: `test/${name}`,
+    plugin_unique_identifier: `test/${name}:0.9.0`,
+  })
+  installed.declaration.version = '0.9.0'
+  return installed
+}
+
+describe('what the member may do with each item', () => {
+  // `finished`, `github` and `local` are installed, `failed` is new.
+  it.each([
+    { keys: ['plugin.install'], selected: ['failed'] },
+    { keys: ['plugin.model_config'], selected: ['finished'] },
+    { keys: ['plugin.install', 'plugin.delete'], selected: ['failed', 'local'] },
+    {
+      keys: ['plugin.install', 'plugin.model_config'],
+      selected: ['finished', 'failed', 'github'],
+    },
+    { keys: [], selected: [] },
+  ])('with $keys selects only $selected', async ({ keys, selected }) => {
+    const user = userEvent.setup()
+    marketplace.mockResolvedValue({
+      data: { list: [{ plugin: plugins[0] }, { plugin: plugins[1] }] },
+    })
+    uploadGithub.mockResolvedValue(githubPackage)
+    installedPlugins.mockResolvedValue({
+      plugins: ['finished', 'github', 'local'].map(installedVersion),
+    })
+    renderInstall([dependencies[0]!, dependencies[1]!, githubDependency, packageDependency], {
+      workspacePermissionKeys: keys,
+    })
+    await waitFor(() => expect(screen.getAllByText(/^0\.9\.0 -> /)).toHaveLength(3))
+
+    const names = ['finished', 'failed', 'github', 'local']
+    const checked = () =>
+      names.filter(
+        (name) => screen.getByRole('checkbox', { name }).getAttribute('aria-checked') === 'true',
+      )
+    expect(checked()).toEqual(selected)
+    const refused = names.filter((name) => !selected.includes(name))
+    for (const name of refused) {
+      const checkbox = screen.getByRole('checkbox', { name })
+      expect(checkbox).toHaveAttribute('aria-disabled', 'true')
+      await user.click(checkbox)
+    }
+    expect(checked()).toEqual(selected)
+    expect(screen.queryAllByText('plugin.installModal.installWarning')).toHaveLength(refused.length)
+    expect(
+      screen.getByRole('button', { name: 'plugin.installModal.install' }).hasAttribute('disabled'),
+    ).toBe(selected.length === 0)
+  })
+
+  it('selects nothing before the workspace policy is known', async () => {
+    const response = createDeferred<unknown>()
+    policy.mockReturnValue(response.promise)
+    renderInstall([packageDependency], {
+      pluginPolicy: null,
+      systemFeatures: { enable_marketplace: true, rbac_enabled: false },
+    })
+    const checkbox = await screen.findByRole('checkbox', { name: 'local' })
+    await waitFor(() => expect(installedPlugins).toHaveBeenCalled())
+    await act(async () => {})
+    expect(checkbox).not.toBeChecked()
+    expect(screen.queryByText('plugin.installModal.installWarning')).not.toBeInTheDocument()
+
+    response.resolve({ install_permission: 'everyone', debug_permission: 'everyone' })
+    await waitFor(() => expect(checkbox).toBeChecked())
+  })
+})
+
+describe('an installed GitHub plugin', () => {
+  const renderGitHubUpgrade = (dependency = githubDependency) => {
+    uploadGithub.mockResolvedValue(githubPackage)
+    upgradeGithub.mockResolvedValue({ all_installed: true, task_id: '' })
+    return renderInstall([dependency], {
+      workspacePermissionKeys: ['plugin.install', 'plugin.model_config'],
+    })
+  }
+  const submit = async () => {
+    const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.setup().click(button)
+  }
+
+  it('is upgraded from GitHub, so that it keeps its source', async () => {
+    installedPlugins.mockResolvedValue({ plugins: [installedVersion('github')] })
+    const { onInstalled } = renderGitHubUpgrade()
+    await submit()
+    await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce())
+    expect(upgradeGithub).toHaveBeenCalledExactlyOnceWith({
+      body: {
+        repo: 'test/github',
+        version: 'v3.0.0',
+        package: 'plugin.difypkg',
+        original_plugin_unique_identifier: 'test/github:0.9.0',
+        new_plugin_unique_identifier: 'test/github:3.0.0',
+      },
+    })
+    expect(upgrade).not.toHaveBeenCalled()
+    expect(installGithub).not.toHaveBeenCalled()
+  })
+
+  it('is left alone when the bundle names the installed version', async () => {
+    installedPlugins.mockResolvedValue({
+      plugins: [
+        createPluginEntity({
+          plugin_id: 'test/github',
+          plugin_unique_identifier: githubPackage.unique_identifier,
+        }),
+      ],
+    })
+    const { onInstalled } = renderGitHubUpgrade({
+      type: 'github',
+      value: {
+        ...githubDependency.value,
+        github_plugin_unique_identifier: githubPackage.unique_identifier,
+      },
+    })
+    await submit()
+    await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce())
+    expect(onInstalled.mock.lastCall?.[1]).toEqual([{ success: true, isFromMarketPlace: false }])
+    expect(upgradeGithub).not.toHaveBeenCalled()
+  })
 })

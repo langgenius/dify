@@ -12,6 +12,7 @@ import LoadedItem from './loaded-item'
 
 type Props = {
   value: ComponentProps<typeof LoadedItem>['value']
+  canInstall: boolean
   dependency: GitHubItemAndMarketPlaceDependency
   versionInfo: VersionProps
   onFetchedPayload: (payload: Plugin) => void
@@ -44,7 +45,14 @@ function RestrictedGitHubItem({ repo, offerUpgrade }: { repo?: string; offerUpgr
   )
 }
 
-function GitHubPackage({ value, dependency, versionInfo, onFetchedPayload, onFetchError }: Props) {
+function GitHubPackage({
+  value,
+  canInstall,
+  dependency,
+  versionInfo,
+  onFetchedPayload,
+  onFetchError,
+}: Props) {
   const info = dependency.value
   const { data, error } = useQuery(
     consoleQuery.workspaces.current.plugin.upload.github.post.queryOptions({
@@ -80,6 +88,8 @@ function GitHubPackage({ value, dependency, versionInfo, onFetchedPayload, onFet
     if (error) notifyFetchError()
   }, [error])
   if (!payload) return <Loading />
-  return <LoadedItem payload={payload} versionInfo={versionInfo} value={value} />
+  return (
+    <LoadedItem payload={payload} versionInfo={versionInfo} value={value} canInstall={canInstall} />
+  )
 }
 export default memo(Item)

@@ -489,6 +489,10 @@ export const useInstallOrUpdate = ({
     consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
   )
 
+  const { mutateAsync: upgradeFromGitHub } = useMutation(
+    consoleQuery.workspaces.current.plugin.upgrade.github.post.mutationOptions(),
+  )
+
   return useMutation({
     mutationFn: (data: {
       payload: Dependency[]
@@ -519,29 +523,33 @@ export const useInstallOrUpdate = ({
                     package: data.value.packages! || data.value.package!,
                   },
                 })
-                uniqueIdentifier = data.value.github_plugin_unique_identifier! || unique_identifier
-                // has the same version, but not installed
-                if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
-                  return {
-                    status: TaskStatus.success,
-                    taskId: '',
-                    uniqueIdentifier: '',
-                  }
+                uniqueIdentifier = unique_identifier
+              }
+              if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
+                return {
+                  status: TaskStatus.success,
+                  taskId: '',
+                  uniqueIdentifier: '',
                 }
               }
-              if (!isInstalled) {
-                const response = await installFromGitHub({
-                  body: {
-                    repo: data.value.repo!,
-                    version: data.value.release! || data.value.version!,
-                    package: data.value.packages! || data.value.package!,
-                    plugin_unique_identifier: uniqueIdentifier,
-                  },
-                })
-                const { task_id, all_installed } = response
-                taskId = task_id
-                isFinishedInstallation = all_installed
+              const release = {
+                repo: data.value.repo!,
+                version: data.value.release! || data.value.version!,
+                package: data.value.packages! || data.value.package!,
               }
+              const { task_id, all_installed } = installedPayload
+                ? await upgradeFromGitHub({
+                    body: {
+                      ...release,
+                      original_plugin_unique_identifier: installedPayload.uniqueIdentifier,
+                      new_plugin_unique_identifier: uniqueIdentifier,
+                    },
+                  })
+                : await installFromGitHub({
+                    body: { ...release, plugin_unique_identifier: uniqueIdentifier },
+                  })
+              taskId = task_id
+              isFinishedInstallation = all_installed
             }
             if (item.type === 'marketplace') {
               const data = item as GitHubItemAndMarketPlaceDependency
@@ -606,7 +614,7 @@ export const useInstallOrUpdate = ({
                 const { task_id, all_installed } = response
                 taskId = task_id
                 isFinishedInstallation = all_installed
-              } else {
+              } else if (item.type === 'marketplace') {
                 const response = await upgradeFromMarketplace({
                   body: {
                     original_plugin_unique_identifier: installedPayload?.uniqueIdentifier,

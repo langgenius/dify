@@ -5,11 +5,12 @@ import { memo } from 'react'
 import Card from '../../../card'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
-import usePluginInstallLimit from '../../hooks/use-install-plugin-limit'
 import { getMarketplaceReleaseIcons } from '../../utils'
 
 type Props = {
   value: NonNullable<CheckboxProps['value']>
+  /** Whether the member may install it, or update the version that is installed. */
+  canInstall: boolean
   payload: Plugin
   isFromMarketPlace?: boolean
   versionInfo: VersionProps
@@ -17,6 +18,7 @@ type Props = {
 
 const LoadedItem = ({
   value,
+  canInstall,
   payload,
   isFromMarketPlace,
   versionInfo: particleVersionInfo,
@@ -29,7 +31,6 @@ const LoadedItem = ({
     ...particleVersionInfo,
     toInstallVersion: payload.version,
   }
-  const { canInstall } = usePluginInstallLimit(payload)
   return (
     <div className="flex items-center space-x-2">
       <Checkbox
