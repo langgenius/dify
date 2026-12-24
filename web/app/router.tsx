@@ -376,7 +376,7 @@ const rootChildren: RouteObject[] = [
     children: withConsoleErrorBoundary([
       {
         index: true,
-        ...pageDataLoader('/'),
+        ...pageDataLoader('/', { waitAtStartup: true }),
         ...lazyPage(() => import('./(console)/page')),
       },
       {

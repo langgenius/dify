@@ -34,5 +34,3 @@ Files in this directory remain feature-owned; direct consumers do not become the
 | `knowledgeCitation`  | Citation resolution errors shared with chat              |
 
 Keep shell navigation labels in `knowledgeSpace`: referencing a label from a page namespace loads the whole dictionary. Successful document and source rows do not request `knowledgeErrors`; conditional error surfaces have their own Suspense and translation boundary. The API Access dialog first mounts when requested and remains mounted afterwards to preserve closing transitions and its API Key handoff.
-
-Server rendering and client navigation use the same component-owned namespace declarations. Server metadata requests its explicit namespace separately; SSR streams only the resources requested by rendered owners for hydration. A mounted provider retains visited namespaces, so switching language reloads previously requested namespaces as well as those on the current screen.

@@ -28,8 +28,8 @@ flag_management:
     - name: api
       paths:
         - "api/"
-      # Three unit shards, three controller shards, and integration tests upload under the api flag.
-      after_n_builds: 7
+      # Two unit shards, two controller shards, and integration tests upload under the api flag.
+      after_n_builds: 5
 
     - name: cli
       paths:

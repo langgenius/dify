@@ -41,7 +41,6 @@ export default function AccountPage() {
     }),
   )
   const apps = appList?.data || []
-  // Cache is hydrated by ConsoleHydrationBoundary; this hits cache synchronously.
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(

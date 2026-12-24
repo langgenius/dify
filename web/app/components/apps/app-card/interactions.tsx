@@ -191,7 +191,9 @@ function AppCardOperationsMenuItems({
       )}
       {shouldShowSwitchOption && (
         <ActionItem className="gap-2 px-3" onClick={(event) => handleMenuAction(event, onSwitch)}>
-          <span className="text-sm/5 text-text-secondary">{t(($) => $.switch, { ns: 'app' })}</span>
+          <span className="system-sm-regular text-text-secondary">
+            {t(($) => $.switch, { ns: 'app' })}
+          </span>
         </ActionItem>
       )}
       {shouldShowOpenInExploreOption && (
@@ -207,7 +209,7 @@ function AppCardOperationsMenuItems({
           className="gap-2 px-3"
           onClick={(event) => handleMenuAction(event, onAccessConfig)}
         >
-          <span className="text-sm/5 text-text-secondary">
+          <span className="system-sm-regular text-text-secondary">
             {t(($) => $['settings.resourceAccess'], { ns: 'navigation' })}
           </span>
         </ActionItem>
