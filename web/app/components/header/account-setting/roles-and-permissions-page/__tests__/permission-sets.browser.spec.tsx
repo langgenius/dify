@@ -1,4 +1,5 @@
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
+import { page } from 'vite-plus/test/browser'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import { createWorkspaceData, permissionSet, renderPage, workspaceApi } from './page-fixture'
@@ -152,14 +153,14 @@ it('does not offer a workspace permission that a permission set cannot hold', as
     permissionSet('app', {
       index: 51,
       name: 'Exporters',
-      permission_keys: ['app.acl.import_export_dsl'],
+      permission_keys: ['app.acl.log_and_annotation'],
     }),
   )
   const screen = await renderSets()
   await screen.getByRole('button', { name: 'Exporters', exact: true }).click()
   const sheet = screen.getByRole('dialog', { name: 'Exporters' })
   await expect
-    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.import_export_dsl/ }))
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.log_and_annotation/ }))
     .toBeChecked()
   await expect
     .element(sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }))
@@ -176,4 +177,25 @@ it('shows another resource type after one failed to load', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'dataset full', exact: true }))
     .toBeVisible()
+})
+
+it('closes a system permission set when its list is replaced', async () => {
+  await page.viewport(1440, 900)
+  onTestFinished(() => page.viewport(414, 896))
+  const screen = await renderSets()
+  await screen.getByRole('button', { name: 'app full', exact: true }).click()
+  const sheet = screen.getByRole('dialog', { name: 'app full' })
+  await expect.element(sheet).toBeVisible()
+  await screen
+    .getByRole('radio', { name: /^permission.group.dataset/ })
+    .click({ position: { x: 5, y: 5 } })
+  await expect.element(sheet).not.toBeInTheDocument()
+})
+
+it('lists permission sets when the roles that use them fail to load', async () => {
+  fake.console.workspaces.current.rbac.roles.get.mockRejectedValue(
+    apiError({ status: 500, message: 'Unavailable' }),
+  )
+  const screen = await renderSets()
+  await expect.element(screen.getByRole('button', { name: 'Testers', exact: true })).toBeVisible()
 })

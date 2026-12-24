@@ -16,7 +16,6 @@ export type AccessLevelDefinition = {
   level: AccessLevel
   /** Every permission of the level, including those of the levels below it. */
   keys: ReadonlySet<string>
-  description: string
 }
 
 /** What a role can do on a resource type: the highest level it covers and what it has beyond it. */
@@ -64,7 +63,7 @@ export function getAccessLevels(
     })
     if (policies.length === 0) return []
     for (const policy of policies) for (const key of policy.permission_keys ?? []) keys.add(key)
-    return [{ level, keys: new Set(keys), description: policies.at(-1)?.description ?? '' }]
+    return [{ level, keys: new Set(keys) }]
   })
 }
 

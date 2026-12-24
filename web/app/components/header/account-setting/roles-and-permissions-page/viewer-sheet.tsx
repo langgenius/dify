@@ -14,7 +14,7 @@ export function ViewerSheet<Payload>({
   handle: SheetHandle<Payload>
   children: (payload: Payload) => ReactNode
 }) {
-  const coversList = useMediaQuery('(width < 64rem)', {})
+  const coversList = useMediaQuery('(width < 80rem)', {})
 
   return (
     <Sheet<Payload> handle={handle} modal={coversList} disablePointerDismissal={!coversList}>
