@@ -146,10 +146,9 @@ describe('registration tracking', () => {
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
     })
 
-    it('discards a pending marker and GA guard at an account boundary', async () => {
+    it('discards a pending marker at an account boundary', async () => {
       mockConsent.value = 'unknown'
       rememberRegistrationSuccess({ method: 'email' })
-      window.sessionStorage.setItem('oauth_registration_ga_sent', 'true')
 
       discardRegistrationSessionState()
       mockConsent.value = 'granted'
@@ -157,7 +156,6 @@ describe('registration tracking', () => {
 
       expect(mockTrackEvent).not.toHaveBeenCalled()
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem('oauth_registration_ga_sent')).toBeNull()
     })
 
     it.each(['denied', 'disabled'] as const)(

@@ -1,5 +1,4 @@
 export const REGISTRATION_SUCCESS_STORAGE_KEY = 'pending_registration_success_event'
-export const OAUTH_REGISTRATION_GA_SENT_KEY = 'oauth_registration_ga_sent'
 const FLUSH_RETRY_DELAYS_MS = [1000, 4000, 16000] as const
 
 export const REGISTRATION_METHODS = ['email', 'oauth'] as const
@@ -44,26 +43,6 @@ export const removeStoredRegistrationMarker = (storage = getRegistrationSessionS
   } catch {}
 }
 
-export const hasSentOAuthRegistrationGA = () => {
-  try {
-    return getRegistrationSessionStorage()?.getItem(OAUTH_REGISTRATION_GA_SENT_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
-
-export const markOAuthRegistrationGASent = () => {
-  try {
-    getRegistrationSessionStorage()?.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
-  } catch {}
-}
-
-export const clearOAuthRegistrationGAGuard = () => {
-  try {
-    getRegistrationSessionStorage()?.removeItem(OAUTH_REGISTRATION_GA_SENT_KEY)
-  } catch {}
-}
-
 export const getRegistrationDeliveryGeneration = () => registrationDeliveryGeneration
 
 export const clearRegistrationFlushRetry = () => {
@@ -89,13 +68,8 @@ export const scheduleRegistrationFlushRetry = (runFlush: () => void) => {
   }, delay)
 }
 
-export const invalidateRegistrationDeliveryState = () => {
+export const discardRegistrationSessionState = () => {
   registrationDeliveryGeneration += 1
   clearRegistrationFlushRetry()
   removeStoredRegistrationMarker()
-}
-
-export const discardRegistrationSessionState = () => {
-  invalidateRegistrationDeliveryState()
-  clearOAuthRegistrationGAGuard()
 }

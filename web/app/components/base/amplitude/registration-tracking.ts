@@ -12,9 +12,9 @@ import { getIsAmplitudeInitialized, subscribeAmplitudeInitialization } from './i
 import {
   ATTRIBUTION_KEYS,
   clearRegistrationFlushRetry,
+  discardRegistrationSessionState,
   getRegistrationDeliveryGeneration,
   getRegistrationSessionStorage,
-  invalidateRegistrationDeliveryState,
   REGISTRATION_METHODS,
   REGISTRATION_SUCCESS_STORAGE_KEY,
   removeStoredRegistrationMarker,
@@ -127,7 +127,7 @@ export const rememberRegistrationSuccess = ({
 }) => {
   const consent = getAnalyticsConsent()
   if (consent === 'denied' || consent === 'disabled') {
-    invalidateRegistrationDeliveryState()
+    discardRegistrationSessionState()
     return false
   }
 
@@ -137,7 +137,7 @@ export const rememberRegistrationSuccess = ({
 }
 
 export const coordinateRegistrationConsent = (consent: AnalyticsConsent) => {
-  if (consent === 'denied' || consent === 'disabled') invalidateRegistrationDeliveryState()
+  if (consent === 'denied' || consent === 'disabled') discardRegistrationSessionState()
 }
 
 export const subscribeRegistrationSuccess = (listener: () => void) => {
@@ -192,7 +192,7 @@ const runRegistrationFlush = async (generation: number) => {
   if (!storage) return
 
   if (consent === 'denied' || consent === 'disabled') {
-    invalidateRegistrationDeliveryState()
+    discardRegistrationSessionState()
     return
   }
   if (!getIsAmplitudeInitialized()) return

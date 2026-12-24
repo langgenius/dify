@@ -3,10 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToString } from 'react-dom/server'
 import AccountAvatar from '@/app/account/avatar'
-import {
-  OAUTH_REGISTRATION_GA_SENT_KEY,
-  REGISTRATION_SUCCESS_STORAGE_KEY,
-} from '@/app/components/base/amplitude/registration-session-state'
+import { REGISTRATION_SUCCESS_STORAGE_KEY } from '@/app/components/base/amplitude/registration-session-state'
 import EndUserAccountMenu from '@/app/components/end-user/layout/account-menu'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import EducationUserInfo from '@/app/education/user-info'
@@ -45,7 +42,6 @@ function seedSession() {
       attribution: {},
     }),
   )
-  window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
 }
 
 vi.mock('next-themes', () => ({
@@ -216,7 +212,6 @@ describe('AccountMenu', () => {
       await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/signin'))
       expect(logout).toHaveBeenCalledOnce()
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
     },
   )
 })
