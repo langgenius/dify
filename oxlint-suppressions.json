@@ -2389,11 +2389,6 @@
       "count": 3
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2

@@ -99,7 +99,6 @@ const IntegrationSectionRenderer = ({
           <ModelProviderPage
             layout={renderScrollableLayout}
             searchText={providerSearchText}
-            stickyToolbar
             onSearchTextChange={onProviderSearchTextChange}
           />
           {renderMarketplaceInstallQuery(PluginCategoryEnum.model)}

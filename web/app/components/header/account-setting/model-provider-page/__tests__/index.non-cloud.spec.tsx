@@ -113,9 +113,19 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
 
 describe('ModelProviderPage non-cloud branch', () => {
   it('should skip the quota panel when cloud edition is disabled', () => {
-    renderPage(<ModelProviderPage searchText="" />, {
-      systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' },
-    })
+    renderPage(
+      <ModelProviderPage
+        searchText=""
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />,
+      { systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' } },
+    )
 
     expect(
       screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),

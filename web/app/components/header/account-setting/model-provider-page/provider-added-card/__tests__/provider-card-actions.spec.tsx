@@ -1,6 +1,6 @@
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { ComponentProps, ReactElement } from 'react'
-import type { ModelProviderPluginSummary } from '../../index'
+import type { ModelProviderPluginSummary } from '../../model-provider-page-body'
 import type { consoleClient } from '@/service/console'
 import { zPostWorkspacesCurrentPluginListInstallationsIdsResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
