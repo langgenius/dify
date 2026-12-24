@@ -328,19 +328,19 @@ class TestBillingPortal:
         billing_portal.get_invoices.assert_not_called()
 
     @pytest.mark.parametrize(
-        ("resource_cls", "expected_scene", "path", "service_method"),
+        ("resource_cls", "expected_scene", "path", "select_service_method"),
         [
             (
                 Subscription,
                 RBACPermission.BILLING_MANAGE,
                 "/billing/subscription?plan=professional&interval=month",
-                "get_subscription",
+                lambda portal: portal.get_subscription,
             ),
             (
                 Invoices,
                 RBACPermission.BILLING_SUBSCRIPTION_MANAGE,
                 "/billing/invoices",
-                "get_invoices",
+                lambda portal: portal.get_invoices,
             ),
         ],
     )
@@ -352,7 +352,7 @@ class TestBillingPortal:
         resource_cls: type[Subscription] | type[Invoices],
         expected_scene: RBACPermission,
         path: str,
-        service_method: str,
+        select_service_method: Callable[[MagicMock], MagicMock],
     ) -> None:
         account = make_account(name="Member", email="member@example.com", role=TenantAccountRole.NORMAL)
         apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
@@ -378,5 +378,5 @@ class TestBillingPortal:
             resource_type=None,
             resource_id=None,
         )
-        getattr(billing_portal, service_method).assert_called_once()
+        select_service_method(billing_portal).assert_called_once()
         assert "url" in cast(dict[str, object], result)
