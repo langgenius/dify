@@ -105,7 +105,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
       // Cropping rejects when the bitmap cannot be decoded or canvas.toBlob yields
       // nothing. Without this the picker stays in its loading state for good.
       setUploading(false)
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }, [handleLocalFileUpload, inputImageInfo])
 
