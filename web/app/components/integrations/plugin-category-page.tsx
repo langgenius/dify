@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import type { PluginPageCategory } from '@/app/components/plugins/plugin-page/category-marketplace'
+import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageFileDrop } from '@/app/components/base/page-file-drop'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
@@ -21,6 +23,7 @@ type PluginCategoryPageProps = {
 
 const PluginCategoryPage = ({ category, layout, toolbarAction }: PluginCategoryPageProps) => {
   const { t } = useTranslation(['datasetCreation'])
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const [localPackageDialog] = useState(() => createDialogHandle<File>())
   const { canInstall } = usePluginAccess()
   const { local: canInstallLocal } = usePluginInstallAccess()
@@ -40,7 +43,14 @@ const PluginCategoryPage = ({ category, layout, toolbarAction }: PluginCategoryP
       }}
       className="flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
     >
-      <PluginsPanel category={category} layout={layout} toolbarAction={toolbarAction} />
+      <PluginsPanel
+        category={category}
+        githubDialog={githubDialog}
+        layout={layout}
+        localPackageDialog={localPackageDialog}
+        toolbarAction={toolbarAction}
+      />
+      <GitHubInstallDialog handle={githubDialog} installContextCategory={category} />
       <LocalPackageInstallDialog handle={localPackageDialog} installContextCategory={category} />
       <InstallFromMarketplaceQuery installContextCategory={category} />
     </PageFileDrop>

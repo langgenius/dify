@@ -1,9 +1,30 @@
+import type { UpdatePluginPayload } from '../../../types'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import Empty from '../index'
+
+function EmptyWithInstallers({ isFiltering }: { isFiltering: boolean }) {
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
+  return (
+    <>
+      <Empty
+        githubDialog={githubDialog}
+        isFiltering={isFiltering}
+        localPackageDialog={localPackageDialog}
+      />
+      <GitHubInstallDialog handle={githubDialog} />
+      <LocalPackageInstallDialog handle={localPackageDialog} />
+    </>
+  )
+}
 
 const requests = vi.hoisted(() => ({ upload: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -45,7 +66,7 @@ function renderEmpty({
   const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
     <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <Empty installContextCategory="tool" isFiltering={isFiltering} />
+      <EmptyWithInstallers isFiltering={isFiltering} />
     </QueryTestingAdapter>,
     {
       features: {

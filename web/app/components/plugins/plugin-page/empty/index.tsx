@@ -1,13 +1,12 @@
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ChangeEvent } from 'react'
-import type { PluginPageCategory } from '../category-marketplace'
+import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 import Line from '../../marketplace/empty/line'
@@ -21,15 +20,16 @@ const sourceIcons = {
 }
 
 type EmptyProps = {
-  installContextCategory: PluginPageCategory
+  /** The installers belong to the page: a successful installation removes this empty state. */
+  githubDialog: DialogHandle<UpdatePluginPayload>
   isFiltering: boolean
+  localPackageDialog: DialogHandle<File>
 }
 
-const Empty = ({ installContextCategory, isFiltering }: EmptyProps) => {
+const Empty = ({ githubDialog, isFiltering, localPackageDialog }: EmptyProps) => {
   const { t } = useTranslation(['plugin'])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
-  const [localPackageDialog] = useState(() => createDialogHandle<File>())
   const { canInstall } = usePluginAccess()
   const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
 
@@ -114,12 +114,7 @@ const Empty = ({ installContextCategory, isFiltering }: EmptyProps) => {
                       </Button>
                     )
                     return action === 'github' && !requiresUpgrade ? (
-                      <GitHubInstallDialog
-                        key={action}
-                        installContextCategory={installContextCategory}
-                      >
-                        <DialogTrigger render={button} />
-                      </GitHubInstallDialog>
+                      <DialogTrigger key={action} handle={githubDialog} render={button} />
                     ) : (
                       button
                     )
@@ -128,10 +123,6 @@ const Empty = ({ installContextCategory, isFiltering }: EmptyProps) => {
             </div>
           </div>
         </div>
-        <LocalPackageInstallDialog
-          handle={localPackageDialog}
-          installContextCategory={installContextCategory}
-        />
       </div>
     </div>
   )

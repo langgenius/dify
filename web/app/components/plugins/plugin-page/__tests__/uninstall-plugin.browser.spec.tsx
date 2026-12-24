@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -90,6 +91,8 @@ async function renderPluginsPanel(
     <UrlProvider>
       <PluginsPanel
         category={category}
+        githubDialog={createDialogHandle()}
+        localPackageDialog={createDialogHandle()}
         layout={({ body, toolbar }) => (
           <>
             {toolbar}

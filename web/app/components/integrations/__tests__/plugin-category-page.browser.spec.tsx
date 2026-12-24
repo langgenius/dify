@@ -1,5 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { fetchReleases } from '@/app/components/plugins/install-plugin/hooks'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -7,6 +8,12 @@ import { apiError, hold, pendingResponse, setupFakeApi } from '@/test/fake-api'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import PluginCategoryPage from '../plugin-category-page'
+
+// boundary: GitHub release lookups leave the API that the fake answers.
+vi.mock('@/app/components/plugins/install-plugin/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/plugins/install-plugin/hooks')>()),
+  fetchReleases: vi.fn(),
+}))
 
 const createPlugin = (name: string) => {
   const plugin = createInstalledPluginFixture({
@@ -168,4 +175,81 @@ it('folds a running local installation into the task list when it is dismissed',
   expect((installer.element() as HTMLElement).style.transform).toMatch(/^translate\(.+scale\(/)
   await expect.element(installer).not.toBeInTheDocument()
   expect(fake.console.workspaces.current.plugin.install.pkg.post).toHaveBeenCalledOnce()
+})
+
+it('reports a local installation that ends the empty state', async () => {
+  const plugin = createPlugin('local')
+  const api = fake.console.workspaces.current.plugin
+  api.upload.pkg.post.mockImplementation(() => ({
+    unique_identifier: plugin.plugin_unique_identifier,
+    manifest: { ...plugin.declaration, tags: [] },
+  }))
+  api.install.pkg.post.mockImplementation(() => {
+    list().mockImplementation(() => listOf([plugin]))
+    return { all_installed: true, task_id: '' }
+  })
+  await renderPage()
+  await expect.element(page.getByRole('button', { name: 'plugin.source.local' })).toBeVisible()
+  await page
+    .elementLocator(document.querySelector('input[type="file"]')!)
+    .upload(new File(['package'], 'local.difypkg', { type: 'application/octet-stream' }))
+  await page.getByRole('button', { name: 'plugin.installModal.install', exact: true }).click()
+
+  await expect.element(page.getByText('plugin.list.noInstalled')).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }))
+    .toBeVisible()
+})
+
+it('reports a GitHub installation that ends the empty state', async () => {
+  const plugin = createPlugin('from-github')
+  vi.mocked(fetchReleases).mockResolvedValue([
+    {
+      tag_name: '1.0.0',
+      assets: [{ id: 1, name: 'plugin.difypkg', browser_download_url: 'https://example.com/p' }],
+    },
+  ])
+  const api = fake.use({
+    console: {
+      workspaces: {
+        current: {
+          plugin: {
+            install: {
+              github: {
+                post: () => {
+                  list().mockImplementation(() => listOf([plugin]))
+                  return { all_installed: true, task_id: '' }
+                },
+              },
+            },
+            upload: {
+              github: {
+                post: () => ({
+                  unique_identifier: plugin.plugin_unique_identifier,
+                  manifest: { ...plugin.declaration, tags: [] },
+                }),
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  await renderPage()
+  await page.getByRole('button', { name: 'plugin.source.github' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill('https://github.com/owner/repo')
+  await dialog.getByRole('button', { name: 'plugin.installModal.next' }).click()
+  await dialog.getByRole('combobox', { name: 'plugin.installFromGitHub.selectVersion' }).click()
+  await page.getByRole('option', { name: '1.0.0' }).click()
+  await dialog.getByRole('combobox', { name: 'plugin.installFromGitHub.selectPackage' }).click()
+  await page.getByRole('option', { name: 'plugin.difypkg' }).click()
+  await dialog.getByRole('button', { name: 'plugin.installModal.next' }).click()
+  await dialog.getByRole('button', { name: 'plugin.installModal.install', exact: true }).click()
+
+  await expect.element(page.getByText('plugin.list.noInstalled')).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' }))
+    .toBeVisible()
+  expect(api.console.workspaces.current.plugin.install.github.post).toHaveBeenCalledOnce()
 })

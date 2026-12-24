@@ -1,5 +1,6 @@
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
-import type { PluginCategoryEnum, PluginDetail } from '../types'
+import type { PluginCategoryEnum, PluginDetail, UpdatePluginPayload } from '../types'
 import type { PluginPageCategory } from './category-marketplace'
 import type { FilterState } from './filter-management'
 import type { UninstallPluginDialogPayload } from './uninstall-plugin-dialog'
@@ -61,11 +62,19 @@ const matchesSearchQuery = (
 
 type PluginsPanelProps = {
   category: PluginPageCategory
+  githubDialog: DialogHandle<UpdatePluginPayload>
   layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+  localPackageDialog: DialogHandle<File>
   toolbarAction?: ReactNode
 }
 
-const PluginsPanel = ({ category, layout, toolbarAction }: PluginsPanelProps) => {
+const PluginsPanel = ({
+  category,
+  githubDialog,
+  layout,
+  localPackageDialog,
+  toolbarAction,
+}: PluginsPanelProps) => {
   const locale = useGetLanguage()
   const marketplace = useMarketplace()
   const queryClient = useQueryClient()
@@ -76,7 +85,11 @@ const PluginsPanel = ({ category, layout, toolbarAction }: PluginsPanelProps) =>
   const [uninstallDialog] = useState(() => createAlertDialogHandle<UninstallPluginDialogPayload>())
   const [selection, setSelection] = useState<Selection>()
   const [filters, setFilters] = useState<FilterState>({ tags: [], searchQuery: '' })
-  const appliedFilters = useDebouncedValue(filters, FILTER_DEBOUNCE_MS)
+  const debouncedFilters = useDebouncedValue(filters, FILTER_DEBOUNCE_MS)
+  const appliedFilters = useMemo(
+    () => ({ ...debouncedFilters, searchQuery: debouncedFilters.searchQuery.trim() }),
+    [debouncedFilters],
+  )
   const { searchQuery, tags } = appliedFilters
   const requestFilters = useMemo(
     () => ({ language: normalizePluginCategoryListLanguage(locale), query: searchQuery, tags }),
@@ -115,7 +128,7 @@ const PluginsPanel = ({ category, layout, toolbarAction }: PluginsPanelProps) =>
   )
   const resultCount = plugins.length + builtinTools.length
   const isListPending = list.isPending || (list.isPlaceholderData && resultCount === 0)
-  const isFiltering = !!searchQuery.trim() || tags.length > 0
+  const isFiltering = !!searchQuery || tags.length > 0
   const isSearchEmpty = isSearchResultEmpty({
     hasActiveFilter: isFiltering,
     isLoading: isListPending,
@@ -189,7 +202,11 @@ const PluginsPanel = ({ category, layout, toolbarAction }: PluginsPanelProps) =>
           ) : isSearchEmpty ? (
             <div className="mx-auto box-border min-h-0 w-full max-w-[1600px] grow bg-components-panel-bg px-6" />
           ) : (
-            <Empty installContextCategory={category} isFiltering={isFiltering} />
+            <Empty
+              githubDialog={githubDialog}
+              isFiltering={isFiltering}
+              localPackageDialog={localPackageDialog}
+            />
           ),
       })}
       <PluginDetailPanel

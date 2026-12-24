@@ -7,6 +7,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import List from '../index'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // A contract-valid manifest for the marketplace package the installer reads.
 const manifest = {
@@ -93,7 +94,9 @@ async function renderList(
   return render(
     <ConsoleProvider>
       <NuqsTestingAdapter>
-        <List {...baseProps} plugins={plugins} showInstallButton={showInstallButton} />
+        <PluginListDialogs canInstall={!!showInstallButton}>
+          <List {...baseProps} plugins={plugins} showInstallButton={showInstallButton} />
+        </PluginListDialogs>
       </NuqsTestingAdapter>
     </ConsoleProvider>,
   )

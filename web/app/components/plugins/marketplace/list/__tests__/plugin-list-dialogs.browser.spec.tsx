@@ -12,6 +12,7 @@ import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import List from '../index'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // boundary: the remote iframe document stays local; dialogs and requests remain real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
@@ -73,13 +74,15 @@ function RefreshableList({
     return () => window.removeEventListener('test:refresh-list', refresh)
   }, [refreshed])
   return (
-    <List
-      cardRender={cardRender}
-      marketplaceCollections={[]}
-      marketplaceCollectionPluginsMap={{}}
-      plugins={plugins}
-      showInstallButton
-    />
+    <PluginListDialogs canInstall>
+      <List
+        cardRender={cardRender}
+        marketplaceCollections={[]}
+        marketplaceCollectionPluginsMap={{}}
+        plugins={plugins}
+        showInstallButton
+      />
+    </PluginListDialogs>
   )
 }
 

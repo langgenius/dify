@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
 import type { Collection } from '@/app/components/tools/types'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -148,6 +149,8 @@ const renderPanel = async (
   const result = render(
     <PluginsPanel
       category={category}
+      githubDialog={createDialogHandle()}
+      localPackageDialog={createDialogHandle()}
       layout={({ body, toolbar }) => (
         <>
           {toolbar}
@@ -344,6 +347,25 @@ describe('Plugin list panel', () => {
     expect(screen.getByRole('button', { name: /Beta Builtin/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Alpha Builtin/ })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('beta')
+  })
+
+  it('ignores the spaces around a search', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
+    await renderPanel(PluginCategoryEnum.tool)
+
+    await search(user, '  ')
+    expect(requests.list).toHaveBeenCalledOnce()
+    expect(pluginButton('Tool Plugin')).toBeInTheDocument()
+
+    await search(user, 'tool ')
+    await waitFor(() => expect(requests.list).toHaveBeenCalledTimes(2))
+    expect(requests.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: expect.objectContaining({ query: 'tool' }) }),
+    )
+    expect(pluginButton('Tool Plugin')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('tool')
   })
 
   it('keeps the previous results and the marketplace on screen while a search loads', async () => {
