@@ -765,6 +765,22 @@ it('keeps a marketplace URL when the role that decides on it fails to load', asy
   expect(view.onUrlUpdate).not.toHaveBeenCalled()
 })
 
+it('opens a marketplace URL when the missing role only decides on debugging', async () => {
+  api.permission.mockResolvedValue({ install_permission: 'everyone', debug_permission: 'admins' })
+  api.workspace.mockRejectedValue(new Error('Unavailable'))
+  renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    currentWorkspace: null,
+    searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+  })
+  await waitFor(() => expect(api.workspace).toHaveBeenCalled())
+  expect(
+    await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('opens the real local installer for a dropped tool package and clears it when cancelled', async () => {
   const user = userEvent.setup()
   renderPage({ props: { section: 'builtin' } })

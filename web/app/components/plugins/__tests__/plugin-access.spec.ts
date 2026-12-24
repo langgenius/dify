@@ -83,9 +83,13 @@ describe('without RBAC', () => {
     async ({ audience, role, keys, install, debug }) => {
       requests.policy.mockResolvedValue(policy(audience))
       const { result } = renderAccess({ keys: [...keys], role })
-      expect(result.current).toMatchObject({ isPending: true, canInstall: false, canDebug: false })
+      expect(result.current).toMatchObject({
+        isInstallPending: true,
+        canInstall: false,
+        canDebug: false,
+      })
 
-      await waitFor(() => expect(result.current.isPending).toBe(false))
+      await waitFor(() => expect(result.current.isInstallPending).toBe(false))
       expect(result.current).toMatchObject({
         canInstall: install,
         canUpdate: install,
@@ -94,7 +98,7 @@ describe('without RBAC', () => {
         canDebug: debug,
         canSetPreferences: keys.length > 0,
         canSetPolicy: keys.length > 0,
-        isError: false,
+        isInstallError: false,
       })
     },
   )
@@ -107,29 +111,33 @@ describe('without RBAC', () => {
 
   it('does not report a background refresh as a first load', async () => {
     const { result, queryClient } = renderAccess()
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await waitFor(() => expect(result.current.isInstallPending).toBe(false))
     const refresh = createDeferred<ReturnType<typeof policy>>()
     requests.policy.mockReturnValue(refresh.promise)
     const { queryKey } = consoleQuery.workspaces.current.plugin.permission.fetch.get.queryOptions()
 
     act(() => void queryClient.refetchQueries({ queryKey }))
     await waitFor(() => expect(queryClient.isFetching({ queryKey })).toBe(1))
-    expect(result.current).toMatchObject({ canInstall: true, isPending: false })
+    expect(result.current).toMatchObject({ canInstall: true, isInstallPending: false })
 
     await act(async () => refresh.reject(new Error('Unavailable')))
     await waitFor(() => expect(queryClient.getQueryState(queryKey)?.status).toBe('error'))
-    expect(result.current).toMatchObject({ canInstall: true, isPending: false, isError: false })
+    expect(result.current).toMatchObject({
+      canInstall: true,
+      isInstallPending: false,
+      isInstallError: false,
+    })
   })
 
   it('reports a failed policy request as unknown until a retry succeeds', async () => {
     requests.policy.mockRejectedValueOnce(new Error('Unavailable'))
     const { result } = renderAccess()
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current).toMatchObject({ canInstall: false, isPending: false })
+    await waitFor(() => expect(result.current.isInstallError).toBe(true))
+    expect(result.current).toMatchObject({ canInstall: false, isInstallPending: false })
 
-    act(() => result.current.retry())
+    act(() => result.current.retryInstall())
     await waitFor(() => expect(result.current.canInstall).toBe(true))
-    expect(result.current.isError).toBe(false)
+    expect(result.current.isInstallError).toBe(false)
   })
 })
 
@@ -189,8 +197,8 @@ describe('with RBAC', () => {
         canDelete: remove,
         canDebug: debug,
         canSetPolicy: false,
-        isPending: false,
-        isError: false,
+        isInstallPending: false,
+        isInstallError: false,
       })
       expect(requests.policy).not.toHaveBeenCalled()
     },
@@ -206,38 +214,46 @@ const permissionKeys = {
 
 it('waits for permission keys with RBAC', () => {
   const { result } = renderAccess({ rbac: true, keys: null })
-  expect(result.current).toMatchObject({ isPending: true, isError: false, canInstall: false })
+  expect(result.current).toMatchObject({
+    isInstallPending: true,
+    isInstallError: false,
+    canInstall: false,
+  })
 })
 
 describe('the role', () => {
+  // Only the audience of installing decides whether installing needs the role.
   it.each([
-    { audience: PermissionType.admin, isPending: true },
-    { audience: PermissionType.everyone, isPending: false },
-    { audience: PermissionType.noOne, isPending: false },
-  ])('is waited for with policy $audience: $isPending', async ({ audience, isPending }) => {
-    requests.policy.mockResolvedValue(policy(audience))
-    const { result, queryClient } = renderAccess({ role: null })
-    await waitFor(() => expect(queryClient.getQueryData(policyKey)).toEqual(policy(audience)))
-    await waitFor(() => expect(result.current.isPending).toBe(isPending))
-    expect(result.current.canInstall).toBe(audience === PermissionType.everyone)
-  })
-
-  it.each([
-    { audience: PermissionType.admin, isError: true },
-    { audience: PermissionType.everyone, isError: false },
-    { audience: PermissionType.noOne, isError: false },
-  ])(
-    'leaves access unknown when it fails to load with policy $audience: $isError',
-    async ({ audience, isError }) => {
-      requests.workspace.mockRejectedValue(new Error('Unavailable'))
-      requests.policy.mockResolvedValue(policy(audience))
+    { install: 'admins', debug: 'admins', unknown: true },
+    { install: 'admins', debug: 'everyone', unknown: true },
+    { install: 'everyone', debug: 'admins', unknown: false },
+    { install: 'everyone', debug: 'everyone', unknown: false },
+    { install: 'noone', debug: 'admins', unknown: false },
+  ] as const)(
+    'leaves installing unknown while it is missing, for install $install and debug $debug: $unknown',
+    async ({ install, debug, unknown }) => {
+      const mixed = { install_permission: install, debug_permission: debug }
+      const workspaceRequest = createDeferred<unknown>()
+      requests.workspace.mockReturnValue(workspaceRequest.promise)
+      requests.policy.mockResolvedValue(mixed)
       const { result, queryClient } = renderAccess({ role: null })
+      await waitFor(() => expect(queryClient.getQueryData(policyKey)).toEqual(mixed))
+      const known = { canInstall: install === 'everyone', canDebug: debug === 'everyone' }
+      await waitFor(() =>
+        expect(result.current).toMatchObject({
+          ...known,
+          isInstallPending: unknown,
+          isInstallError: false,
+        }),
+      )
+
+      await act(async () => workspaceRequest.reject(new Error('Unavailable')))
       await waitFor(() => expect(queryClient.isFetching()).toBe(0))
       await waitFor(() =>
         expect(result.current).toMatchObject({
-          isPending: false,
-          isError,
-          canInstall: audience === PermissionType.everyone,
+          ...known,
+          isInstallPending: false,
+          isInstallError: unknown,
         }),
       )
     },
@@ -261,13 +277,13 @@ describe('retry', () => {
     requests.workspace.mockResolvedValue(workspace)
     requests[failed].mockRejectedValueOnce(new Error('Unavailable'))
     const { result } = renderAccess({ keys: null, role: null })
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await waitFor(() => expect(result.current.isInstallError).toBe(true))
+    await waitFor(() => expect(result.current.isInstallPending).toBe(false))
     expect(result.current.canInstall).toBe(false)
 
-    act(() => result.current.retry())
+    act(() => result.current.retryInstall())
     await waitFor(() => expect(result.current.canInstall).toBe(true))
-    expect(result.current.isError).toBe(false)
+    expect(result.current.isInstallError).toBe(false)
     expect(requested()).toEqual(expected)
   })
 })
