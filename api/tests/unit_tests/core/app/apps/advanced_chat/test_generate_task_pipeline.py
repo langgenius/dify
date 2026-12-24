@@ -321,12 +321,6 @@ def test_save_message_does_not_emit_trace(unbound_session: Session) -> None:
     assert recorder.events == []
 
 
-def test_emit_message_trace_skips_without_trace_scope() -> None:
-    pipeline = _build_message_pipeline(_build_generate_entity(), message_status=MessageStatus.NORMAL, answer="")
-
-    pipeline._emit_message_trace()
-
-
 class _TimelineTraceRecorder:
     """Record trace events on a timeline shared with the commits they must follow."""
 

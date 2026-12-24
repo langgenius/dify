@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -213,6 +212,8 @@ def config_overrides(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 
 # The callable that materializes each live ``_sqlite_engine``'s database file.
 _sqlite_copiers: WeakKeyDictionary[Engine, Callable[[], None]] = WeakKeyDictionary()
+# In-memory cache of the pristine SQLite template bytes per worker to avoid repeated template reads.
+_sqlite_template_bytes: dict[Path, bytes] = {}
 
 
 def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> None:
@@ -223,7 +224,11 @@ def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> No
     """
     with lock:
         if not database_path.exists():
-            shutil.copyfile(template, database_path)
+            payload = _sqlite_template_bytes.get(template)
+            if payload is None:
+                payload = template.read_bytes()
+                _sqlite_template_bytes[template] = payload
+            database_path.write_bytes(payload)
 
 
 @pytest.fixture

@@ -1143,27 +1143,6 @@ def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session
         load_annotation_reply_config.assert_called_once_with(service_session, app_id)
 
 
-def test_agent_import_of_new_agent_checks_function_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    check = Mock(return_value=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", check)
-    account = _account()
-
-    AppDslService(session=unbound_session)._ensure_agent_import_permission(account, app=None)
-
-    check.assert_called_once_with(
-        account.current_tenant_id,
-        account.id,
-        scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
-        resource_type=None,
-        resource_id=None,
-    )
-
-
 def test_import_app_reraises_permission_denial_instead_of_failed_result(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,

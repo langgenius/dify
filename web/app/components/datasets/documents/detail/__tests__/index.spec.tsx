@@ -11,6 +11,7 @@ import {
 } from '@dify/contracts/api/console/datasets/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -108,10 +109,12 @@ const render = (ui: ReactElement) => {
           : undefined,
       }}
     >
-      <EventEmitterContextProvider>
-        {ui}
-        <AppToaster timeout={0} />
-      </EventEmitterContextProvider>
+      <NuqsTestingAdapter searchParams={mocks.state.searchParams}>
+        <EventEmitterContextProvider>
+          {ui}
+          <AppToaster timeout={0} />
+        </EventEmitterContextProvider>
+      </NuqsTestingAdapter>
     </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
@@ -384,12 +387,12 @@ describe('DocumentDetail', () => {
       expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
     })
 
-    it('should preserve query params when navigating back', async () => {
+    it('returns to the list with its filters but without the state of a dialog opened here', async () => {
       const user = userEvent.setup()
-      mocks.state.searchParams = 'page=2&status=active'
+      mocks.state.searchParams = 'page=2&status=error&settings=members'
       render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=active')
+      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=error')
     })
   })
 

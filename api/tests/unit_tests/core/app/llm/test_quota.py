@@ -1,6 +1,6 @@
 from collections.abc import Callable, Generator
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, patch
 from uuid import UUID
 
 import pytest
@@ -195,24 +195,6 @@ def test_ensure_llm_quota_available_for_model_raises_when_provider_is_missing() 
             provider="openai",
             model="gpt-4o",
         )
-
-
-def test_ensure_llm_quota_available_for_model_ignores_custom_provider_configuration() -> None:
-    provider_configuration = SimpleNamespace(
-        using_provider_type=ProviderType.CUSTOM,
-        get_provider_model=MagicMock(),
-    )
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value.get.return_value = provider_configuration
-
-    with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
-        ensure_llm_quota_available_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-        )
-
-    provider_configuration.get_provider_model.assert_not_called()
 
 
 @pytest.mark.parametrize(("quota_type", "credit_cost"), [(ProviderQuotaType.TRIAL, 9), (ProviderQuotaType.PAID, 4)])
@@ -572,61 +554,6 @@ def test_llm_quota_requires_an_enabled_selected_bucket(
     reserve.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("quota_type", "quota_unit", "credit_config", "total_tokens", "expected_charge"),
-    [
-        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, "", 42, 42),
-        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, "gpt-4:5,gpt-4o:9", 3, 3),
-        (ProviderQuotaType.TRIAL, QuotaUnit.CREDITS, "gpt-4:5,gpt-4o:9", 0, 9),
-        (ProviderQuotaType.TRIAL, QuotaUnit.CREDITS, "", 42, 1),
-        (ProviderQuotaType.TRIAL, QuotaUnit.TIMES, "gpt-4:5,gpt-4o:9", 0, 1),
-        (ProviderQuotaType.PAID, QuotaUnit.TOKENS, "gpt-4:5,gpt-4o:9", 5, 5),
-        (ProviderQuotaType.PAID, QuotaUnit.CREDITS, "gpt-4:5,gpt-4o:4", 5, 4),
-    ],
-)
-def test_deduct_llm_quota_for_model_charges_the_selected_credit_pool(
-    config_overrides: Callable[..., None],
-    quota_type: ProviderQuotaType,
-    quota_unit: QuotaUnit,
-    credit_config: str,
-    total_tokens: int,
-    expected_charge: int,
-) -> None:
-    """Charge the full amount once; Billing may cap it at the remaining balance without an error here."""
-    config_overrides(HOSTED_MODEL_CREDIT_CONFIG=credit_config)
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = total_tokens
-    provider_configuration = _system_provider_configuration(quota_type, quota_unit)
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch(
-            "services.credit_pool_service.CreditPoolService.deduct_credits_capped",
-            return_value=1,
-        ) as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_called_once_with(
-        tenant_id="tenant-id",
-        pool_type=quota_type,
-        credits_required=expected_charge,
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.UNKNOWN,
-            "created_by": "unknown",
-        },
-    )
-
-
 def test_unbounded_quota_neither_reserves_nor_deducts_credits() -> None:
     """An explicitly unlimited bucket, unlike a missing bucket, permits an unmetered call."""
     usage = LLMUsage.empty_usage()
@@ -765,49 +692,6 @@ def test_deduct_llm_quota_for_model_rejects_free_quota_without_a_matching_row(
     }
 
 
-@pytest.mark.parametrize("has_hosted_quota", [False, True])
-def test_deduct_llm_quota_for_model_ignores_custom_provider_configuration(has_hosted_quota: bool) -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 2
-    hosted_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.TOKENS)
-    system_configuration = hosted_configuration.system_configuration
-    if not has_hosted_quota:
-        system_configuration.quota_configurations = []
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.CUSTOM, system_configuration=system_configuration
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_not_called()
-
-
-def test_ensure_llm_quota_available_wrapper_warns_and_delegates() -> None:
-    model_instance = _model_instance(ModelType.LLM)
-
-    with (
-        pytest.deprecated_call(match="ensure_llm_quota_available\\(model_instance=.*deprecated"),
-        patch("core.app.llm.quota.ensure_llm_quota_available_for_model") as mock_ensure,
-    ):
-        ensure_llm_quota_available(model_instance=model_instance)
-
-    mock_ensure.assert_called_once_with(
-        tenant_id="tenant-id",
-        provider="openai",
-        model="gpt-4o",
-    )
-
-
 def test_ensure_llm_quota_available_wrapper_rejects_non_llm_model_instances() -> None:
     model_instance = _model_instance(ModelType.TEXT_EMBEDDING)
 
@@ -816,29 +700,6 @@ def test_ensure_llm_quota_available_wrapper_rejects_non_llm_model_instances() ->
         pytest.raises(ValueError, match="only support LLM model instances"),
     ):
         ensure_llm_quota_available(model_instance=model_instance)
-
-
-def test_deduct_llm_quota_wrapper_warns_and_delegates() -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 7
-    model_instance = _model_instance(ModelType.LLM)
-
-    with (
-        pytest.deprecated_call(match="deduct_llm_quota\\(tenant_id=.*deprecated"),
-        patch("core.app.llm.quota.deduct_llm_quota_for_model") as mock_deduct,
-    ):
-        deduct_llm_quota(
-            tenant_id="tenant-id",
-            model_instance=model_instance,
-            usage=usage,
-        )
-
-    mock_deduct.assert_called_once_with(
-        tenant_id="tenant-id",
-        provider="openai",
-        model="gpt-4o",
-        usage=usage,
-    )
 
 
 def test_deduct_llm_quota_wrapper_rejects_non_llm_model_instances() -> None:

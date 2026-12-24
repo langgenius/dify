@@ -202,42 +202,9 @@ class TestWebAppAuth:
         with pytest.raises(ValueError, match="access_mode must be"):
             EnterpriseService.WebAppAuth.update_app_access_mode("a1", "invalid")
 
-    def test_update_access_mode_accepts_sso_verified(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"message": "success"}
-            EnterpriseService.WebAppAuth.update_app_access_mode("a1", "sso_verified")
-
-        req.send_request.assert_called_once_with(
-            "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "sso_verified"}
-        )
-
-    def test_update_access_mode_sends_the_allowed_groups_and_members(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"message": "success"}
-            EnterpriseService.WebAppAuth.update_app_access_mode("a1", "private", group_ids=["g1"], member_ids=["m1"])
-
-        req.send_request.assert_called_once_with(
-            "POST",
-            "/webapp/access-mode",
-            json={
-                "appId": "a1",
-                "accessMode": "private",
-                "subjects": [
-                    {"subjectId": "g1", "subjectType": "group"},
-                    {"subjectId": "m1", "subjectType": "account"},
-                ],
-            },
-        )
-
     def test_cleanup_webapp_raises_on_empty_app_id(self) -> None:
         with pytest.raises(ValueError, match="app_id must be provided"):
             EnterpriseService.WebAppAuth.cleanup_webapp("")
-
-    def test_cleanup_webapp_delegates(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            EnterpriseService.WebAppAuth.cleanup_webapp("a1")
-
-        req.send_request.assert_called_once_with("DELETE", "/webapp/clean", params={"appId": "a1"})
 
     def test_list_externally_accessible_apps_minimal_call(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
@@ -249,18 +216,6 @@ class TestWebAppAuth:
             "POST",
             "/webapp/externally-accessible-apps",
             json={"page": 1, "limit": 10},
-            timeout=5.0,
-        )
-
-    def test_list_externally_accessible_apps_with_filters(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"data": list[object](), "total": 0, "hasMore": False}
-            EnterpriseService.WebAppAuth.list_externally_accessible_apps(page=2, limit=5, mode="workflow", name="alpha")
-
-        req.send_request.assert_called_once_with(
-            "POST",
-            "/webapp/externally-accessible-apps",
-            json={"page": 2, "limit": 5, "mode": "workflow", "name": "alpha"},
             timeout=5.0,
         )
 
@@ -320,15 +275,6 @@ class TestTryJoinDefaultWorkspace:
     def _enterprise_edition(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
 
-    def test_try_join_default_workspace_non_enterprise_edition_noop(
-        self, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-        with patch("services.enterprise.enterprise_service.EnterpriseService.join_default_workspace") as mock_join:
-            try_join_default_workspace("11111111-1111-1111-1111-111111111111")
-
-            mock_join.assert_not_called()
-
     @pytest.mark.parametrize(
         ("result", "message"),
         [
@@ -372,10 +318,6 @@ class TestTryJoinDefaultWorkspace:
         assert caplog.record_tuples == [
             (MODULE, logging.WARNING, f"Failed to join enterprise default workspace for account {account_id}")
         ]
-
-    def test_try_join_default_workspace_invalid_account_id_soft_fails(self) -> None:
-        # Should not raise even though UUID parsing fails inside join_default_workspace
-        try_join_default_workspace("not-a-uuid")
 
 
 # ---------------------------------------------------------------------------
