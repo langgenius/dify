@@ -7,9 +7,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { canChangePlanAtom } from '../permissions'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
@@ -45,7 +45,7 @@ export function PlanComp({ loc }: Props) {
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isCloudEdition = deploymentEdition === 'CLOUD'
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
   const enableEducationPlan = features.education.enabled
   const { data: educationStatus } = useQuery(
@@ -105,7 +105,7 @@ export function PlanComp({ loc }: Props) {
               isEducationAccount &&
               canRedeemEducationDiscount &&
               type === 'sandbox' &&
-              isCurrentWorkspaceManager && (
+              canChangePlan && (
                 <Button
                   variant="ghost"
                   className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"
