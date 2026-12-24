@@ -1,5 +1,6 @@
 import sys
 import types
+import unicodedata
 from collections.abc import Callable
 from typing import override
 
@@ -168,6 +169,28 @@ def test_extract_keywords_splits_adjacent_han_and_non_han_runs(text: str) -> Non
     keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
 
     assert {"中文", "café"} <= keywords
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("OpenAI GPT-4 café C++ a@b.com", {"café", "C++"}),
+        ("Use GPT-4o-mini with café and C# in Paris", {"café", "C#"}),
+    ],
+)
+def test_extract_keywords_preserves_ascii_symbols_around_non_han_words(text: str, expected: set[str]) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert expected <= keywords
+
+
+def test_extract_keywords_normalizes_decomposed_latin_words() -> None:
+    handler = JiebaKeywordTableHandler()
+    decomposed = unicodedata.normalize("NFD", "Le café français est célèbre")
+
+    keywords = handler.extract_keywords(decomposed, max_keywords_per_chunk=10)
+
+    assert {"café", "français", "célèbre"} <= keywords
 
 
 def test_extracted_non_han_keywords_match_query_terms() -> None:

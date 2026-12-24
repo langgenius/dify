@@ -2,6 +2,7 @@ import copy
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
+from itertools import groupby
 from operator import itemgetter
 from typing import cast
 
@@ -13,23 +14,19 @@ def _is_han_character(char: str) -> bool:
     return 0x3400 <= code <= 0x4DBF or 0x4E00 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF
 
 
-def _has_non_han_word(text: str) -> bool:
+def _is_unicode_word_character(char: str) -> bool:
+    return char == "_" or unicodedata.category(char)[0] in {"L", "N", "M"}
+
+
+def _has_non_han_character(text: str) -> bool:
     return any(
         not char.isascii() and not _is_han_character(char) and unicodedata.category(char)[0] in {"L", "N", "M"}
-        for char in unicodedata.normalize("NFC", text)
+        for char in text
     )
 
 
-def _iter_unicode_words(text: str) -> Iterator[str]:
-    word: list[str] = []
-    for char in text:
-        if char == "_" or unicodedata.category(char)[0] in {"L", "N", "M"}:
-            word.append(char)
-        elif word:
-            yield "".join(word)
-            word.clear()
-    if word:
-        yield "".join(word)
+def _has_non_han_word(text: str) -> bool:
+    return _has_non_han_character(unicodedata.normalize("NFC", text))
 
 
 def _iter_script_runs(word: str) -> Iterator[tuple[bool, str]]:
@@ -49,19 +46,29 @@ def _iter_script_runs(word: str) -> Iterator[tuple[bool, str]]:
 
 
 class _UnicodeAwareTokenizer:
-    """Keep non-Han Unicode words intact while letting jieba segment Han runs."""
+    """Keep non-Han Unicode words intact while letting jieba segment other spans."""
 
     def __init__(self, base: Tokenizer) -> None:
         self._base = base
 
     def cut(self, sentence: str) -> Iterator[str]:
         normalized = unicodedata.normalize("NFC", sentence)
-        for word in _iter_unicode_words(normalized):
-            for is_han, part in _iter_script_runs(word):
-                if is_han:
-                    yield from self._base.cut(part)
-                else:
-                    yield part
+        pending: list[str] = []
+        for is_word, group in groupby(normalized, key=_is_unicode_word_character):
+            chunk = "".join(group)
+            if not is_word:
+                pending.append(chunk)
+                continue
+            for _, part in _iter_script_runs(chunk):
+                if not _has_non_han_character(part):
+                    pending.append(part)
+                    continue
+                if pending:
+                    yield from self._base.cut("".join(pending))
+                    pending.clear()
+                yield part
+        if pending:
+            yield from self._base.cut("".join(pending))
 
 
 class JiebaKeywordTableHandler:
