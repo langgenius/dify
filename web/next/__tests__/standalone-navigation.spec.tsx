@@ -1,12 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useQueryState } from 'nuqs'
-import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
 import { Suspense, use, useEffect, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import Link from '../link'
-import { usePathname, useRouter, useSearchParams } from '../navigation'
+import { useRouter, useSearchParams } from '../navigation'
 
 function RouterProbe() {
   const router = useRouter()
@@ -48,57 +46,6 @@ describe('standalone navigation outside React Router', () => {
 
     await user.click(screen.getByRole('link', { name: 'Replace Link' }))
     expect(replaceSpy).toHaveBeenCalledWith('/plugins/replaced')
-  })
-
-  it('observes native history.replaceState pathname updates and shallow nuqs query updates inside React Router', async () => {
-    const user = userEvent.setup()
-    const originalHref = window.location.href
-    window.history.replaceState(null, '', '/integrations/provider')
-
-    function LiveRouteProbe() {
-      const pathname = usePathname()
-      const searchParams = useSearchParams()
-      const [, setFilter] = useQueryState('filter')
-      return (
-        <div>
-          <span data-testid="live-pathname">{pathname}</span>
-          <span data-testid="live-filter">{searchParams.get('filter') ?? 'none'}</span>
-          <button type="button" onClick={() => void setFilter('rag')}>
-            Set Shallow Filter
-          </button>
-        </div>
-      )
-    }
-
-    const router = createBrowserRouter([
-      {
-        path: '*',
-        element: (
-          <NuqsAdapter>
-            <LiveRouteProbe />
-          </NuqsAdapter>
-        ),
-      },
-    ])
-
-    try {
-      render(<RouterProvider router={router} />)
-      expect(screen.getByTestId('live-pathname')).toHaveTextContent('/integrations/provider')
-      expect(screen.getByTestId('live-filter')).toHaveTextContent('none')
-
-      await user.click(screen.getByRole('button', { name: 'Set Shallow Filter' }))
-      await waitFor(() => {
-        expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
-      })
-
-      act(() => {
-        window.history.replaceState(null, '', '/integrations/builtin?filter=rag')
-      })
-      expect(screen.getByTestId('live-pathname')).toHaveTextContent('/integrations/builtin')
-      expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
-    } finally {
-      window.history.replaceState(null, '', originalHref)
-    }
   })
 
   it('preserves query parameters immediately on router.replace redirects', async () => {

@@ -1,6 +1,7 @@
 import type { Locator } from 'vite-plus/test/browser'
 import { zDocumentDetailResponse } from '@dify/contracts/api/console/datasets/zod.gen'
 import { createInstance } from 'i18next'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -103,7 +104,9 @@ const renderDocumentDetail = async () => {
           <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
             <EventEmitterContextProvider>
               <div className="isolate h-screen">
-                <DocumentDetail datasetId={TEST_DATASET_ID} documentId={DOCUMENT_ID} />
+                <NuqsTestingAdapter>
+                  <DocumentDetail datasetId={TEST_DATASET_ID} documentId={DOCUMENT_ID} />
+                </NuqsTestingAdapter>
               </div>
             </EventEmitterContextProvider>
           </ContextSelectorProvider>

@@ -1,5 +1,5 @@
 import type { AppRouterInstance, NavigateOptions, RouteParams } from './navigation-context'
-import { useContext, useMemo, useSyncExternalStore } from 'react'
+import { useContext, useMemo } from 'react'
 import {
   UNSAFE_DataRouterStateContext,
   useInRouterContext,
@@ -29,99 +29,6 @@ export type RouteHandle = {
       params: Promise<Record<string, unknown>>
       searchParams: Promise<Record<string, string | string[] | undefined>>
     }) => unknown
-  }
-}
-
-/** React Router's key for a location whose history entry carries no key. */
-const INITIAL_ROUTER_KEY = 'default'
-
-let historyRevision = 0
-let syncedRouterKey: string | null = null
-let syncedRouterRevision = 0
-let historyLocation = { pathname: '/', search: '' }
-const patchedHistories = new WeakSet<History>()
-const historyListeners = new Set<() => void>()
-
-function getReactRouterStateKey(state: unknown): string | null {
-  if (
-    typeof state === 'object' &&
-    state !== null &&
-    'key' in state &&
-    typeof state.key === 'string' &&
-    'idx' in state &&
-    typeof state.idx === 'number'
-  ) {
-    return state.key
-  }
-  return null
-}
-
-function notifyHistoryListeners() {
-  historyRevision += 1
-  historyLocation = {
-    pathname: stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH),
-    search: window.location.search,
-  }
-  for (const listener of historyListeners) listener()
-}
-
-function ensureHistoryPatched() {
-  if (typeof window === 'undefined' || patchedHistories.has(window.history)) return
-  patchedHistories.add(window.history)
-
-  const wrapHistoryWrite = <T extends History['pushState']>(original: T): T =>
-    function (this: History, ...args: Parameters<T>) {
-      const previousKey = getReactRouterStateKey(window.history.state)
-      const nextKey = getReactRouterStateKey(args[0])
-      original.apply(this, args)
-      // Skip React Router's own route transitions (which assign a fresh router state `key`
-      // before a suspended destination route commits) so outgoing routes keep their own location.
-      if (nextKey !== null && nextKey !== previousKey) return
-      notifyHistoryListeners()
-    } as T
-
-  window.history.pushState = wrapHistoryWrite(window.history.pushState)
-  window.history.replaceState = wrapHistoryWrite(window.history.replaceState)
-  window.addEventListener('popstate', () => {
-    // Back and forward to another route change the URL before that route commits. The outgoing
-    // route keeps its own location until then, as with the router's other transitions.
-    const poppedKey = getReactRouterStateKey(window.history.state) ?? INITIAL_ROUTER_KEY
-    if (syncedRouterKey !== null && poppedKey !== syncedRouterKey) return
-    notifyHistoryListeners()
-  })
-}
-
-function subscribeHistory(listener: () => void): () => void {
-  ensureHistoryPatched()
-  historyListeners.add(listener)
-  return () => {
-    historyListeners.delete(listener)
-  }
-}
-
-function getHistoryRevision(): number {
-  ensureHistoryPatched()
-  return historyRevision
-}
-
-function getServerHistoryRevision(): number {
-  return 0
-}
-
-function resolveRouterWithHistoryLocation(
-  routerLocation: { key: string; pathname: string; search: string },
-  revision: number,
-): { pathname: string; search: string } {
-  if (syncedRouterKey !== routerLocation.key) {
-    syncedRouterKey = routerLocation.key
-    syncedRouterRevision = revision
-  }
-
-  if (revision !== syncedRouterRevision) return historyLocation
-
-  return {
-    pathname: routerLocation.pathname,
-    search: routerLocation.search,
   }
 }
 
@@ -188,41 +95,33 @@ export function useRouter(): AppRouterInstance {
 
 export function usePathname(): string {
   const inRouter = useInRouterContext()
-  const revision = useSyncExternalStore(
-    subscribeHistory,
-    getHistoryRevision,
-    getServerHistoryRevision,
-  )
   if (!inRouter) {
     return typeof window !== 'undefined'
       ? normalizePathname(stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH))
       : '/'
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  const routerLocation = useLocation()
-  return normalizePathname(resolveRouterWithHistoryLocation(routerLocation, revision).pathname)
+  return normalizePathname(useLocation().pathname)
 }
 
 const emptySearchParams = new ReadonlyURLSearchParams()
 
+/**
+ * The query of the last router navigation. It leaves out shallow nuqs updates, so read a param that
+ * nuqs writes with `useQueryState`, or the whole query with nuqs' `useOptimisticSearchParams`.
+ */
 export function useSearchParams(): ReadonlyURLSearchParams {
   const inRouter = useInRouterContext()
-  const revision = useSyncExternalStore(
-    subscribeHistory,
-    getHistoryRevision,
-    getServerHistoryRevision,
-  )
   if (!inRouter) {
     return typeof window !== 'undefined'
       ? new ReadonlyURLSearchParams(window.location.search)
       : emptySearchParams
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  const routerLocation = useLocation()
-  const effectiveSearch = resolveRouterWithHistoryLocation(routerLocation, revision).search
+  const { search } = useLocation()
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  return useMemo(() => new ReadonlyURLSearchParams(effectiveSearch), [effectiveSearch])
+  return useMemo(() => new ReadonlyURLSearchParams(search), [search])
 }
 
 const emptyParams: RouteParams = {}
