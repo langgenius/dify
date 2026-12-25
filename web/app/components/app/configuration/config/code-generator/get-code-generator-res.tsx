@@ -267,5 +267,3 @@ export const GetCodeGeneratorResModal = ({
     </Dialog>
   )
 }
-
-export default GetCodeGeneratorResModal
