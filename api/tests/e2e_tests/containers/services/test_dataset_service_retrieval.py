@@ -894,5 +894,7 @@ def test_query_history_invalid_image_uuid_is_readable(db_session_with_containers
     assert [row["content"] for row in result] == ["example", "", "not-a-uuid", upload.id]
     assert result[1]["file_info"] is None
     assert result[2]["file_info"] is None
-    assert result[3]["file_info"]["id"] == upload.id
+    file_info = result[3]["file_info"]
+    assert file_info is not None
+    assert file_info["id"] == upload.id
     assert session.scalar(select(DatasetQuery.content).where(DatasetQuery.id == query.id)) == content
