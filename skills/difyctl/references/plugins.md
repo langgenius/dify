@@ -11,7 +11,7 @@
 ## Missing plugins after an import
 
 1. `difyctl check console_app dependency --app-id <app_id>` lists what the app needs and lacks. Its hint is a ready `install.plugin` call with every missing marketplace plugin.
-2. Plugins from GitHub or a package file can't be installed with difyctl. Tell the human to install them in the console.
+2. A plugin from a package file: install it as in Install a package file below. Plugins from GitHub can't be installed with difyctl; tell the human to install them in the console.
 
 ## Find and install
 
@@ -21,6 +21,10 @@
 4. On success the hint names the provider to set up: `describe.model_provider` or `describe.tool_provider`.
 
 `get.plugin` lists installed plugins; `provides` gives their provider ids.
+
+## Install a package file
+
+For a `.difypkg` file the human gives you, also on a server without the marketplace: `difyctl install plugin --package <file>`. The server checks it as the console does: signature, install permission setting, size limit. Then follow steps 3 and 4 above.
 
 ## Credentials
 

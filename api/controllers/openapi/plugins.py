@@ -9,18 +9,20 @@ from typing import Final
 
 import httpx
 from flask_restx import Resource
+from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest
 
 from configs import dify_config
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
-from controllers.openapi._contract import Example, Kind, endpoint, op_of
+from controllers.openapi._contract import CapRequestBody, Example, Kind, endpoint, multipart_header_allowance, op_of
 from controllers.openapi._errors import (
     MarketplaceDisabled,
     MarketplaceUnavailable,
     PluginInstallForbidden,
     PluginNotInstalled,
+    PluginPackageTooLarge,
     PluginServiceUnavailable,
 )
 from controllers.openapi._i18n import localized
@@ -229,25 +231,65 @@ class PluginsApi(Resource):
         )
 
 
+def _read_package(package: FileStorage) -> bytes:
+    limit = dify_config.PLUGIN_MAX_PACKAGE_SIZE
+    content = package.stream.read(limit + 1)
+    if len(content) > limit:
+        raise PluginPackageTooLarge(f"{PluginPackageTooLarge.description} The limit is {limit} bytes.")
+    return content
+
+
+def _install_package(workspace_id: str, package: FileStorage) -> PluginTaskStartResponse:
+    """Upload a package to the plugin daemon and install it, as the console's upload and install steps do."""
+    content = _read_package(package)
+    with _plugin_errors():
+        decoded = PluginService.upload_pkg(workspace_id, content)
+        started = PluginService.install_from_local_pkg(workspace_id, [decoded.unique_identifier])
+    plugin_ids = [_plugin_id_of(decoded.unique_identifier)]
+    return _start_response(workspace_id, started.task_id, started.all_installed, plugin_ids)
+
+
+def _install_body_parts() -> int:
+    return len(PluginInstallPayload.model_fields)
+
+
+_INSTALL_BODY_CAP: Final = CapRequestBody(
+    max_bytes=lambda: dify_config.PLUGIN_MAX_PACKAGE_SIZE + multipart_header_allowance(_install_body_parts()),
+    max_parts=_install_body_parts,
+)
+
+
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugins:install")
 class PluginInstallApi(Resource):
     @endpoint(
         op="install.plugin",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
-        summary="Start installing marketplace plugins; finishes in the background, check describe.plugin.task",
-        examples=(Example(title="Install one plugin", input={"identifiers": ["langgenius/openai:0.2.1@<sha256>"]}),),
+        summary=(
+            "Start installing marketplace plugins or a local plugin package; finishes in the background, "
+            "check describe.plugin.task"
+        ),
+        examples=(
+            Example(title="Install one plugin", input={"identifiers": ["langgenius/openai:0.2.1@<sha256>"]}),
+            Example(
+                title="Install a local plugin package",
+                input={"package": "./langgenius-openai_api_compatible_0.0.1.difypkg"},
+            ),
+        ),
         requirements=workspace_write_guards(
-            RBACPermission.PLUGIN_INSTALL, roles=None, extra=(CheckPluginInstallSetting(),)
+            RBACPermission.PLUGIN_INSTALL, roles=None, extra=(CheckPluginInstallSetting(), _INSTALL_BODY_CAP)
         ),
         body=PluginInstallPayload,
         returns=(HTTPStatus.OK, PluginTaskStartResponse, "Install started"),
     )
     def post(self, ctx: Context, workspace_id: str, *, body: PluginInstallPayload):
+        if body.package is not None:
+            return _install_package(ctx.workspace.id, body.package)
+        identifiers = body.identifiers or []
         _require_marketplace()
         with _plugin_errors():
-            started = PluginService.install_from_marketplace_pkg(ctx.workspace.id, body.identifiers)
-        plugin_ids = [_plugin_id_of(identifier) for identifier in body.identifiers]
+            started = PluginService.install_from_marketplace_pkg(ctx.workspace.id, identifiers)
+        plugin_ids = [_plugin_id_of(identifier) for identifier in identifiers]
         return _start_response(ctx.workspace.id, started.task_id, started.all_installed, plugin_ids)
 
 
