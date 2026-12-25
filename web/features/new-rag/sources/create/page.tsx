@@ -30,7 +30,6 @@ import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { newKnowledgeDetailPath } from '../../routes'
 import { useKnowledgeSpacePermission } from '../../space/context'
 import {
@@ -316,65 +315,57 @@ function ConnectionForm({
 
     setError(false)
     setPending(true)
-    await runWithCleanup(
-      async () => {
-        try {
-          const fixedValues: Record<string, string> = {
-            ...websiteDatasourceConfiguration(datasourceProvider, credentialId),
-          }
-          const fixedConfiguration = Object.fromEntries(
-            provider.configuration
-              .filter((field) => isManagedSourceProviderFieldName(field.name))
-              .flatMap((field) => {
-                const value = fixedValues[field.name]
-                return value === undefined ? [] : ([[field.name, value]] as const)
-              }),
-          )
-          const safeConfiguration = {
-            ...fixedConfiguration,
-            ...Object.fromEntries(
-              visibleFields
-                .filter((field) => !field.secret && configuration[field.name]?.trim())
-                .map((field) => [
-                  field.name,
-                  fieldValue(configuration[field.name] ?? '', field.type),
-                ]),
-            ),
-          }
-          const secretCredentials = Object.fromEntries(
-            visibleFields
-              .filter((field) => field.secret && credentials[field.name]?.trim())
-              .map((field) => [field.name, fieldValue(credentials[field.name] ?? '', field.type)]),
-          )
-          const createdConnection = sourceConnectionFromApi(
-            await createConnection({
-              body: {
-                authKind,
-                configuration: safeConfiguration,
-                credentials: secretCredentials,
-                name: providerName,
-                providerId: provider.id,
-              },
-              params: { control_space_id: knowledgeSpaceId },
-            }),
-          )
-          setCredentials({})
-          onConnected(createdConnection)
-        } catch (connectionError) {
-          setCredentials({})
-          let reconciledConnection: Connection | undefined
-          try {
-            reconciledConnection = await onReconcile()
-          } catch {
-            reconciledConnection = undefined
-          }
-          if (!reconciledConnection) setError({ error: connectionError })
-        }
-      },
-      () => {
-        setPending(false)
-      },
-    )
+    try {
+      const fixedValues: Record<string, string> = {
+        ...websiteDatasourceConfiguration(datasourceProvider, credentialId),
+      }
+      const fixedConfiguration = Object.fromEntries(
+        provider.configuration
+          .filter((field) => isManagedSourceProviderFieldName(field.name))
+          .flatMap((field) => {
+            const value = fixedValues[field.name]
+            return value === undefined ? [] : ([[field.name, value]] as const)
+          }),
+      )
+      const safeConfiguration = {
+        ...fixedConfiguration,
+        ...Object.fromEntries(
+          visibleFields
+            .filter((field) => !field.secret && configuration[field.name]?.trim())
+            .map((field) => [field.name, fieldValue(configuration[field.name] ?? '', field.type)]),
+        ),
+      }
+      const secretCredentials = Object.fromEntries(
+        visibleFields
+          .filter((field) => field.secret && credentials[field.name]?.trim())
+          .map((field) => [field.name, fieldValue(credentials[field.name] ?? '', field.type)]),
+      )
+      const createdConnection = sourceConnectionFromApi(
+        await createConnection({
+          body: {
+            authKind,
+            configuration: safeConfiguration,
+            credentials: secretCredentials,
+            name: providerName,
+            providerId: provider.id,
+          },
+          params: { control_space_id: knowledgeSpaceId },
+        }),
+      )
+      setCredentials({})
+      onConnected(createdConnection)
+    } catch (connectionError) {
+      setCredentials({})
+      let reconciledConnection: Connection | undefined
+      try {
+        reconciledConnection = await onReconcile()
+      } catch {
+        reconciledConnection = undefined
+      }
+      if (!reconciledConnection) setError({ error: connectionError })
+    } finally {
+      setPending(false)
+    }
   }
 
   return (
@@ -674,30 +665,25 @@ function ConnectionProblem({
     if (pending) return
     setPending(true)
     setError(false)
-    await runWithCleanup(
-      async () => {
-        try {
-          const refreshed = sourceConnectionFromApi(
-            await refreshConnection({
-              body: { expectedVersion: connection.version },
-              params: {
-                connection_id: connection.id,
-                control_space_id: knowledgeSpaceId,
-              },
-            }),
-          )
-          onConnected(refreshed)
-        } catch (refreshError) {
-          // Reconciling picks up a refresh whose response was lost; a connection that recovered
-          // replaces this panel, so the failure stays visible only while it still needs attention.
-          await onReconcile().catch(() => undefined)
-          setError({ error: refreshError })
-        }
-      },
-      () => {
-        setPending(false)
-      },
-    )
+    try {
+      const refreshed = sourceConnectionFromApi(
+        await refreshConnection({
+          body: { expectedVersion: connection.version },
+          params: {
+            connection_id: connection.id,
+            control_space_id: knowledgeSpaceId,
+          },
+        }),
+      )
+      onConnected(refreshed)
+    } catch (refreshError) {
+      // Reconciling picks up a refresh whose response was lost; a connection that recovered
+      // replaces this panel, so the failure stays visible only while it still needs attention.
+      await onReconcile().catch(() => undefined)
+      setError({ error: refreshError })
+    } finally {
+      setPending(false)
+    }
   }
 
   return (

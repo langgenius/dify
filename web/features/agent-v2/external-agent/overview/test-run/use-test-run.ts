@@ -13,7 +13,6 @@ import {
   getRequestErrorMessage,
   isTransientHttpError,
 } from '@/service/http-error'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export type TestAgentRunOutcome = 'succeeded' | 'failed'
 export type TestAgentResultTab = 'result' | 'tracing'
@@ -191,48 +190,40 @@ export function useTestAgentRun({
     setRequest(snapshot)
     setRequestError(null)
     if (isNewRun) onRunEvent({ action: 'run_started' })
-    return await runWithCleanup(
-      async () => {
-        try {
-          const response = await start.mutateAsync({
-            params: { agent_id: overview.asset.id },
-            body: snapshot.body,
-          })
-          if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
-            return
-          const accepted: TestRequest = {
-            ...snapshot,
-            anchorId: response.invocation_id,
-            phase: 'accepted',
-          }
-          const options =
-            consoleQuery.externalAgents.byAgentId.tests.byInvocationId.get.queryOptions({
-              input: {
-                params: { agent_id: overview.asset.id, invocation_id: response.invocation_id },
-              },
-            })
-          queryClient.setQueryData(options.queryKey, response)
-          onAccepted(snapshot.body.input_lease_ids ?? [])
-          requestRef.current = accepted
-          setRequest(accepted)
-        } catch (error) {
-          if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
-            return
-          const status = getHttpErrorStatus(error)
-          const unknown = status === undefined || status === 408 || status >= 500
-          const next: TestRequest = { ...snapshot, phase: unknown ? 'unknown' : 'rejected' }
-          requestRef.current = next
-          setRequest(next)
-          setSelection(null)
-          setRequestError(
-            getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }),
-          )
-        }
-      },
-      () => {
-        if (requestRef.current === snapshot) requestRef.current = null
-      },
-    )
+    try {
+      const response = await start.mutateAsync({
+        params: { agent_id: overview.asset.id },
+        body: snapshot.body,
+      })
+      if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
+        return
+      const accepted: TestRequest = {
+        ...snapshot,
+        anchorId: response.invocation_id,
+        phase: 'accepted',
+      }
+      const options = consoleQuery.externalAgents.byAgentId.tests.byInvocationId.get.queryOptions({
+        input: { params: { agent_id: overview.asset.id, invocation_id: response.invocation_id } },
+      })
+      queryClient.setQueryData(options.queryKey, response)
+      onAccepted(snapshot.body.input_lease_ids ?? [])
+      requestRef.current = accepted
+      setRequest(accepted)
+    } catch (error) {
+      if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
+        return
+      const status = getHttpErrorStatus(error)
+      const unknown = status === undefined || status === 408 || status >= 500
+      const next: TestRequest = { ...snapshot, phase: unknown ? 'unknown' : 'rejected' }
+      requestRef.current = next
+      setRequest(next)
+      setSelection(null)
+      setRequestError(
+        getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }),
+      )
+    } finally {
+      if (requestRef.current === snapshot) requestRef.current = null
+    }
   }
   function startRun(task: string, leaseIds: string[]) {
     if (!task.trim() || activeRequest?.phase === 'unknown' || (result && !completed)) return

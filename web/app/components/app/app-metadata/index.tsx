@@ -45,7 +45,6 @@ import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 const SUBMIT_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
@@ -234,27 +233,22 @@ export function AppMetadataForm({
         setUploadError('')
         onPreparingChange?.(true)
         void (async () => {
-          return await runWithCleanup(
-            async () => {
-              try {
-                const resolved = await autoAvatar.resolveForSubmit({ name, description })
-                if (!mountedRef.current) return
-                onSubmit(buildBody(resolved))
-              } catch (uploadFailure) {
-                if (!mountedRef.current) return
-                setUploadError(
-                  describeRequestError(
-                    uploadFailure,
-                    t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-                  ),
-                )
-              }
-            },
-            () => {
-              submittingRef.current = false
-              onPreparingChangeRef.current?.(false)
-            },
-          )
+          try {
+            const resolved = await autoAvatar.resolveForSubmit({ name, description })
+            if (!mountedRef.current) return
+            onSubmit(buildBody(resolved))
+          } catch (uploadFailure) {
+            if (!mountedRef.current) return
+            setUploadError(
+              describeRequestError(
+                uploadFailure,
+                t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+              ),
+            )
+          } finally {
+            submittingRef.current = false
+            onPreparingChangeRef.current?.(false)
+          }
         })()
       }}
     >

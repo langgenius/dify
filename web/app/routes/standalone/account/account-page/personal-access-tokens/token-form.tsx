@@ -34,7 +34,6 @@ import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { PickerListFrame, PickerListLoading } from './picker-list'
 import ResourcePicker from './resource-picker'
 import { useTokenClipboard } from './use-token-clipboard'
@@ -477,14 +476,11 @@ export default function TokenForm({
                 loading={reloading}
                 onClick={async () => {
                   setReloading(true)
-                  await runWithCleanup(
-                    async () => {
-                      await onReload()
-                    },
-                    () => {
-                      setReloading(false)
-                    },
-                  )
+                  try {
+                    await onReload()
+                  } finally {
+                    setReloading(false)
+                  }
                 }}
               >
                 {t(($) => $['personalAccessToken.reload'])}

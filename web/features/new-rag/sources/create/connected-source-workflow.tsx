@@ -41,7 +41,6 @@ import { getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { formatFileSize } from '@/utils/format'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { createRequestId } from '../../request-id'
 import {
   findSourceProviderConnection,
@@ -2101,31 +2100,27 @@ function ConnectedSourceWorkflowSession({
         })
         .catch(async (error: unknown) => {
           setIsReconcilingConnection(true)
-          await runWithCleanup(
-            async () => {
-              const refreshed = await refetchConnections()
-              const refreshedConnections =
-                refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ??
-                []
-              const reconciled = findSourceProviderConnection(
-                refreshedConnections,
-                provider.id,
-                datasourceIdentity,
-              )
-              if (reconciled && ['active', 'provisioning'].includes(reconciled.status)) {
-                rememberConnection(reconciled)
-                setProvisionErrorState(null)
-              } else {
-                setProvisionErrorState({
-                  attemptKey: currentAttemptKey,
-                  message: getRequestErrorMessage(error),
-                })
-              }
-            },
-            () => {
-              setIsReconcilingConnection(false)
-            },
-          )
+          try {
+            const refreshed = await refetchConnections()
+            const refreshedConnections =
+              refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
+            const reconciled = findSourceProviderConnection(
+              refreshedConnections,
+              provider.id,
+              datasourceIdentity,
+            )
+            if (reconciled && ['active', 'provisioning'].includes(reconciled.status)) {
+              rememberConnection(reconciled)
+              setProvisionErrorState(null)
+            } else {
+              setProvisionErrorState({
+                attemptKey: currentAttemptKey,
+                message: getRequestErrorMessage(error),
+              })
+            }
+          } finally {
+            setIsReconcilingConnection(false)
+          }
         })
     },
     [

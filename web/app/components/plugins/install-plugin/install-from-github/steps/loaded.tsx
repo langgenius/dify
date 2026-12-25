@@ -8,7 +8,6 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
 import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
 import { usePluginTaskList } from '@/service/use-plugins'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
@@ -75,61 +74,56 @@ const Loaded = ({
     setIsInstalling(true)
     onStartToInstall?.()
 
-    return await runWithCleanup(
-      async () => {
-        try {
-          const { owner, repo } = parseGitHubUrl(repoUrl)
-          const originalIdentifier = updatePayload
-            ? updatePayload.originalPackageInfo.id
-            : hasInstalled
-              ? installedPlugin.plugin_unique_identifier
-              : undefined
-          const response = originalIdentifier
-            ? await consoleClient.workspaces.current.plugin.upgrade.github.post({
-                body: {
-                  repo: `${owner}/${repo}`,
-                  version: selectedVersion,
-                  package: selectedPackage,
-                  original_plugin_unique_identifier: originalIdentifier,
-                  new_plugin_unique_identifier: uniqueIdentifier,
-                },
-              })
-            : await installPackageFromGitHub({
-                body: {
-                  repo: `${owner}/${repo}`,
-                  version: selectedVersion,
-                  package: selectedPackage,
-                  plugin_unique_identifier: uniqueIdentifier,
-                },
-              })
-          handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
-          const { all_installed: isInstalled, task_id: taskId } = response
-          if (isInstalled) {
-            await onInstalled()
-            return
-          }
-
-          const { status, error } = await check({
-            taskId,
-            pluginUniqueIdentifier: uniqueIdentifier,
+    try {
+      const { owner, repo } = parseGitHubUrl(repoUrl)
+      const originalIdentifier = updatePayload
+        ? updatePayload.originalPackageInfo.id
+        : hasInstalled
+          ? installedPlugin.plugin_unique_identifier
+          : undefined
+      const response = originalIdentifier
+        ? await consoleClient.workspaces.current.plugin.upgrade.github.post({
+            body: {
+              repo: `${owner}/${repo}`,
+              version: selectedVersion,
+              package: selectedPackage,
+              original_plugin_unique_identifier: originalIdentifier,
+              new_plugin_unique_identifier: uniqueIdentifier,
+            },
           })
-          if (status === TaskStatus.failed) {
-            onFailed(error)
-            return
-          }
-          await onInstalled(true)
-        } catch (e) {
-          if (typeof e === 'string') {
-            onFailed(e)
-            return
-          }
-          onFailed(getRequestErrorMessage(e))
-        }
-      },
-      () => {
-        setIsInstalling(false)
-      },
-    )
+        : await installPackageFromGitHub({
+            body: {
+              repo: `${owner}/${repo}`,
+              version: selectedVersion,
+              package: selectedPackage,
+              plugin_unique_identifier: uniqueIdentifier,
+            },
+          })
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
+      const { all_installed: isInstalled, task_id: taskId } = response
+      if (isInstalled) {
+        await onInstalled()
+        return
+      }
+
+      const { status, error } = await check({
+        taskId,
+        pluginUniqueIdentifier: uniqueIdentifier,
+      })
+      if (status === TaskStatus.failed) {
+        onFailed(error)
+        return
+      }
+      await onInstalled(true)
+    } catch (e) {
+      if (typeof e === 'string') {
+        onFailed(e)
+        return
+      }
+      onFailed(getRequestErrorMessage(e))
+    } finally {
+      setIsInstalling(false)
+    }
   }
 
   return (

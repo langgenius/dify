@@ -9,7 +9,6 @@ import { consoleQuery } from '@/service/console'
 import { isErrorHandled } from '@/service/handled-error'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { downloadUrl } from '@/utils/download'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { logExportDownloadErrorKey } from './download-error'
 import { addId, removeId } from './utils'
 
@@ -130,45 +129,40 @@ export function useLogExportDownload() {
       const query = workspaceId ? { workspace_id: workspaceId } : undefined
       const isCurrent = () => mountedRef.current && inFlightRef.current.get(taskId) === token
 
-      return await runWithCleanup(
-        async () => {
-          try {
-            const response =
-              kind === 'conversation'
-                ? await requestConversationDownloadUrl({
-                    params: { app_id: appId, task_id: taskId },
-                    query,
-                  })
-                : kind === 'workflow'
-                  ? await requestWorkflowDownloadUrl({
-                      params: { app_id: appId, task_id: taskId },
-                      query,
-                    })
-                  : await requestAgentDownloadUrl({
-                      params: { agent_id: appId, task_id: taskId },
-                      query,
-                    })
-            const resolvedUrl = resolveLogExportDownloadUrl(response.download_url)
-            if (!isCurrent()) return { ok: false, aborted: true }
-            triggerLogExportFileDownload(resolvedUrl)
-            return { ok: true }
-          } catch (error) {
-            if (!isCurrent()) return { ok: false, aborted: true }
-            const code = logExportDownloadErrorCode(error)
-            if (!options?.silent && !isErrorHandled(error)) {
-              const key = logExportDownloadErrorKey(code)
-              toast.error(t(($) => $[key], { ns: 'appLog' }))
-            }
-            return { ok: false, aborted: false, error, code }
-          }
-        },
-        () => {
-          if (inFlightRef.current.get(taskId) === token) {
-            inFlightRef.current.delete(taskId)
-            if (mountedRef.current) setPendingTaskIds((ids) => removeId(ids, taskId))
-          }
-        },
-      )
+      try {
+        const response =
+          kind === 'conversation'
+            ? await requestConversationDownloadUrl({
+                params: { app_id: appId, task_id: taskId },
+                query,
+              })
+            : kind === 'workflow'
+              ? await requestWorkflowDownloadUrl({
+                  params: { app_id: appId, task_id: taskId },
+                  query,
+                })
+              : await requestAgentDownloadUrl({
+                  params: { agent_id: appId, task_id: taskId },
+                  query,
+                })
+        const resolvedUrl = resolveLogExportDownloadUrl(response.download_url)
+        if (!isCurrent()) return { ok: false, aborted: true }
+        triggerLogExportFileDownload(resolvedUrl)
+        return { ok: true }
+      } catch (error) {
+        if (!isCurrent()) return { ok: false, aborted: true }
+        const code = logExportDownloadErrorCode(error)
+        if (!options?.silent && !isErrorHandled(error)) {
+          const key = logExportDownloadErrorKey(code)
+          toast.error(t(($) => $[key], { ns: 'appLog' }))
+        }
+        return { ok: false, aborted: false, error, code }
+      } finally {
+        if (inFlightRef.current.get(taskId) === token) {
+          inFlightRef.current.delete(taskId)
+          if (mountedRef.current) setPendingTaskIds((ids) => removeId(ids, taskId))
+        }
+      }
     },
     [requestAgentDownloadUrl, requestConversationDownloadUrl, requestWorkflowDownloadUrl, t],
   )

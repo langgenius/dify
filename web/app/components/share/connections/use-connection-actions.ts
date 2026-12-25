@@ -18,7 +18,6 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { webAppClient, webAppQuery } from '@/service/webapp'
 import { getWebAppScopeKey, resolveWebAppAddress } from '@/service/webapp-address'
 import { captureWebAppAuthSession } from '@/service/webapp-auth'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { webAppConnectionConfigurationKey } from './connection-configuration-key'
 import { authorizeConnection } from './oauth-popup'
 
@@ -138,28 +137,23 @@ export default function useConnectionActions({
     }
     operationRef.current = controller
     setIsMutating(true)
-    const runCurrent = async () => {
+    try {
+      assertCurrent()
+      await run(controller.signal, assertCurrent)
+    } catch (error) {
+      assertCurrent()
+      throw error
+    } finally {
       try {
-        assertCurrent()
-        await run(controller.signal, assertCurrent)
-      } catch (error) {
-        assertCurrent()
-        throw error
-      }
-    }
-    const refreshIfAborted = async () => {
-      // An in-flight write can still commit after the user switches conversations.
-      if (controller.signal.aborted) {
-        await invalidateQueryKeys(queryClient, [webAppConnectionConfigurationKey()])
-      }
-    }
-    await runWithCleanup(
-      () => runWithCleanup(runCurrent, refreshIfAborted),
-      () => {
+        // An in-flight write can still commit after the user switches conversations.
+        if (controller.signal.aborted) {
+          await invalidateQueryKeys(queryClient, [webAppConnectionConfigurationKey()])
+        }
+      } finally {
         operationRef.current = null
         setIsMutating(false)
-      },
-    )
+      }
+    }
   }
 
   const findSource = (nodeId: string) => {
