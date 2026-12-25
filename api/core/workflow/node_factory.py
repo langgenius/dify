@@ -607,6 +607,8 @@ class DifyNodeFactory(NodeFactory):
             if node type is unknown, or if no implementation exists for the resolved version
         """
         adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(node_config)
+        from extensions.ext_application_services import application_services
+
         node_id = typed_node_config["id"]
         node_data = typed_node_config["data"]
         if node_data.get("agent_node_kind") == "external_a2a":
@@ -690,7 +692,7 @@ class DifyNodeFactory(NodeFactory):
                 "retrieval": self._knowledge_retrieval,
             },
             KNOWLEDGE_INDEX_NODE_TYPE: lambda: {
-                "files": self._knowledge_index_files,
+                "index_processor": application_services().knowledge.pipeline_indexer(self._knowledge_index_files),
             },
             BuiltinNodeTypes.QUESTION_CLASSIFIER: lambda: self._build_llm_compatible_node_init_kwargs(
                 node_class=node_class,

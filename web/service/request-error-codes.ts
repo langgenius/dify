@@ -345,7 +345,7 @@ export type CatalogedRequestErrorCode = (typeof catalogedRequestErrorCodes)[numb
 /**
  * Console plan-limit checks answer with Werkzeug's generic `forbidden` and a fixed English text
  * that names the limit (`api/controllers/console/wraps.py` and
- * `api/services/knowledge_rate_limit_service.py`). Until they get their own codes, the catalog
+ * `api/services/knowledge/admission/limits.py`). Until they get their own codes, the catalog
  * translates them by that text as `planLimit.<name>`; the codes spec keeps this table equal to
  * the backend's messages.
  */

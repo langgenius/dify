@@ -8,9 +8,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 if TYPE_CHECKING:
     from dify_vdb_tencent.tencent_vector import TencentConfig
@@ -314,12 +314,16 @@ def test_tencent_factory_existing_and_generated_collection(
     tencent_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = tencent_module.TencentVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(tencent_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(tencent_module.dify_config, "TENCENT_VECTOR_DB_URL", "http://vdb.local")
     monkeypatch.setattr(tencent_module.dify_config, "TENCENT_VECTOR_DB_API_KEY", "api-key")
     monkeypatch.setattr(tencent_module.dify_config, "TENCENT_VECTOR_DB_TIMEOUT", 30)
@@ -330,8 +334,8 @@ def test_tencent_factory_existing_and_generated_collection(
     monkeypatch.setattr(tencent_module.dify_config, "TENCENT_VECTOR_DB_ENABLE_HYBRID_SEARCH", True)
 
     with patch.object(tencent_module, "TencentVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"

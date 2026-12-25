@@ -1,21 +1,15 @@
 import logging
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, override
-
-from sqlalchemy.orm import Session
+from typing import TYPE_CHECKING, override
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.db.session_factory import session_factory
 from core.model_context import use_credit_usage_metadata
-from core.rag.index_processor.index_processor import IndexProcessor
-from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_segment, get_system_text
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
-from services.file_service import UploadFileCreator
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 
 from .entities import KnowledgeIndexNodeData
 from .exc import (
@@ -23,9 +17,11 @@ from .exc import (
 )
 from .protocols import (
     SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
+    IndexChunks,
     IndexingResultDict,
     IndexProcessorProtocol,
     SummaryIndexServiceProtocol,
+    index_chunks_adapter,
 )
 
 if TYPE_CHECKING:
@@ -46,24 +42,16 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         *,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
-        files: UploadFileCreator | None = None,
-        index_processor: IndexProcessorProtocol | None = None,
+        index_processor: IndexProcessorProtocol,
         summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
-        """Use the supplied processor or build one with the run's file creator.
-
-        An explicit summary service takes precedence over the run context. An invalid
-        context service raises TypeError during construction. Preview needs no summary service.
-        """
         super().__init__(
             node_id=node_id,
             data=data,
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self.index_processor: IndexProcessorProtocol = (
-            index_processor if index_processor is not None else IndexProcessor(files=files)
-        )
+        self.index_processor = index_processor
         summary_service = (
             summary_index_service
             if summary_index_service is not None
@@ -110,15 +98,13 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
                 # Get indexing_technique and summary_index_setting from node_data (workflow graph config)
                 # or fallback to dataset if not available in node_data
 
-                with session_factory.create_session() as session:
-                    outputs = self.index_processor.get_preview_output(
-                        chunks,
-                        dataset_id,
-                        document_id,
-                        node_data.chunk_structure,
-                        summary_index_setting,
-                        session=session,
-                    )
+                outputs = self.index_processor.get_preview_output(
+                    chunks,
+                    dataset_id,
+                    document_id,
+                    node_data.chunk_structure,
+                    summary_index_setting,
+                )
                 return NodeRunResult(
                     status=WorkflowNodeExecutionStatus.SUCCEEDED,
                     inputs=variables,
@@ -130,17 +116,15 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             if not batch:
                 raise KnowledgeIndexNodeError("Batch is required.")
 
-            with session_factory.create_session() as session:
-                results = self._invoke_knowledge_index(
-                    session=session,
-                    dataset_id=dataset_id,
-                    document_id=document_id,
-                    original_document_id=original_document_id_segment.value if original_document_id_segment else "",
-                    is_preview=is_preview,
-                    batch=batch.value,
-                    chunks=chunks,
-                    summary_index_setting=summary_index_setting,
-                )
+            results = self._invoke_knowledge_index(
+                dataset_id=dataset_id,
+                document_id=document_id,
+                original_document_id=original_document_id_segment.value if original_document_id_segment else "",
+                is_preview=is_preview,
+                batch=batch.value,
+                chunks=index_chunks_adapter.validate_python(chunks),
+                summary_index_setting=summary_index_setting,
+            )
             return NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED, inputs=variables, outputs=results)
 
         except KnowledgeIndexNodeError as e:
@@ -166,11 +150,9 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         document_id: str,
         original_document_id: str,
         is_preview: bool,
-        batch: Any,
-        chunks: Mapping[str, Any],
+        batch: str,
+        chunks: IndexChunks,
         summary_index_setting: SummaryIndexSettingDict | None = None,
-        *,
-        session: Session,
     ) -> IndexingResultDict:
         if not document_id:
             raise KnowledgeIndexNodeError("document_id is required.")
@@ -178,10 +160,8 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         request_metadata = {"app_type": dify_ctx.app_type} if dify_ctx.app_type is not None else None
         with use_credit_usage_metadata(request_metadata):
             rst = self.index_processor.index_and_clean(
-                dataset_id, document_id, original_document_id, chunks, batch, summary_index_setting, session=session
+                dataset_id, document_id, original_document_id, chunks, batch, summary_index_setting
             )
-            # Summary generation uses independent sessions and must see the indexed rows.
-            session.commit()
             summary_index_service = self.summary_index_service
             if summary_index_service is None:
                 raise KnowledgeIndexNodeError("Summary index service is required.")

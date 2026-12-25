@@ -147,6 +147,7 @@ from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
+from repositories.knowledge.upgrades.upgrade_repository import SQLAlchemyUpgradeRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -818,7 +819,14 @@ def build_application_services(
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
-    knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
+    upgrade_store = SQLAlchemyUpgradeRepository(database_client)
+    knowledge_fs = build_knowledge_fs_services(
+        database_client=database_client,
+        files=file_service,
+        upgrade_store=upgrade_store,
+        credentials=datasource_credentials,
+        active_member_role=workspace_repository.active_member_role,
+    )
     knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
     authorization_server = build_authorization_server_services(
         database_client=database_client,
@@ -829,6 +837,8 @@ def build_application_services(
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
     workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
+        upgrade_store=upgrade_store,
+        keys=dataset_dependencies.keys,
         database_client=database_client,
         files=file_service,
         dataset_access=dataset_dependencies.access,
@@ -1321,7 +1331,7 @@ def build_application_services(
         conversation_variable_commands=ConversationVariableCommandService(variables=conversation_variables),
         app_api_keys=build_app_api_key_service(database_client=database_client),
         dataset_api_keys=build_dataset_api_key_service(
-            database_client=database_client,
+            keys=dataset_dependencies.keys,
             dataset_access=dataset_dependencies.access,
         ),
         resource_access_tokens=build_resource_access_token_service(database_client=database_client),
@@ -1586,7 +1596,6 @@ def init_app(app: Flask) -> None:
     from extensions.application_services.tools import resolve_tool_credentials
     from extensions.ext_login import bind_account_loader, bind_account_only_loader
 
-    app.extensions["knowledge_fs_node_dependencies"] = build_knowledge_fs_node_dependencies
     # The Agent Knowledge Base tool cannot run without KnowledgeFS, so keep it out of tool lists when disabled.
     if get_knowledge_fs_features().enabled:
         ToolManager.register_hardcoded_provider_class(KnowledgeFSProvider)
@@ -1598,6 +1607,11 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
+    app.extensions["knowledge_vectors"] = services.knowledge.vectors
+    app.extensions["knowledge_fs_node_dependencies"] = lambda: build_knowledge_fs_node_dependencies(
+        load_runtime=services.knowledge_fs.load_runtime,
+        query_image_issuer=services.knowledge_fs.image_reader.issue,
+    )
     app.extensions["api_moderation"] = services.api_moderation
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation

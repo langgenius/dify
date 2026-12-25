@@ -1,0 +1,223 @@
+import inspect
+import logging
+import string
+
+import pytest
+
+from services.knowledge.entities.document import Document
+from services.knowledge.indexing.splitting.fixed_text_splitter import (
+    FixedRecursiveCharacterTextSplitter,
+)
+from services.knowledge.indexing.splitting.text_splitter import (
+    RecursiveCharacterTextSplitter,
+    TextSplitter,
+    _split_text_with_regex,
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "separator", "keep_separator", "expected"),
+    [
+        pytest.param("a,,b", ",", True, ["a,", ",", "b"], id="keeps-delimiters"),
+        pytest.param("a,,b", ",", False, ["a", "b"], id="drops-delimiters"),
+        pytest.param("a\n\nb", "\n", True, ["a\n", "b"], id="drops-newline-only-splits"),
+        pytest.param("abc", ",", True, ["abc"], id="separator-absent"),
+        pytest.param("", ",", True, [], id="empty-text"),
+        pytest.param("a\nb", "", True, ["a", "\n", "b"], id="empty-separator-splits-chars"),
+        pytest.param("a\nb", "", False, ["a", "\n", "b"], id="empty-separator-keeps-newlines"),
+    ],
+)
+def test_split_text_with_regex(text: str, separator: str, keep_separator: bool, expected: list[str]) -> None:
+    assert _split_text_with_regex(text, separator, keep_separator) == expected
+
+
+def test_text_splitter_is_abstract() -> None:
+    assert inspect.isabstract(TextSplitter)
+
+
+class TestRecursiveCharacterTextSplitter:
+    def test_rejects_overlap_larger_than_chunk_size(self) -> None:
+        with pytest.raises(ValueError, match="larger chunk overlap"):
+            RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=20)
+
+    @pytest.mark.parametrize("text", ["", "     ", "\n\n\n\n"])
+    def test_blank_text_produces_no_chunks(self, text: str) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
+        assert splitter.split_text(text) == []
+
+    @pytest.mark.parametrize("chunk_size", [8, 10])
+    def test_keeps_text_within_chunk_size_intact(self, chunk_size: int) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=0)
+        assert splitter.split_text("aaa\n\nbbb") == ["aaa\n\nbbb"]
+
+    @pytest.mark.parametrize("keep_separator", [True, False])
+    def test_splits_at_paragraph_separator(self, keep_separator: bool) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0, keep_separator=keep_separator)
+        assert splitter.split_text("alpha\n\nbeta") == ["alpha", "beta"]
+
+    def test_splits_at_newline_by_default(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0)
+        assert splitter.split_text("aaaa\nbbbb") == ["aaaa", "bbbb"]
+
+    def test_recurses_to_word_level(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
+        assert splitter.split_text("short text with several words inside") == [
+            "short",
+            "text",
+            "with",
+            "several",
+            "words",
+            "inside",
+        ]
+
+    def test_falls_back_to_characters_with_overlap(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
+        assert splitter.split_text("verylongwordthatcannotbesplit") == [
+            "verylongwo",
+            "wordthatca",
+            "cannotbesp",
+            "split",
+        ]
+
+    def test_single_character_chunks(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=1, chunk_overlap=0)
+        assert splitter.split_text("ABC") == ["A", "B", "C"]
+
+    def test_explicit_separators(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=4, chunk_overlap=0, separators=[" "])
+        assert splitter.split_text("aaaa bbbb cccc dddd") == ["aaaa ", "bbbb ", "cccc ", "dddd"]
+
+    def test_chunk_overlap_produces_shared_words(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=5, chunk_overlap=3, separators=[" "])
+        assert splitter.split_text("a b c d e f") == ["a b", "b c", "c d", "d e f"]
+
+    def test_oversized_chunk_without_separator_is_kept_whole(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0, separators=[" "])
+        assert splitter.split_text("toolongword short") == ["toolongword ", "short"]
+
+    def test_custom_length_function(self) -> None:
+        def count_words(texts: list[str]) -> list[int]:
+            return [len(text.split()) for text in texts]
+
+        splitter = RecursiveCharacterTextSplitter(chunk_size=3, chunk_overlap=1, length_function=count_words)
+        assert splitter.split_text("a b c d e f g") == ["a b c", "c d e", "e f g"]
+
+    def test_merge_splits_logs_warning_for_oversized_total(self, caplog: pytest.LogCaptureFixture) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=5, chunk_overlap=1)
+        with caplog.at_level(logging.WARNING, logger="services.knowledge.indexing.splitting.text_splitter"):
+            merged = splitter._merge_splits(["abcdefghij", "b"], "", [10, 1])
+        assert merged == ["abcdefghij", "b"]
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
+class TestDocuments:
+    def test_chunks_inherit_document_metadata(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
+        documents = [
+            Document(page_content="alpha\n\nbeta", metadata={"source": "a"}),
+            Document(page_content="gamma", metadata={"source": "b"}),
+        ]
+        result = splitter.split_documents(documents)
+        assert [(doc.page_content, doc.metadata) for doc in result] == [
+            ("alpha", {"source": "a"}),
+            ("beta", {"source": "a"}),
+            ("gamma", {"source": "b"}),
+        ]
+
+    def test_add_start_index_records_chunk_offsets(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0, add_start_index=True)
+        docs = splitter.create_documents(["alpha beta gamma"])
+        assert [(doc.page_content, doc.metadata["start_index"]) for doc in docs] == [
+            ("alpha", 0),
+            ("beta", 6),
+            ("gamma", 11),
+        ]
+
+    def test_metadata_is_deep_copied_between_chunks(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0)
+        docs = splitter.create_documents(["alpha beta gamma"], [{"tags": ["v"]}])
+        docs[0].metadata["tags"].append("changed")
+        assert [doc.metadata["tags"] for doc in docs] == [["v", "changed"], ["v"], ["v"]]
+
+
+class TestFixedRecursiveCharacterTextSplitter:
+    def test_non_ascii_fixed_separator(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="。", chunk_size=50, chunk_overlap=5)
+        assert splitter.split_text("这是第一句。这是第二句。这是第三句。") == [
+            "这是第一句",
+            "这是第二句",
+            "这是第三句",
+            "",
+        ]
+
+    def test_escaped_fixed_separator(self) -> None:
+        data = "chunk 1\n\nsubchunk 1.\nsubchunk 2.\n\n---\n\nchunk 2\n\nsubchunk 1\nsubchunk 2."
+        splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\\n\\n---\\n\\n")
+        assert splitter.split_text(data) == [
+            "chunk 1\n\nsubchunk 1.\nsubchunk 2.",
+            "chunk 2\n\nsubchunk 1\nsubchunk 2.",
+        ]
+
+    def test_only_oversized_parts_are_split_recursively(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(chunk_size=12, chunk_overlap=0)
+        assert splitter.split_text("one\n\naaaa bbbb cccc dddd\n\ntwo") == ["one", "aaaa bbbb", "cccc dddd", "two"]
+
+    def test_default_separators_split_at_chinese_full_stop(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="", chunk_size=8, chunk_overlap=0)
+        assert splitter.split_text("第一句话。第二句话。第三句话。") == ["第一句话。", "第二句话。", "第三句话。"]
+
+    def test_collapses_repeated_spaces_when_splitting_words(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=[" ", ""], chunk_size=12, chunk_overlap=0
+        )
+        assert splitter.split_text("word1  word2   word3    word4") == ["word1 word2", "word3 word4"]
+
+    def test_preserves_spaces_when_recursively_splitting_long_paragraph(self) -> None:
+        text = "여름철에는 항상 기상상황에 주목하며 주변 사람들과 함께 정보를 공유합니다."
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="\n\n",
+            chunk_size=20,
+            chunk_overlap=0,
+            keep_separator=True,
+        )
+
+        result = splitter.split_text(text)
+
+        assert len(result) > 1
+        assert " ".join(result) == text
+
+    def test_character_level_splitting_applies_overlap(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=[""], chunk_size=10, chunk_overlap=3
+        )
+        assert splitter.split_text(string.ascii_uppercase) == ["ABCDEFGHIJ", "HIJKLMNOPQ", "OPQRSTUVWX", "VWXYZ"]
+
+    def test_character_fallback_preserves_single_newlines(self) -> None:
+        text = "\n".join(f"SKU{i:04d}" for i in range(20))
+        splitter = FixedRecursiveCharacterTextSplitter(
+            separators=["\n\n", "。", ". ", " ", ""],
+            chunk_size=50,
+            chunk_overlap=0,
+        )
+
+        chunks = splitter.split_text(text)
+
+        assert chunks[0] == "SKU0000\nSKU0001\nSKU0002\nSKU0003\nSKU0004\nSKU0005\nSK"
+
+    def test_oversized_split_falls_back_to_next_separators(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=[".", " ", ""], chunk_size=10, chunk_overlap=2
+        )
+        assert splitter.recursive_split_text("short." + "x" * 24) == ["short.", "x" * 10, "x" * 10, "x" * 8]
+
+    def test_newline_separator_preserves_blank_lines(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=["\n", ""], chunk_size=50, chunk_overlap=5
+        )
+        assert splitter.recursive_split_text("line1\n\nline2\n\nline3") == ["line1\n\nline2\n\nline3"]
+
+    def test_oversized_split_without_further_separators_is_kept_whole(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=["\n"], chunk_size=10, chunk_overlap=2
+        )
+        assert splitter.recursive_split_text("aa\n" + "b" * 15 + "\ncc") == ["aa", "b" * 15 + "\n", "cc"]

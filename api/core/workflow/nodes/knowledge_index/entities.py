@@ -2,11 +2,11 @@ from typing import Any
 
 from pydantic import BaseModel, field_validator
 
-from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
+from enums.knowledge import RetrievalMethod
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import NodeType
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.retrieval_settings import RerankingModelConfig, WeightedScoreConfig
 
 

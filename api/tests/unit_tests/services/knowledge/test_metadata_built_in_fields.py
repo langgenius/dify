@@ -6,11 +6,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.built_in_field import BuiltInField
+from enums.knowledge import BuiltInField
 from models.dataset import Document, build_built_in_field_values
 from models.enums import DataSourceType, DocumentCreatedFrom
-from repositories.knowledge import document_repository
-from repositories.knowledge.document_repository import build_document
+from repositories.knowledge.documents import creation
+from repositories.knowledge.documents.creation import build_document
 from repositories.knowledge.metadata_filter import process_metadata_filter_func
 from tests.helpers.unit.model_factories import make_account, make_dataset, make_document
 
@@ -78,7 +78,7 @@ def test_build_built_in_field_values_maps_source_to_metadata_label(
 def test_build_document_writes_built_in_fields_in_shared_format(
     monkeypatch: pytest.MonkeyPatch, data_source_type: DataSourceType
 ) -> None:
-    monkeypatch.setattr(document_repository, "naive_utc_now", lambda: CREATED_AT)
+    monkeypatch.setattr(creation, "naive_utc_now", lambda: CREATED_AT)
     dataset = make_dataset(built_in_field_enabled=True)
 
     document = build_document(

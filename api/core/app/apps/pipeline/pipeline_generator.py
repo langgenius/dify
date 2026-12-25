@@ -37,9 +37,9 @@ from core.datasource.entities.datasource_entities import (
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import resolve_local_file_record_id
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
+from enums.knowledge import IndexStructureType
 from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader

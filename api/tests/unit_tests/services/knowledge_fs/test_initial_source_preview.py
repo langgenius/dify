@@ -17,6 +17,7 @@ from core.datasource.entities.datasource_entities import (
     WebSiteInfo,
     WebSiteInfoDetail,
 )
+from extensions.application_services.data_sources import build_data_source_credentials
 from models.account import Account
 from models.oauth import DatasourceProvider
 from services.knowledge_fs.initial_source_preview import (
@@ -53,7 +54,8 @@ def _service(
         credential.id = CREDENTIAL_ID
         with session_maker.begin() as session:
             session.add(credential)
-    return KnowledgeFSInitialSourcePreviewService(session_maker)
+    credentials = build_data_source_credentials(database_client=session_maker)
+    return KnowledgeFSInitialSourcePreviewService(credentials.store, credentials.actor)
 
 
 @dataclass
@@ -150,7 +152,7 @@ def test_preview_preserves_github_tree_branch_and_cursor(
     payload.parameters = {"view": "tree", "parent_id": "contents:FFXN/dify", "limit": 100}
     with (
         patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve",
             return_value={"token": "secret"},
         ),
         patch(
@@ -203,7 +205,7 @@ def test_preview_browses_online_drive_and_preserves_pagination(sqlite_session_fa
     payload.parameters = {"prefix": "folder-1"}
     with (
         patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve",
             return_value={"token": "secret"},
         ),
         patch(
@@ -251,7 +253,7 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
     account = _account()
     with (
         patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve",
             return_value={"api_key": "secret"},
         ) as get_credentials,
         patch(
@@ -269,10 +271,9 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
     assert response.pages[0].source_url == "https://example.com/result"
     get_credentials.assert_called_once()
     lookup = dict(get_credentials.call_args.kwargs)
-    # The lookup acts for the member; it reads only the member's id.
-    assert lookup.pop("current_user").id == account.id
     assert lookup == {
-        "tenant_id": "tenant-1",
+        "actor_id": account.id,
+        "workspace_id": "tenant-1",
         "provider": "provider",
         "plugin_id": "langgenius/provider",
         "credential_id": CREDENTIAL_ID,
@@ -297,7 +298,7 @@ def test_preview_stops_consuming_website_results_after_cancellation(
     is_canceled = _QueuedCancellation(answers=[False, True])
     with (
         patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve",
             return_value={"api_key": "secret"},
         ),
         patch(
@@ -330,7 +331,7 @@ def test_preview_exposes_an_empty_drive_bucket_as_a_browsable_container(
     )
     with (
         patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve",
             return_value={"token": "secret"},
         ),
         patch(
@@ -353,9 +354,7 @@ def test_preview_exposes_an_empty_drive_bucket_as_a_browsable_container(
 def test_preview_rejects_a_credential_hidden_from_the_account(sqlite_session_factory: sessionmaker[Session]) -> None:
     service = _service(sqlite_session_factory, with_credential=False)
     with (
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials"
-        ) as get_credentials,
+        patch("services.data_source.credential_adapters.PluginDatasourceCredentialCodec.decrypt") as get_credentials,
         pytest.raises(PermissionError, match="credential is unavailable"),
     ):
         service.preview(

@@ -4,7 +4,7 @@ from dify_vdb_analyticdb.analyticdb_vector import AnalyticdbVector
 from dify_vdb_analyticdb.analyticdb_vector_openapi import AnalyticdbVectorOpenAPIConfig
 from dify_vdb_analyticdb.analyticdb_vector_sql import AnalyticdbVectorBySqlConfig
 
-from core.rag.datasource.vdb.vector_integration_test_support import AbstractVectorTest
+from providers.vdb.integration_test_support import AbstractVectorTest
 
 
 class AnalyticdbVectorTest(AbstractVectorTest):

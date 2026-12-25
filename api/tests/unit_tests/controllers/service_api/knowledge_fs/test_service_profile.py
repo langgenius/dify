@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from inspect import unwrap
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 from flask import Flask
@@ -34,6 +35,7 @@ from controllers.service_api.knowledge_fs.error import (
 from enums import DeploymentEdition
 from models.enums import ApiTokenType
 from models.model import ApiToken
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
@@ -50,7 +52,6 @@ from services.knowledge_fs.product_remote import (
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from services.knowledge_fs.service_api_authorization import (
     KnowledgeFSServiceApiAuthorizationError,
-    KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -335,6 +336,10 @@ class TestKnowledgeFsProductControllersCases:
         authorization = FakeComponent(authorize=Recorder(profile))
         runtime = FakeRuntime(service_api_authorization=authorization)
         monkeypatch.setattr(service_resources, "validate_and_get_api_token", Recorder(_dataset_api_token()))
+        charged: list[str] = []
+        services = Mock()
+        services.knowledge.check_rate_limit = charged.append
+        monkeypatch.setattr("controllers.service_api.wraps.application_services", lambda: services)
         app = Flask(__name__)
         with app.test_request_context(headers={"Authorization": "Bearer dataset-test-key"}):
             result = service_resources._profile(
@@ -343,6 +348,7 @@ class TestKnowledgeFsProductControllersCases:
                 control_space_id="control-2",
             )
 
+        assert charged == ["tenant-1"]
         assert result is profile
         assert authorization.authorize.calls == [
             invocation(
@@ -529,6 +535,10 @@ class TestKnowledgeFsProductControllersCases:
         monkeypatch.setattr(service_resources, "validate_and_get_api_token", Recorder(_dataset_api_token()))
         apply_config_overrides(monkeypatch, SERVICE_API_URL="https://api.dify.test")
         monkeypatch.setattr(service_resources, "_runtime", lambda: runtime)
+        charged: list[str] = []
+        services = Mock()
+        services.knowledge.check_rate_limit = charged.append
+        monkeypatch.setattr("controllers.service_api.wraps.application_services", lambda: services)
         app = Flask(__name__)
 
         with app.test_request_context(
@@ -538,6 +548,7 @@ class TestKnowledgeFsProductControllersCases:
             post = inspect.unwrap(service_resources.KnowledgeFSServiceQueryAdmissionApi.post)
             response = post(service_resources.KnowledgeFSServiceQueryAdmissionApi(), "control-1")
 
+        assert charged == ["tenant-1"]
         assert response["operation_id"] == "createQuery"
         assert response["trace_id"] == "trace-1"
         assert response["request"]["knowledgeSpaceId"] == "space-1"
@@ -1025,15 +1036,15 @@ class TestKnowledgeFsResourceDelegationCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         runtime = FakeRuntime()
-        session_maker = object()
         get_runtime = Recorder(runtime)
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, KNOWLEDGE_FS_ENABLED=True)
-        monkeypatch.setattr(service_resources.session_factory, "get_session_maker", lambda: session_maker)
-        monkeypatch.setattr(service_resources, "get_knowledge_fs_runtime", get_runtime)
+        services = Mock()
+        services.knowledge_fs.load_runtime = get_runtime
+        monkeypatch.setattr(service_resources, "application_services", lambda: services)
         app = Flask(__name__)
 
         assert service_resources._runtime() is runtime
-        assert get_runtime.calls == [invocation(session_maker)]
+        assert get_runtime.calls == [invocation()]
 
         class Query(BaseModel):
             enabled: bool = True

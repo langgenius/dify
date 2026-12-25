@@ -6,17 +6,24 @@ from dataclasses import fields
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.data_sources import build_data_source_credentials
 from extensions.application_services.knowledge_fs import (
     KnowledgeFSServices,
     build_knowledge_fs_services,
 )
 from machinery.context import RequestContext
+from repositories.knowledge.upgrades.upgrade_repository import SQLAlchemyUpgradeRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.knowledge.upgrades.worker import KnowledgeFSUpgradeDocumentReconciler, KnowledgeFSUpgradeRunner
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
+from services.knowledge_fs.initial_source_import import InitialSourceImportService
+from services.knowledge_fs.initial_source_preview_job import KnowledgeFSInitialSourcePreviewJobService
 from services.knowledge_fs.quality.application import QualityService
+from services.knowledge_fs.query_images import QueryImageReader
 from services.knowledge_fs.retrieval.application import RetrievalService
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_previews.application import SourcePreviewsService
@@ -32,6 +39,11 @@ from tests.helpers.unit.knowledge_fs_console import RecordingStorage
 from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import RecordingFileCreator
 
 _SERVICE_TYPES: dict[str, type] = {
+    "image_reader": QueryImageReader,
+    "preview_jobs": KnowledgeFSInitialSourcePreviewJobService,
+    "initial_sources": InitialSourceImportService,
+    "upgrade_runner": KnowledgeFSUpgradeRunner,
+    "upgrade_reconciler": KnowledgeFSUpgradeDocumentReconciler,
     "app_bindings": ManagedAppBindings,
     "capability_keys": ConfiguredPublicKeySource,
     "document_detail": DocumentDetailService,
@@ -51,7 +63,9 @@ _SERVICE_TYPES: dict[str, type] = {
 
 
 def test_every_use_case_group_is_wired() -> None:
-    assert set(_SERVICE_TYPES) == {field.name for field in fields(KnowledgeFSServices)}
+    assert set(_SERVICE_TYPES) | {"cleanup_upgrade_files", "load_runtime"} == {
+        field.name for field in fields(KnowledgeFSServices)
+    }
 
 
 def test_services_are_built_without_a_configured_deployment_and_fail_only_when_used(
@@ -60,10 +74,21 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
     config_overrides(KNOWLEDGE_FS_BASE_URL=None)
 
     files = RecordingFileCreator(session_maker=sqlite_session_factory, storage=RecordingStorage())
-    services = build_knowledge_fs_services(database_client=sqlite_session_factory, files=files)
+    services = build_knowledge_fs_services(
+        database_client=sqlite_session_factory,
+        files=files,
+        upgrade_store=SQLAlchemyUpgradeRepository(sqlite_session_factory),
+        credentials=build_data_source_credentials(database_client=sqlite_session_factory),
+        active_member_role=WorkspaceRepository(session_factory=sqlite_session_factory).active_member_role,
+    )
 
     assert isinstance(services, KnowledgeFSServices)
     wired: dict[str, object] = {
+        "image_reader": services.image_reader,
+        "preview_jobs": services.preview_jobs,
+        "initial_sources": services.initial_sources,
+        "upgrade_runner": services.upgrade_runner,
+        "upgrade_reconciler": services.upgrade_reconciler,
         "app_bindings": services.app_bindings,
         "capability_keys": services.capability_keys,
         "document_detail": services.document_detail,
@@ -80,6 +105,8 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
         "tidy": services.tidy,
         "uploads": services.uploads,
     }
+    assert callable(services.cleanup_upgrade_files)
+    assert callable(services.load_runtime)
     assert wired.keys() == _SERVICE_TYPES.keys()
     for field, service in wired.items():
         assert isinstance(service, _SERVICE_TYPES[field]), field

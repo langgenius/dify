@@ -68,8 +68,8 @@ from services.app.run_access import (
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
+from services.knowledge.admission.limits import KnowledgeApiRateLimitExceededError
 from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
-from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.plugin.plugin_permission_service import PluginPermissionService, may_install_plugins
 from services.system_feature_service import SystemFeatureService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
@@ -288,8 +288,8 @@ class CheckKnowledgeRateLimit(Requirement):
         if not FeatureService.has_knowledge_subscription_limits():
             return
         try:
-            enforce_knowledge_rate_limit(load_workspace(ctx).id)
-        except KnowledgeRateLimitExceededError as error:
+            application_services().knowledge.check_rate_limit(load_workspace(ctx).id)
+        except KnowledgeApiRateLimitExceededError as error:
             raise Forbidden(str(error)) from error
 
 

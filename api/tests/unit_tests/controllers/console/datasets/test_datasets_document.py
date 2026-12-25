@@ -82,7 +82,6 @@ def documents(monkeypatch):
     monkeypatch.setattr(
         controller, "application_services", lambda: SimpleNamespace(knowledge=SimpleNamespace(documents=documents))
     )
-    monkeypatch.setattr(controller, "check_knowledge_rate_limit", lambda: None)
     return documents
 
 

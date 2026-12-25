@@ -12,7 +12,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from fields.base import ResponseModel
 from fields.document_fields import (
     DocumentMetadataResponse,

@@ -15,12 +15,9 @@ from core.credit_usage import CreditUsageCreatedBy
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelManager
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
-from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
-from core.rag.models.document import ChildDocument
-from core.rag.models.document import Document as IndexDocument
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from extensions.application_services.knowledge import build_summary_index_adapter
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
@@ -38,13 +35,19 @@ from models.enums import (
     SummaryStatus,
 )
 from models.model import UploadFile
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.summary_repository import SQLAlchemySummaryRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.knowledge.dataset_access import DatasetAccessService
+from services.knowledge.entities.document import ChildDocument
+from services.knowledge.entities.document import Document as IndexDocument
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.resource_scope import DatasetRef, SegmentRef
 from services.knowledge.entities.segments import ChildChunkUpdateArgs
+from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
 from services.knowledge.segments.adapters import (
     CelerySegmentBatchImportDispatcher,
     ModelManagerSegmentGuard,
@@ -217,8 +220,15 @@ def test_summary_image_query_prefers_bound_images_then_falls_back_to_markdown(
         )
 
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-1")
-    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    repository = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
     assert [file.id for file in repository.get_summary_image_files(ref)] == ["attachment-image"]
+    adapter = build_summary_index_adapter(sqlite_session_factory)
+    [image] = adapter._summary_images(ref)
+    assert (image.filename, image.mime_type, image.storage_key) == (
+        "attachment.png",
+        "image/png",
+        "key-attachment-image",
+    )
 
     with sqlite_session_factory.begin() as session:
         persisted_binding = session.get(SegmentAttachmentBinding, binding.id)
@@ -226,6 +236,9 @@ def test_summary_image_query_prefers_bound_images_then_falls_back_to_markdown(
         session.delete(persisted_binding)
 
     assert [file.id for file in repository.get_summary_image_files(ref)] == ["11111111-1111-4111-8111-111111111111"]
+    with sqlite_session_factory.begin() as session:
+        session.get_one(DocumentSegment, segment.id).content = "plain text"
+    assert adapter._summary_images(ref) == []
 
 
 def test_scope_lookup_enforces_owner_chain(
@@ -423,7 +436,7 @@ def test_empty_segment_list_returns_materialized_page(sqlite_session_factory: se
         session.add(_document("document-1", "workspace-1", "dataset-1"))
 
     store = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
-    with patch("repositories.knowledge.segment_repository.dify_config") as config:
+    with patch("repositories.knowledge.segments.segment_repository.dify_config") as config:
         config.SQLALCHEMY_DATABASE_URI_SCHEME = "mysql"
         result = store.list_segments(
             DatasetRef("workspace-1", "dataset-1").document("document-1"),
@@ -542,8 +555,8 @@ def test_postgresql_keyword_filter_keeps_json_array_guard(
     page = PaginatedResult[DocumentSegment](items=[], total=0, page=1, per_page=20)
     store = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     with (
-        patch("repositories.knowledge.segment_repository.dify_config") as config,
-        patch("repositories.knowledge.segment_repository.paginate_query", return_value=page) as paginate,
+        patch("repositories.knowledge.segments.segment_repository.dify_config") as config,
+        patch("repositories.knowledge.segments.segment_repository.paginate_query", return_value=page) as paginate,
     ):
         config.SQLALCHEMY_DATABASE_URI_SCHEME = "postgresql"
         store.list_segments(
@@ -1006,6 +1019,9 @@ def test_child_chunk_mutations_preserve_explicit_actors(
 
 @dataclass
 class IndexRedisStub:
+    def delete(self, *names: str | bytes) -> int:
+        raise AssertionError(f"Unexpected Redis delete: {names}")
+
     def get(self, name: str | bytes) -> None:
         del name
 
@@ -1021,9 +1037,12 @@ class IndexRedisStub:
         del name, time, value
         return True
 
-    def lock(self, name: str, timeout: int) -> nullcontext[None]:
+    def lock(self, name: str, timeout: int) -> nullcontext["IndexRedisStub"]:
         del name, timeout
-        return nullcontext()
+        return nullcontext(self)
+
+    def reacquire(self) -> bool:
+        return True
 
 
 @dataclass
@@ -1032,6 +1051,7 @@ class VectorProbe:
     child_publication_depth: int = 0
     fail: bool = False
     writes: int = 0
+    summary_vectors: list[IndexDocument] = field(default_factory=list)
     deleted_ids: list[str] = field(default_factory=list)
     tasks: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
     batches: list[tuple[str, ...]] = field(default_factory=list)
@@ -1043,6 +1063,7 @@ class VectorProbe:
         self.writes += len(documents)
         if self.fail:
             raise RuntimeError("index unavailable")
+        self.summary_vectors.extend(doc for doc in documents if doc.metadata.get("is_summary"))
 
     def create(self, documents: Sequence[IndexDocument], **kwargs: object) -> None:
         self.batches.append(tuple(document.page_content for document in documents))
@@ -1091,9 +1112,9 @@ def indexing_probe(
     event.listen(engine, "rollback", finish)
     probe = VectorProbe(active)
 
-    def vector(dataset: Dataset, *, session: Session | None, vector_type: str) -> VectorProbe:
+    def vector(dataset: Dataset, *, vector_type: str, runtime: object = None) -> VectorProbe:
+        del runtime
         assert dataset.tenant_id == "workspace-1"
-        assert session is None
         assert vector_type == "qdrant"
         assert not active or probe.child_publication_depth > 0
         return probe
@@ -1110,6 +1131,7 @@ def indexing_probe(
             return TokenModel()
 
     monkeypatch.setattr(indexing_module, "Vector", vector)
+    monkeypatch.setattr("services.knowledge.summaries.adapters.Vector", vector)
     monkeypatch.setattr(indexing_module.ModelManager, "for_tenant", lambda **_kwargs: ModelLookup())
     repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     original_child_mutation = repository.child_mutation
@@ -1140,9 +1162,9 @@ def indexing_probe(
 
     gateway = indexing_module.SegmentIndexingGateway(
         segments=repository,
-        uploads=SQLAlchemyKnowledgeUploadRepository(session_factory=sqlite_session_factory),
+        uploads=UploadFileRepository(session_factory=sqlite_session_factory),
         redis=IndexRedisStub(),
-        new_session=sqlite_session_factory,
+        summaries=build_summary_index_adapter(sqlite_session_factory),
         delete_task=lambda *args: dispatch("delete", *args),
         enable_task=lambda *args: dispatch("enable", *args),
         disable_task=lambda *args: dispatch("disable", *args),
@@ -1681,9 +1703,9 @@ def test_status_publish_accepted_then_error_restores_state_and_same_action_retri
     repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     gateway = SegmentIndexingGateway(
         segments=repository,
-        uploads=SQLAlchemyKnowledgeUploadRepository(session_factory=sqlite_session_factory),
+        uploads=UploadFileRepository(session_factory=sqlite_session_factory),
         redis=IndexRedisStub(),
-        new_session=sqlite_session_factory,
+        summaries=build_summary_index_adapter(sqlite_session_factory),
         delete_task=lambda *_args: None,
         enable_task=lambda *_args: None,
         disable_task=disable,
@@ -1736,9 +1758,9 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
 ) -> None:
     import json
 
-    from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
     from models.dataset import DatasetProcessRule
     from models.enums import ProcessRuleMode
+    from services.knowledge.indexing.adapters.parent_child_index_processor import ParentChildIndexProcessor
 
     app, repository, probe = indexing_probe
     with sqlite_session_factory.begin() as session:
@@ -1757,7 +1779,7 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
         document.doc_form = IndexStructureType.PARENT_CHILD_INDEX
         document.dataset_process_rule_id = rule.id
 
-    def split(_self, document: IndexDocument, _rule, _mode, _model) -> list[ChildDocument]:
+    def split(_self, document: IndexDocument, _rule, _mode) -> list[ChildDocument]:
         assert not probe.active_transactions
         return [
             ChildDocument(
@@ -1877,8 +1899,9 @@ def test_automatic_summary_keeps_knowledge_credit_attribution(
 
     monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: ModelProbe())
     # Both public summary entry points must preserve the credit-usage context.
-    with sqlite_session_factory() as session:
-        ParagraphIndexProcessor.generate_summary("workspace-1", "old text", setting, session=session)
+    ParagraphIndexProcessor.generate_summary(
+        "workspace-1", "old text", setting, files=UploadFileRepository(session_factory=sqlite_session_factory)
+    )
     assert metadata.pop() == {"created_by": CreditUsageCreatedBy.KNOWLEDGE_INDEXING}
     updated = app.update_segment(
         context,
@@ -1900,9 +1923,9 @@ def test_economy_index_shares_persistence_with_existing_keyword_calls(
     tmp_path: Path,
     storage_type: str,
 ) -> None:
-    from core.rag.datasource.keyword.jieba import jieba as jieba_module
-    from core.rag.datasource.keyword.keyword_factory import Keyword
-    from repositories.knowledge import keyword_table_repository as table_module
+    from repositories.knowledge.keyword_table_repository import KeywordTableWriter
+    from services.knowledge.keyword import jieba
+    from services.knowledge.keyword.jieba import Jieba
     from tests.helpers.unit.config_override import apply_config_overrides
 
     app, repository, probe = indexing_probe
@@ -1936,8 +1959,8 @@ def test_economy_index_shares_persistence_with_existing_keyword_calls(
             return set(text.split())
 
     storage = FileStorageProbe()
-    monkeypatch.setattr(jieba_module, "storage", storage)
-    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", KeywordExtractor)
+    monkeypatch.setattr(jieba, "storage", storage)
+    monkeypatch.setattr(jieba, "JiebaKeywordTableHandler", KeywordExtractor)
     apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE=storage_type)
     with sqlite_session_factory.begin() as session:
         dataset = session.get(Dataset, "dataset-1")
@@ -1964,8 +1987,8 @@ def test_economy_index_shares_persistence_with_existing_keyword_calls(
     assert second.data.keywords == ("manual",)
     assert updated.data.keywords == ("replacement",)
     dataset_ref = DatasetRef("workspace-1", "dataset-1")
-    source_type, data = repository.get_keyword_table(dataset_ref)
-    payload = table_module.load_keyword_table(
+    source_type, data = repository.keywords.get_keyword_table(dataset_ref)
+    payload = jieba.load_keyword_table(
         storage=storage, tenant_id="workspace-1", dataset_id="dataset-1", storage_type=source_type, data=data
     )
     assert payload is not None
@@ -1994,18 +2017,17 @@ def test_economy_index_shares_persistence_with_existing_keyword_calls(
             (tmp_path / key).unlink()
 
     session_storage = SessionFileStorage()
-    monkeypatch.setattr(jieba_module, "storage", session_storage)
-    monkeypatch.setattr(jieba_module, "redis_client", IndexRedisStub())
+    monkeypatch.setattr(jieba, "storage", session_storage)
+    monkeypatch.setattr(jieba, "redis_client", IndexRedisStub())
     with sqlite_session_factory() as session:
         dataset = session.get(Dataset, "dataset-1")
         assert dataset is not None
-        keyword = Keyword(dataset)
-        assert keyword.text_exists(first.data.index_node_id, session=session)
-        assert keyword.text_exists(second.data.index_node_id, session=session)
-        keyword.delete_by_ids([first.data.index_node_id], session)
+        keyword = Jieba(dataset)
+
+        keyword.update_texts([], KeywordTableWriter(session), deleted_ids=[first.data.index_node_id])
         session.commit()
-    source_type, data = repository.get_keyword_table(dataset_ref)
-    payload = table_module.load_keyword_table(
+    source_type, data = repository.keywords.get_keyword_table(dataset_ref)
+    payload = jieba.load_keyword_table(
         storage=session_storage, tenant_id="workspace-1", dataset_id="dataset-1", storage_type=source_type, data=data
     )
     assert payload is not None
@@ -2060,12 +2082,21 @@ def test_summary_generation_failure_preserves_the_completed_segment(
         assert updated.data.enabled is True
         assert updated.data.status == "completed"
         assert updated.data.summary == "original summary"
+        segment_update(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=created.data.id,
+            values={"content": "replacement", "summary": "original summary"},
+        )
+        assert probe.summary_vectors == []
         assert "original-summary-node" not in probe.deleted_ids
         with sqlite_session_factory() as session:
             summary = session.scalar(select(DocumentSegmentSummary))
             assert summary is not None
             assert summary.status == "error"
             assert summary.summary_index_node_id == "original-summary-node"
+            assert summary.summary_index_node_hash is None
             assert summary.error == (
                 "Generated summary is empty" if generated_summary is not None else "LLM unavailable"
             )
@@ -2082,8 +2113,8 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
     only the summary adapter uses the captured retry clock; global time.sleep
     stays unchanged and all transaction/backoff/outcome assertions still apply.
     """
+    from extensions.application_services import knowledge
     from models.dataset import DocumentSegmentSummary
-    from services.knowledge.summaries import adapters as summary_module
 
     app, _, probe = indexing_probe
     context = RequestContext("request", None, "author", "workspace-1")
@@ -2105,7 +2136,7 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
         delays.append(seconds)
 
     # Replace only the adapter's backoff so other threads keep their own sleep.
-    monkeypatch.setattr(summary_module, "sleep", wait)
+    monkeypatch.setattr(knowledge, "sleep", wait)
     for failed_commits in (1, 2, 3):
         current_limit = failed_commits
         attempts.clear()
@@ -2136,6 +2167,16 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
         assert len(attempts) == min(failed_commits + 1, 3)
         assert len({id(session) for session in attempts}) == len(attempts)
         assert delays == [2.0, 4.0][: min(failed_commits, 2)]
+        # Saving unchanged text must not implicitly retry a failed vector publication.
+        published = list(probe.summary_vectors)
+        app.update_segment(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=created.data.id,
+            values={"content": "original", "summary": "manual summary"},
+        )
+        assert probe.summary_vectors == published
         with sqlite_session_factory() as session:
             summary = session.scalar(select(DocumentSegmentSummary))
             assert summary is not None
@@ -2158,9 +2199,9 @@ def test_summary_noop_does_not_open_a_database_transaction(
     repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     gateway = SegmentIndexingGateway(
         segments=repository,
-        uploads=SQLAlchemyKnowledgeUploadRepository(session_factory=sqlite_session_factory),
+        uploads=UploadFileRepository(session_factory=sqlite_session_factory),
         redis=IndexRedisStub(),
-        new_session=sqlite_session_factory,
+        summaries=build_summary_index_adapter(sqlite_session_factory),
         delete_task=lambda *_args: None,
         enable_task=lambda *_args: None,
         disable_task=lambda *_args: None,
@@ -2294,7 +2335,7 @@ def test_batch_index_keeps_manual_keywords_aligned_with_segments(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.rag.datasource.keyword.jieba import jieba as jieba_module
+    from services.knowledge.keyword import jieba
     from tests.helpers.unit.config_override import apply_config_overrides
 
     app, _, probe = indexing_probe
@@ -2309,7 +2350,7 @@ def test_batch_index_keeps_manual_keywords_aligned_with_segments(
             assert not probe.active_transactions
             return {text}
 
-    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", Extractor)
+    monkeypatch.setattr(jieba, "JiebaKeywordTableHandler", Extractor)
     apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
     app.mutations.index_segments(
         DatasetRef("workspace-1", "dataset-1").document("document-1"),
@@ -2330,9 +2371,9 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
     from models.dataset import DatasetProcessRule
     from models.enums import ProcessRuleMode
+    from services.knowledge.indexing.adapters.parent_child_index_processor import ParentChildIndexProcessor
 
     app, repository, probe = indexing_probe
     _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
@@ -2351,7 +2392,7 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
         dataset.embedding_model_provider = "provider"
         document.dataset_process_rule_id = rule.id
 
-    def split(_self, document: IndexDocument, _rule, _mode, _model) -> list[ChildDocument]:
+    def split(_self, document: IndexDocument, _rule, _mode) -> list[ChildDocument]:
         assert not probe.active_transactions
         return [
             ChildDocument(
@@ -2492,3 +2533,74 @@ def test_partial_qa_update_preserves_answer_and_document_word_count(
             assert document.word_count == segment.word_count
             if "content" in values or "answer" in values:
                 assert segment.tokens == segment.word_count
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_edit_publishes_a_disabled_summary_on_an_active_segment(
+    manual: bool,
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from models.dataset import DocumentSegmentSummary
+
+    app, repository, _ = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    created = app.create_segment(
+        context, dataset_id="dataset-1", document_id="document-1", values={"content": "original"}
+    )
+    ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(created.data.id)
+    saved = repository.save_summary(ref, "")
+    assert saved is not None
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, "dataset-1")
+        dataset.summary_index_setting = {"enable": True, "model_name": "llm-model", "model_provider_name": "provider"}
+        session.get_one(DocumentSegmentSummary, saved.id).enabled = False
+        session.flush()
+        session.expunge(dataset)
+
+    def generate(_tenant_id: str, text: str, _setting: object, **_kwargs: object) -> tuple[str, LLMUsage]:
+        assert text == "changed body"
+        return "new generated", LLMUsage.empty_usage()
+
+    monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", staticmethod(generate))
+    app.update_segment(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=created.data.id,
+        values={"content": "original", "summary": "new manual"} if manual else {"content": "changed body"},
+    )
+    with sqlite_session_factory() as session:
+        row = session.get_one(DocumentSegmentSummary, saved.id)
+        assert row.summary_content == ("new manual" if manual else "new generated")
+        assert row.status == SummaryStatus.COMPLETED
+        assert row.enabled
+        assert row.summary_index_node_id
+
+
+def test_body_edit_preserves_manual_summary_when_generation_is_off(
+    indexing_probe: IndexingProbe, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    from models.dataset import DocumentSegmentSummary
+
+    app, _, probe = indexing_probe
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, "dataset-1").summary_index_setting = {"enable": False}
+    context = RequestContext("request", None, "author", "workspace-1")
+    created = app.create_segment(context, dataset_id="dataset-1", document_id="document-1", values={"content": "tyop"})
+    for values in (
+        {"content": "tyop", "summary": "handwritten"},
+        {"content": "typo"},
+        {"content": "typo", "summary": "handwritten"},
+    ):
+        app.update_segment(
+            context, dataset_id="dataset-1", document_id="document-1", segment_id=created.data.id, values=values
+        )
+    [vector] = probe.summary_vectors
+    with sqlite_session_factory() as session:
+        summary = session.scalars(select(DocumentSegmentSummary)).one()
+        assert summary.status == SummaryStatus.COMPLETED
+        assert summary.summary_content == "handwritten"
+        assert summary.summary_index_node_id == vector.metadata["doc_id"]
+        assert summary.summary_index_node_hash == generate_text_hash("handwritten")

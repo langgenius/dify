@@ -15,10 +15,9 @@ from dify_vdb_weaviate.weaviate_vector import (
     _integration_version,
     _register_integration,
 )
-from sqlalchemy.orm import Session
 
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.entities.document import Document
 
 """Regression tests for issue #41714.
 
@@ -515,17 +514,21 @@ class TestWeaviateVector(unittest.TestCase):
         }
 
     def test_get_collection_name_uses_existing_class_prefix_and_appends_suffix(self):
-        dataset = Dataset(id="ds-1", index_struct=json.dumps({"vector_store": {"class_prefix": "ExistingCollection"}}))
+        dataset = VectorDataset(
+            collection_name="GeneratedCollection_Node",
+            tenant_id="tenant-1",
+            id="ds-1",
+            index_struct=json.dumps({"vector_store": {"class_prefix": "ExistingCollection"}}),
+        )
         wv = WeaviateVector.__new__(WeaviateVector)
 
         assert wv.get_collection_name(dataset) == "ExistingCollection_Node"
 
     def test_get_collection_name_generates_name_from_dataset_id(self):
-        dataset = Dataset(id="ds-2")
+        dataset = VectorDataset(collection_name="Generated_Node", tenant_id="tenant-1", index_struct=None, id="ds-2")
         wv = WeaviateVector.__new__(WeaviateVector)
 
-        with patch.object(weaviate_vector_module.Dataset, "gen_collection_name_by_id", return_value="Generated_Node"):
-            assert wv.get_collection_name(dataset) == "Generated_Node"
+        assert wv.get_collection_name(dataset) == "Generated_Node"
 
     def test_create_calls_collection_setup_then_add_texts(self):
         doc = Document(page_content="hello", metadata={})
@@ -1276,35 +1279,13 @@ class TestWeaviateVector(unittest.TestCase):
         assert wv._json_serializable("plain") == "plain"
 
 
-@pytest.mark.parametrize("sqlite3_session", [(Dataset,)], indirect=True)
-class TestVectorDefaultAttributes:
-    """Tests for Vector class default attributes list."""
-
-    @patch("core.rag.datasource.vdb.vector_factory.Vector._get_embeddings")
-    @patch("core.rag.datasource.vdb.vector_factory.Vector._init_vector")
-    def test_default_attributes_include_doc_type(
-        self,
-        mock_init_vector,
-        mock_get_embeddings,
-        sqlite3_session: Session,
-    ):
-        """Test that Vector class default attributes include doc_type."""
-        from core.rag.datasource.vdb.vector_factory import Vector
-
-        mock_get_embeddings.return_value = MagicMock()
-        mock_init_vector.return_value = MagicMock()
-
-        mock_dataset = Dataset(id="dataset-default")
-
-        vector = Vector(dataset=mock_dataset, session=sqlite3_session)
-
-        assert "doc_type" in vector._attributes, f"doc_type should be in default attributes, got: {vector._attributes}"
-
-
 class TestWeaviateVectorFactory(unittest.TestCase):
     def test_init_vector_uses_existing_dataset_index_struct(self):
-        dataset = Dataset(
-            id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "ExistingCollection_Node"}})
+        dataset = VectorDataset(
+            collection_name="GeneratedCollection_Node",
+            tenant_id="tenant-1",
+            id="dataset-1",
+            index_struct=json.dumps({"vector_store": {"class_prefix": "ExistingCollection_Node"}}),
         )
         attributes = ["doc_id"]
 
@@ -1316,7 +1297,7 @@ class TestWeaviateVectorFactory(unittest.TestCase):
             patch("dify_vdb_weaviate.weaviate_vector.WeaviateVector", return_value="vector") as mock_vector,
         ):
             factory = weaviate_vector_module.WeaviateVectorFactory()
-            result = factory.init_vector(dataset, attributes, MagicMock(), session=None)
+            result = factory.init_vector(dataset, attributes, MagicMock())
 
         assert result == "vector"
         config = mock_vector.call_args.kwargs["config"]
@@ -1329,7 +1310,9 @@ class TestWeaviateVectorFactory(unittest.TestCase):
         assert json.loads(dataset.index_struct) == {"vector_store": {"class_prefix": "ExistingCollection_Node"}}
 
     def test_init_vector_generates_collection_and_updates_index_struct(self):
-        dataset = Dataset(id="dataset-2")
+        dataset = VectorDataset(
+            collection_name="GeneratedCollection_Node", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+        )
         attributes = ["doc_id", "doc_type"]
 
         with (
@@ -1337,15 +1320,10 @@ class TestWeaviateVectorFactory(unittest.TestCase):
             patch.object(weaviate_vector_module.dify_config, "WEAVIATE_GRPC_ENDPOINT", ""),
             patch.object(weaviate_vector_module.dify_config, "WEAVIATE_API_KEY", None),
             patch.object(weaviate_vector_module.dify_config, "WEAVIATE_BATCH_SIZE", 100),
-            patch.object(
-                weaviate_vector_module.Dataset,
-                "gen_collection_name_by_id",
-                return_value="GeneratedCollection_Node",
-            ),
             patch("dify_vdb_weaviate.weaviate_vector.WeaviateVector", return_value="vector") as mock_vector,
         ):
             factory = weaviate_vector_module.WeaviateVectorFactory()
-            result = factory.init_vector(dataset, attributes, MagicMock(), session=None)
+            result = factory.init_vector(dataset, attributes, MagicMock())
 
         assert result == "vector"
         assert mock_vector.call_args.kwargs["collection_name"] == "GeneratedCollection_Node"

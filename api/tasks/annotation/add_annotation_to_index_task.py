@@ -5,11 +5,10 @@ import click
 from celery import shared_task
 
 from core.db.session_factory import session_factory
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.models.document import Document
+from enums.knowledge import IndexTechniqueType
 from models.dataset import Dataset
-from repositories.knowledge.dataset_read_repository import get_dataset_collection_binding
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_collection_binding
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +52,9 @@ def add_annotation_to_index_task(
             page_content=question, metadata={"annotation_id": annotation_id, "app_id": app_id, "doc_id": annotation_id}
         )
         with session_factory.create_session() as session:
-            vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+            from extensions.application_services.knowledge import build_index_vector
+
+            vector = build_index_vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
         vector.create([document], duplicate_check=True)
 
         end_at = time.perf_counter()

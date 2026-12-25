@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.rag.models.document import Document
 from services.extraction.contracts import ExtractionResult
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexingDocument, StoredSource
 from services.knowledge.indexing.errors import DocumentIsDeletedPausedError, DocumentIsPausedError

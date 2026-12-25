@@ -8,7 +8,6 @@ from collections import defaultdict
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -73,6 +72,7 @@ from repositories.agent.workflow_composer_roster import prepare_roster_save, sta
 from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import find_console_app
 from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.knowledge_fs.publication import StageAgentPublicationBindings
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
 from services.agent.composer_candidate_contracts import ComposerCandidateUnavailableError, ComposerRevisionConflictError
 from services.agent.session_policy import (
@@ -98,9 +98,6 @@ from services.agent.workflow_composer_store import (
 from services.agent_call_publication import CallAgentCheckSource
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from services.entities.app_entities import AppCreationSettings
-
-if TYPE_CHECKING:
-    from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 
 logger = logging.getLogger(__name__)
 

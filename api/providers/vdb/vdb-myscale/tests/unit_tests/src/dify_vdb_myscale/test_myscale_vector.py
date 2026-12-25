@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_clickhouse_connect_module():
@@ -94,12 +94,16 @@ def test_delete_by_ids_short_circuits_on_empty_list(myscale_module):
 
 def test_factory_initializes_lower_case_collection_name(myscale_module, monkeypatch: pytest.MonkeyPatch):
     factory = myscale_module.MyScaleVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(myscale_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(myscale_module.dify_config, "MYSCALE_HOST", "localhost")
     monkeypatch.setattr(myscale_module.dify_config, "MYSCALE_PORT", 8123)
     monkeypatch.setattr(myscale_module.dify_config, "MYSCALE_USER", "default")
@@ -108,8 +112,8 @@ def test_factory_initializes_lower_case_collection_name(myscale_module, monkeypa
     monkeypatch.setattr(myscale_module.dify_config, "MYSCALE_FTS_PARAMS", "")
 
     with patch.object(myscale_module, "MyScaleVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"

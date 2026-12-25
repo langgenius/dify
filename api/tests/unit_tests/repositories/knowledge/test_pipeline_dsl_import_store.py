@@ -9,7 +9,7 @@ from redis.lock import Lock
 
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_redis import RedisClientWrapper
-from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline.pipeline_dsl_import_store import RedisPipelineDslImportStore
 from services.entities.dsl_import_status import ImportMode
 from services.rag_pipeline.dsl.contracts import PendingPipelineImport
 from services.rag_pipeline.dsl.errors import PendingImportError, PipelineDslDependencyError

@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 import services.extraction.processor as processor_module
-from core.rag.models.document import Document
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.model import UploadFile
@@ -27,6 +26,7 @@ from services.extraction.contracts import (
     WebsiteInfo,
 )
 from services.extraction.processor import ExtractProcessor
+from services.knowledge.entities.document import Document
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_upload_file
 

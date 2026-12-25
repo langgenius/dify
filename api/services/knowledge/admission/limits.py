@@ -129,7 +129,7 @@ class KnowledgeApiLimitsGateway:
                     raise KnowledgeApiPaidPlanRequiredError
 
         if rate_limit:
-            self._check_rate_limit(workspace_id)
+            self.check_rate_limit(workspace_id)
 
     def _check_vector_space(
         self,
@@ -160,7 +160,8 @@ class KnowledgeApiLimitsGateway:
         if 0 < limitation.limit <= limitation.size:
             raise KnowledgeApiResourceLimitExceededError(resource)
 
-    def _check_rate_limit(self, workspace_id: str) -> None:
+    def check_rate_limit(self, workspace_id: str) -> None:
+        """Count one admitted workspace request and persist any rejection before raising."""
         limit = self._get_knowledge_rate_limit(workspace_id)
         if not limit.enabled:
             return

@@ -24,22 +24,19 @@ from pydantic import JsonValue
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
-from factories.file_factory.builders import build_from_mapping
+from core.app.file_access import FileAccessScope, bind_file_access_scope
+from graphon.file import File, FileTransferMethod, FileType
 from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
 from services.agent.config_assets_store import AgentConfigReader
 from services.agent.knowledge_store import AgentKnowledgeContextError, AgentKnowledgeExecutionStore
 from services.knowledge_fs.app_execution_capability import _move_query_image_grants_to_internal_header
+from services.knowledge_fs.errors import QUERY_IMAGE_MAX_TOTAL_BYTES
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSRetrievalQueryImageReference, KnowledgeFSRetrievalTestPayload
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
-from services.knowledge_fs.query_images import (
-    QUERY_IMAGE_MAX_TOTAL_BYTES,
-    KnowledgeFSQueryImageMetadata,
-    issue_workflow_query_image_reference,
-)
+from services.knowledge_fs.query_image_files import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 
 _OPERATIONS = {
@@ -208,7 +205,7 @@ class AgentKnowledgeGateway:
         query: dict[str, str] = {}
         payload = None
         if command.command == "search":
-            images = self._query_images(request) if command.image_file_ids else []
+            images = self._query_images(request, runtime) if command.image_file_ids else []
             payload = cast(
                 dict[str, JsonValue],
                 KnowledgeFSRetrievalTestPayload(
@@ -315,7 +312,9 @@ class AgentKnowledgeGateway:
             resource_id=resource_id,
         )
 
-    def _query_images(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFSRetrievalQueryImageReference]:
+    def _query_images(
+        self, request: KnowledgeFsPrepareRequest, runtime: KnowledgeFSRuntime
+    ) -> list[KnowledgeFSRetrievalQueryImageReference]:
         context = request.execution_context
         preview = context.agent_config_version_kind != "snapshot" or context.invoke_from in {"debugger", "validation"}
         if preview:
@@ -336,13 +335,13 @@ class AgentKnowledgeGateway:
         total = 0
         with bind_file_access_scope(scope):
             for file_id in request.command.image_file_ids:
-                file = build_from_mapping(
-                    mapping={"type": "image", "transfer_method": "local_file", "upload_file_id": str(file_id)},
+                # The issuer reads the tenant-scoped row under this file scope.
+                ref = runtime.image_reader.issue(
+                    app_id=context.app_id or "",
                     tenant_id=context.tenant_id,
-                    access_controller=DatabaseFileAccessController(),
-                )
-                ref = issue_workflow_query_image_reference(
-                    app_id=context.app_id or "", tenant_id=context.tenant_id, file=file
+                    file=File(
+                        file_type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE, reference=str(file_id)
+                    ),
                 )
                 total += ref.byte_size
                 result.append(

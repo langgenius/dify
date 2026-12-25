@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import PipelineBuiltInTemplate
-from repositories.knowledge.pipeline_template_repository import BuiltInTemplateRepository
+from repositories.knowledge.rag_pipeline.pipeline_template_repository import BuiltInTemplateRepository
 
 TEMPLATE_ID = "11111111-1111-1111-1111-111111111111"
 

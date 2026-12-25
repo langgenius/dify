@@ -2,8 +2,8 @@ import json
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy.orm import sessionmaker
 
+from extensions.ext_application_services import ApplicationServices
 from models.account import Account
 from services.knowledge_fs.initial_source_preview_job import (
     KnowledgeFSInitialSourcePreviewJobAlreadyRunningError,
@@ -36,8 +36,10 @@ def _account() -> Account:
     return account
 
 
-def test_start_validates_binding_and_enqueues_preview_without_running_it_inline() -> None:
-    service = KnowledgeFSInitialSourcePreviewJobService(sessionmaker())
+def test_start_validates_binding_and_enqueues_preview_without_running_it_inline(
+    account_application_services: ApplicationServices,
+) -> None:
+    service = account_application_services.knowledge_fs.preview_jobs
     account = _account()
 
     with (
@@ -80,8 +82,10 @@ def test_start_validates_binding_and_enqueues_preview_without_running_it_inline(
     )
 
 
-def test_start_rejects_a_second_active_preview_for_the_same_account() -> None:
-    service = KnowledgeFSInitialSourcePreviewJobService(sessionmaker())
+def test_start_rejects_a_second_active_preview_for_the_same_account(
+    account_application_services: ApplicationServices,
+) -> None:
+    service = account_application_services.knowledge_fs.preview_jobs
     account = _account()
 
     with (
@@ -97,8 +101,10 @@ def test_start_rejects_a_second_active_preview_for_the_same_account() -> None:
     setex.assert_not_called()
 
 
-def test_start_releases_the_active_preview_slot_when_enqueue_fails() -> None:
-    service = KnowledgeFSInitialSourcePreviewJobService(sessionmaker())
+def test_start_releases_the_active_preview_slot_when_enqueue_fails(
+    account_application_services: ApplicationServices,
+) -> None:
+    service = account_application_services.knowledge_fs.preview_jobs
     account = _account()
 
     with (

@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_notion_document_task as task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.model import UploadFile

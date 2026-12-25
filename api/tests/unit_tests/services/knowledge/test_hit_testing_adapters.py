@@ -7,23 +7,26 @@ from sqlalchemy import event, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict, RetrievalService
-from core.rag.models.document import Document as RetrievalDocument
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetQuery, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, SegmentStatus
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot, DatasetNotFoundError
+from services.knowledge.entities.document import Document as RetrievalDocument
 from services.knowledge.entities.external import ExternalRetrievalCandidate, ExternalRetrievalConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.entities.retrieval_settings import DefaultRetrievalModelDict
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.hit_testing.entities import HitTestingRequest, HitTestingResponse
 from services.knowledge.hit_testing.errors import HitTestingInvocationError, HitTestingUnsupportedInputError
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import DatasetCandidateRetriever
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
 REF = DatasetRef("tenant", "dataset")
@@ -78,14 +81,17 @@ def _gateway(
     *,
     external_retrieval: UnexpectedExternalRetrieval | ExternalRetrievalStub | None = None,
 ) -> DatasetHitTestingGateway:
+    retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     return DatasetHitTestingGateway(
+        internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
         datasets=SQLAlchemyDatasetRepository(
             session_factory=factory,
             revoke_keys_after_commit=lambda _session, _keys: None,
         ),
         documents=SQLAlchemyDocumentRepository(session_factory=factory),
         segments=SQLAlchemySegmentRepository(session_factory=factory),
-        session_factory=factory,
+        attachments=retrieval_repository,
         external_retrieval=external_retrieval or UnexpectedExternalRetrieval(),
     )
 
@@ -94,14 +100,17 @@ def _gateway(
 def gateway(sqlite_session_factory: sessionmaker[Session]) -> DatasetHitTestingGateway:
     with sqlite_session_factory.begin() as session:
         session.add(Dataset(id="dataset", tenant_id="tenant", name="Dataset", created_by="actor"))
+    retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     return DatasetHitTestingGateway(
+        internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
         datasets=SQLAlchemyDatasetRepository(
             session_factory=sqlite_session_factory,
             revoke_keys_after_commit=lambda _session, _keys: None,
         ),
         documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
         segments=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
-        session_factory=sqlite_session_factory,
+        attachments=retrieval_repository,
         external_retrieval=UnexpectedExternalRetrieval(),
     )
 
@@ -140,7 +149,7 @@ def test_retrieval_runs_without_a_checked_out_database_connection(
 
     event.listen(sqlite_engine, "checkout", checkout)
     event.listen(sqlite_engine, "checkin", checkin)
-    monkeypatch.setattr(RetrievalService, "retrieve", staticmethod(retrieve_documents))
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(retrieve_documents))
     try:
         result = gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", None, None, ["upload"]))
         assert result.response == {"query": {"content": "query"}, "records": []}
@@ -221,7 +230,7 @@ def test_external_dataset_uses_external_retrieval_without_preparing_an_internal_
 
     event.listen(sqlite_engine, "checkout", checkout)
     event.listen(sqlite_engine, "checkin", checkin)
-    monkeypatch.setattr(RetrievalService, "retrieve", staticmethod(unexpected_internal_retrieval))
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(unexpected_internal_retrieval))
     try:
         result = routed_gateway.retrieve(CONTEXT, REF, request)
         assert result.response == response
@@ -271,7 +280,7 @@ def test_empty_metadata_match_skips_retrieval_and_query_history(
     def unexpected_retrieval(**_kwargs: object) -> list[RetrievalDocument]:
         raise AssertionError("empty metadata match reached retrieval")
 
-    monkeypatch.setattr(RetrievalService, "retrieve", staticmethod(unexpected_retrieval))
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(unexpected_retrieval))
     model = {
         "search_method": "semantic_search",
         "reranking_enable": False,
@@ -336,7 +345,7 @@ def test_response_formatting_drops_a_foreign_segment_referenced_by_stale_index_m
         page_content="foreign",
         metadata={"document_id": allowed_document.id, "doc_id": "foreign-node", "score": 0.9},
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", lambda **_kwargs: [stale_hit])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(lambda **_kwargs: [stale_hit]))
 
     assert gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", None, None, None)).response == {
         "query": {"content": "query"},
@@ -472,8 +481,8 @@ def test_retrieval_configuration_precedence(
             dataset = session.get(Dataset, REF.dataset_id)
             assert dataset is not None
             dataset.retrieval_model = stored_model
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     service.retrieve(
         CONTEXT,
         dataset_id=REF.dataset_id,
@@ -494,12 +503,14 @@ def test_retrieval_configuration_precedence(
         assert options["weights"] == requested_model["weights"]
 
 
-def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(
+    gateway: DatasetHitTestingGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Disabled features ignore malformed historical payload fragments and publish neutral provider options."""
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
 
-    DatasetHitTestingGateway._retrieve_documents(
+    gateway._retrieve_documents(
         REF.dataset_id,
         "query",
         {

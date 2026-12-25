@@ -9,9 +9,8 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from core.rag.entities import ParentMode
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from fields.dataset_fields import DatasetRetrievalModelResponse
 from models.account import Account
@@ -33,27 +32,28 @@ from models.enums import (
     ProcessRuleMode,
 )
 from models.model import UploadFile
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import (
     build_dataset_detail_prefetch,
     get_dataset_creator,
     get_dataset_doc_form,
     get_dataset_keyword_table,
+    get_dataset_queries,
     get_latest_dataset_process_rule,
 )
-from repositories.knowledge.document_query_repository import (
+from repositories.knowledge.documents.document_query_repository import (
     get_document_dataset,
-    get_document_hit_count,
     get_document_process_rule,
-    get_document_segment_count,
+    load_document_read_batch,
 )
-from repositories.knowledge.keyword_table_repository import load_keyword_table
-from repositories.knowledge.segment_query_repository import (
+from repositories.knowledge.segments.segment_query_repository import (
     get_segment_attachment_files,
     get_segment_child_chunks,
     get_segment_dataset,
     get_segment_document,
 )
-from services.knowledge.dataset_read_service import get_dataset_queries
+from services.knowledge.datasets.adapters import sign_query_files
+from services.knowledge.entities.processing import ParentMode
+from services.knowledge.keyword.jieba import load_keyword_table
 from services.knowledge.segments.adapters import format_segment_attachments
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -236,8 +236,9 @@ class TestDatasetModelValidation:
         sqlite_session.add_all([_make_dataset(dataset_id=dataset_query.dataset_id), dataset_query, upload_file])
         sqlite_session.flush()
 
-        with patch("services.knowledge.dataset_read_service.sign_upload_file_preview_url", return_value="signed-url"):
-            queries = get_dataset_queries(dataset_query, session=sqlite_session)
+        with patch("services.knowledge.datasets.adapters.sign_upload_file_preview_url", return_value="signed-url"):
+            queries = get_dataset_queries([dataset_query], session=sqlite_session)[0]
+            sign_query_files(queries)
 
         assert queries == [
             {
@@ -387,8 +388,9 @@ class TestDocumentModelRelationships:
         sqlite_session.flush()
 
         assert get_document_process_rule(document, session=sqlite_session) is process_rule
-        assert get_document_segment_count(document, session=sqlite_session) == 3
-        assert get_document_hit_count(document, session=sqlite_session) == 7
+        batch = load_document_read_batch([document], session=sqlite_session)
+        assert batch.segment_counts[document.id] == 3
+        assert batch.hit_counts[document.id] == 7
 
     @pytest.mark.parametrize(
         ("indexing_status", "is_paused", "enabled", "archived", "expected"),
@@ -492,9 +494,10 @@ class TestDocumentModelRelationships:
         sqlite_session.commit()
 
         # Act
-        result = document.to_dict(
-            segment_count=get_document_segment_count(document, session=sqlite_session), hit_count=0, process_rule=None
-        )["average_segment_length"]
+        batch = load_document_read_batch([document], session=sqlite_session)
+        result = document.to_dict(segment_count=batch.segment_counts[document.id], hit_count=0, process_rule=None)[
+            "average_segment_length"
+        ]
 
         # Assert
         assert result == 100
@@ -854,9 +857,10 @@ class TestModelIntegration:
         sqlite_session.commit()
 
         # Act
+        batch = load_document_read_batch([document], session=sqlite_session)
         result = document.to_dict(
-            segment_count=get_document_segment_count(document, session=sqlite_session),
-            hit_count=get_document_hit_count(document, session=sqlite_session),
+            segment_count=batch.segment_counts[document.id],
+            hit_count=batch.hit_counts[document.id],
             process_rule=get_document_process_rule(document, session=sqlite_session),
         )
 

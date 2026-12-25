@@ -7,6 +7,7 @@ from typing import override
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.knowledge_fs import build_control_space_commands
 from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
     KnowledgeFSControlSpace,
@@ -18,7 +19,6 @@ from models.knowledge_fs import (
     KnowledgeFSRevokeCommandPayload,
 )
 from services.knowledge_fs.control_space_commands import (
-    KnowledgeFSControlSpaceCommandService,
     KnowledgeFSProvisionIntent,
 )
 from services.knowledge_fs.lifecycle_port import (
@@ -125,11 +125,11 @@ def _provision_intent() -> KnowledgeFSProvisionIntent:
 )
 def test_integrated_provision_saga_registers_remote_space_and_acks(sqlite_session: Session) -> None:
     session_maker = _session_maker(sqlite_session)
-    intent = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    intent = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     remote = FakeKnowledgeFSLifecycleRemote()
     now = datetime(2026, 7, 21, 12, 0)
     with session_maker.begin() as session:
-        command = session.get(KnowledgeFSLifecycleOutbox, intent.outbox.id)
+        command = session.get(KnowledgeFSLifecycleOutbox, intent.outbox_id)
         assert command is not None
         command.created_at = now - timedelta(seconds=12)
     metrics = RecordingOperationalMetrics()
@@ -143,8 +143,8 @@ def test_integrated_provision_saga_registers_remote_space_and_acks(sqlite_sessio
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, intent.control_space.id)
-        command = session.get(KnowledgeFSLifecycleOutbox, intent.outbox.id)
+        control_space = session.get(KnowledgeFSControlSpace, intent.control_space_id)
+        command = session.get(KnowledgeFSLifecycleOutbox, intent.outbox_id)
     assert result.completed is True
     assert control_space is not None
     assert control_space.state is KnowledgeFSControlSpaceState.ACTIVE
@@ -161,7 +161,7 @@ def test_integrated_provision_saga_registers_remote_space_and_acks(sqlite_sessio
         KnowledgeFSLifecycleTaskMetric(12.0, "provision", "succeeded"),
     ]
     assert "tenant-1" not in str(metrics.lifecycle_tasks)
-    assert intent.control_space.id not in str(metrics.lifecycle_tasks)
+    assert intent.control_space_id not in str(metrics.lifecycle_tasks)
 
 
 @pytest.mark.parametrize(
@@ -178,9 +178,9 @@ def test_integrated_provision_saga_registers_remote_space_and_acks(sqlite_sessio
 )
 def test_provision_replay_ack_does_not_overwrite_a_higher_remote_revision(sqlite_session: Session) -> None:
     session_maker = _session_maker(sqlite_session)
-    intent = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    intent = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     with session_maker.begin() as session:
-        control_space = session.get(KnowledgeFSControlSpace, intent.control_space.id)
+        control_space = session.get(KnowledgeFSControlSpace, intent.control_space_id)
         assert control_space is not None
         control_space.state = KnowledgeFSControlSpaceState.ACTIVE
         control_space.knowledge_space_id = "space-1"
@@ -196,7 +196,7 @@ def test_provision_replay_ack_does_not_overwrite_a_higher_remote_revision(sqlite
     )
 
     with session_maker() as session:
-        persisted = session.get(KnowledgeFSControlSpace, intent.control_space.id)
+        persisted = session.get(KnowledgeFSControlSpace, intent.control_space_id)
     assert result.completed is True
     assert persisted is not None
     assert persisted.knowledge_space_revision == 9
@@ -221,7 +221,7 @@ def test_deletion_saga_crosses_irreversible_point_and_remains_retryable_when_pro
     )
     sqlite_session.add(control_space)
     sqlite_session.commit()
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
         control_space_id=control_space.id,
         operation_id="delete-1",
@@ -253,7 +253,7 @@ def test_deletion_saga_crosses_irreversible_point_and_remains_retryable_when_pro
 
     with session_maker() as session:
         persisted = session.get(KnowledgeFSControlSpace, control_space.id)
-        command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert first.completed is False
     assert second.completed is True
     assert persisted is not None
@@ -325,7 +325,7 @@ def test_revoke_is_acknowledged_after_matching_space_deletion_without_remote_cal
             return command.id
 
     revoke_id = enqueue_revoke(deferred=True) if queued_before_deletion else None
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
         control_space_id=control_space.id,
         operation_id="delete-1",
@@ -351,7 +351,7 @@ def test_revoke_is_acknowledged_after_matching_space_deletion_without_remote_cal
 
     with session_maker() as session:
         revoke = session.get(KnowledgeFSLifecycleOutbox, revoke_id)
-        delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert deleted.completed is True
     assert delete is not None
     assert delete.status is KnowledgeFSLifecycleOutboxStatus.SUCCEEDED
@@ -396,15 +396,15 @@ def test_only_typed_remote_deletion_settles_revoke_while_local_delete_is_pending
     )
     sqlite_session.add(control_space)
     sqlite_session.commit()
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
         control_space_id=control_space.id,
         operation_id="delete-1",
         idempotency_key="delete-idempotency-1",
     )
-    assert deletion.outbox is not None
+    assert deletion.outbox_id is not None
     with session_maker.begin() as session:
-        delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id)
+        delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id)
         assert delete is not None
         delete.next_attempt_at = now + timedelta(hours=1)
         if proof_case == "delete_mismatch":
@@ -460,7 +460,7 @@ def test_only_typed_remote_deletion_settles_revoke_while_local_delete_is_pending
 
     with session_maker() as session:
         persisted_revoke = session.get(KnowledgeFSLifecycleOutbox, revoke_id)
-        persisted_delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id)
+        persisted_delete = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id)
         persisted_space = session.get(KnowledgeFSControlSpace, control_space.id)
     assert result.completed is expected_completed
     assert len(remote.revoke_requests) == 1
@@ -486,15 +486,15 @@ def test_only_typed_remote_deletion_settles_revoke_while_local_delete_is_pending
 )
 def test_lost_ack_deletion_persists_remote_identity_and_uses_remote_revision(sqlite_session: Session) -> None:
     session_maker = _session_maker(sqlite_session)
-    provision = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    provision = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     with session_maker.begin() as session:
-        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
+        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
         assert command is not None
         command.status = KnowledgeFSLifecycleOutboxStatus.RETRY
         command.attempt_count = 1
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
-        control_space_id=provision.control_space.id,
+        control_space_id=provision.control_space_id,
         operation_id="delete-lost-ack",
         idempotency_key="delete-lost-ack-once",
     )
@@ -512,10 +512,10 @@ def test_lost_ack_deletion_persists_remote_identity_and_uses_remote_revision(sql
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, provision.control_space.id)
-        command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        control_space = session.get(KnowledgeFSControlSpace, provision.control_space_id)
+        command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert result.completed is True
-    assert remote.find_requests == [("provision-1", provision.control_space.id)]
+    assert remote.find_requests == [("provision-1", provision.control_space_id)]
     assert remote.deletion_requests[0].knowledge_space_id == "space-lost-ack"
     assert remote.deletion_requests[0].expected_revision == 6
     assert control_space is not None
@@ -540,10 +540,10 @@ def test_lost_ack_deletion_persists_remote_identity_and_uses_remote_revision(sql
 )
 def test_feature_off_deletion_terminally_cleans_never_dispatched_provision(sqlite_session: Session) -> None:
     session_maker = _session_maker(sqlite_session)
-    provision = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    provision = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
-        control_space_id=provision.control_space.id,
+        control_space_id=provision.control_space_id,
         operation_id="delete-before-provision",
         idempotency_key="delete-before-provision-once",
     )
@@ -565,9 +565,9 @@ def test_feature_off_deletion_terminally_cleans_never_dispatched_provision(sqlit
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, provision.control_space.id)
-        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
-        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        control_space = session.get(KnowledgeFSControlSpace, provision.control_space_id)
+        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
+        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert first.completed is True
     assert replay.claimed is False
     assert control_space is not None
@@ -605,16 +605,16 @@ def test_feature_off_cleanup_finishes_after_authoritative_absence_for_unleased_p
     completed_at: datetime | None,
 ) -> None:
     session_maker = _session_maker(sqlite_session)
-    provision = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    provision = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     with session_maker.begin() as session:
-        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
+        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
         assert command is not None
         command.status = provision_status
         command.attempt_count = 1
         command.completed_at = completed_at
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
-        control_space_id=provision.control_space.id,
+        control_space_id=provision.control_space_id,
         operation_id=f"delete-absent-{provision_status}",
         idempotency_key=f"delete-absent-{provision_status}",
     )
@@ -629,11 +629,11 @@ def test_feature_off_cleanup_finishes_after_authoritative_absence_for_unleased_p
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, provision.control_space.id)
-        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
-        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        control_space = session.get(KnowledgeFSControlSpace, provision.control_space_id)
+        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
+        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert result.completed is True
-    assert remote.find_requests == [("provision-1", provision.control_space.id)]
+    assert remote.find_requests == [("provision-1", provision.control_space_id)]
     assert remote.deletion_requests == []
     assert control_space is not None
     assert control_space.state is KnowledgeFSControlSpaceState.DELETED
@@ -658,18 +658,18 @@ def test_feature_off_cleanup_finishes_after_authoritative_absence_for_unleased_p
 )
 def test_feature_off_cleanup_does_not_supersede_in_flight_provision(sqlite_session: Session) -> None:
     session_maker = _session_maker(sqlite_session)
-    provision = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    provision = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     now = datetime(2026, 7, 21, 12, 0)
     with session_maker.begin() as session:
-        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
+        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
         assert command is not None
         command.status = KnowledgeFSLifecycleOutboxStatus.PROCESSING
         command.attempt_count = 1
         command.lease_owner = "provision-worker"
         command.lease_expires_at = now + timedelta(minutes=1)
-    deletion = KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    deletion = build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
-        control_space_id=provision.control_space.id,
+        control_space_id=provision.control_space_id,
         operation_id="delete-in-flight",
         idempotency_key="delete-in-flight",
     )
@@ -683,9 +683,9 @@ def test_feature_off_cleanup_does_not_supersede_in_flight_provision(sqlite_sessi
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, provision.control_space.id)
-        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
-        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox.id if deletion.outbox else "")
+        control_space = session.get(KnowledgeFSControlSpace, provision.control_space_id)
+        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
+        deletion_command = session.get(KnowledgeFSLifecycleOutbox, deletion.outbox_id or "")
     assert result.completed is False
     assert control_space is not None
     assert control_space.state is KnowledgeFSControlSpaceState.DELETING
@@ -711,18 +711,18 @@ def test_feature_off_cleanup_supersedes_expired_provision_lease_after_remote_abs
     sqlite_session: Session,
 ) -> None:
     session_maker = _session_maker(sqlite_session)
-    provision = KnowledgeFSControlSpaceCommandService(session_maker).create_provision_intent(_provision_intent())
+    provision = build_control_space_commands(session_maker).create_provision_intent(_provision_intent())
     now = datetime(2026, 7, 21, 12, 0)
     with session_maker.begin() as session:
-        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
+        command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
         assert command is not None
         command.status = KnowledgeFSLifecycleOutboxStatus.PROCESSING
         command.attempt_count = 1
         command.lease_owner = "expired-provision-worker"
         command.lease_expires_at = now - timedelta(seconds=1)
-    KnowledgeFSControlSpaceCommandService(session_maker).request_deletion(
+    build_control_space_commands(session_maker).request_deletion(
         tenant_id="tenant-1",
-        control_space_id=provision.control_space.id,
+        control_space_id=provision.control_space_id,
         operation_id="delete-expired-provision",
         idempotency_key="delete-expired-provision",
     )
@@ -736,8 +736,8 @@ def test_feature_off_cleanup_supersedes_expired_provision_lease_after_remote_abs
     )
 
     with session_maker() as session:
-        control_space = session.get(KnowledgeFSControlSpace, provision.control_space.id)
-        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox.id)
+        control_space = session.get(KnowledgeFSControlSpace, provision.control_space_id)
+        provision_command = session.get(KnowledgeFSLifecycleOutbox, provision.outbox_id)
     assert result.completed is True
     assert control_space is not None
     assert control_space.state is KnowledgeFSControlSpaceState.DELETED

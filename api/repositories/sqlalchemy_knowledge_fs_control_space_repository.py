@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import cast, override
 
-from sqlalchemy import Select, and_, case, exists, or_, select, update
+from sqlalchemy import Select, and_, case, exists, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
 )
+from repositories.knowledge_fs.access import upgrade_access_migrated
 from repositories.knowledge_fs_control_space_repository import (
     KnowledgeFSControlSpaceCASUpdate,
     KnowledgeFSControlSpaceRepository,
@@ -37,7 +38,7 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
         return control_space
 
     @override
-    def get(self, *, tenant_id: str, control_space_id: str) -> KnowledgeFSControlSpace | None:
+    def get(self, *, tenant_id: str, control_space_id: str, for_update: bool = False) -> KnowledgeFSControlSpace | None:
         statement = (
             select(KnowledgeFSControlSpace)
             .where(
@@ -46,6 +47,8 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
             )
             .execution_options(populate_existing=True)
         )
+        if for_update:
+            statement = statement.with_for_update()
         return self._session.scalar(statement)
 
     @override
@@ -109,7 +112,10 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
         return tuple(self._session.scalars(statement).all())
 
     @override
-    def compare_and_set_lifecycle(self, update_values: KnowledgeFSControlSpaceCASUpdate) -> bool:
+    def compare_and_set_lifecycle(
+        self, update_values: KnowledgeFSControlSpaceCASUpdate
+    ) -> KnowledgeFSControlSpace | None:
+        """Apply a guarded update and refresh the locked row without committing the caller's transaction."""
         values: dict[str, object] = {
             "state": update_values.new_state,
             "resource_version": KnowledgeFSControlSpace.resource_version + 1,
@@ -146,7 +152,9 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
                 KnowledgeFSControlSpace.knowledge_space_revision <= update_values.knowledge_space_revision
             )
         result = self._session.execute(statement)
-        return (cast(CursorResult[tuple[object, ...]], result).rowcount or 0) == 1
+        if cast(CursorResult[tuple[object, ...]], result).rowcount != 1:
+            return None
+        return self.get(tenant_id=update_values.tenant_id, control_space_id=update_values.control_space_id)
 
     @override
     def mark_deletion_irreversible(
@@ -179,18 +187,6 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
         result = self._session.execute(statement)
         return (cast(CursorResult[tuple[object, ...]], result).rowcount or 0) == 1
 
-    @override
-    def list_workspace_deletion_blockers(self, *, tenant_id: str) -> tuple[str, ...]:
-        statement = (
-            select(KnowledgeFSControlSpace.id)
-            .where(
-                KnowledgeFSControlSpace.tenant_id == tenant_id,
-                KnowledgeFSControlSpace.state != KnowledgeFSControlSpaceState.DELETED,
-            )
-            .order_by(KnowledgeFSControlSpace.created_at, KnowledgeFSControlSpace.id)
-        )
-        return tuple(self._session.scalars(statement).all())
-
 
 def visible_control_space_statement(*, tenant_id: str, account_id: str) -> Select[tuple[KnowledgeFSControlSpace]]:
     """Build the admitted tenant's lifecycle and visibility filters before pagination or any KFS request."""
@@ -206,6 +202,7 @@ def visible_control_space_statement(*, tenant_id: str, account_id: str) -> Selec
         KnowledgeFSControlSpace.state.not_in(
             (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED)
         ),
+        or_(KnowledgeFSControlSpace.owner_account_id == account_id, upgrade_access_migrated([tenant_id])),
         or_(
             KnowledgeFSControlSpace.owner_account_id == account_id,
             KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
@@ -228,24 +225,7 @@ def resolve_local_role(
     The caller owns the session and any transaction. A missing or inactive
     explicit grant falls back to the current visibility policy. No writes occur.
     """
-    if control_space.owner_account_id == account_id:
-        return KnowledgeFSControlSpacePermissionRole.OWNER
-    # Retain member selections for later sharing without granting access while private.
-    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME:
-        return None
-    permission = session.scalar(
-        select(KnowledgeFSControlSpacePermission).where(
-            KnowledgeFSControlSpacePermission.tenant_id == control_space.tenant_id,
-            KnowledgeFSControlSpacePermission.control_space_id == control_space.id,
-            KnowledgeFSControlSpacePermission.account_id == account_id,
-            KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-        )
-    )
-    if permission is not None:
-        return permission.role
-    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS:
-        return KnowledgeFSControlSpacePermissionRole.VIEWER
-    return None
+    return resolve_local_roles(session, control_spaces=(control_space,), account_id=account_id)[control_space.id]
 
 
 def resolve_local_roles(
@@ -261,34 +241,38 @@ def resolve_local_roles(
     """
     if not control_spaces:
         return {}
-    control_space_ids = tuple(control_space.id for control_space in control_spaces)
-    tenant_ids = tuple({control_space.tenant_id for control_space in control_spaces})
-    explicit_roles = {
-        (permission.tenant_id, permission.control_space_id): permission.role
-        for permission in session.scalars(
-            select(KnowledgeFSControlSpacePermission).where(
-                KnowledgeFSControlSpacePermission.tenant_id.in_(tenant_ids),
-                KnowledgeFSControlSpacePermission.control_space_id.in_(control_space_ids),
-                KnowledgeFSControlSpacePermission.account_id == account_id,
-                KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-            )
+    space = KnowledgeFSControlSpace
+    permission = KnowledgeFSControlSpacePermission
+    roles: dict[str, KnowledgeFSControlSpacePermissionRole | None] = dict.fromkeys(item.id for item in control_spaces)
+    rows = session.execute(
+        select(space.id, space.owner_account_id, space.visibility, permission.role)
+        .outerjoin(
+            permission,
+            and_(
+                permission.tenant_id == space.tenant_id,
+                permission.control_space_id == space.id,
+                permission.account_id == account_id,
+                permission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+            ),
         )
-    }
-    return {
-        control_space.id: (
-            KnowledgeFSControlSpacePermissionRole.OWNER
-            if control_space.owner_account_id == account_id
-            else None
-            if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
-            else explicit_roles.get((control_space.tenant_id, control_space.id))
-            or (
+        .where(
+            tuple_(space.tenant_id, space.id).in_([(item.tenant_id, item.id) for item in control_spaces]),
+            or_(
+                space.owner_account_id == account_id,
+                upgrade_access_migrated(sorted({item.tenant_id for item in control_spaces})),
+            ),
+        )
+    )
+    for space_id, owner_id, visibility, role in rows:
+        if owner_id == account_id:
+            roles[space_id] = KnowledgeFSControlSpacePermissionRole.OWNER
+        elif visibility is not KnowledgeFSControlSpaceVisibility.ONLY_ME:
+            roles[space_id] = role or (
                 KnowledgeFSControlSpacePermissionRole.VIEWER
-                if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS
+                if visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS
                 else None
             )
-        )
-        for control_space in control_spaces
-    }
+    return roles
 
 
 __all__ = [

@@ -7,6 +7,7 @@ add, update, and remove actions.
 """
 
 import uuid
+from collections.abc import Iterator
 from unittest.mock import Mock, patch
 
 import pytest
@@ -14,25 +15,48 @@ from faker import Faker
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from models import Account, Tenant
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
+from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
+from services.knowledge.indexing.contracts import IndexDataset
 from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
 
 def _run_current_vector_delivery(dataset: Dataset, action: str) -> None:
-    """Exercise the current two-field worker contract."""
+    """Exercise the two-field worker contract."""
 
     deal_dataset_vector_index_task.run(dataset.id, action)
+
+
+def _verify_collection_cleanup(session: Session, dataset: Dataset, factory: Mock) -> None:
+    """Run UPDATE with a real processor and observe collection scope at provider construction."""
+    dataset.index_struct = '{"type":"weaviate"}'
+    session.commit()
+    processor = factory.return_value.init_index_processor.return_value
+    processor.clean.side_effect = ParagraphIndexProcessor().clean
+    provider = Mock()
+
+    def open_vector(target: IndexDataset, *_args: object, **_kwargs: object) -> Mock:
+        assert target.id == dataset.id
+        assert isinstance(target, IndexDataset)
+        assert target.index_struct == dataset.index_struct
+        return provider
+
+    with patch("extensions.application_services.knowledge.Vector", side_effect=open_vector):
+        _run_current_vector_delivery(dataset, "update")
+    provider.delete.assert_called_once_with()
+    provider.delete_by_ids.assert_not_called()
 
 
 class TestDealDatasetVectorIndexTask:
     """Integration tests for deal_dataset_vector_index_task using testcontainers."""
 
     @pytest.fixture
-    def mock_external_service_dependencies(self):
+    def mock_external_service_dependencies(self) -> Iterator[dict[str, Mock]]:
         """Mock setup for external service dependencies."""
         with (
             patch("services.account.login_adapters.SystemFeatureService") as mock_account_feature_service,
@@ -45,24 +69,15 @@ class TestDealDatasetVectorIndexTask:
             }
 
     @pytest.fixture
-    def mock_index_processor(self):
-        """Mock IndexProcessor for testing."""
-        mock_processor = Mock()
-        mock_processor.clean = Mock()
-        mock_processor.load = Mock()
-        return mock_processor
-
-    @pytest.fixture
-    def mock_index_processor_factory(self, mock_index_processor):
-        """Mock IndexProcessorFactory for testing."""
-        with patch("tasks.deal_dataset_vector_index_task.IndexProcessorFactory") as mock_factory:
-            mock_instance = Mock()
-            mock_instance.init_index_processor.return_value = mock_index_processor
-            mock_factory.return_value = mock_instance
+    def mock_index_processor_factory(self) -> Iterator[Mock]:
+        with patch("services.knowledge.indexing.adapters.index_processor.IndexProcessorFactory") as mock_factory:
+            mock_factory.return_value.init_index_processor.return_value.load.return_value = None
             yield mock_factory
 
     @pytest.fixture
-    def account_and_tenant(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def account_and_tenant(
+        self, db_session_with_containers: Session, mock_external_service_dependencies: dict[str, Mock]
+    ) -> tuple[Account, Tenant]:
         """Create an account with an owner tenant for testing.
 
         Returns a tuple of (account, tenant) where tenant is guaranteed to be non-None.
@@ -81,8 +96,11 @@ class TestDealDatasetVectorIndexTask:
         return account, tenant
 
     def test_deal_dataset_vector_index_task_remove_action_success(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test successful removal of dataset vector index.
 
@@ -97,6 +115,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.ECONOMY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -140,8 +159,11 @@ class TestDealDatasetVectorIndexTask:
         assert clean_kwargs["with_keywords"] is False
 
     def test_deal_dataset_vector_index_task_add_action_success(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test successful addition of dataset vector index.
 
@@ -158,6 +180,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -226,10 +249,10 @@ class TestDealDatasetVectorIndexTask:
         # Execute add action
         _run_current_vector_delivery(dataset, "add")
 
-        # Dataset-level rebuilding does not own the document lifecycle status.
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify index processor load method was called
@@ -238,8 +261,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_update_action_success(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test successful update of dataset vector index.
 
@@ -257,6 +283,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset with parent-child index
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -322,13 +349,13 @@ class TestDealDatasetVectorIndexTask:
         db_session_with_containers.add(segment)
         db_session_with_containers.commit()
 
-        # Execute update action
-        _run_current_vector_delivery(dataset, "update")
+        _verify_collection_cleanup(db_session_with_containers, dataset, mock_index_processor_factory)
 
         # Verify document status was updated to indexing then completed
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify index processor clean and load methods were called
@@ -340,12 +367,14 @@ class TestDealDatasetVectorIndexTask:
         assert clean_args[1] is None
         assert clean_kwargs["with_keywords"] is False
         assert clean_kwargs["delete_child_chunks"] is False
-        assert clean_kwargs["session"] is not None
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_dataset_not_found_error(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior when dataset is not found.
 
@@ -364,8 +393,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_not_called()
 
     def test_deal_dataset_vector_index_task_add_action_no_documents(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test add action when no documents exist for the dataset.
 
@@ -377,6 +409,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset without documents
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -395,8 +428,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_not_called()
 
     def test_deal_dataset_vector_index_task_add_action_no_segments(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test add action when documents exist but have no segments.
 
@@ -408,6 +444,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -443,6 +480,7 @@ class TestDealDatasetVectorIndexTask:
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify that no index processor load was called since no segments exist
@@ -451,8 +489,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_not_called()
 
     def test_deal_dataset_vector_index_task_update_action_no_documents(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test update action when no documents exist for the dataset.
 
@@ -464,6 +505,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset without documents
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -473,24 +515,17 @@ class TestDealDatasetVectorIndexTask:
         db_session_with_containers.add(dataset)
         db_session_with_containers.commit()
 
-        # Execute update action
-        _run_current_vector_delivery(dataset, "update")
+        _verify_collection_cleanup(db_session_with_containers, dataset, mock_index_processor_factory)
 
-        # Verify that index processor clean was called but no load
-        mock_factory = mock_index_processor_factory.return_value
-        mock_processor = mock_factory.init_index_processor.return_value
-        mock_processor.clean.assert_called_once()
-        clean_args, clean_kwargs = mock_processor.clean.call_args
-        assert clean_args[0].id == dataset.id
-        assert clean_args[1] is None
-        assert clean_kwargs["with_keywords"] is False
-        assert clean_kwargs["delete_child_chunks"] is False
-        assert clean_kwargs["session"] is not None
+        mock_processor = mock_index_processor_factory.return_value.init_index_processor.return_value
         mock_processor.load.assert_not_called()
 
     def test_deal_dataset_vector_index_task_add_action_with_exception_handling(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test add action with exception handling during processing.
 
@@ -502,6 +537,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -582,8 +618,11 @@ class TestDealDatasetVectorIndexTask:
         assert "Test exception during indexing" in (updated_document.error or "")
 
     def test_deal_dataset_vector_index_task_with_custom_index_type(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior with custom index type (QA_INDEX).
 
@@ -595,6 +634,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset with custom index type
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -648,6 +688,7 @@ class TestDealDatasetVectorIndexTask:
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify index processor was initialized with custom index type
@@ -657,8 +698,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_with_default_index_type(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior with default index type (PARAGRAPH_INDEX).
 
@@ -670,6 +714,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset without doc_form (should use default)
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -723,6 +768,7 @@ class TestDealDatasetVectorIndexTask:
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify index processor was initialized with the document's index type
@@ -732,8 +778,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_multiple_documents_processing(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task processing with multiple documents and segments.
 
@@ -745,6 +794,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -835,8 +885,11 @@ class TestDealDatasetVectorIndexTask:
         assert mock_processor.load.call_count == 3
 
     def test_deal_dataset_vector_index_task_preserves_document_status(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test document status ownership during dataset vector rebuilding.
 
@@ -848,6 +901,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -927,11 +981,15 @@ class TestDealDatasetVectorIndexTask:
         updated_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == document.id).limit(1)
         )
+        assert updated_document is not None
         assert updated_document.indexing_status == IndexingStatus.COMPLETED
 
     def test_deal_dataset_vector_index_task_with_disabled_documents(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior with disabled documents.
 
@@ -943,6 +1001,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -1034,12 +1093,14 @@ class TestDealDatasetVectorIndexTask:
         updated_enabled_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == enabled_document.id).limit(1)
         )
+        assert updated_enabled_document is not None
         assert updated_enabled_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify disabled document status remains unchanged
         updated_disabled_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == disabled_document.id).limit(1)
         )
+        assert updated_disabled_document is not None
         assert updated_disabled_document.indexing_status == IndexingStatus.COMPLETED  # Should not change
 
         # Verify index processor load was called only once (for enabled document)
@@ -1048,8 +1109,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_with_archived_documents(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior with archived documents.
 
@@ -1061,6 +1125,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -1152,12 +1217,14 @@ class TestDealDatasetVectorIndexTask:
         updated_active_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == active_document.id).limit(1)
         )
+        assert updated_active_document is not None
         assert updated_active_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify archived document status remains unchanged
         updated_archived_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == archived_document.id).limit(1)
         )
+        assert updated_archived_document is not None
         assert updated_archived_document.indexing_status == IndexingStatus.COMPLETED  # Should not change
 
         # Verify index processor load was called only once (for active document)
@@ -1166,8 +1233,11 @@ class TestDealDatasetVectorIndexTask:
         mock_processor.load.assert_called_once()
 
     def test_deal_dataset_vector_index_task_with_incomplete_documents(
-        self, db_session_with_containers: Session, mock_index_processor_factory, account_and_tenant
-    ):
+        self,
+        db_session_with_containers: Session,
+        mock_index_processor_factory: Mock,
+        account_and_tenant: tuple[Account, Tenant],
+    ) -> None:
         """
         Test task behavior with documents that have incomplete indexing status.
 
@@ -1179,6 +1249,7 @@ class TestDealDatasetVectorIndexTask:
 
         # Create dataset
         dataset = Dataset(
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
             tenant_id=tenant.id,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
@@ -1270,12 +1341,14 @@ class TestDealDatasetVectorIndexTask:
         updated_completed_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == completed_document.id).limit(1)
         )
+        assert updated_completed_document is not None
         assert updated_completed_document.indexing_status == IndexingStatus.COMPLETED
 
         # Verify incomplete document status remains unchanged
         updated_incomplete_document = db_session_with_containers.scalar(
             select(Document).where(Document.id == incomplete_document.id).limit(1)
         )
+        assert updated_incomplete_document is not None
         assert updated_incomplete_document.indexing_status == IndexingStatus.INDEXING  # Should not change
 
         # Verify index processor load was called only once (for completed document)

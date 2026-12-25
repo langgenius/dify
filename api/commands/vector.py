@@ -8,18 +8,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.index_processor.constant.built_in_field import BuiltInField
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import ChildDocument, Document
+from enums.knowledge import BuiltInField, IndexStructureType, IndexTechniqueType
+from enums.vector_store import VectorType
 from extensions.ext_database import db
 from libs.pagination import paginate_query
 from models.dataset import Dataset, DatasetCollectionBinding, DatasetMetadata, DatasetMetadataBinding, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import DatasetMetadataType, IndexingStatus, SegmentStatus
 from models.model import App, AppAnnotationSetting, MessageAnnotation
-from repositories.knowledge.segment_query_repository import get_segment_child_chunks
+from repositories.knowledge.segments.segment_query_repository import get_segment_child_chunks
+from services.knowledge.entities.document import ChildDocument, Document
 
 
 @click.command("vdb-migrate", help="Migrate vector db.")
@@ -104,7 +102,11 @@ def migrate_annotation_vector_database():
                         documents.append(document)
 
                 with Session(db.engine) as session:
-                    vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+                    from extensions.application_services.knowledge import build_index_vector
+
+                    vector = build_index_vector(
+                        dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session
+                    )
                 click.echo(f"Migrating annotations for app: {app.id}.")
 
                 try:
@@ -232,7 +234,9 @@ def migrate_knowledge_vector_database():
                 index_struct_dict = {"type": vector_type, "vector_store": {"class_prefix": collection_name}}
                 dataset.index_struct = json.dumps(index_struct_dict)
                 with Session(db.engine) as session:
-                    vector = Vector(dataset, session=session)
+                    from extensions.application_services.knowledge import build_index_vector
+
+                    vector = build_index_vector(dataset, session=session)
                 click.echo(f"Migrating dataset {dataset.id}.")
 
                 try:

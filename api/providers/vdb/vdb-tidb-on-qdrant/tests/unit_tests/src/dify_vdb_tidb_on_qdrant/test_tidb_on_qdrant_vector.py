@@ -9,8 +9,8 @@ from dify_vdb_tidb_on_qdrant.tidb_on_qdrant_vector import (
 from qdrant_client.http import models as rest
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from core.rag.rerank.entity.weight import KeywordSetting, VectorSetting, Weights
-from core.rag.rerank.weight_rerank import WeightRerankRunner
+from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting, WeightedScoreConfig
+from services.knowledge.retrieval.adapters.rerank.weight_rerank import WeightRerankRunner
 
 
 @dataclass(frozen=True)
@@ -195,16 +195,19 @@ class TestTidbOnQdrantVectorFullTextSearch:
         documents = vector.search_by_full_text("apple")
         runner = WeightRerankRunner(
             tenant_id="tenant-1",
-            weights=Weights(
+            weights=WeightedScoreConfig(
                 vector_setting=VectorSetting(
                     vector_weight=0.3, embedding_provider_name="test", embedding_model_name="test"
                 ),
                 keyword_setting=KeywordSetting(keyword_weight=0.7),
             ),
         )
-        monkeypatch.setattr(runner, "_calculate_keyword_score", lambda _query, _documents: [0.8])
         monkeypatch.setattr(
-            "core.rag.rerank.weight_rerank.CacheEmbedding.get_cached_query_embedding",
+            "services.knowledge.retrieval.adapters.rerank.weight_rerank.keyword_scores",
+            lambda _query, _documents: [0.8],
+        )
+        monkeypatch.setattr(
+            "services.knowledge.retrieval.adapters.rerank.weight_rerank.CacheEmbedding.get_cached_query_embedding",
             lambda _provider, _model, _text: [1.0, 0.0],
         )
 

@@ -10,18 +10,18 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models import AccountStatus, TenantStatus
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset, Document
 from models.enums import ApiTokenType, DataSourceType, DocumentCreatedFrom
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge import dataset_api_key_bindings
-from repositories.knowledge.dataset_api_key_bindings import DeletedDatasetApiKey
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.api_keys import dataset_api_key_bindings
+from repositories.knowledge.api_keys.dataset_api_key_bindings import DeletedDatasetApiKey
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from services.auth.api_key_contracts import ApiKeyRecord, ApiKeyResourceNotFoundError
-from services.knowledge.api_key_service import UnknownDatasetIdsError
+from services.knowledge.api_key_contracts import UnknownDatasetIdsError
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.resource_scope import DatasetRef
 

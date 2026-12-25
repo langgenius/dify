@@ -30,6 +30,11 @@ from services.knowledge.datasets.contracts import (
 from services.knowledge.datasets.retrieval import retrieval_methods
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
+from services.knowledge.entities.read_results import (
+    ErrorDocuments,
+    IndexingStatuses,
+    QueryPage,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 
 
@@ -57,10 +62,10 @@ class DatasetOperations(Protocol):
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord: ...
     def initialize_creator_access(self, context: RequestContext, dataset_id: str) -> None: ...
     def is_in_use(self, ref: DatasetRef) -> bool: ...
-    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> dict[str, Any]: ...
+    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> QueryPage: ...
     def related_apps(self, ref: DatasetRef) -> dict[str, Any]: ...
-    def indexing_status(self, ref: DatasetRef) -> dict[str, Any]: ...
-    def error_documents(self, ref: DatasetRef) -> dict[str, Any]: ...
+    def indexing_status(self, ref: DatasetRef) -> IndexingStatuses: ...
+    def error_documents(self, ref: DatasetRef) -> ErrorDocuments: ...
     def partial_members(self, ref: DatasetRef) -> list[str]: ...
     def auto_disable_logs(self, ref: DatasetRef) -> dict[str, Any]: ...
 
@@ -527,7 +532,7 @@ class DatasetApplicationService:
                         index_action=index_action,
                         partial_member_ids=(
                             partial_member_ids
-                            if requested_permission == "partial_members" or snapshot.permission == "partial_members"
+                            if (requested_permission or snapshot.permission) == "partial_members"
                             else None
                         ),
                         clear_partial_members=requested_permission in {"only_me", "all_team_members"},
@@ -549,16 +554,16 @@ class DatasetApplicationService:
     def is_in_use(self, context: RequestContext, *, dataset_id: str) -> bool:
         return self._operations.is_in_use(self._dataset(context, dataset_id))
 
-    def queries(self, context: RequestContext, *, dataset_id: str, page: int, limit: int) -> dict[str, Any]:
+    def queries(self, context: RequestContext, *, dataset_id: str, page: int, limit: int) -> QueryPage:
         return self._operations.queries(self._dataset(context, dataset_id), page=page, limit=limit)
 
     def related_apps(self, context: RequestContext, *, dataset_id: str) -> dict[str, Any]:
         return self._operations.related_apps(self._dataset(context, dataset_id))
 
-    def indexing_status(self, context: RequestContext, *, dataset_id: str) -> dict[str, Any]:
+    def indexing_status(self, context: RequestContext, *, dataset_id: str) -> IndexingStatuses:
         return self._operations.indexing_status(self._dataset(context, dataset_id))
 
-    def error_documents(self, context: RequestContext, *, dataset_id: str) -> dict[str, Any]:
+    def error_documents(self, context: RequestContext, *, dataset_id: str) -> ErrorDocuments:
         return self._operations.error_documents(self._dataset(context, dataset_id))
 
     def partial_members(self, context: RequestContext, *, dataset_id: str) -> list[str]:

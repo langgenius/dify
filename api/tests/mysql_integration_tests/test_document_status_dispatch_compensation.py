@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.knowledge.entities.resource_scope import DatasetRef
 
 
@@ -53,7 +53,7 @@ def test_failed_status_dispatch_uses_database_normalized_timestamp(mysql_session
     ref = DatasetRef(tenant_id, dataset_id)
     try:
         with patch(
-            "repositories.knowledge.document_repository.naive_utc_now",
+            "repositories.knowledge.documents.document_repository.naive_utc_now",
             return_value=datetime(2026, 10, 29, 12, 30, 45, 987654),
         ):
             mutation = repository.change_status(ref, (document_id,), action="enable", actor_id=actor_id)

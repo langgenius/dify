@@ -5,7 +5,7 @@ import hmac
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from typing import Never
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -17,14 +17,16 @@ from flask import Flask
 from flask.testing import FlaskClient
 from pydantic import SecretStr
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from controllers.inner_api import bp
 from extensions.ext_redis import RedisClientWrapper
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from services import tidb_binding_service
+from repositories.knowledge.embedding.tidb_binding_repository import SQLAlchemyTidbBindingRepository
+from services.knowledge.embedding import tidb
+from services.knowledge.embedding.vector import VectorRuntime
 from services.knowledge_fs import tidb_binding
 from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
@@ -35,9 +37,8 @@ KEY = bytes(range(32))
 ADMISSION = {"batch_id": "a" * 64, "point_count": 12, "dimension": 3072}
 
 
-@dataclass(frozen=True)
-class _Db:
-    engine: Engine
+def _unexpected_lookup(_value: object) -> Never:
+    raise AssertionError("TiDB binding should not resolve embeddings or collection names")
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +75,6 @@ def client(
         TIDB_PUBLIC_KEY="test-only",
         TIDB_PRIVATE_KEY="test-only",
     )
-    monkeypatch.setattr(tidb_binding_service, "db", _Db(sqlite_engine))
     monkeypatch.setattr(
         TidbService,
         "get_tidb_serverless_cluster",
@@ -93,6 +93,15 @@ def client(
                 qdrant_endpoint="https://qdrant-gateway.test",
             )
         )
+    monkeypatch.setitem(
+        _tidb_binding_app.extensions,
+        "knowledge_vectors",
+        VectorRuntime(
+            embedding=_unexpected_lookup,
+            collection_name=_unexpected_lookup,
+            tidb=tidb.TidbBindingService(SQLAlchemyTidbBindingRepository(sessionmaker(sqlite_engine))),
+        ),
+    )
     return _tidb_binding_app.test_client()
 
 
@@ -256,8 +265,8 @@ def test_only_pending_allocations_are_retryable(
     def fail(tenant_id: str, *, allow_create: bool) -> None:
         calls.append((tenant_id, allow_create))
         if pending:
-            raise tidb_binding_service.TidbBindingPendingError("tenant-password")
-        raise tidb_binding_service.TidbBindingUnavailableError("tenant-password")
+            raise tidb.TidbBindingPendingError("tenant-password")
+        raise tidb.TidbBindingUnavailableError("tenant-password")
 
     monkeypatch.setattr(tidb_binding, "resolve_tidb_auth_binding", fail)
     response = post(client, envelope(allow_create=allow_create))

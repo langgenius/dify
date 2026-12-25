@@ -13,9 +13,9 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import JsonValue
 
+from repositories.knowledge_fs import membership_changes
 from services.enterprise import rbac_service as svc
 from services.enterprise.base import EnterpriseRequest
-from services.knowledge_fs import membership_changes
 from services.rbac import contracts as rbac_contracts
 from tests.helpers.unit.rbac_fakes import RBACTransport, RecordedRequest
 

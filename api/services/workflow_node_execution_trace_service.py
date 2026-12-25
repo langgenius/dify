@@ -19,6 +19,7 @@ from libs.helper import to_timestamp
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from services.variable_truncator import VariableTruncator
+from services.workflow.node_execution_extras import node_execution_extras
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +182,7 @@ def _retry_trace(
         error=attempt.error,
         elapsed_time=attempt.elapsed_time,
         execution_metadata=execution_metadata,
-        extras=execution.extras,
+        extras=node_execution_extras(execution),
         created_at=attempt.created_at,
         created_by_role=_enum_value(execution.created_by_role),
         created_by=execution.created_by,
@@ -220,7 +221,7 @@ def _terminal_trace(execution: WorkflowNodeExecutionModel, *, session: Session) 
         error=execution.error,
         elapsed_time=execution.elapsed_time,
         execution_metadata=execution.execution_metadata_dict,
-        extras=execution.extras,
+        extras=node_execution_extras(execution),
         created_at=to_timestamp(execution.created_at),
         created_by_role=_enum_value(execution.created_by_role),
         created_by=execution.created_by,

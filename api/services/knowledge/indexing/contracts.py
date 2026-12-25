@@ -2,8 +2,10 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
+from services.knowledge.embedding.contracts import VectorTarget
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 
 PENDING_UPLOAD_CLEANUP_IDS_KEY = "_pending_upload_cleanup_ids"
@@ -26,6 +28,8 @@ class DatasetEstimateRecord(NamedTuple):
     id: str
     workspace_id: str
     indexing_technique: str | None
+    embedding_model_provider: str | None = None
+    embedding_model: str | None = None
 
 
 class EstimateDocumentRecord(NamedTuple):
@@ -78,3 +82,63 @@ class IndexingDocument:
     @property
     def doc_form(self) -> str:
         return self.source.document_model
+
+
+class IndexDataset(VectorTarget):
+    """Detached dataset values for keyword and vector operations."""
+
+    keyword_number: int | None
+
+    @classmethod
+    def for_cleanup(
+        cls,
+        tenant_id: str,
+        dataset_id: str,
+        *,
+        indexing_technique: str | None,
+        index_struct: str | None,
+        collection_binding_id: str | None,
+    ) -> "IndexDataset":
+        """Build an immutable removal target when only the deleted dataset's routing fields remain."""
+        return cls(
+            id=dataset_id,
+            tenant_id=tenant_id,
+            indexing_technique=indexing_technique,
+            index_struct=index_struct,
+            collection_binding_id=collection_binding_id,
+            keyword_number=None,
+            embedding_model=None,
+            embedding_model_provider=None,
+            is_multimodal=False,
+        )
+
+
+class DatasetIndex(Protocol):
+    """Maintain one document form using committed dataset snapshots, without a borrowed SQL session."""
+
+    def clean(self, dataset: IndexDataset, *, with_keywords: bool) -> None:
+        """Clear the collection, preserving child chunks. Propagate provider failures."""
+        ...
+
+    def load(
+        self, dataset: IndexDataset, chunks: list[Document], *, upload_keys: dict[str, str], include_attachments: bool
+    ) -> str | None:
+        """Publish nonempty chunks and return the initial index structure if newly allocated."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class UnusedDatasetCandidate:
+    """Detached scheduled cleanup input for one dataset."""
+
+    dataset: IndexDataset
+    doc_form: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class IndexCleanup:
+    dataset: IndexDataset
+    vector_type: str | None
+    node_ids: tuple[str, ...]
+    body_node_ids: tuple[str, ...]
+    summary_ids: tuple[str, ...]

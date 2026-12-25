@@ -57,7 +57,7 @@ class TidbTextStore:
     ) -> "TidbTextStore":
         import pymysql
 
-        from services.tidb_binding_service import resolve_tidb_auth_binding
+        from services.knowledge.embedding.vector import resolve_tidb_auth_binding
 
         if deadline:
             deadline.remaining()

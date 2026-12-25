@@ -8,13 +8,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.knowledge.documents.contracts import (
     DocumentPersistenceDatasetNotFoundError,
     DocumentPersistenceNotFoundError,

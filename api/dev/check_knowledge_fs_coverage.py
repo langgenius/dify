@@ -161,8 +161,7 @@ def is_core_coverage_path(path: str) -> bool:
         "api/events/event_handlers/sync_knowledge_fs_bindings_when_app_published_workflow_updated.py",
         "api/extensions/application_services/knowledge_fs.py",
         "api/extensions/ext_knowledge_fs_observability.py",
-        "api/services/dataset_knowledge_fs_upgrade_file_lease.py",
-        "api/services/dataset_knowledge_fs_upgrade_service.py",
+        "api/repositories/knowledge/upgrades/upgrade_repository.py",
         "api/services/knowledge_fs_capability.py",
     }:
         return True
@@ -172,6 +171,8 @@ def is_core_coverage_path(path: str) -> bool:
             "api/controllers/inner_api/knowledge_fs/",
             "api/controllers/service_api/knowledge_fs/",
             "api/domain/knowledge_fs/",
+            "api/services/knowledge/upgrades/",
+            "api/repositories/knowledge/upgrades/",
             "api/fields/knowledge_fs/",
             "api/repositories/knowledge_fs/",
             "api/services/knowledge_fs/",
@@ -217,7 +218,10 @@ def discover_knowledge_fs_production_paths(workspace_root: Path) -> tuple[str, .
         child_directories[:] = [name for name in child_directories if name != "__pycache__"]
         for filename in filenames:
             path = (current_directory / filename).relative_to(workspace_root).as_posix()
-            if filename.endswith(".py") and "knowledge_fs" in path:
+            if filename.endswith(".py") and (
+                "knowledge_fs" in path
+                or path.startswith(("api/services/knowledge/upgrades/", "api/repositories/knowledge/upgrades/"))
+            ):
                 paths.add(path)
     if not paths:
         raise CoverageGateError("Dify KnowledgeFS production target set is empty")

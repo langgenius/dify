@@ -9,8 +9,8 @@ from typing import Protocol
 
 from core.credit_usage import CreditUsageCreatedBy
 from core.model_context import with_credit_usage_created_by
-from core.rag.models.document import Document
 from services.extraction.contracts import ExtractionResult
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DocumentRef
 from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsDeletedPausedError, DocumentIsPausedError

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import RetrievalMethod
 from services.knowledge.documents.contracts import (
     DocumentCreationDataset,
     DocumentCreationEnvironment,

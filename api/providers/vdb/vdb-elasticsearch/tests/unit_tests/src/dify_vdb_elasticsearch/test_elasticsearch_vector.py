@@ -10,8 +10,8 @@ from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig, Transpor
 from elasticsearch import ApiError, Elasticsearch, NotFoundError
 from pydantic import ValidationError
 
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_elasticsearch_modules():
@@ -407,12 +407,15 @@ def test_create_and_create_collection_paths(elasticsearch_module, monkeypatch: p
 
 def test_elasticsearch_factory_branches(elasticsearch_module, monkeypatch: pytest.MonkeyPatch):
     factory = elasticsearch_module.ElasticSearchVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
-
-    monkeypatch.setattr(elasticsearch_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
     monkeypatch.setattr(
         elasticsearch_module,
@@ -430,7 +433,7 @@ def test_elasticsearch_factory_branches(elasticsearch_module, monkeypatch: pytes
     )
 
     with patch.object(elasticsearch_module, "ElasticSearchVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
     assert result_1 == "vector"
     cfg = vector_cls.call_args.kwargs["config"]
     assert cfg.use_cloud is False
@@ -449,7 +452,7 @@ def test_elasticsearch_factory_branches(elasticsearch_module, monkeypatch: pytes
         ),
     )
     with patch.object(elasticsearch_module, "ElasticSearchVector", return_value="vector") as vector_cls:
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
     assert result_2 == "vector"
     cfg = vector_cls.call_args.kwargs["config"]
     assert cfg.use_cloud is True
@@ -471,7 +474,7 @@ def test_elasticsearch_factory_branches(elasticsearch_module, monkeypatch: pytes
         ),
     )
     with patch.object(elasticsearch_module, "ElasticSearchVector", return_value="vector") as vector_cls:
-        factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
     cfg = vector_cls.call_args.kwargs["config"]
     assert cfg.use_cloud is False
     assert cfg.host == "fallback-host"

@@ -15,8 +15,8 @@ from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
 import tasks.document_indexing_update_task as task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus

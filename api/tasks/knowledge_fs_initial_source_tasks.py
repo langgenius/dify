@@ -5,11 +5,7 @@ from __future__ import annotations
 from celery import shared_task
 from pydantic import TypeAdapter
 
-from services.knowledge_fs.initial_source_import import (
-    KnowledgeFSInitialSourceNotReadyError,
-    start_initial_source_import,
-    start_initial_website_source_import,
-)
+from extensions.ext_application_services import application_services
 from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePayload,
     KnowledgeFSInitialWebsiteSourcePayload,
@@ -19,6 +15,7 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
+from services.knowledge_fs.spaces.errors import KnowledgeFSInitialSourceNotReadyError
 
 _INITIAL_SOURCE_ADAPTER: TypeAdapter[KnowledgeFSInitialSourcePayload] = TypeAdapter(KnowledgeFSInitialSourcePayload)
 
@@ -32,14 +29,21 @@ def _run_initial_source_task(
     operation_id: str,
     payload: dict[str, object],
     workflow_id: str | None,
+    legacy_website: bool,
 ) -> str:
+    """Validate the queued payload once. Only the general source task retries rate-limit rejections."""
+    source = (
+        KnowledgeFSInitialWebsiteSourcePayload.model_validate(payload)
+        if legacy_website
+        else _INITIAL_SOURCE_ADAPTER.validate_python(payload)
+    )
     try:
-        return start_initial_source_import(
+        return application_services().knowledge_fs.initial_sources.start(
             tenant_id=tenant_id,
             account_id=account_id,
             control_space_id=control_space_id,
             operation_id=operation_id,
-            payload=_INITIAL_SOURCE_ADAPTER.validate_python(payload),
+            payload=source,
             workflow_id=workflow_id,
         )
     except KnowledgeFSInitialSourceNotReadyError as exc:
@@ -59,7 +63,7 @@ def _run_initial_source_task(
     except KnowledgeFSProductResourceNotFoundError:
         raise
     except KnowledgeFSProductRequestRejectedError as exc:
-        if exc.status_code == 429:
+        if not legacy_website and exc.status_code == 429:
             raise task.retry(exc=exc) from exc
         raise
     except KnowledgeFSProductRemoteError as exc:
@@ -85,6 +89,7 @@ def import_initial_source(
         operation_id=operation_id,
         payload=payload,
         workflow_id=workflow_id,
+        legacy_website=False,
     )
 
 
@@ -101,33 +106,16 @@ def import_initial_website_source(
 ) -> str:
     """Compatibility task for already-enqueued website-only messages."""
 
-    try:
-        return start_initial_website_source_import(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id=operation_id,
-            payload=KnowledgeFSInitialWebsiteSourcePayload.model_validate(payload),
-            workflow_id=workflow_id,
-        )
-    except KnowledgeFSInitialSourceNotReadyError as exc:
-        if exc.workflow_id is not None:
-            raise self.retry(
-                exc=exc,
-                kwargs={
-                    "tenant_id": tenant_id,
-                    "account_id": account_id,
-                    "control_space_id": control_space_id,
-                    "operation_id": operation_id,
-                    "payload": payload,
-                    "workflow_id": exc.workflow_id,
-                },
-            ) from exc
-        raise self.retry(exc=exc) from exc
-    except KnowledgeFSProductResourceNotFoundError:
-        raise
-    except KnowledgeFSProductRemoteError as exc:
-        raise self.retry(exc=exc) from exc
+    return _run_initial_source_task(
+        self,
+        tenant_id=tenant_id,
+        account_id=account_id,
+        control_space_id=control_space_id,
+        operation_id=operation_id,
+        payload=payload,
+        workflow_id=workflow_id,
+        legacy_website=True,
+    )
 
 
 __all__ = [

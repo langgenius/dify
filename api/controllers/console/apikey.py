@@ -27,7 +27,7 @@ from services.auth.api_key_contracts import (
     ApiKeyResourceNotFoundError,
 )
 from services.errors.base import NoPermissionError
-from services.knowledge.api_key_service import UnknownDatasetIdsError, UnknownKnowledgeSpaceIdsError
+from services.knowledge.api_key_contracts import UnknownDatasetIdsError, UnknownKnowledgeSpaceIdsError
 
 API_KEY_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 API_KEY_DELETE_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})

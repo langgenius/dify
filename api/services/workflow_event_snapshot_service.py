@@ -56,6 +56,7 @@ from repositories.api_workflow_node_execution_repository import WorkflowNodeExec
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_task_service import AppTaskService
+from services.workflow.node_execution_extras import node_execution_extras
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 
 logger = logging.getLogger(__name__)
@@ -535,7 +536,7 @@ def _build_node_started_event(
             inputs=execution.inputs_dict if execution else None,
             inputs_truncated=execution.inputs_truncated if execution else False,
             created_at=created_at,
-            extras=execution.extras if execution else {},
+            extras=node_execution_extras(execution) if execution else {},
             iteration_id=snapshot.iteration_id,
             loop_id=snapshot.loop_id,
         ),

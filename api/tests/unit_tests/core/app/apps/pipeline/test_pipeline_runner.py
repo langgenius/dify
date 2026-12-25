@@ -36,7 +36,7 @@ from models.dataset import Dataset, Document, Pipeline
 from models.enums import DocumentCreatedFrom
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_dataset, make_document, make_end_user, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

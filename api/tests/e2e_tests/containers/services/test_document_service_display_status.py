@@ -4,10 +4,10 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.document_query_repository import apply_document_display_status_filter
+from repositories.knowledge.documents.document_query_repository import apply_document_display_status_filter
 
 
 def _create_dataset(db_session_with_containers: Session) -> Dataset:

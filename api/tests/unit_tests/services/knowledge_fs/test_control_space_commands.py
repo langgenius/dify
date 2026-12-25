@@ -8,6 +8,10 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.knowledge_fs.control_space import KnowledgeFSWorkspaceDeletionBlockedError
+from enums.knowledge_fs import KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
+from extensions.application_services.knowledge_fs import build_control_space_commands
+from libs.datetime_utils import naive_utc_now
 from models import TenantAccountJoin
 from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import (
@@ -22,13 +26,14 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpacePermissionStatus,
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
-    KnowledgeFSDeleteCommandPayload,
     KnowledgeFSExternalAccessPolicy,
     KnowledgeFSLifecycleOperation,
     KnowledgeFSLifecycleOutbox,
     KnowledgeFSProvisionCommandPayload,
+    KnowledgeFSUpgradeJob,
 )
 from models.model import ApiToken, DatasetApiTokenBinding
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
 from repositories.sqlalchemy_knowledge_fs_lifecycle_outbox_repository import (
     SQLAlchemyKnowledgeFSLifecycleOutboxRepository,
 )
@@ -38,14 +43,18 @@ from services.knowledge_fs.control_space_commands import (
     KnowledgeFSControlSpaceIntentConflictError,
     KnowledgeFSProvisionIntent,
 )
-from services.knowledge_fs.control_space_lifecycle import KnowledgeFSWorkspaceDeletionBlockedError
 from services.knowledge_fs.product_dto import KnowledgeFSSpaceCreatePayload
+from services.knowledge_fs.service_api_authorization import (
+    KnowledgeFSServiceApiAuthorizationService,
+    KnowledgeFSServiceApiScopeError,
+)
+from services.knowledge_fs.spaces.intents import DeletionOutcome
 from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError
 from tests.helpers.unit.services.knowledge_fs_fakes import provision_payload, reservation_summary
 
 
 def _service(sqlite_session: Session) -> KnowledgeFSControlSpaceCommandService:
-    return KnowledgeFSControlSpaceCommandService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+    return build_control_space_commands(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
 
 
 def _provision_intent() -> KnowledgeFSProvisionIntent:
@@ -100,13 +109,13 @@ def test_create_provision_intent_persists_default_access_revision_and_outbox_ato
         external_access_policies = tuple(session.scalars(select(KnowledgeFSExternalAccessPolicy)))
         revisions = tuple(session.scalars(select(KnowledgeFSAuthorizationRevision)))
         commands = tuple(session.scalars(select(KnowledgeFSLifecycleOutbox)))
-    assert replay.control_space.id == result.control_space.id
+    assert replay.control_space_id == result.control_space_id
     assert len(control_spaces) == len(revisions) == len(commands) == 1
     assert len(permissions) == 1
     assert permissions[0].account_id == "account-1"
     assert permissions[0].role.value == "owner"
     assert len(external_access_policies) == 1
-    assert external_access_policies[0].control_space_id == result.control_space.id
+    assert external_access_policies[0].control_space_id == result.control_space_id
     assert external_access_policies[0].service_api_enabled is True
     assert external_access_policies[0].agent_enabled is True
     assert external_access_policies[0].workflow_enabled is True
@@ -143,11 +152,12 @@ def test_create_provision_intent_omits_unconfigured_models(sqlite_session: Sessi
     result = service.create_provision_intent(intent)
     replay = service.create_provision_intent(_provision_intent())
 
-    assert "model_intent" not in result.outbox.command_payload
-    assert "profile_intent" not in result.outbox.command_payload
+    persisted = sqlite_session.get_one(KnowledgeFSLifecycleOutbox, result.outbox_id)
+    assert "model_intent" not in persisted.command_payload
+    assert "profile_intent" not in persisted.command_payload
     assert result.model_setup_required is True
     assert replay.model_setup_required is True
-    assert replay.outbox.id == result.outbox.id
+    assert replay.outbox_id == result.outbox_id
 
 
 @pytest.mark.parametrize(
@@ -175,7 +185,7 @@ def test_create_provision_intent_requires_an_enabled_rerank_model(sqlite_session
 
     assert result.model_setup_required is True
     assert replay.model_setup_required is True
-    assert replay.outbox.id == result.outbox.id
+    assert replay.outbox_id == result.outbox_id
 
 
 @pytest.mark.parametrize(
@@ -217,20 +227,26 @@ def test_single_and_workspace_deletion_use_the_same_durable_entrypoint(sqlite_se
     )
     workspace_commands = service.request_workspace_cleanup(tenant_id="tenant-1")
 
-    assert replay.outbox is not None
-    assert single.outbox is not None
-    assert replay.outbox is not None
-    assert single.outbox is not None
-    assert replay.outbox.id == single.outbox.id
-    assert single.control_space.state is KnowledgeFSControlSpaceState.DELETING
-    assert single.outbox.expected_control_space_version == 1
-    assert single.outbox.operation is KnowledgeFSLifecycleOperation.DELETE
-    delete_payload = cast(KnowledgeFSDeleteCommandPayload, single.outbox.command_payload)
-    assert delete_payload["knowledge_space_id"] == "space-1"
-    assert {command.control_space.id for command in workspace_commands} == {first.id, second.id}
+    assert single.outbox_id is not None
+    assert single.outcome is DeletionOutcome.CREATED
+    assert replay == single._replace(outcome=DeletionOutcome.REPLAYED)
+    assert (
+        next(item for item in workspace_commands if item.control_space_id == first.id).outcome
+        is DeletionOutcome.IN_PROGRESS
+    )
+    deleted = sqlite_session.get_one(KnowledgeFSControlSpace, single.control_space_id, populate_existing=True)
+    assert deleted.state is KnowledgeFSControlSpaceState.DELETING
+    command_row = sqlite_session.get_one(KnowledgeFSLifecycleOutbox, single.outbox_id)
+    assert command_row.expected_control_space_version == 1
+    assert command_row.operation is KnowledgeFSLifecycleOperation.DELETE
+    assert command_row.command_payload.get("knowledge_space_id") == "space-1"
+    assert {command.control_space_id for command in workspace_commands} == {first.id, second.id}
     for command in workspace_commands:
-        assert command.outbox is not None
-        assert command.outbox.operation is KnowledgeFSLifecycleOperation.DELETE
+        assert command.outbox_id is not None
+        assert (
+            sqlite_session.get_one(KnowledgeFSLifecycleOutbox, command.outbox_id).operation
+            is KnowledgeFSLifecycleOperation.DELETE
+        )
 
 
 @pytest.mark.parametrize(
@@ -264,8 +280,10 @@ def test_workspace_finalizer_cannot_bypass_remote_deletion_and_purges_only_delet
     sqlite_session.commit()
     service = _service(sqlite_session)
 
-    with pytest.raises(KnowledgeFSWorkspaceDeletionBlockedError):
-        service.finalize_workspace_deletion(tenant_id="tenant-1")
+    for check in (service.assert_workspace_deletion_allowed, service.finalize_workspace_deletion):
+        with pytest.raises(KnowledgeFSWorkspaceDeletionBlockedError) as exc_info:
+            check(tenant_id="tenant-1")
+        assert exc_info.value.control_space_ids == (control_space.id,)
 
     control_space.state = KnowledgeFSControlSpaceState.DELETED
     sqlite_session.add_all(
@@ -355,12 +373,14 @@ def test_deletion_invalidates_token_cache_after_commit(sqlite_session: Session) 
         return True
 
     with patch.object(ApiTokenCache, "invalidate_by_tenant", side_effect=invalidate) as eviction:
-        _service(sqlite_session).request_deletion(
-            tenant_id="tenant-1",
-            control_space_id=space.id,
-            operation_id="cache-delete",
-            idempotency_key="cache-delete",
-        )
+        service = _service(sqlite_session)
+        for operation in ("cache-delete", "cache-delete", "reconcile"):
+            service.request_deletion(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+                operation_id=operation,
+                idempotency_key=operation,
+            )
     eviction.assert_called_once_with("tenant-1")
 
 
@@ -455,16 +475,18 @@ def test_initial_members_and_visibility_are_committed_with_the_space_and_outbox(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _seed_members(sqlite_session)
-    service = KnowledgeFSControlSpaceCommandService(sqlite_session_factory)
+    service = build_control_space_commands(sqlite_session_factory)
 
     result = service.create_provision_intent(_intent())
     replay = service.create_provision_intent(_intent()._replace(member_account_ids=("member-1", "member-2")))
 
-    assert result.control_space.visibility is KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS
-    assert replay.control_space.id == result.control_space.id
-    assert replay.outbox.id == result.outbox.id
-    assert result.outbox.expected_control_space_version == result.control_space.resource_version == 0
-    command_payload = _provision_payload(result.outbox)
+    space = sqlite_session.get_one(KnowledgeFSControlSpace, result.control_space_id)
+    assert space.visibility is KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS
+    assert replay.control_space_id == result.control_space_id
+    assert replay.outbox_id == result.outbox_id
+    outbox = sqlite_session.get_one(KnowledgeFSLifecycleOutbox, result.outbox_id)
+    assert outbox.expected_control_space_version == space.resource_version == 0
+    command_payload = _provision_payload(outbox)
     assert command_payload["initial_visibility"] == "partial_members"
     assert command_payload["initial_member_account_ids"] == ["member-1", "member-2"]
     permissions = list(sqlite_session.scalars(select(KnowledgeFSControlSpacePermission)))
@@ -485,7 +507,7 @@ def test_initial_member_validation_precedes_any_creation(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], member_ids: tuple[str, ...]
 ) -> None:
     _seed_members(sqlite_session)
-    service = KnowledgeFSControlSpaceCommandService(sqlite_session_factory)
+    service = build_control_space_commands(sqlite_session_factory)
 
     with pytest.raises(KnowledgeFSControlPlaneInvariantError):
         service.create_provision_intent(_intent()._replace(member_account_ids=member_ids))
@@ -510,7 +532,7 @@ def test_initial_members_roll_back_if_the_outbox_write_fails(
     monkeypatch.setattr(SQLAlchemyKnowledgeFSLifecycleOutboxRepository, "add", fail_after_flush)
 
     with pytest.raises(RuntimeError, match="outbox write interrupted"):
-        KnowledgeFSControlSpaceCommandService(sqlite_session_factory).create_provision_intent(_intent())
+        build_control_space_commands(sqlite_session_factory).create_provision_intent(_intent())
 
     _assert_no_creation(sqlite_session)
 
@@ -519,9 +541,9 @@ def test_creation_replay_does_not_restore_revoked_members_or_initial_visibility(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _seed_members(sqlite_session)
-    service = KnowledgeFSControlSpaceCommandService(sqlite_session_factory)
+    service = build_control_space_commands(sqlite_session_factory)
     result = service.create_provision_intent(_intent())
-    space = sqlite_session.get(KnowledgeFSControlSpace, result.control_space.id)
+    space = sqlite_session.get(KnowledgeFSControlSpace, result.control_space_id)
     assert space is not None
     space.visibility = KnowledgeFSControlSpaceVisibility.ONLY_ME
     member = sqlite_session.scalar(
@@ -534,8 +556,11 @@ def test_creation_replay_does_not_restore_revoked_members_or_initial_visibility(
 
     replay = service.create_provision_intent(_intent())
 
-    assert replay.control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
-    assert replay.outbox.id == result.outbox.id
+    assert (
+        sqlite_session.get_one(KnowledgeFSControlSpace, replay.control_space_id, populate_existing=True).visibility
+        is KnowledgeFSControlSpaceVisibility.ONLY_ME
+    )
+    assert replay.outbox_id == result.outbox_id
     sqlite_session.refresh(member)
     assert member.status is KnowledgeFSControlSpacePermissionStatus.REVOKED
 
@@ -556,7 +581,7 @@ def test_creation_replay_cannot_change_initial_access(
     member_account_ids: tuple[str, ...],
 ) -> None:
     _seed_members(sqlite_session)
-    service = KnowledgeFSControlSpaceCommandService(sqlite_session_factory)
+    service = build_control_space_commands(sqlite_session_factory)
     service.create_provision_intent(_intent())
 
     with pytest.raises(KnowledgeFSControlSpaceIntentConflictError, match="different initial access"):
@@ -572,10 +597,10 @@ def test_legacy_creation_replay_keeps_current_access_and_rejects_added_members(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _seed_members(sqlite_session)
-    service = KnowledgeFSControlSpaceCommandService(sqlite_session_factory)
+    service = build_control_space_commands(sqlite_session_factory)
     private_intent = _intent()._replace(visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME, member_account_ids=())
     result = service.create_provision_intent(private_intent)
-    command = sqlite_session.get(KnowledgeFSLifecycleOutbox, result.outbox.id)
+    command = sqlite_session.get(KnowledgeFSLifecycleOutbox, result.outbox_id)
     assert command is not None
     legacy_payload = _provision_payload(command).copy()
     del legacy_payload["initial_visibility"]
@@ -587,7 +612,163 @@ def test_legacy_creation_replay_keeps_current_access_and_rejects_added_members(
         private_intent._replace(visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS)
     )
 
-    assert replay.control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
-    assert replay.outbox.id == result.outbox.id
+    assert (
+        sqlite_session.get_one(KnowledgeFSControlSpace, replay.control_space_id, populate_existing=True).visibility
+        is KnowledgeFSControlSpaceVisibility.ONLY_ME
+    )
+    assert replay.outbox_id == result.outbox_id
     with pytest.raises(KnowledgeFSControlSpaceIntentConflictError):
         service.create_provision_intent(_intent())
+
+
+def test_upgrade_replay_protects_access_until_migration(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
+    job = KnowledgeFSUpgradeJob(
+        tenant_id="tenant-1",
+        old_dataset_id="dataset",
+        requested_by_account_id="account-1",
+        owner_account_id="account-1",
+        idempotency_key="upgrade",
+        snapshot_at=naive_utc_now(),
+        config_snapshot={"enable_api": False},
+        permission_snapshot={},
+        app_binding_snapshot=[],
+        tag_ids_snapshot=[],
+        status=KnowledgeFSUpgradeJobStatus.RUNNING,
+    )
+    token = ApiToken(tenant_id=job.tenant_id, type=ApiTokenType.DATASET, token="unbound")
+    sqlite_session.add_all([job, token])
+    sqlite_session.commit()
+    original = _provision_intent()._replace(idempotency_key=f"upgrade:{job.id}:space")
+    first = service.create_provision_intent(original)
+    space = sqlite_session.get_one(KnowledgeFSControlSpace, first.control_space_id)
+    space.state = KnowledgeFSControlSpaceState.ACTIVE
+    space.knowledge_space_id = "remote"
+    sqlite_session.commit()
+    auth = KnowledgeFSServiceApiAuthorizationService(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+    )
+
+    def authorize() -> int:
+        return auth.authorize(
+            tenant_id=job.tenant_id, control_space_id=space.id, api_token_id=token.id
+        ).external_access_epoch
+
+    job.status = KnowledgeFSUpgradeJobStatus.FAILED
+    sqlite_session.commit()
+    with pytest.raises(KnowledgeFSServiceApiScopeError, match="not enabled"):
+        authorize()
+    job.status = KnowledgeFSUpgradeJobStatus.RUNNING
+    sqlite_session.commit()
+    before = sqlite_session.scalars(select(KnowledgeFSAuthorizationRevision.external_access_epoch)).one()
+    resumed = original._replace(upgrade_job_id=job.id)
+    replay = service.create_provision_intent(resumed)
+    assert first.control_space_id == replay.control_space_id
+    assert first.outbox_id == replay.outbox_id
+    with pytest.raises(KnowledgeFSServiceApiScopeError, match="not enabled"):
+        authorize()
+    assert service.create_provision_intent(resumed) == replay
+    policy = sqlite_session.scalars(select(KnowledgeFSExternalAccessPolicy)).one()
+    assert not any((policy.service_api_enabled, policy.agent_enabled, policy.workflow_enabled, policy.mcp_enabled))
+    assert policy.revision == 1
+    assert sqlite_session.scalars(select(KnowledgeFSAuthorizationRevision)).one().external_access_epoch == before + 1
+    job.new_control_space_id = space.id
+    job.stage = KnowledgeFSUpgradeStage.COMPLETED
+    job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
+    policy.service_api_enabled = True
+    sqlite_session.commit()
+    assert service.create_provision_intent(resumed) == replay
+    assert authorize() == before + 1
+    for mismatch in (
+        resumed._replace(owner_account_id="other"),
+        resumed._replace(idempotency_key="other"),
+        resumed._replace(operation_id="other"),
+        resumed._replace(upgrade_job_id="wrong-job"),
+    ):
+        with pytest.raises(KnowledgeFSControlSpaceIntentConflictError):
+            service.create_provision_intent(mismatch)
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        KnowledgeFSUpgradeStage.WAITING_FOR_SPACE,
+        KnowledgeFSUpgradeStage.CREATING_SOURCES,
+        KnowledgeFSUpgradeStage.SUBMITTING_DOCUMENTS,
+        KnowledgeFSUpgradeStage.MIGRATING_ACCESS,
+    ],
+)
+@pytest.mark.parametrize("status", [KnowledgeFSUpgradeJobStatus.RUNNING, KnowledgeFSUpgradeJobStatus.FAILED])
+def test_recorded_upgrade_denies_external_access_without_worker_delivery(
+    sqlite_session: Session, stage: KnowledgeFSUpgradeStage, status: KnowledgeFSUpgradeJobStatus
+) -> None:
+    from repositories.knowledge_fs.access import SQLAlchemyControlSpaceAccess, SQLKnowledgeFSWorkspaceMemberPort
+    from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
+    from tests.helpers.unit.services.knowledge_fs_services_a_fakes import upgrade_job
+
+    space_id = _service(sqlite_session).create_provision_intent(_provision_intent()).control_space_id
+    space = sqlite_session.get_one(KnowledgeFSControlSpace, space_id)
+    space.state = KnowledgeFSControlSpaceState.ACTIVE
+    space.knowledge_space_id = "remote"
+    job = upgrade_job(job_id="job", old_dataset_id="dataset", tenant_id=space.tenant_id)
+    job.new_control_space_id = space_id
+    job.status = status
+    job.stage = stage
+    token = ApiToken(tenant_id=space.tenant_id, type=ApiTokenType.DATASET, token="unbound")
+    sqlite_session.add_all([job, token])
+    sqlite_session.commit()
+    auth = KnowledgeFSServiceApiAuthorizationService(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+    )
+    with pytest.raises(KnowledgeFSServiceApiScopeError, match="not enabled"):
+        auth.authorize(tenant_id=space.tenant_id, control_space_id=space.id, api_token_id=token.id)
+    store = SQLAlchemyControlSpaceAccess(
+        sessionmaker(bind=sqlite_session.get_bind()),
+        SQLKnowledgeFSWorkspaceMemberPort(),
+        KnowledgeFSRevocationCommandProducer(),
+    )
+    assert not store.workflow_enabled_ids(space.tenant_id, [space.id])
+    from services.knowledge_fs.product_dto import KnowledgeFSExternalAccessPayload
+
+    saved = store.update_external_access(
+        tenant_id=space.tenant_id,
+        control_space_id=space.id,
+        actor_account_id=space.owner_account_id,
+        payload=KnowledgeFSExternalAccessPayload(
+            service_api_enabled=True, agent_enabled=True, workflow_enabled=True, personal_agent_enabled=False
+        ),
+    )
+    assert saved == store.get_external_access(space.tenant_id, space.id)
+    assert saved.revision > 0
+    assert not saved.personal_agent_enabled
+    assert not store.workflow_enabled_ids(space.tenant_id, [space.id])
+    from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
+        resolve_local_role,
+        resolve_local_roles,
+        visible_control_space_statement,
+    )
+
+    space.visibility = KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS
+    sqlite_session.commit()
+    listing = visible_control_space_statement(tenant_id=space.tenant_id, account_id="other")
+    assert sqlite_session.scalar(listing) is None
+    assert resolve_local_role(sqlite_session, control_space=space, account_id="other") is None
+    assert resolve_local_roles(sqlite_session, control_spaces=[space], account_id="other") == {space.id: None}
+    assert (
+        resolve_local_role(sqlite_session, control_space=space, account_id=space.owner_account_id)
+        == KnowledgeFSControlSpacePermissionRole.OWNER
+    )
+    job.stage = KnowledgeFSUpgradeStage.FINALIZING
+    # An unrelated upgrade without a recorded target must not block this space.
+    sqlite_session.add(upgrade_job(job_id="pending", old_dataset_id="other-dataset", tenant_id=space.tenant_id))
+    sqlite_session.commit()
+    assert sqlite_session.scalar(listing) is space
+    assert (
+        resolve_local_role(sqlite_session, control_space=space, account_id="other")
+        == KnowledgeFSControlSpacePermissionRole.VIEWER
+    )
+    assert store.workflow_enabled_ids(space.tenant_id, [space.id]) == {space.id}
+    assert (
+        auth.authorize(tenant_id=space.tenant_id, control_space_id=space.id, api_token_id=token.id).control_space_id
+        == space_id
+    )

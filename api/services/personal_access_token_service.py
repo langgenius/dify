@@ -22,7 +22,8 @@ from machinery.context import AccountRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED, IdScope
 from services.app.console_service import ConsoleAppService
 from services.entities.app_entities import AppListParams
-from services.knowledge.datasets.application import DatasetApplicationService, DatasetListFilter
+from services.knowledge.datasets.application import DatasetApplicationService
+from services.knowledge.datasets.contracts import DatasetListFilter
 
 logger = logging.getLogger(__name__)
 

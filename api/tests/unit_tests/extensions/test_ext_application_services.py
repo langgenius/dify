@@ -70,10 +70,10 @@ from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFile
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
-from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
-from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
+from repositories.knowledge.rag_pipeline.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
@@ -167,13 +167,13 @@ from services.installed_app_service import InstalledAppListMode
 from services.knowledge.admission.limits import _RECORD_RATE_LIMIT_REQUEST_LUA
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge.dataset_access import DatasetAccessService
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.document_sync import DocumentSyncApplicationService
 from services.knowledge.documents.application import DatasetDocumentApplicationService
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalKnowledgeApplicationService
-from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
+from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter
 from services.knowledge.indexing.adapters.sources import NotionSourceResolver, WebsiteSourceAdapter
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
 from services.knowledge.segments.application import DatasetSegmentApplicationService
@@ -345,6 +345,7 @@ def test_init_app_registers_services_for_the_current_app(
     with app.app_context():
         services = ext_application_services.application_services()
         assert services is app.extensions["application_services"]
+        assert services.knowledge.vectors is app.extensions["knowledge_vectors"]
         assert services.api_moderation is app.extensions["api_moderation"]
         assert services.init_validation.is_validated(session_validated=False) is False
         assert isinstance(services.app_scoped_end_users.commands, AppScopedEndUserService)
@@ -357,7 +358,7 @@ def test_init_app_registers_services_for_the_current_app(
         assert isinstance(services.apps, AppServices)
         assert services.apps.console._apps is services.apps.discovery._apps
         dataset_operations = services.knowledge.datasets._operations
-        assert isinstance(dataset_operations, SQLAlchemyDatasetOperations)
+        assert isinstance(dataset_operations, DatasetOperationsAdapter)
         assert isinstance(dataset_operations._app_queries, ConsoleAppRepository)
         assert dataset_operations._app_queries._session_factory is sqlite_session_factory
         creators = services.apps.console._creators
@@ -511,7 +512,7 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(app_access, EnterpriseConsoleAppAccess)
     assert app_access._members is services.rbac.members
     dataset_operations = services.knowledge.datasets._operations
-    assert isinstance(dataset_operations, SQLAlchemyDatasetOperations)
+    assert isinstance(dataset_operations, DatasetOperationsAdapter)
     assert dataset_operations._members_service is services.rbac.members
     external_repository = services.knowledge.external._repository
     assert isinstance(external_repository, SQLAlchemyExternalKnowledgeRepository)
@@ -1273,7 +1274,8 @@ def test_build_application_services_groups_dataset_services_and_reuses_repositor
     dataset_access = services.data_sources.notion_imports._dataset_access
     assert isinstance(notion_source, PluginNotionSourceGateway)
     assert isinstance(estimate_service._runner, IndexingEstimateAdapter)
-    assert isinstance(estimate_service._process_rules, SQLAlchemyProcessRuleReader)
+    assert estimate_service._process_rules is estimate_service._datasets
+    assert estimate_service._runner._datasets is estimate_service._datasets
     assert isinstance(dataset_access, DatasetAccessService)
     notion_resolver = estimate_service._notion
     assert isinstance(notion_resolver, NotionSourceResolver)

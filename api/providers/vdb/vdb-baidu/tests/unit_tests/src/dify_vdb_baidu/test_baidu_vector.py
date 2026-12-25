@@ -9,10 +9,10 @@ from typing import override
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_pymochow_modules() -> dict[str, FakeModule]:
@@ -405,8 +405,7 @@ def test_factory_initializes_collection_name_and_index_struct(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = baidu_module.BaiduVectorFactory()
-    dataset = Dataset(id="dataset-1")
-    monkeypatch.setattr(baidu_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
+    dataset = VectorDataset(collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-1")
     monkeypatch.setattr(baidu_module.dify_config, "BAIDU_VECTOR_DB_ENDPOINT", "https://endpoint")
     monkeypatch.setattr(baidu_module.dify_config, "BAIDU_VECTOR_DB_CONNECTION_TIMEOUT_MS", 1000)
     monkeypatch.setattr(baidu_module.dify_config, "BAIDU_VECTOR_DB_ACCOUNT", "account")
@@ -426,7 +425,7 @@ def test_factory_initializes_collection_name_and_index_struct(
         return "vector"
 
     monkeypatch.setattr(baidu_module, "BaiduVector", build_vector)
-    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings(), session=None)
+    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings())
 
     assert result == "vector"
     assert [kwargs["collection_name"] for kwargs in vector_kwargs] == ["auto_collection"]
@@ -650,8 +649,11 @@ def test_factory_uses_existing_collection_prefix_when_index_struct_exists(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = baidu_module.BaiduVectorFactory()
-    dataset = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
     monkeypatch.setattr(baidu_module.dify_config, "BAIDU_VECTOR_DB_ENDPOINT", "https://endpoint")
     monkeypatch.setattr(baidu_module.dify_config, "BAIDU_VECTOR_DB_CONNECTION_TIMEOUT_MS", 1000)
@@ -672,7 +674,7 @@ def test_factory_uses_existing_collection_prefix_when_index_struct_exists(
         return "vector"
 
     monkeypatch.setattr(baidu_module, "BaiduVector", build_vector)
-    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings(), session=None)
+    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings())
 
     assert result == "vector"
     assert [kwargs["collection_name"] for kwargs in vector_kwargs] == ["existing_collection"]

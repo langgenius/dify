@@ -39,7 +39,7 @@ from core.db.session_factory import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Document
 from models.enums import IndexingStatus
-from repositories.knowledge.document_repository import _lock_document
+from repositories.knowledge.documents.document_repository import _lock_document
 from services.knowledge.entities.resource_scope import DatasetRef
 
 logger = logging.getLogger(__name__)

@@ -18,13 +18,13 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSLifecycleOutbox,
 )
-from services.knowledge_fs.membership_changes import (
+from repositories.knowledge_fs.membership_changes import (
     KnowledgeFSMembershipChangeInvariantError,
     KnowledgeFSWorkspaceMembershipChange,
     apply_workspace_membership_change,
     apply_workspace_rbac_role_change,
 )
-from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandError
+from services.knowledge_fs.errors import KnowledgeFSRevocationCommandError
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
 
 
@@ -367,3 +367,34 @@ def _audit(space: KnowledgeFSControlSpace, account_id: str, grant_id: str) -> Kn
             subject=f"dify-account:{account_id}",
         ),
     )
+
+
+@pytest.mark.parametrize("size", [1, 10])
+@pytest.mark.parametrize("with_grants", [True, False])
+def test_workspace_rbac_invalidation_batches_grants_across_spaces(
+    sqlite_session: Session, size: int, with_grants: bool
+) -> None:
+    from sqlalchemy import event
+
+    for index in range(size):
+        space = _space(suffix=str(index))
+        if with_grants:
+            sqlite_session.add(_audit(space, f"member-{index}", f"20000000-0000-4000-8000-{index:012d}"))
+        sqlite_session.add_all(
+            [space, KnowledgeFSAuthorizationRevision(tenant_id=space.tenant_id, control_space_id=space.id)]
+        )
+    sqlite_session.commit()
+    reads: list[str] = []
+    connection = sqlite_session.connection()
+
+    def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            reads.append(statement)
+
+    event.listen(connection, "before_cursor_execute", record)
+    try:
+        apply_workspace_rbac_role_change(session=sqlite_session, tenant_id="tenant-1")
+    finally:
+        event.remove(connection, "before_cursor_execute", record)
+    assert len(reads) == 4
+    assert len(sqlite_session.scalars(select(KnowledgeFSLifecycleOutbox)).all()) == (size if with_grants else 0)

@@ -15,8 +15,6 @@ from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import encrypter
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.rag.extractor.notion_extractor import NotionExtractor
-from core.rag.models.document import Document
 from extensions.application_services.data_sources import build_data_source_credentials
 from models.enums import PermissionEnum
 from models.oauth import DatasourceProvider
@@ -27,6 +25,8 @@ from services.data_source.credential_gateway import (
 from services.data_source.entities.notion_import import NotionPageType
 from services.data_source.notion_import_adapters import PluginNotionSourceGateway
 from services.data_source.notion_import_application_service import NotionImportCredentialUnavailableError
+from services.extraction.extractors.notion_extractor import NotionExtractor
+from services.knowledge.entities.document import Document
 from tests.helpers.unit.core.datasource.factories import datasource_entity, provider_entity
 
 CREDENTIAL_ID = "00000000-0000-0000-0000-000000000001"

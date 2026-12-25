@@ -18,7 +18,7 @@ from models.knowledge_fs import KnowledgeFSSpaceTagBinding
 from models.model import App, Tag, TagBinding
 from models.skill import Skill
 from models.snippet import CustomizedSnippet
-from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
+from repositories.knowledge.datasets.dataset_read_repository import lock_dataset_row_for_child_write
 from services.tag_application_service import (
     CreateTagInput,
     InvalidTagBindingTypeError,

@@ -13,7 +13,7 @@ from extensions.application_services.workspace import build_workspace_membership
 from extensions.ext_redis import RedisClientWrapper
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.enterprise.base import EnterpriseRequest

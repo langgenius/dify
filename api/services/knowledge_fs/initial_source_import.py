@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from core.db.session_factory import session_factory
-from models.account import Account
-from models.knowledge_fs import KnowledgeFSControlSpaceState
-from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
-from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
-    SQLAlchemyKnowledgeFSControlSpaceRepository,
-)
+from enums.knowledge_fs import KnowledgeFSControlSpaceState
+from services.data_source.credential_gateway import VisibleDatasourceCredentials
+from services.entities.account_entities import AccountSnapshot
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSDeferredSyncPolicyPayload,
@@ -24,6 +22,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOnlineDriveWorkflowImportPayload,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceCreatePayload,
+    KnowledgeFSSourceResponse,
     KnowledgeFSSourceSyncPolicyPayload,
     KnowledgeFSSourceUpdatePayload,
     KnowledgeFSSourceWorkflowImportPayload,
@@ -33,7 +32,8 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
+from services.knowledge_fs.spaces.contracts import KnowledgeFSInitialSourceSubmission
+from services.knowledge_fs.spaces.errors import KnowledgeFSInitialSourceError, KnowledgeFSInitialSourceNotReadyError
 
 _LEGACY_WEBSITE_PLUGIN_IDS = {
     "firecrawl": "langgenius/firecrawl_datasource",
@@ -55,30 +55,12 @@ class _DatasourceBinding:
     provider_kind: str
 
 
-@dataclass(frozen=True)
-class KnowledgeFSInitialSourceSubmission:
-    """Source creation result; the first import is deliberately best-effort."""
-
-    connection_id: str
-    source_id: str
-    workflow_id: str | None
-    workflow_error: str | None = None
-
-
-class KnowledgeFSInitialSourceNotReadyError(RuntimeError):
-    """The Space, connection, or Source workflow is progressing and should be retried."""
-
-    def __init__(self, message: str, *, workflow_id: str | None = None) -> None:
-        super().__init__(message)
-        self.workflow_id = workflow_id
-
-
 def _binding(payload: KnowledgeFSInitialSourcePayload) -> _DatasourceBinding:
     if isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload):
         normalized_provider = "".join(character for character in payload.provider.lower() if character.isalnum())
         plugin_id = payload.plugin_id or _LEGACY_WEBSITE_PLUGIN_IDS.get(normalized_provider)
         if plugin_id is None:
-            raise RuntimeError("Website datasource plugin binding is required")
+            raise KnowledgeFSInitialSourceError("Website datasource plugin binding is required")
         return _DatasourceBinding(
             credential_id=payload.credential_id,
             datasource=payload.datasource,
@@ -132,11 +114,10 @@ def _find_initial_source(*, facade, tenant_id: str, account_id: str, control_spa
         cursor = response.next_cursor
 
 
-def _find_credential(*, session_maker, tenant_id: str, account_id: str, binding: _DatasourceBinding) -> tuple[str, str]:
-    with session_maker() as session:
-        if session.get(Account, account_id) is None:
-            raise RuntimeError("Initial Source account was not found")
-    credential = SQLAlchemyDatasourceCredentialRepository(session_factory=session_maker).get_visible_preferred(
+def _find_credential(
+    *, credentials: VisibleDatasourceCredentials, tenant_id: str, account_id: str, binding: _DatasourceBinding
+) -> tuple[str, str]:
+    credential = credentials.get_visible_preferred(
         workspace_id=tenant_id,
         actor_id=account_id,
         provider=binding.provider,
@@ -144,7 +125,7 @@ def _find_credential(*, session_maker, tenant_id: str, account_id: str, binding:
         credential_id=binding.credential_id,
     )
     if credential is None:
-        raise RuntimeError("Datasource credential is unavailable")
+        raise KnowledgeFSInitialSourceError("Datasource credential is unavailable")
     return credential.id, credential.name or binding.provider
 
 
@@ -164,7 +145,7 @@ def _find_or_create_connection(
         control_space_id=control_space_id,
     )
     if not any(provider.id == binding.provider_id and provider.available for provider in providers.data):
-        raise RuntimeError(f"{binding.provider_kind} provider is unavailable")
+        raise KnowledgeFSInitialSourceError(f"{binding.provider_kind} provider is unavailable")
 
     expected_configuration: dict[str, bool | int | str] = {
         "credentialId": credential_id,
@@ -191,7 +172,7 @@ def _find_or_create_connection(
                 return connection
             if connection.status == "provisioning":
                 raise KnowledgeFSInitialSourceNotReadyError("Datasource connection is still provisioning")
-            raise RuntimeError(f"Datasource connection is unavailable in state {connection.status}")
+            raise KnowledgeFSInitialSourceError(f"Datasource connection is unavailable in state {connection.status}")
         if not response.next_cursor:
             break
         cursor = response.next_cursor
@@ -378,45 +359,35 @@ def _deferred_sync_policy_payload(payload: KnowledgeFSInitialSourcePayload) -> d
     return policy.model_dump(mode="json", by_alias=True)
 
 
-def start_initial_source_import(
-    *,
-    tenant_id: str,
-    account_id: str,
-    control_space_id: str,
-    operation_id: str,
-    payload: KnowledgeFSInitialSourcePayload,
-    workflow_id: str | None = None,
-) -> str:
-    """Idempotently create a provisional Source, import its selection, and commit it."""
+@dataclass(frozen=True, slots=True)
+class InitialSourceImportService:
+    load_facade: Callable[[], KnowledgeFSDataFacade]
+    credentials: VisibleDatasourceCredentials
+    account: Callable[[str], AccountSnapshot | None]
+    space: Callable[[str, str], tuple[KnowledgeFSControlSpaceState, bool] | None]
 
-    session_maker = session_factory.get_session_maker()
-    with session_maker() as session:
-        control_space = SQLAlchemyKnowledgeFSControlSpaceRepository(session).get(
-            tenant_id=tenant_id,
-            control_space_id=control_space_id,
-        )
-        if control_space is None:
-            raise RuntimeError("KnowledgeFS control-space was not found")
-        if control_space.state is not KnowledgeFSControlSpaceState.ACTIVE or control_space.knowledge_space_id is None:
-            if control_space.state is KnowledgeFSControlSpaceState.PROVISIONING:
-                raise KnowledgeFSInitialSourceNotReadyError("KnowledgeFS Space is still provisioning")
-            raise RuntimeError(
-                f"KnowledgeFS Space cannot accept an initial Source in state {control_space.state.value}"
+    def _facade(self, tenant_id: str, control_space_id: str) -> KnowledgeFSDataFacade:
+        target = self.space(tenant_id, control_space_id)
+        if target is None:
+            raise KnowledgeFSInitialSourceError("KnowledgeFS control-space was not found")
+        state, bound = target
+        if state is KnowledgeFSControlSpaceState.PROVISIONING:
+            raise KnowledgeFSInitialSourceNotReadyError("KnowledgeFS Space is still provisioning")
+        if state is not KnowledgeFSControlSpaceState.ACTIVE or not bound:
+            raise KnowledgeFSInitialSourceError(
+                f"KnowledgeFS Space cannot accept an initial Source in state {state.value}"
             )
+        return self.load_facade()
 
-    facade = get_knowledge_fs_runtime(session_maker).facade
-    if workflow_id is not None:
-        workflow = facade.get_source_workflow(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            run_id=workflow_id,
-        )
-        if workflow.source_id is None:
-            raise RuntimeError("Initial Source import workflow has no Source")
-        source_id = workflow.source_id
-    else:
-        request_id = _request_id(operation_id=operation_id, payload=payload)
+    def _find_or_create_source(
+        self,
+        facade: KnowledgeFSDataFacade,
+        tenant_id: str,
+        account_id: str,
+        control_space_id: str,
+        request_id: str,
+        payload: KnowledgeFSInitialSourcePayload,
+    ) -> KnowledgeFSSourceResponse:
         source = _find_initial_source(
             facade=facade,
             tenant_id=tenant_id,
@@ -426,8 +397,10 @@ def start_initial_source_import(
         )
         if source is None:
             binding = _binding(payload)
+            if self.account(account_id) is None:
+                raise KnowledgeFSInitialSourceError("Initial Source account was not found")
             credential_id, credential_name = _find_credential(
-                session_maker=session_maker,
+                credentials=self.credentials,
                 tenant_id=tenant_id,
                 account_id=account_id,
                 binding=binding,
@@ -453,7 +426,246 @@ def start_initial_source_import(
                     request_id=request_id,
                 ),
             )
-        source_id = source.id
+        return source
+
+    def start(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        control_space_id: str,
+        operation_id: str,
+        payload: KnowledgeFSInitialSourcePayload,
+        workflow_id: str | None = None,
+    ) -> str:
+        """Idempotently create a provisional Source, import its selection, and commit it."""
+
+        facade = self._facade(tenant_id, control_space_id)
+        if workflow_id is not None:
+            workflow = facade.get_source_workflow(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                control_space_id=control_space_id,
+                run_id=workflow_id,
+            )
+            if workflow.source_id is None:
+                raise KnowledgeFSInitialSourceError("Initial Source import workflow has no Source")
+            source_id = workflow.source_id
+        else:
+            request_id = _request_id(operation_id=operation_id, payload=payload)
+            source = self._find_or_create_source(facade, tenant_id, account_id, control_space_id, request_id, payload)
+            source_id = source.id
+            try:
+                workflow = _start_workflow(
+                    facade=facade,
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source_id,
+                    request_id=request_id,
+                    payload=payload,
+                )
+            except KnowledgeFSProductRequestRejectedError as exc:
+                if not isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload) or exc.status_code == 429:
+                    raise
+                failed_source = facade.get_source(
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source_id,
+                )
+                failure = exc.failure
+                facade.update_source(
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source_id,
+                    payload=KnowledgeFSSourceUpdatePayload(
+                        expectedVersion=failed_source.version,
+                        metadata={
+                            "initialImport": {
+                                "canonicalSourceUrls": [selection.canonical_url for selection in payload.selection],
+                                "configurationFingerprint": knowledge_fs_initial_preview_configuration_fingerprint(
+                                    payload
+                                ),
+                                "errorCode": failure.code if failure is not None else "SOURCE_WORKFLOW_FAILED",
+                                "errorMessage": failure.message if failure is not None else str(exc),
+                                "requestedSourceUrls": [selection.source_url for selection in payload.selection],
+                                "state": "failed",
+                                "syncPolicy": _deferred_sync_policy_payload(payload),
+                            },
+                            "preview": False,
+                        },
+                        status="disabled",
+                    ),
+                )
+                raise
+
+        if workflow.state in {"queued", "running", "crawling", "importing", "syncing"}:
+            raise KnowledgeFSInitialSourceNotReadyError(
+                "Initial Source import is still running",
+                workflow_id=workflow.id,
+            )
+        if workflow.state != "completed":
+            failed_source = facade.get_source(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                control_space_id=control_space_id,
+                source_id=source_id,
+            )
+            error_message = workflow.failure.message if workflow.failure is not None else None
+            initial_import: dict[str, object] = {
+                "errorCode": workflow.last_error_code,
+                "errorMessage": error_message,
+                "state": workflow.state,
+                "workflowId": workflow.id,
+            }
+            if isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload):
+                initial_import.update(
+                    {
+                        "configurationFingerprint": knowledge_fs_initial_preview_configuration_fingerprint(payload),
+                        "requestedSourceUrls": [selection.source_url for selection in payload.selection],
+                        "canonicalSourceUrls": [selection.canonical_url for selection in payload.selection],
+                        "syncPolicy": _deferred_sync_policy_payload(payload),
+                    }
+                )
+            if (
+                failed_source.metadata.get("preview") is not False
+                or failed_source.metadata.get("initialImport") != initial_import
+                or failed_source.status != "disabled"
+            ):
+                facade.update_source(
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source_id,
+                    payload=KnowledgeFSSourceUpdatePayload(
+                        expectedVersion=failed_source.version,
+                        metadata={
+                            "initialImport": initial_import,
+                            "preview": False,
+                        },
+                        status="disabled",
+                    ),
+                )
+            logger.error(
+                "Initial Source import failed",
+                extra={
+                    "control_space_id": control_space_id,
+                    "error_code": workflow.last_error_code,
+                    "error_message": error_message,
+                    "source_id": source_id,
+                    "workflow_id": workflow.id,
+                    "workflow_state": workflow.state,
+                },
+            )
+            return workflow.id
+
+        imported_source = facade.get_source(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            control_space_id=control_space_id,
+            source_id=source_id,
+        )
+        if imported_source.status == "active" and imported_source.metadata.get("preview") is False:
+            committed_source = imported_source
+        else:
+            committed_source = facade.update_source(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                control_space_id=control_space_id,
+                source_id=source_id,
+                payload=KnowledgeFSSourceUpdatePayload(
+                    expectedVersion=imported_source.version,
+                    metadata={"preview": False},
+                    status="active",
+                ),
+            )
+        try:
+            current_policy = facade.get_source_sync_policy(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                control_space_id=control_space_id,
+                source_id=source_id,
+            )
+            expected_revision = current_policy.revision
+        except KnowledgeFSProductResourceNotFoundError:
+            expected_revision = 0
+        facade.update_source_sync_policy(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            control_space_id=control_space_id,
+            source_id=source_id,
+            payload=_sync_policy_payload(
+                payload=payload,
+                expected_revision=expected_revision,
+                source_version=committed_source.version,
+            ),
+        )
+        return workflow.id
+
+    def submit_for_upgrade(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        control_space_id: str,
+        operation_id: str,
+        payload: KnowledgeFSInitialSourcePayload,
+        existing_source_id: str | None,
+        existing_connection_id: str | None,
+    ) -> KnowledgeFSInitialSourceSubmission:
+        """Retry only the import once the source exists."""
+        facade = self._facade(tenant_id, control_space_id)
+        request_id = _request_id(operation_id=operation_id, payload=payload)
+        if existing_source_id is None:
+            source = self._find_or_create_source(facade, tenant_id, account_id, control_space_id, request_id, payload)
+            if source.connection_id is None:
+                raise KnowledgeFSInitialSourceError("Initial Source has no connection")
+
+            if source.status != "active" or source.metadata.get("preview") is not False:
+                source = facade.update_source(
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source.id,
+                    payload=KnowledgeFSSourceUpdatePayload(
+                        expectedVersion=source.version,
+                        metadata={"preview": False, "upgradeJobId": operation_id},
+                        status="active",
+                    ),
+                )
+
+            try:
+                current_policy = facade.get_source_sync_policy(
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    control_space_id=control_space_id,
+                    source_id=source.id,
+                )
+                expected_revision = current_policy.revision
+            except KnowledgeFSProductResourceNotFoundError:
+                expected_revision = 0
+            facade.update_source_sync_policy(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                control_space_id=control_space_id,
+                source_id=source.id,
+                payload=_sync_policy_payload(
+                    payload=payload,
+                    expected_revision=expected_revision,
+                    source_version=source.version,
+                ),
+            )
+
+            source_id = source.id
+            connection_id = source.connection_id or ""
+        else:
+            source_id = existing_source_id
+            connection_id = existing_connection_id or ""
+
+        workflow_id: str | None = None
+        workflow_error: str | None = None
         try:
             workflow = _start_workflow(
                 facade=facade,
@@ -464,304 +676,20 @@ def start_initial_source_import(
                 request_id=request_id,
                 payload=payload,
             )
-        except KnowledgeFSProductRequestRejectedError as exc:
-            if not isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload) or exc.status_code == 429:
-                raise
-            failed_source = facade.get_source(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                source_id=source_id,
+            workflow_id = workflow.id
+        except Exception as exc:
+            workflow_error = type(exc).__name__
+            logger.warning(
+                "KnowledgeFS upgrade Source was created but its first import was not submitted",
+                extra={
+                    "control_space_id": control_space_id,
+                    "error_code": workflow_error,
+                    "source_id": source_id,
+                },
             )
-            failure = exc.failure
-            facade.update_source(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                source_id=source_id,
-                payload=KnowledgeFSSourceUpdatePayload(
-                    expectedVersion=failed_source.version,
-                    metadata={
-                        "initialImport": {
-                            "canonicalSourceUrls": [selection.canonical_url for selection in payload.selection],
-                            "configurationFingerprint": knowledge_fs_initial_preview_configuration_fingerprint(payload),
-                            "errorCode": failure.code if failure is not None else "SOURCE_WORKFLOW_FAILED",
-                            "errorMessage": failure.message if failure is not None else str(exc),
-                            "requestedSourceUrls": [selection.source_url for selection in payload.selection],
-                            "state": "failed",
-                            "syncPolicy": _deferred_sync_policy_payload(payload),
-                        },
-                        "preview": False,
-                    },
-                    status="disabled",
-                ),
-            )
-            raise
-
-    if workflow.state in {"queued", "running", "crawling", "importing", "syncing"}:
-        raise KnowledgeFSInitialSourceNotReadyError(
-            "Initial Source import is still running",
-            workflow_id=workflow.id,
-        )
-    if workflow.state != "completed":
-        failed_source = facade.get_source(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
+        return KnowledgeFSInitialSourceSubmission(
+            connection_id=connection_id,
             source_id=source_id,
+            workflow_id=workflow_id,
+            workflow_error=workflow_error,
         )
-        error_message = workflow.failure.message if workflow.failure is not None else None
-        initial_import: dict[str, object] = {
-            "errorCode": workflow.last_error_code,
-            "errorMessage": error_message,
-            "state": workflow.state,
-            "workflowId": workflow.id,
-        }
-        if isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload):
-            initial_import.update(
-                {
-                    "configurationFingerprint": knowledge_fs_initial_preview_configuration_fingerprint(payload),
-                    "requestedSourceUrls": [selection.source_url for selection in payload.selection],
-                    "canonicalSourceUrls": [selection.canonical_url for selection in payload.selection],
-                    "syncPolicy": _deferred_sync_policy_payload(payload),
-                }
-            )
-        if (
-            failed_source.metadata.get("preview") is not False
-            or failed_source.metadata.get("initialImport") != initial_import
-            or failed_source.status != "disabled"
-        ):
-            facade.update_source(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                source_id=source_id,
-                payload=KnowledgeFSSourceUpdatePayload(
-                    expectedVersion=failed_source.version,
-                    metadata={
-                        "initialImport": initial_import,
-                        "preview": False,
-                    },
-                    status="disabled",
-                ),
-            )
-        logger.error(
-            "Initial Source import failed",
-            extra={
-                "control_space_id": control_space_id,
-                "error_code": workflow.last_error_code,
-                "error_message": error_message,
-                "source_id": source_id,
-                "workflow_id": workflow.id,
-                "workflow_state": workflow.state,
-            },
-        )
-        return workflow.id
-
-    imported_source = facade.get_source(
-        tenant_id=tenant_id,
-        account_id=account_id,
-        control_space_id=control_space_id,
-        source_id=source_id,
-    )
-    if imported_source.status == "active" and imported_source.metadata.get("preview") is False:
-        committed_source = imported_source
-    else:
-        committed_source = facade.update_source(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-            payload=KnowledgeFSSourceUpdatePayload(
-                expectedVersion=imported_source.version,
-                metadata={"preview": False},
-                status="active",
-            ),
-        )
-    try:
-        current_policy = facade.get_source_sync_policy(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-        )
-        expected_revision = current_policy.revision
-    except KnowledgeFSProductResourceNotFoundError:
-        expected_revision = 0
-    facade.update_source_sync_policy(
-        tenant_id=tenant_id,
-        account_id=account_id,
-        control_space_id=control_space_id,
-        source_id=source_id,
-        payload=_sync_policy_payload(
-            payload=payload,
-            expected_revision=expected_revision,
-            source_version=committed_source.version,
-        ),
-    )
-    return workflow.id
-
-
-def submit_initial_source_for_upgrade(
-    *,
-    tenant_id: str,
-    account_id: str,
-    control_space_id: str,
-    operation_id: str,
-    payload: KnowledgeFSInitialSourcePayload,
-) -> KnowledgeFSInitialSourceSubmission:
-    """Create and commit one Source without waiting for its import workflow.
-
-    Upgrade success is based on the independently usable Source existing. The
-    selected import is submitted when possible, but a failure is returned as a
-    warning because users can retry it from the new KnowledgeFS task surface.
-    """
-
-    session_maker = session_factory.get_session_maker()
-    with session_maker() as session:
-        control_space = SQLAlchemyKnowledgeFSControlSpaceRepository(session).get(
-            tenant_id=tenant_id,
-            control_space_id=control_space_id,
-        )
-        if control_space is None:
-            raise RuntimeError("KnowledgeFS control-space was not found")
-        if control_space.state is KnowledgeFSControlSpaceState.PROVISIONING:
-            raise KnowledgeFSInitialSourceNotReadyError("KnowledgeFS Space is still provisioning")
-        if control_space.state is not KnowledgeFSControlSpaceState.ACTIVE or control_space.knowledge_space_id is None:
-            raise RuntimeError(f"KnowledgeFS Space cannot accept a Source in state {control_space.state.value}")
-
-    facade = get_knowledge_fs_runtime(session_maker).facade
-    request_id = _request_id(operation_id=operation_id, payload=payload)
-    source = _find_initial_source(
-        facade=facade,
-        tenant_id=tenant_id,
-        account_id=account_id,
-        control_space_id=control_space_id,
-        request_id=request_id,
-    )
-    if source is None:
-        binding = _binding(payload)
-        credential_id, credential_name = _find_credential(
-            session_maker=session_maker,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            binding=binding,
-        )
-        connection = _find_or_create_connection(
-            facade=facade,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            binding=binding,
-            credential_id=credential_id,
-            credential_name=credential_name,
-        )
-        source = facade.create_source(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            payload=_source_payload(
-                payload=payload,
-                binding=binding,
-                credential_id=credential_id,
-                connection_id=connection.id,
-                request_id=request_id,
-            ),
-        )
-    elif source.connection_id is None:
-        raise RuntimeError("Initial Source has no connection")
-
-    if source.status != "active" or source.metadata.get("preview") is not False:
-        source = facade.update_source(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            source_id=source.id,
-            payload=KnowledgeFSSourceUpdatePayload(
-                expectedVersion=source.version,
-                metadata={"preview": False, "upgradeJobId": operation_id},
-                status="active",
-            ),
-        )
-
-    try:
-        current_policy = facade.get_source_sync_policy(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            source_id=source.id,
-        )
-        expected_revision = current_policy.revision
-    except KnowledgeFSProductResourceNotFoundError:
-        expected_revision = 0
-    facade.update_source_sync_policy(
-        tenant_id=tenant_id,
-        account_id=account_id,
-        control_space_id=control_space_id,
-        source_id=source.id,
-        payload=_sync_policy_payload(
-            payload=payload,
-            expected_revision=expected_revision,
-            source_version=source.version,
-        ),
-    )
-
-    workflow_id: str | None = None
-    workflow_error: str | None = None
-    try:
-        workflow = _start_workflow(
-            facade=facade,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            source_id=source.id,
-            request_id=request_id,
-            payload=payload,
-        )
-        workflow_id = workflow.id
-    except Exception as exc:
-        workflow_error = type(exc).__name__
-        logger.warning(
-            "KnowledgeFS upgrade Source was created but its first import was not submitted",
-            extra={
-                "control_space_id": control_space_id,
-                "error_code": workflow_error,
-                "source_id": source.id,
-            },
-        )
-    return KnowledgeFSInitialSourceSubmission(
-        connection_id=source.connection_id or "",
-        source_id=source.id,
-        workflow_id=workflow_id,
-        workflow_error=workflow_error,
-    )
-
-
-def start_initial_website_source_import(
-    *,
-    tenant_id: str,
-    account_id: str,
-    control_space_id: str,
-    operation_id: str,
-    payload: KnowledgeFSInitialWebsiteSourcePayload,
-    workflow_id: str | None = None,
-) -> str:
-    """Compatibility wrapper for callers using the original website-only protocol."""
-
-    return start_initial_source_import(
-        tenant_id=tenant_id,
-        account_id=account_id,
-        control_space_id=control_space_id,
-        operation_id=operation_id,
-        payload=payload,
-        workflow_id=workflow_id,
-    )
-
-
-__all__ = [
-    "KnowledgeFSInitialSourceNotReadyError",
-    "KnowledgeFSInitialSourceSubmission",
-    "start_initial_source_import",
-    "start_initial_website_source_import",
-    "submit_initial_source_for_upgrade",
-]

@@ -14,9 +14,9 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from services.agent.config_assets_store import AgentConfigTargetError
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionError
+from services.knowledge_fs.errors import KnowledgeFSQueryImageError
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageError
 from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError, KnowledgeFSCapabilityPolicyError
 
 register_schema_models(

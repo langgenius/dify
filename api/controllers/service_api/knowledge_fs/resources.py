@@ -33,7 +33,7 @@ from controllers.service_api.knowledge_fs.error import (
     KnowledgeFSServiceUpstreamUnavailableHTTPError,
 )
 from controllers.service_api.wraps import check_knowledge_rate_limit, validate_and_get_api_token
-from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from fields.knowledge_fs.documents import (
     KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBulkDocumentDeletePayload,
@@ -50,6 +50,8 @@ from fields.knowledge_fs.sources import (
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.errors import KnowledgeFSQueryImageError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
@@ -134,17 +136,12 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductResourceNotFoundError,
     KnowledgeFSRemoteSSEResponse,
 )
-from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
+from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from services.knowledge_fs.service_api_authorization import (
     KnowledgeFSServiceApiAuthorizationError,
-    KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
 )
 from services.knowledge_fs.service_api_source_payloads import durable_file_import, durable_page_import
-from services.knowledge_fs.service_query_image_upload import (
-    upload_service_query_image,
-    validate_service_query_image_references,
-)
 
 _MAX_STREAM_CAPABILITY_BYTES = 16 * 1024
 _MAX_STREAM_TRACE_ID_BYTES = 255
@@ -242,7 +239,7 @@ register_response_schema_models(
 def _runtime() -> KnowledgeFSRuntime:
     if not get_knowledge_fs_features().enabled:
         raise NotFound()
-    return get_knowledge_fs_runtime(session_factory.get_session_maker())
+    return application_services().knowledge_fs.load_runtime()
 
 
 def _service_api_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
@@ -262,6 +259,16 @@ def _service_api_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise KnowledgeFSServiceResourceNotFoundHTTPError(exc.failure) from exc
         except KnowledgeFSProductRemoteError as exc:
             raise KnowledgeFSServiceUpstreamUnavailableHTTPError(exc.failure) from exc
+        except KnowledgeFSQueryImageError as exc:
+            error = (
+                KnowledgeFSServiceRequestTooLargeHTTPError()
+                if exc.code in {"QUERY_IMAGE_TOO_LARGE", "QUERY_IMAGE_TOTAL_TOO_LARGE"}
+                else KnowledgeFSServiceRequestRejectedHTTPError()
+            )
+            if error.data is not None:
+                field = "file" if exc.code == "invalid_filename" else "queryImages"
+                error.data["violations"] = [{"field": [field], "type": exc.code}]
+            raise error from exc
         except KnowledgeFSProductRequestRejectedError as exc:
             error_type = {
                 HTTPStatus.FORBIDDEN: KnowledgeFSServiceAccessDeniedHTTPError,
@@ -754,7 +761,7 @@ class KnowledgeFSServiceQueryAdmissionApi(Resource):
         profile = _profile(runtime, operation_id="createQuery", control_space_id=control_space_id)
         payload = _payload(KnowledgeFSQueryCreatePayload)
         if payload.query_images:
-            validate_service_query_image_references(
+            runtime.query_images.validate_references(
                 profile=profile,
                 upload_file_ids=[image.upload_file_id for image in payload.query_images],
             )
@@ -2027,5 +2034,12 @@ class KnowledgeFSServiceQueryImagesApi(Resource):
     def post(self, control_space_id: str) -> tuple[JsonValue, HTTPStatus]:
         runtime = _runtime()
         profile = _profile(runtime, operation_id="createQuery", control_space_id=control_space_id)
-        raw = upload_service_query_image(profile=profile, file=request.files.get("file"))
+        file = request.files.get("file")
+        if file is None:
+            raise KnowledgeFSProductRequestRejectedError(
+                status_code=400, violations=[{"field": ["file"], "type": "missing"}]
+            )
+        raw = runtime.query_images.upload(
+            profile=profile, filename=file.filename or "", mime_type=file.mimetype, stream=file.stream
+        )
         return _dump_response(KnowledgeFSServiceQueryImageUploadResponse, raw), HTTPStatus.CREATED

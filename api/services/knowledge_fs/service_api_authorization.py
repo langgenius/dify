@@ -2,20 +2,10 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Protocol
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from models.enums import ApiTokenType
-from models.knowledge_fs import (
-    KnowledgeFSAuthorizationRevision,
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpaceState,
-    KnowledgeFSExternalAccessPolicy,
-)
-from models.model import ApiToken
-from repositories.knowledge import dataset_api_key_bindings
+from enums.knowledge_fs import KnowledgeFSControlSpaceState
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile, ServiceAccess
 
 
 class KnowledgeFSServiceApiAuthorizationError(RuntimeError):
@@ -30,22 +20,13 @@ class KnowledgeFSServiceApiScopeError(KnowledgeFSServiceApiAuthorizationError):
     """
 
 
-class KnowledgeFSServiceApiProfile(NamedTuple):
-    tenant_id: str
-    control_space_id: str
-    api_token_id: str
-    principal_id: str
-    knowledge_space_id: str
-    knowledge_space_revision: int
-    membership_epoch: int
-    space_acl_epoch: int
-    external_access_epoch: int
-    content_policy_revision: int
+class ServiceAuthorizationStore(Protocol):
+    def service_access(self, tenant_id: str, control_space_id: str, api_token_id: str) -> ServiceAccess | None: ...
 
 
 class KnowledgeFSServiceApiAuthorizationService:
-    def __init__(self, session_maker: sessionmaker[Session]) -> None:
-        self._session_maker = session_maker
+    def __init__(self, store: ServiceAuthorizationStore) -> None:
+        self._store = store
 
     def authorize(
         self,
@@ -54,61 +35,24 @@ class KnowledgeFSServiceApiAuthorizationService:
         tenant_id: str,
         control_space_id: str,
     ) -> KnowledgeFSServiceApiProfile:
-        with self._session_maker() as session:
-            row = session.execute(
-                sa.select(
-                    ApiToken,
-                    KnowledgeFSControlSpace,
-                    KnowledgeFSExternalAccessPolicy,
-                    KnowledgeFSAuthorizationRevision,
-                )
-                .join(
-                    KnowledgeFSControlSpace,
-                    KnowledgeFSControlSpace.tenant_id == ApiToken.tenant_id,
-                )
-                .outerjoin(
-                    KnowledgeFSExternalAccessPolicy,
-                    sa.and_(
-                        KnowledgeFSExternalAccessPolicy.tenant_id == KnowledgeFSControlSpace.tenant_id,
-                        KnowledgeFSExternalAccessPolicy.control_space_id == KnowledgeFSControlSpace.id,
-                    ),
-                )
-                .join(
-                    KnowledgeFSAuthorizationRevision,
-                    sa.and_(
-                        KnowledgeFSAuthorizationRevision.tenant_id == KnowledgeFSControlSpace.tenant_id,
-                        KnowledgeFSAuthorizationRevision.control_space_id == KnowledgeFSControlSpace.id,
-                    ),
-                )
-                .where(
-                    ApiToken.id == api_token_id,
-                    ApiToken.tenant_id == tenant_id,
-                    ApiToken.type == ApiTokenType.DATASET,
-                    KnowledgeFSControlSpace.id == control_space_id,
-                )
-            ).one_or_none()
-            if row is None:
-                raise KnowledgeFSServiceApiAuthorizationError("Invalid Dataset API key or KnowledgeFS space")
-            # Per-knowledge-base scoping (DatasetApiTokenBinding): an unbound key reaches every
-            # space in its tenant; a bound key only the KnowledgeFS spaces it is bound to.
-            # Legacy dataset bindings never grant access here because the two knowledge base
-            # kinds live in different tables.
-            scope = dataset_api_key_bindings.get_key_scope(session, api_token_id)
-            if not scope.allows_knowledge_space(control_space_id):
-                raise KnowledgeFSServiceApiScopeError("Dataset API key is not authorized for this KnowledgeFS space")
-        api_token, control_space, policy, revision = row._t
+        access = self._store.service_access(tenant_id, control_space_id, api_token_id)
+        if access is None or access.space.revision is None:
+            raise KnowledgeFSServiceApiAuthorizationError("Invalid Dataset API key or KnowledgeFS space")
+        if not access.scope.allows_knowledge_space(control_space_id):
+            raise KnowledgeFSServiceApiScopeError("Dataset API key is not authorized for this KnowledgeFS space")
+        control_space = access.space
+        revision = access.space.revision
         if (
             control_space.state is not KnowledgeFSControlSpaceState.ACTIVE
             or control_space.knowledge_space_id is None
-            or policy is None
-            or not policy.service_api_enabled
+            or not control_space.channel_enabled
         ):
             raise KnowledgeFSServiceApiScopeError("KnowledgeFS Service API access is not enabled")
         return KnowledgeFSServiceApiProfile(
             tenant_id=tenant_id,
             control_space_id=control_space_id,
-            api_token_id=api_token.id,
-            principal_id=api_token.id,
+            api_token_id=api_token_id,
+            principal_id=api_token_id,
             knowledge_space_id=control_space.knowledge_space_id,
             knowledge_space_revision=control_space.knowledge_space_revision,
             membership_epoch=revision.membership_epoch,

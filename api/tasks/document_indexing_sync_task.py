@@ -7,16 +7,16 @@ from redis.exceptions import RedisError
 from sqlalchemy import delete, select
 
 from core.db.session_factory import get_session_maker, session_factory
-from core.rag.extractor.notion_extractor import NotionExtractor
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.application_services.data_sources import build_data_source_credentials
+from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from services.extraction.extractors.notion_extractor import NotionExtractor
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import (
@@ -50,7 +50,6 @@ def _clean_and_reindex_notion_document(
     document_ref: DocumentRef,
     index_type: str | None,
     index_node_ids: list[str],
-    requires_initial_indexing: bool,
     lease: KnowledgeIndexingLease,
     start_at: float,
 ) -> None:
@@ -59,7 +58,7 @@ def _clean_and_reindex_notion_document(
     Preconditions: the caller owns ``lease``, the document is already
     persisted as CLEANING, and vector cleanup is safe to repeat. Postconditions:
     vector and segment cleanup complete before PARSING plus segment deletion are
-    committed, then indexing runs; lease loss is re-raised and other non-pause
+    committed, then indexing runs. Lease loss propagates to Celery. Other non-pause
     failures leave the document in ERROR.
     """
 
@@ -91,39 +90,42 @@ def _clean_and_reindex_notion_document(
                 .limit(1)
             )
             # End the read transaction before the external vector cleanup.
-            session.commit()
-            if dataset and (not requires_initial_indexing or index_node_ids):
-                try:
-                    index_processor = IndexProcessorFactory(index_type).init_index_processor()
-                    lease.assert_owned()
-                    index_processor.clean(
-                        dataset,
-                        index_node_ids,
-                        with_keywords=True,
-                        delete_child_chunks=True,
-                        session=session,
-                    )
-                    lease.assert_owned()
-                    session.commit()
-                    logger.info(click.style(f"Cleaned vector index for document {document_id}", fg="green"))
-                except KnowledgeIndexingLeaseLostError:
-                    session.rollback()
-                    raise
-                except Exception:
-                    logger.exception("Failed to clean vector index for document %s", document_id)
-                    session.rollback()
-                    document = session.scalar(
-                        select(Document)
-                        .where(
-                            Document.id == document_id,
-                            Document.dataset_id == dataset_id,
-                            Document.tenant_id == document_ref.dataset.tenant_id,
-                        )
-                        .limit(1)
-                    )
-                    if not document:
-                        logger.warning(click.style(f"Document {document_id} not found during sync", fg="yellow"))
-                        return
+        if dataset and index_node_ids:
+            try:
+                from extensions.application_services.knowledge import build_index_maintenance
+
+                index_processor = IndexProcessorFactory(index_type).init_index_processor()
+                lease.assert_owned()
+                index_processor.clean(
+                    dataset,
+                    index_node_ids,
+                    with_keywords=True,
+                    delete_child_chunks=True,
+                    maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                )
+                lease.assert_owned()
+                logger.info(click.style(f"Cleaned vector index for document {document_id}", fg="green"))
+            except KnowledgeIndexingLeaseLostError:
+                raise
+            except Exception:
+                logger.exception("Failed to clean vector index for document %s", document_id)
+
+        with session_factory.create_session() as session:
+            document = session.scalar(
+                select(Document)
+                .where(
+                    Document.id == document_id,
+                    Document.dataset_id == dataset_id,
+                    Document.tenant_id == document_ref.dataset.tenant_id,
+                )
+                .limit(1)
+            )
+            if not document:
+                logger.warning(click.style(f"Document {document_id} not found during sync", fg="yellow"))
+                return
+            if document.indexing_status != IndexingStatus.CLEANING:
+                logger.info(click.style(f"Document {document_id} cleanup request is stale, skipping", fg="yellow"))
+                return
 
             document.indexing_status = IndexingStatus.PARSING
             document.processing_started_at = naive_utc_now()
@@ -135,9 +137,9 @@ def _clean_and_reindex_notion_document(
             # Make the parsing state and segment deletion visible before extraction.
             session.commit()
 
-            logger.info(click.style(f"Deleted segments for document {document_id}", fg="green"))
+        logger.info(click.style(f"Deleted segments for document {document_id}", fg="green"))
 
-            indexing_service.run(document_refs, owned_leases={document.id: lease})
+        indexing_service.run(document_refs, owned_leases={document.id: lease})
         end_at = time.perf_counter()
         logger.info(click.style(f"Sync completed for document {document_id} latency: {end_at - start_at}", fg="green"))
     except DocumentIsPausedError as ex:
@@ -243,7 +245,6 @@ def _run_document_indexing_sync_task(
             document_ref=document_ref,
             index_type=index_type,
             index_node_ids=index_node_ids,
-            requires_initial_indexing=False,
             lease=lease,
             start_at=start_at,
         )
@@ -315,7 +316,6 @@ def _run_document_indexing_sync_task(
             outcome,
         )
         return
-    requires_initial_indexing = False
     if last_edited_time == page_edited_time:
         unchanged_outcome = document_repository.complete_unchanged_notion_sync(
             document_ref,
@@ -327,7 +327,6 @@ def _run_document_indexing_sync_task(
         if unchanged_outcome == "stale":
             logger.info(click.style(f"Document {document_id} sync request is stale, skipping", fg="yellow"))
             return
-        requires_initial_indexing = True
         logger.info(
             click.style(
                 f"Document {document_id} has no completed index; indexing the unchanged source",
@@ -353,7 +352,6 @@ def _run_document_indexing_sync_task(
         document_ref=document_ref,
         index_type=index_type,
         index_node_ids=index_node_ids,
-        requires_initial_indexing=requires_initial_indexing,
         lease=lease,
         start_at=start_at,
     )

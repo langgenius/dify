@@ -10,15 +10,15 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import Document as IndexDocument
+from enums.knowledge import IndexStructureType
 from extensions.ext_redis import redis_client
 from libs.helper import generate_text_hash
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.extraction.contracts import ExtractionResult
+from services.knowledge.entities.document import Document as IndexDocument
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import SegmentUpdateArgs
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
@@ -390,7 +390,7 @@ def test_document_cleanup_waits_until_index_writer_has_finished(
         segments.complete_indexing_segments(document.ref, [str(chunk.metadata["doc_id"]) for chunk in chunks])
 
     def delete_keywords(
-        _self: object, _chunks: list[IndexDocument], *, deleted_ids: Sequence[str], **_kwargs: object
+        _self: object, _chunks: list[IndexDocument], _store: object, *, deleted_ids: Sequence[str], **_kwargs: object
     ) -> None:
         remote_nodes.difference_update(deleted_ids)
         cleaned.set()
@@ -410,7 +410,7 @@ def test_document_cleanup_waits_until_index_writer_has_finished(
             dataset_id=dataset_id,
             document_ids=[document_id],
             doc_form=IndexStructureType.PARAGRAPH_INDEX,
-            new_session=sessions,
+            store=segments,
         )
 
     with ThreadPoolExecutor(max_workers=2) as executor:

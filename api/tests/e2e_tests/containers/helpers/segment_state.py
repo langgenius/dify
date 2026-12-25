@@ -7,9 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import AttachmentDocument
-from core.rag.models.document import Document as IndexDocument
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import (
@@ -19,6 +17,9 @@ from models.enums import (
     SegmentStatus,
     SummaryStatus,
 )
+from services.knowledge.entities.document import AttachmentDocument
+from services.knowledge.entities.document import Document as IndexDocument
+from services.knowledge.indexing.adapters.index_processor_base import IndexMaintenance
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +44,10 @@ class RecordingIndexProcessor:
         multimodal_documents: list[AttachmentDocument] | None = None,
         with_keywords: bool = True,
         *,
-        session: Session,
+        maintenance: IndexMaintenance,
         **_kwargs: object,
     ) -> None:
-        del multimodal_documents, with_keywords, session
+        del multimodal_documents, with_keywords, maintenance
         self.loaded_documents.append(tuple(documents))
 
     def clean(
@@ -55,10 +56,10 @@ class RecordingIndexProcessor:
         node_ids: list[str] | None,
         with_keywords: bool = True,
         *,
-        session: Session,
+        maintenance: IndexMaintenance,
         **_kwargs: object,
     ) -> None:
-        del with_keywords, session
+        del with_keywords, maintenance
         self.cleaned_node_ids.append(tuple(node_ids or ()))
 
 
@@ -76,6 +77,7 @@ def create_graph(
     indexing_technique: IndexTechniqueType = IndexTechniqueType.HIGH_QUALITY,
     doc_form: IndexStructureType = IndexStructureType.PARAGRAPH_INDEX,
 ) -> SegmentStateGraph:
+    """Commit a document with an explicit vector route so tests do not rely on the environment's default backend."""
     suffix = uuid4().hex
     account = Account(
         email=f"segment-state-{suffix}@example.com",
@@ -101,6 +103,7 @@ def create_graph(
         description="",
         data_source_type=DataSourceType.UPLOAD_FILE,
         indexing_technique=indexing_technique,
+        index_struct='{"type":"weaviate"}' if indexing_technique == IndexTechniqueType.HIGH_QUALITY else None,
         created_by=account.id,
     )
     document = Document(

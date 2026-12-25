@@ -1,20 +1,17 @@
 import json
 from typing import Any, override
 
-from sqlalchemy.orm import Session
-
 from configs import dify_config
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
 from dify_vdb_analyticdb.analyticdb_vector_openapi import (
     AnalyticdbVectorOpenAPI,
     AnalyticdbVectorOpenAPIConfig,
 )
 from dify_vdb_analyticdb.analyticdb_vector_sql import AnalyticdbVectorBySql, AnalyticdbVectorBySqlConfig
-from models.dataset import Dataset
+from enums.vector_store import VectorType
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 
 class AnalyticdbVector(BaseVector):
@@ -76,15 +73,12 @@ class AnalyticdbVector(BaseVector):
 
 class AnalyticdbVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> AnalyticdbVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> AnalyticdbVector:
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix.lower()
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id).lower()
+            collection_name = dataset.collection_name.lower()
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.ANALYTICDB, collection_name))
 
         if dify_config.ANALYTICDB_HOST is None:

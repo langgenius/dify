@@ -45,6 +45,7 @@ from graphon.model_runtime.protocols.runtime import ModelRuntime
 if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
 
+from extensions.ext_application_services import ApplicationServices
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import DifySetup
 from models.provider import LoadBalancingModelConfig, ProviderType
@@ -220,8 +221,11 @@ class _ConfigSessionContext:
 
 @pytest.fixture
 def config_session_context(
+    app: Flask,
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_ConfigSessionContext]:
+    app.extensions["application_services"] = account_application_services
     with config_overrides_context(LOGIN_DISABLED=True):
         with sqlite_session_factory.begin() as seed_session:
             tenant = Tenant(name="Load Balancing Workspace")

@@ -13,7 +13,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import RedisClientWrapper
@@ -21,6 +20,7 @@ from models.model import UploadFile
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.file_adapters import build_file_service
 from services.file_service import FileService
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskPayload, RagPipelineTaskProxy
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.redis_commands import RedisCommandEmulator

@@ -53,13 +53,5 @@ class KnowledgeIndexingLock(Protocol):
     ) -> AbstractContextManager[KnowledgeIndexingLease]: ...
 
 
-def dataset_index_lock_name(dataset_id: str) -> str:
-    return f"knowledge:indexing:dataset:{dataset_id}"
-
-
 def document_index_lock_name(document_id: str) -> str:
     return f"document_{document_id}_is_retried"
-
-
-def segment_status_lock_name(document_id: str) -> str:
-    return f"knowledge:indexing:segment-status:{document_id}"

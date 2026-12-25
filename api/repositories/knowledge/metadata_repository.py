@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.built_in_field import BuiltInField
+from enums.knowledge import BuiltInField
 from libs.datetime_utils import naive_utc_now
 from models.account import Account
 from models.dataset import (

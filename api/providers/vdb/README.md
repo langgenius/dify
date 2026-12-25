@@ -3,7 +3,7 @@
 This directory contains all VDB providers.
 
 ## Architecture
-1. **Core** (`api/core/rag/datasource/vdb/`) defines the contracts and loads plugins.
+1. **Shared modules** in this directory define the provider contract in `contracts.py` and load plugins through the registry.
 2. **Each provider** (`api/providers/vdb/<backend>/`) implements those contracts and registers an entry point.
 3. At runtime, **`importlib.metadata.entry_points`** resolves the backend name (e.g. `pgvector`) to a factory class. The registry caches loaded classes (see `vector_backend_registry.py`).
 
@@ -16,7 +16,7 @@ This directory contains all VDB providers.
 | `VectorType` | `StrEnum` of supported backend **string ids**. Add a member when you introduce a new backend that should be selectable like existing ones. |
 | Discovery | Loads `dify.vector_backends` entry points and caches `get_vector_factory_class(vector_type)`. |
 
-The high-level caller is `Vector` in `vector_factory.py`: it reads the configured or dataset-specific vector type, calls `get_vector_factory_class`, instantiates the factory, and uses the returned `BaseVector` implementation.
+The `Vector` adapter in `api/services/knowledge/embedding/vector.py` resolves the backend and collection name before calling the factory. Each factory receives a `VectorDataset` value, attributes and embeddings. Use `dataset.collection_name` for new collections. A factory can set `dataset.index_struct` to return new index settings. The adapter applies those settings to the owning dataset only after successful initialization.
 
 ### Entry point name must match the vector type string
 

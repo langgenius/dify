@@ -125,6 +125,12 @@ class CreateAppParams(BaseModel):
     max_active_requests: int | None = None
 
 
+class DeletedToolInfo(TypedDict):
+    type: str
+    tool_name: str
+    provider_id: str
+
+
 @dataclass(frozen=True, slots=True)
 class AppToolReference:
     provider_type: str
@@ -164,7 +170,7 @@ class AppRecord:
     tracing: str | None = None
     bound_agent_id: str | None = None
     tags: list[dict[str, str]] = field(default_factory=list)
-    deleted_tools: list[dict[str, str]] = field(default_factory=list)
+    deleted_tools: list[DeletedToolInfo] = field(default_factory=list)
     tool_references: tuple[AppToolReference, ...] = ()
     access_mode: str | None = None
     permission_keys: list[str] = field(default_factory=list)

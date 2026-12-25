@@ -12,7 +12,7 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset, DatasetPermission, DatasetPermissionEnum
 from models.enums import DataSourceType
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetAccessService, DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetUpdateMutation

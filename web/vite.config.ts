@@ -56,7 +56,7 @@ const forceRerunTriggers = [
   '**/web/app/routes/router.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
-  '**/api/services/knowledge_rate_limit_service.py',
+  '**/api/services/knowledge/admission/limits.py',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',

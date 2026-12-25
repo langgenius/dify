@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal, override
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.knowledge_fs import KnowledgeFSUpgradeStage
 from libs.datetime_utils import naive_utc_now
 from models.enums import ApiTokenType
 from models.knowledge_fs import (
@@ -27,20 +28,27 @@ from models.knowledge_fs import (
     KnowledgeFSUpgradeJobStatus,
 )
 from models.model import ApiToken
-from services.knowledge_fs.app_admission_service import KnowledgeFSAppPrincipalProfile
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
+from services.knowledge_fs.authorization import (
+    AuthorizedKnowledgeFSControlSpace,
+    KnowledgeFSAppPrincipalProfile,
+    KnowledgeFSServiceApiProfile,
+    ProductSpace,
+)
 from services.knowledge_fs.capability_broker import KnowledgeFSCapabilityBroker
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, capability_action
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
-from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
-from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
-from services.knowledge_fs.service_api_authorization import (
-    KnowledgeFSServiceApiProfile,
-    KnowledgeFSServiceApiScopeError,
-)
-from services.knowledge_fs_capability import CapabilityIssueRequest, CapabilityResource
+from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiScopeError
+from services.knowledge_fs_capability import CapabilityIssueRequest, DifyCapabilityV2Claims, IssuedKnowledgeFSCapability
 from tests.helpers.unit.services.knowledge_fs_fakes import revoke_payload
 from tests.helpers.unit.services.knowledge_fs_services_a_fakes import upgrade_job
+
+
+class ExternalPrincipalKind(StrEnum):
+    SERVICE = "service"
+    APP = "app"
 
 
 class FakeProduct:
@@ -59,60 +67,47 @@ class FakeProduct:
     ) -> AuthorizedKnowledgeFSControlSpace:
         _ = (tenant_id, account_id, control_space_id, require_active)
         self.calls.append(permission)
-        return AuthorizedKnowledgeFSControlSpace(self.space, permission, (permission,))
-
-    def authorize_control_space_in_session(
-        self,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        permission: KnowledgeFSProductPermission,
-        require_active: bool = False,
-    ) -> AuthorizedKnowledgeFSControlSpace:
-        _ = session
-        return self.authorize_control_space(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            permission=permission,
-            require_active=require_active,
-        )
+        return AuthorizedKnowledgeFSControlSpace(ProductSpace.model_validate(self.space), permission, (permission,))
 
 
-@dataclass(frozen=True)
-class _IssuedClaims:
-    iat: int
-    exp: int
-
-
-@dataclass(frozen=True)
-class _IssuedCapability:
-    token: str
-    claims: _IssuedClaims
-
-
-def _signed_capability() -> _IssuedCapability:
-    return _IssuedCapability(token="signed-capability", claims=_IssuedClaims(iat=1_999_999_940, exp=2_000_000_000))
+def _signed_capability(request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability:
+    return IssuedKnowledgeFSCapability(
+        token="signed-capability",
+        jti_hash="test",
+        claims=DifyCapabilityV2Claims.model_validate(
+            {
+                **request.model_dump(exclude={"operation_id", "principal_id", "ttl_seconds"}),
+                "iss": "test",
+                "aud": "knowledge-fs",
+                "sub": request.principal_id,
+                "azp": "test",
+                "cap_ver": 2,
+                "jti": "test",
+                "action": request.operation_id,
+                "iat": 1_999_999_940,
+                "nbf": 1_999_999_940,
+                "exp": 2_000_000_000,
+            }
+        ),
+    )
 
 
 class FakeIssuer:
     def __init__(self) -> None:
         self.requests: list[CapabilityIssueRequest] = []
 
-    def issue(self, request: CapabilityIssueRequest) -> _IssuedCapability:
+    def issue(self, request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability:
         self.requests.append(request)
-        return _signed_capability()
+        return _signed_capability(request)
 
 
 class AuditFailingOnceIssuer(FakeIssuer):
     @override
-    def issue(self, request: CapabilityIssueRequest) -> _IssuedCapability:
+    def issue(self, request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability:
         self.requests.append(request)
         if len(self.requests) == 1:
             raise RuntimeError("issuance audit persistence failed")
-        return _signed_capability()
+        return _signed_capability(request)
 
 
 class NarrowingIssuer(FakeIssuer):
@@ -128,7 +123,7 @@ class NarrowingIssuer(FakeIssuer):
         self.saw_committed_reservation = False
 
     @override
-    def issue(self, request: CapabilityIssueRequest) -> _IssuedCapability:
+    def issue(self, request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability:
         with self._maker() as session:
             reservation = session.scalar(
                 sa.select(KnowledgeFSCapabilityIssuanceReservation).where(
@@ -279,85 +274,229 @@ _ISSUANCE_FENCE_MODELS = (
 
 
 @pytest.mark.parametrize(
-    ("operation_id", "resource_id", "permission", "capability_operation_id", "resource"),
-    [
-        (
-            "uploadSmallFile",
-            "upload-1",
-            KnowledgeFSProductPermission.DOCUMENT_WRITE,
-            "uploadSmallFile",
-            CapabilityResource(type="upload_session", id="upload-1", parent_id="space-1"),
-        ),
-        (
-            "createDocument",
-            None,
-            KnowledgeFSProductPermission.DOCUMENT_WRITE,
-            "uploadDocument",
-            CapabilityResource(type="knowledge_space", id="space-1"),
-        ),
-        (
-            "streamResearchTask",
-            "task-1",
-            KnowledgeFSProductPermission.READ,
-            "streamResearchTaskProgress",
-            CapabilityResource(type="research_task", id="task-1", parent_id="space-1"),
-        ),
-        (
-            "createQuery",
-            None,
-            KnowledgeFSProductPermission.QUERY,
-            "createQuery",
-            CapabilityResource(type="knowledge_space", id="space-1"),
-        ),
-    ],
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
 )
-@pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
-def test_interactive_capability_is_bound_to_the_authorized_space_and_resource(
-    sqlite_session: Session,
-    operation_id: str,
-    resource_id: str | None,
-    permission: KnowledgeFSProductPermission,
-    capability_operation_id: str,
-    resource: CapabilityResource,
-) -> None:
-    space, _, _ = _seed_external_principals(sqlite_session)
+def test_upload_capability_is_bound_to_authorized_space_and_upload_session(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-1",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+                space_acl_epoch=7,
+            ),
+        ]
+    )
+    sqlite_session.commit()
     product = FakeProduct(space)
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=product,  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=product,
+        issuer=issuer,
     )
 
     issued = broker.issue_interactive(
         tenant_id="tenant-1",
         account_id="account-1",
         control_space_id=space.id,
-        operation_id=operation_id,
-        resource_id=resource_id,
+        operation_id="uploadSmallFile",
+        resource_id="upload-1",
+        trace_id="trace-1",
     )
 
     assert issued.token == "signed-capability"
-    assert issued.operation_id == operation_id
-    assert product.calls == [permission]
+    assert product.calls == [KnowledgeFSProductPermission.DOCUMENT_WRITE]
     request = issuer.requests[0]
-    assert request.operation_id == capability_operation_id
-    assert request.resource == resource
-    assert request.authz_revision.space_acl_epoch == 2
+    assert request.operation_id == "uploadSmallFile"
+    assert request.resource.type == "upload_session"
+    assert request.resource.id == "upload-1"
+    assert request.resource.parent_id == "space-1"
+    assert request.authz_revision.space_acl_epoch == 7
     assert request.actor == "dify-account:account-1"
     assert str(uuid.UUID(request.grant_id)) == request.grant_id
 
 
-@pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
-def test_retry_with_same_trace_reuses_one_grant_id(sqlite_session: Session) -> None:
-    space, _, _ = _seed_external_principals(sqlite_session)
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_document_upload_operation_authorizes_and_issues_capability(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-1",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    product = FakeProduct(space)
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=product,
+        issuer=issuer,
+    )
+
+    issued = broker.issue_interactive(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id=space.id,
+        operation_id="createDocument",
+    )
+
+    assert issued.token == "signed-capability"
+    assert product.calls == [KnowledgeFSProductPermission.DOCUMENT_WRITE]
+    assert issuer.requests[0].operation_id == "uploadDocument"
+
+
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_stream_capability_binds_research_task_to_authorized_parent_space(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-stream",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    product = FakeProduct(space)
+    issuer = FakeIssuer()
+    broker = KnowledgeFSCapabilityBroker(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
+        cutover_gate=FakeCutoverGate(),
+        product=product,
+        issuer=issuer,
+    )
+
+    broker.issue_interactive(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id=space.id,
+        operation_id="streamResearchTask",
+        resource_id="task-1",
+        trace_id="trace-stream",
+    )
+
+    assert product.calls == [KnowledgeFSProductPermission.READ]
+    request = issuer.requests[0]
+    assert request.operation_id == "streamResearchTaskProgress"
+    assert request.resource.type == "research_task"
+    assert request.resource.id == "task-1"
+    assert request.resource.parent_id == "space-1"
+
+
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_query_stream_capability_uses_existing_create_query_space_grant(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-query",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    product = FakeProduct(space)
+    issuer = FakeIssuer()
+    broker = KnowledgeFSCapabilityBroker(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
+        cutover_gate=FakeCutoverGate(),
+        product=product,
+        issuer=issuer,
+    )
+
+    issued = broker.issue_interactive(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id=space.id,
+        operation_id="createQuery",
+        trace_id="trace-query",
+    )
+
+    assert issued.operation_id == "createQuery"
+    assert product.calls == [KnowledgeFSProductPermission.QUERY]
+    request = issuer.requests[0]
+    assert request.operation_id == "createQuery"
+    assert request.resource.type == "knowledge_space"
+    assert request.resource.id == "space-1"
+
+
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_retry_with_same_trace_reuses_one_grant_id(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-idempotent",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(
+                tenant_id="tenant-1",
+                control_space_id=space.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    issuer = FakeIssuer()
+    broker = KnowledgeFSCapabilityBroker(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
+        cutover_gate=FakeCutoverGate(),
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     for _ in range(2):
@@ -383,10 +522,10 @@ def test_concurrent_narrowing_scans_committed_reservation_before_signing(
     maker = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
     issuer = NarrowingIssuer(maker, principal_kind=principal_kind)
     broker = KnowledgeFSCapabilityBroker(
-        maker,
+        SQLAlchemyKnowledgeFSAuthorization(maker),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     if principal_kind == "interactive":
@@ -421,14 +560,22 @@ def test_concurrent_narrowing_scans_committed_reservation_before_signing(
     assert revoke_payload(command)["grant_id"] == reservation.grant_id
 
 
-@pytest.mark.parametrize("principal_kind", ["service", "app"])
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
 @pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
+@pytest.mark.parametrize("failed_upgrade", [True, False])
 def test_stale_external_profile_is_revalidated_before_reservation(
     sqlite_session: Session,
-    principal_kind: Literal["service", "app"],
+    principal_kind: ExternalPrincipalKind,
+    failed_upgrade: bool,
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
-    if principal_kind == "service":
+    if failed_upgrade:
+        job = upgrade_job(job_id=str(uuid.uuid4()), old_dataset_id=str(uuid.uuid4()))
+        job.new_control_space_id = space.id
+        job.stage = KnowledgeFSUpgradeStage.SUBMITTING_DOCUMENTS
+        job.status = KnowledgeFSUpgradeJobStatus.FAILED
+        sqlite_session.add(job)
+    elif principal_kind is ExternalPrincipalKind.SERVICE:
         api_token = sqlite_session.get(ApiToken, service_profile.api_token_id)
         assert api_token is not None
         sqlite_session.delete(api_token)
@@ -439,13 +586,13 @@ def test_stale_external_profile_is_revalidated_before_reservation(
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
-    if principal_kind == "service":
+    if principal_kind is ExternalPrincipalKind.SERVICE:
         with pytest.raises(KnowledgeFSServiceApiScopeError, match="no longer authorized"):
             broker.issue_service(
                 profile=service_profile,
@@ -477,10 +624,10 @@ def test_service_issuance_rejects_a_space_disabled_after_authorization(sqlite_se
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     with pytest.raises(KnowledgeFSServiceApiScopeError, match="no longer authorized"):
@@ -512,10 +659,10 @@ def test_interactive_issuance_rejects_invalid_preflight_inputs(
 ) -> None:
     space, _, _ = _seed_external_principals(sqlite_session)
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     with pytest.raises(KnowledgeFSOperationUnavailableError, match=message):
@@ -545,10 +692,10 @@ def test_workflow_app_issuance_uses_the_workflow_caller_kind(sqlite_session: Ses
     app_profile = app_profile._replace(caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW)
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     broker.issue_app(
@@ -575,10 +722,10 @@ def test_investigation_authorization_matches_retrieval_until_scope_changes(
 ) -> None:
     space, _, profile = _seed_external_principals(sqlite_session)
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=FakeIssuer(),  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=FakeIssuer(),
     )
     retrieved = broker.issue_app(
         profile=profile._replace(action="queries.retrieval_test"),
@@ -599,11 +746,11 @@ def test_investigation_authorization_matches_retrieval_until_scope_changes(
     assert changed.authorization_fingerprint != retrieved.authorization_fingerprint
 
 
-@pytest.mark.parametrize("principal_kind", ["service", "app"])
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
 @pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
 def test_external_issuance_uses_fresh_authorization_revision(
     sqlite_session: Session,
-    principal_kind: Literal["service", "app"],
+    principal_kind: ExternalPrincipalKind,
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
     revision = sqlite_session.scalar(
@@ -617,13 +764,13 @@ def test_external_issuance_uses_fresh_authorization_revision(
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
-    if principal_kind == "service":
+    if principal_kind is ExternalPrincipalKind.SERVICE:
         broker.issue_service(
             profile=service_profile,
             operation_id="createQuery",
@@ -644,15 +791,32 @@ def test_external_issuance_uses_fresh_authorization_revision(
     assert request.authz_revision.credential_revision is None
 
 
-@pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
 def test_audit_failure_is_terminal_and_retry_reuses_the_unique_grant(sqlite_session: Session) -> None:
-    space, _, _ = _seed_external_principals(sqlite_session)
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-audit-failure",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add_all(
+        [
+            space,
+            KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space.id),
+        ]
+    )
+    sqlite_session.commit()
     issuer = AuditFailingOnceIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     with pytest.raises(RuntimeError, match="audit persistence failed"):
@@ -690,38 +854,105 @@ def test_audit_failure_is_terminal_and_retry_reuses_the_unique_grant(sqlite_sess
     assert issuer.requests[0].grant_id == issuer.requests[1].grant_id == reservations[0].grant_id
 
 
-@pytest.mark.parametrize("principal_kind", ["interactive", "service", "app"])
-@pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
-def test_uncutover_workspace_cannot_issue_a_product_capability(
-    sqlite_session: Session,
-    principal_kind: str,
-) -> None:
-    space, service_profile, app_profile = _seed_external_principals(sqlite_session)
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_uncutover_workspace_cannot_issue_a_product_capability(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-1",
+        knowledge_space_id="space-1",
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    sqlite_session.add(space)
+    sqlite_session.commit()
     product = FakeProduct(space)
     issuer = FakeIssuer()
     cutover_gate = FakeCutoverGate(enabled=False)
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=cutover_gate,
-        product=product,  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=product,
+        issuer=issuer,
     )
 
-    def issue() -> None:
-        if principal_kind == "interactive":
-            broker.issue_interactive(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id=space.id,
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
+        broker.issue_interactive(
+            tenant_id="tenant-1",
+            account_id="account-1",
+            control_space_id=space.id,
+            operation_id="createQuery",
+        )
+
+    assert cutover_gate.calls == ["tenant-1"]
+    assert product.calls == []
+    assert issuer.requests == []
+
+
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
+    indirect=True,
+)
+def test_uncutover_workspace_rejects_service_and_app_capabilities_before_issuance(
+    sqlite_session: Session,
+    principal_kind: ExternalPrincipalKind,
+) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="account-1",
+        provisioning_key="provision-1",
+    )
+    product = FakeProduct(space)
+    issuer = FakeIssuer()
+    cutover_gate = FakeCutoverGate(enabled=False)
+    broker = KnowledgeFSCapabilityBroker(
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
+        cutover_gate=cutover_gate,
+        product=product,
+        issuer=issuer,
+    )
+
+    if principal_kind is ExternalPrincipalKind.SERVICE:
+        with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
+            broker.issue_service(
+                profile=KnowledgeFSServiceApiProfile(
+                    tenant_id="tenant-1",
+                    control_space_id="control-space-1",
+                    api_token_id="api-token-1",
+                    principal_id="api-token-1",
+                    knowledge_space_id="space-1",
+                    knowledge_space_revision=0,
+                    membership_epoch=1,
+                    space_acl_epoch=2,
+                    external_access_epoch=3,
+                    content_policy_revision=4,
+                ),
                 operation_id="createQuery",
             )
-        elif principal_kind == "service":
-            broker.issue_service(profile=service_profile, operation_id="createQuery")
-        else:
-            broker.issue_app(profile=app_profile, operation_id="createQuery")
-
-    with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
-        issue()
+    else:
+        with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
+            broker.issue_app(
+                profile=KnowledgeFSAppPrincipalProfile(
+                    tenant_id="tenant-1",
+                    control_space_id="control-space-1",
+                    app_id="app-1",
+                    join_id="join-1",
+                    caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
+                    action="queries.create",
+                    knowledge_space_id="space-1",
+                    knowledge_space_revision=0,
+                    membership_epoch=1,
+                    space_acl_epoch=2,
+                    external_access_epoch=3,
+                    content_policy_revision=4,
+                ),
+                operation_id="createQuery",
+            )
 
     assert cutover_gate.calls == ["tenant-1"]
     assert product.calls == []
@@ -749,6 +980,7 @@ def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
     job = upgrade_job(job_id=str(uuid.uuid4()), old_dataset_id=str(uuid.uuid4()))
     job.new_control_space_id = space.id
     job.status = job_status
+    job.stage = KnowledgeFSUpgradeStage.FINALIZING
     document = KnowledgeFSUpgradeDocument(
         job_id=job.id,
         tenant_id=space.tenant_id,
@@ -765,10 +997,10 @@ def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
 
     operation_ids = (
@@ -846,10 +1078,10 @@ def test_upgrade_availability_gate_ignores_unrelated_or_enabled_documents(
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        issuer=issuer,  # type: ignore[arg-type]
+        product=FakeProduct(space),
+        issuer=issuer,
     )
     broker.issue_interactive(
         tenant_id=space.tenant_id,
@@ -858,3 +1090,87 @@ def test_upgrade_availability_gate_ignores_unrelated_or_enabled_documents(
         operation_id="createQuery",
     )
     assert len(issuer.requests) == 1
+
+
+@pytest.mark.parametrize("caller", ["interactive", "app", "service"])
+def test_reservation_locks_space_before_revision_and_inserts_last(sqlite_session: Session, caller: str) -> None:
+    from sqlalchemy import event
+
+    space, service_profile, app_profile = _seed_external_principals(sqlite_session)
+    engine = sqlite_session.get_bind()
+    order: list[str] = []
+
+    class RecordingProduct(FakeProduct):
+        @override
+        def authorize_control_space(self, **_kwargs: object) -> AuthorizedKnowledgeFSControlSpace:
+            order.append("rbac")
+            return AuthorizedKnowledgeFSControlSpace(
+                ProductSpace.model_validate(space), KnowledgeFSProductPermission.QUERY, ()
+            )
+
+    def record(_conn: object, statement: object, *_args: object) -> None:
+        sql = str(statement)
+        if "FOR UPDATE" in sql and "FROM knowledge_fs_control_spaces" in sql:
+            order.append("space")
+        if "FOR UPDATE" in sql and "FROM knowledge_fs_authorization_revisions" in sql:
+            order.append("revision")
+        if sql.startswith("INSERT INTO " + KnowledgeFSCapabilityIssuanceReservation.__tablename__):
+            order.append("insert")
+
+    event.listen(engine, "before_execute", record)
+    try:
+        broker = KnowledgeFSCapabilityBroker(
+            SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=engine)),
+            cutover_gate=FakeCutoverGate(),
+            product=RecordingProduct(space),
+            issuer=FakeIssuer(),
+        )
+        if caller == "interactive":
+            broker.issue_interactive(
+                tenant_id=space.tenant_id,
+                account_id=space.owner_account_id,
+                control_space_id=space.id,
+                operation_id="createQuery",
+            )
+        elif caller == "app":
+            broker.issue_app(profile=app_profile, operation_id="createQuery")
+        else:
+            broker.issue_service(profile=service_profile, operation_id="createQuery")
+    finally:
+        event.remove(engine, "before_execute", record)
+    assert order == (["rbac"] if caller == "interactive" else []) + ["space", "revision", "insert"]
+
+
+def test_rbac_runs_before_locks_and_a_change_during_authorization_prevents_signing(sqlite_session: Session) -> None:
+    space, _, _ = _seed_external_principals(sqlite_session)
+    sessions = sessionmaker(bind=sqlite_session.get_bind())
+    issuer = FakeIssuer()
+
+    class ConcurrentChange(FakeProduct):
+        @override
+        def authorize_control_space(self, **_kwargs: object) -> AuthorizedKnowledgeFSControlSpace:
+            with sessions.begin() as writer:
+                writer.execute(
+                    sa.update(KnowledgeFSAuthorizationRevision)
+                    .where(KnowledgeFSAuthorizationRevision.control_space_id == space.id)
+                    .values(membership_epoch=22)
+                )
+            return AuthorizedKnowledgeFSControlSpace(
+                ProductSpace.model_validate(space), KnowledgeFSProductPermission.QUERY, ()
+            )
+
+    broker = KnowledgeFSCapabilityBroker(
+        SQLAlchemyKnowledgeFSAuthorization(sessions),
+        cutover_gate=FakeCutoverGate(),
+        product=ConcurrentChange(space),
+        issuer=issuer,
+    )
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="changed during issuance"):
+        broker.issue_interactive(
+            tenant_id=space.tenant_id,
+            account_id=space.owner_account_id,
+            control_space_id=space.id,
+            operation_id="createQuery",
+        )
+    assert not issuer.requests
+    assert sqlite_session.scalar(sa.select(KnowledgeFSCapabilityIssuanceReservation)) is None

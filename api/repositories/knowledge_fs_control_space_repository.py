@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from domain.knowledge_fs.control_space import ControlSpaceSnapshot
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 
 
@@ -43,7 +44,11 @@ class KnowledgeFSControlSpaceRepository(Protocol):
 
     def list_for_reconciliation(self, *, limit: int) -> tuple[KnowledgeFSControlSpace, ...]: ...
 
-    def compare_and_set_lifecycle(self, update_values: KnowledgeFSControlSpaceCASUpdate) -> bool: ...
+    def compare_and_set_lifecycle(
+        self, update_values: KnowledgeFSControlSpaceCASUpdate
+    ) -> KnowledgeFSControlSpace | None:
+        """Return the refreshed row on a matching state and version, or None on conflict."""
+        ...
 
     def mark_deletion_irreversible(
         self,
@@ -54,7 +59,16 @@ class KnowledgeFSControlSpaceRepository(Protocol):
         irreversible_at: datetime,
     ) -> bool: ...
 
-    def list_workspace_deletion_blockers(self, *, tenant_id: str) -> tuple[str, ...]: ...
 
-
-__all__ = ["KnowledgeFSControlSpaceCASUpdate", "KnowledgeFSControlSpaceRepository"]
+def control_space_snapshot(space: KnowledgeFSControlSpace) -> ControlSpaceSnapshot:
+    return ControlSpaceSnapshot(
+        space.tenant_id,
+        space.id,
+        space.provisioning_key,
+        space.state,
+        space.resource_version,
+        space.lifecycle_operation_id,
+        space.knowledge_space_id,
+        space.knowledge_space_revision,
+        space.deletion_irreversible_at,
+    )

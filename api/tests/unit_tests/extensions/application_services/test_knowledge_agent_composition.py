@@ -9,6 +9,7 @@ from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
     build_authorization_server_services,
 )
+from extensions.application_services.data_sources import build_data_source_credentials
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
     build_knowledge_agent_policy,
@@ -17,6 +18,7 @@ from extensions.application_services.knowledge_agent import (
 from extensions.application_services.knowledge_fs import build_knowledge_fs_services
 from extensions.ext_redis import redis_client
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.knowledge.upgrades.upgrade_repository import SQLAlchemyUpgradeRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
@@ -35,7 +37,11 @@ def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices
         workspaces=WorkspaceRepository(session_factory=sessions),
     )
     knowledge_fs = build_knowledge_fs_services(
-        database_client=sessions, files=RecordingFileCreator(session_maker=sessions, storage=RecordingStorage())
+        credentials=build_data_source_credentials(database_client=sessions),
+        active_member_role=WorkspaceRepository(session_factory=sessions).active_member_role,
+        upgrade_store=SQLAlchemyUpgradeRepository(sessions),
+        database_client=sessions,
+        files=RecordingFileCreator(session_maker=sessions, storage=RecordingStorage()),
     )
     knowledge_agent = build_knowledge_agent_services(
         database_client=sessions,

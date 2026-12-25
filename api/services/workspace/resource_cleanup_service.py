@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
 from services.app_service import AppService
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup

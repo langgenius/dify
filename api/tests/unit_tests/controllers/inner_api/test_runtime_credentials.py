@@ -10,6 +10,7 @@ from flask import Flask
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.console.wraps import _is_setup_completed
 from controllers.inner_api.runtime_credentials import (
     EnterpriseRuntimeCredentialsResolve,
     InnerRuntimeCredentialResolveItem,
@@ -28,6 +29,7 @@ from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigE
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.entities.common_entities import I18nObject as ToolI18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
@@ -324,19 +326,26 @@ def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask, unbound_se
 
 
 @pytest.mark.parametrize("sqlite_session", [(DifySetup,)], indirect=True)
-def test_invalid_body_is_rejected_before_the_handler_runs(app: Flask, sqlite_session: Session) -> None:
-    """The tests above unwrap the view, so this is what covers the decorator."""
+def test_invalid_body_is_rejected_before_the_handler_runs(
+    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With setup complete, reject an empty request before resolution and leave the setup cache clear."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     sqlite_session.add(DifySetup(version="1.0.0"))
     sqlite_session.commit()
     handler = EnterpriseRuntimeCredentialsResolve()
 
-    with (
-        config_overrides_context(INNER_API=True, INNER_API_KEY="inner-api-key"),
-        app.test_request_context(
-            method="POST",
-            json={},
-            headers={"X-Inner-Api-Key": "inner-api-key"},
-        ),
-        pytest.raises(UnprocessableEntity),
-    ):
-        handler.post()
+    _is_setup_completed.reset_success()
+    try:
+        with (
+            config_overrides_context(INNER_API=True, INNER_API_KEY="inner-api-key"),
+            app.test_request_context(
+                method="POST",
+                json={},
+                headers={"X-Inner-Api-Key": "inner-api-key"},
+            ),
+            pytest.raises(UnprocessableEntity),
+        ):
+            handler.post()
+    finally:
+        _is_setup_completed.reset_success()

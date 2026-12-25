@@ -1,38 +1,53 @@
 """Summary vectorization policy independent of ORM, model providers, and vector stores."""
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Callable, Iterator, Sequence
 from typing import Protocol
 
-from services.knowledge.entities.resource_scope import SegmentRef
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
+from services.knowledge.entities.segments import SegmentSummaryImageFile
+from services.knowledge.summaries.contracts import (
+    SummaryDataset,
+    SummaryDocument,
+    SummarySegment,
+    SummarySnapshot,
+    SummaryVectorInput,
+    SummaryVectorResult,
+)
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class SummaryVectorInput:
-    ref: SegmentRef
-    summary_id: str
-    content: str
-    previous_node_id: str | None
-    expected_updated_at: datetime
-    expected_status: str
-    expected_enabled: bool
-
-
-@dataclass(frozen=True)
-class SummaryVectorResult:
-    node_id: str
-    content_hash: str
-    tokens: int
 
 
 class SummaryStore(Protocol):
     def completed(self, command: SummaryVectorInput, result: SummaryVectorResult) -> bool: ...
     def failed(self, command: SummaryVectorInput, error: str) -> bool: ...
     def is_published(self, command: SummaryVectorInput, result: SummaryVectorResult) -> bool: ...
+
+
+class SummaryPersistence(SummaryStore, Protocol):
+    def task_target(
+        self, dataset_id: str, document_id: str | None = None
+    ) -> tuple[SummaryDataset, SummaryDocument | None] | None: ...
+    def record_task_error(self, ref: DocumentRef, segment_ids: list[str], message: str) -> None: ...
+    def regeneration_inputs(
+        self, ref: DatasetRef, *, vectors_only: bool
+    ) -> Iterator[tuple[SummarySegment, SummaryVectorInput]]: ...
+    def vector_target(
+        self, ref: DatasetRef, *, vector_store: str | None, whitelist_enabled: bool
+    ) -> tuple[SummaryDataset, str]: ...
+    def language(self, ref: DocumentRef) -> str | None: ...
+    def get_summary_image_files(self, segment_ref: SegmentRef) -> tuple[SegmentSummaryImageFile, ...]: ...
+    def prepare_batch(
+        self, ref: DocumentRef, segment_ids: list[str] | None
+    ) -> list[tuple[SummarySegment, SummarySnapshot]]: ...
+    def begin_generation(
+        self, ref: SegmentRef, *, segment_content: str, expected: SummarySnapshot | None = None
+    ) -> SummaryVectorInput | None: ...
+    def save_generated(self, command: SummaryVectorInput, content: str) -> SummaryVectorInput | None: ...
+    def disabled(self, ref: DatasetRef, segment_ids: list[str] | None) -> list[SummaryVectorInput]: ...
+    def disable(self, ref: DatasetRef, segment_ids: list[str] | None, *, disabled_by: str | None) -> list[str]: ...
+    def pending_deletion(self, ref: DocumentRef, segment_ids: list[str]) -> list[SummarySnapshot]: ...
+    def confirm_deletion(self, ref: DocumentRef, rows: Sequence[SummarySnapshot]) -> None: ...
 
 
 class SummaryVectorBackend(Protocol):
@@ -60,6 +75,7 @@ class SummaryIndexService:
         # Every attempt publishes a new physical node. Reusing the currently
         # published node would let a superseded writer overwrite a newer
         # summary before the database CAS can reject it.
+        previous_node_id = command.snapshot.summary_index_node_id
         node_id = self._new_id()
         tokens = 0
         try:
@@ -73,8 +89,8 @@ class SummaryIndexService:
                 if not self._store.completed(command, result):
                     self._delete_vector(node_id, command, reason="unpublished")
                     return None
-                if command.previous_node_id and command.previous_node_id != node_id:
-                    self._delete_vector(command.previous_node_id, command, reason="replaced")
+                if previous_node_id and previous_node_id != node_id:
+                    self._delete_vector(previous_node_id, command, reason="replaced")
                 return result
             except Exception as error:
                 try:
@@ -89,8 +105,8 @@ class SummaryIndexService:
                     )
                     raise error from confirmation_error
                 if published:
-                    if command.previous_node_id and command.previous_node_id != node_id:
-                        self._delete_vector(command.previous_node_id, command, reason="replaced")
+                    if previous_node_id and previous_node_id != node_id:
+                        self._delete_vector(previous_node_id, command, reason="replaced")
                     return result
                 transient = any(
                     word in str(error).lower()

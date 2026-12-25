@@ -22,6 +22,8 @@ from enums.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
     KnowledgeFSStagedUploadStatus,
+    KnowledgeFSUpgradeJobStatus,
+    KnowledgeFSUpgradeStage,
 )
 
 from .base import DefaultFieldsDCMixin, TypeBase
@@ -182,23 +184,6 @@ class KnowledgeFSLifecycleOutboxStatus(StrEnum):
     SUCCEEDED = "succeeded"
     RETRY = "retry"
     DEAD_LETTER = "dead_letter"
-
-
-class KnowledgeFSUpgradeJobStatus(StrEnum):
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-
-
-class KnowledgeFSUpgradeStage(StrEnum):
-    VALIDATING = "validating"
-    WAITING_FOR_SPACE = "waiting_for_space"
-    CREATING_SOURCES = "creating_sources"
-    SUBMITTING_DOCUMENTS = "submitting_documents"
-    MIGRATING_ACCESS = "migrating_access"
-    FINALIZING = "finalizing"
-    COMPLETED = "completed"
 
 
 class KnowledgeFSUpgradeItemStatus(StrEnum):
@@ -1010,6 +995,7 @@ class KnowledgeFSUpgradeFileLease(DefaultFieldsDCMixin, TypeBase):
     )
     released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     cleanup_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    pending_blob_key: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
 
 
 __all__ = [

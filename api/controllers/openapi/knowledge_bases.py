@@ -17,9 +17,9 @@ from controllers.openapi._models import (
     KnowledgeBaseRow,
     KnowledgeRetrievalFragment,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS
 from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from services.knowledge.datasets.contracts import DatasetListFilter
 
 
@@ -39,6 +39,7 @@ def knowledge_base_row(record: Mapping[str, Any]) -> KnowledgeBaseRow:
 @openapi_ns.route("/workspaces/<string:workspace_id>/knowledge-bases")
 class KnowledgeBasesApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.knowledge_base",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
@@ -48,9 +49,9 @@ class KnowledgeBasesApi(Resource):
         query=KnowledgeBaseListQuery,
         returns=(HTTPStatus.OK, KnowledgeBaseListResponse, "Knowledge bases"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: KnowledgeBaseListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: KnowledgeBaseListQuery):
         page = application_services().knowledge.datasets.list_accessible_datasets(
-            ctx.request_context,
+            ctx,
             DatasetListFilter(page=query.page, limit=query.limit, keyword=query.query or None),
         )
         return KnowledgeBaseListResponse.build(

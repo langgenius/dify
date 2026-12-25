@@ -9,6 +9,7 @@ from fields.workflow_run_fields import (
     WorkflowRunPaginationResponse,
 )
 from services.errors.app import WorkflowNotFoundError
+from services.knowledge.entities.resource_scope import DocumentRef
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
@@ -38,6 +39,7 @@ class PipelineExecution(Protocol):
 
 
 class WorkflowRunEngine(PipelineExecution, Protocol):
+    def retry_document(self, ref: DocumentRef, account_id: str) -> None: ...
     def container(self, scope: PipelineScope, node_id: str, args: dict[str, Any], *, loop: bool) -> Any: ...
     def preview(
         self,
@@ -68,6 +70,9 @@ class PipelineRuns:
         self.preview = engine.preview
         self.inspect_variables = engine.inspect_variables
         self.list_runs = history.list_runs
+
+    def retry_document(self, ref: DocumentRef, account_id: str) -> None:
+        self._engine.retry_document(ref, account_id)
 
     def run_draft(self, scope: PipelineScope, args: dict[str, Any]):
         return self._engine.generate(

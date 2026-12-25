@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
@@ -19,8 +20,9 @@ from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse, node_ex
 from models.dataset import Pipeline
 from models.model import AppMode
 from models.workflow import Workflow
-from repositories.knowledge.pipeline_query_repository import (
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import (
     get_pipeline_workflow,
+    read_pipeline_retry,
     require_pipeline,
     require_pipeline_actor,
     require_pipeline_dataset,
@@ -28,10 +30,18 @@ from repositories.knowledge.pipeline_query_repository import (
 from services.app_task_service import AppTaskControlService
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.errors.app import WorkflowNotFoundError
+from services.knowledge.entities.resource_scope import DocumentRef
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 from services.rag_pipeline.entity.workflow import PipelineScope
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
+
+
+def _datasource_error_message(error: Exception) -> str:
+    """Keep SQL and bound values out of every datasource event, including lazy plugin failures."""
+    if isinstance(error, SQLAlchemyError):
+        return "Failed to load datasource configuration"
+    return str(error)
 
 
 def _require_workflow(pipeline: Pipeline, session: Session, *, published: bool) -> Workflow:
@@ -55,6 +65,25 @@ class PipelineExecutionGateway:
         self._node_engine = node_engine
         self._credentials = credentials
         self._tasks = tasks
+
+    def retry_document(self, ref: DocumentRef, account_id: str) -> None:
+        dataset, pipeline, workflow, user, args = read_pipeline_retry(ref, account_id, sessions=self._sessions)
+        # The generator requires an engine-bound session. The input read has already released its connection.
+        with self._sessions() as session:
+            self._generator.generate(
+                session=session,
+                dataset=dataset,
+                pipeline=pipeline,
+                workflow=workflow,
+                user=user,
+                args=args,
+                invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+                streaming=False,
+                call_depth=0,
+                workflow_thread_pool_id=None,
+                is_retry=True,
+                credential_actor_id=account_id,
+            )
 
     def generate(
         self,
@@ -141,6 +170,7 @@ class PipelineExecutionGateway:
                 user_inputs=inputs,
                 datasource_type=datasource_type,
                 credentials=credentials,
+                error_message=_datasource_error_message,
             )
         )
 

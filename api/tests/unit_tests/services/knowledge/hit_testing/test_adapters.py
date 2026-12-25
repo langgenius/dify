@@ -11,12 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.rag.datasource.retrieval_service import RetrievalService
-from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import Document as RetrievalDocument
 from core.tools.signature import verify_tool_file_signature
 from enums.creator import CreatorUserRole
+from enums.knowledge import DocType, IndexStructureType
 from extensions.storage.storage_type import StorageType
 from fields.hit_testing_fields import HitTestingRecord, HitTestingResponse
 from graphon.file import helpers as file_helpers
@@ -25,11 +22,13 @@ from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from models.model import UploadFile
 from models.tools import ToolFile
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_query_repository import SEGMENT_FILE_LINK
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.entities.file_access import FileAccessScopeView
+from services.file_reference_parser import SEGMENT_FILE_LINK
+from services.knowledge.entities.document import Document as RetrievalDocument
 from services.knowledge.entities.external import ExternalRetrievalCandidate, ExternalRetrievalConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -37,6 +36,8 @@ from services.knowledge.entities.segments import SegmentFileAccess
 from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.entities import HitTestingRequest
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import DatasetCandidateRetriever
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -174,14 +175,17 @@ def gateway_and_segments(
     with sqlite_session_factory.begin() as session:
         session.add(Dataset(id=REF.dataset_id, tenant_id=REF.tenant_id, name="Dataset", created_by="admin"))
     segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     gateway = DatasetHitTestingGateway(
+        internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
         datasets=SQLAlchemyDatasetRepository(
             session_factory=sqlite_session_factory,
             revoke_keys_after_commit=lambda _session, _keys: None,
         ),
         documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
         segments=segments,
-        session_factory=sqlite_session_factory,
+        attachments=retrieval_repository,
         external_retrieval=_UnexpectedExternalRetrieval(),
     )
     return gateway, segments
@@ -224,10 +228,10 @@ def test_response_signs_only_authorized_embedded_file_links(
             ]
         )
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
         create_autospec(
-            RetrievalService.retrieve,
+            DatasetCandidateRetriever.retrieve,
             spec_set=True,
             return_value=[_hit("safe-node", score=0.9), _hit(selected_upload_id, score=0.8, image=True)],
         ),
@@ -286,10 +290,10 @@ def test_content_access_and_signing_run_only_for_the_final_top_k_selection(
             ]
         )
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
         create_autospec(
-            RetrievalService.retrieve,
+            DatasetCandidateRetriever.retrieve,
             spec_set=True,
             return_value=[_hit("excluded-node", score=0.8), _hit("selected-node", score=0.9)],
         ),
@@ -357,10 +361,10 @@ def test_content_signing_failure_publishes_no_file_or_segment_grants(
             ]
         )
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
         create_autospec(
-            RetrievalService.retrieve,
+            DatasetCandidateRetriever.retrieve,
             spec_set=True,
             return_value=[_hit("safe-node", score=0.9), _hit(upload_id, score=0.8, image=True)],
         ),

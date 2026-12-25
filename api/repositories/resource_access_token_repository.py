@@ -14,7 +14,7 @@ from models.account import Tenant, TenantStatus
 from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
-from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
+from repositories.knowledge.datasets.dataset_read_repository import lock_dataset_row_for_child_write
 from services.auth.resource_access_token_contracts import (
     BoundResource,
     ResourceAccessTokenAccess,

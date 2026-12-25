@@ -20,7 +20,7 @@ from enums import DeploymentEdition
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
-from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
+from extensions.ext_application_services import ApplicationServices, _build_oauth_server_service, build_webapp_access
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
@@ -64,6 +64,7 @@ from services.message_suggested_questions_service import (
 )
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_package_service import RecommendedAppPackageService
+from services.setup_service import SetupService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -77,6 +78,7 @@ class _Agents:
 
 @dataclass
 class _Services:
+    setup: SetupService
     apps: AppServices
     agent_apps: _Agents
     message_suggested_questions: MessageSuggestedQuestions
@@ -124,6 +126,7 @@ def harness(
     _empty_model_provider_daemon: None,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     rbac_domain: RBACDomain,
 ) -> Iterator[_Harness]:
@@ -225,6 +228,7 @@ def harness(
         session_factory=sqlite_session_factory, repository=MessageRepository(session_factory=sqlite_session_factory)
     )
     services = _Services(
+        account_application_services.setup,
         app_services,
         _Agents(
             AgentAppAccessService(

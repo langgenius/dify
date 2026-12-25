@@ -1,12 +1,15 @@
 """Unit tests for the KnowledgeFS unified object-storage inner API."""
 
+import hashlib
 import inspect
 import json
 from base64 import urlsafe_b64encode
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask, Response
+from sqlalchemy.orm import Session
 
 from controllers.inner_api.knowledge_fs.storage import (
     KnowledgeFSObjectApi,
@@ -17,13 +20,17 @@ from controllers.inner_api.knowledge_fs.storage import (
     KnowledgeFSQueryImageApi,
     KnowledgeFSRemoteImageApi,
 )
+from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
+from extensions.storage.storage_type import StorageType
+from graphon.file import File, FileTransferMethod, FileType
+from models.model import UploadFile
 from services.knowledge_fs.object_storage import (
     KnowledgeFSObjectList,
     KnowledgeFSObjectMetadata,
     KnowledgeFSObjectStorageChecksumError,
     KnowledgeFSObjectStorageUnavailableError,
 )
-from services.knowledge_fs.query_images import KnowledgeFSResolvedQueryImage
 from services.knowledge_fs.remote_images import KnowledgeFSRemoteImageError, KnowledgeFSResolvedRemoteImage
 
 
@@ -97,70 +104,52 @@ def test_remote_image_endpoint_maps_safe_failure_statuses(
     assert exc_info.value.code == expected_status
 
 
-@patch("controllers.inner_api.knowledge_fs.storage.load_query_image")
-def test_query_image_endpoint_returns_only_actor_owned_bounded_bytes(
-    load_query_image: MagicMock,
+@pytest.mark.parametrize("workflow", [False, True])
+def test_query_image_endpoint_reads_actor_and_workflow_files(
     app: Flask,
+    application_service_graph: ApplicationServices,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    workflow: bool,
 ) -> None:
-    upload_file_id = "00000000-0000-4000-8000-000000000001"
     body = b"\x89PNG\r\n\x1a\nquery"
-    load_query_image.return_value = KnowledgeFSResolvedQueryImage(
-        upload_file_id=upload_file_id,
-        byte_size=len(body),
+    upload = UploadFile(
+        tenant_id="tenant-1",
+        storage_type=StorageType.LOCAL,
+        key="image-key",
+        name="image.png",
+        size=len(body),
+        extension="png",
         mime_type="image/png",
-        body=body,
-        sha256="a" * 64,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        created_at=datetime(2026, 7, 21, 12, 0),
+        used=False,
     )
+    sqlite_session.add(upload)
+    sqlite_session.commit()
+    reader = application_service_graph.knowledge_fs.image_reader
+    monkeypatch.setattr(
+        "controllers.inner_api.knowledge_fs.storage.application_services", lambda: application_service_graph
+    )
+    monkeypatch.setattr(reader, "_load_stream", lambda key: iter([{"image-key": body}[key]]))
+    subject = "dify-account:account-1"
+    headers = {}
+    if workflow:
+        subject = "dify-app:app-1"
+        reference = reader.issue(
+            app_id="app-1",
+            tenant_id="tenant-1",
+            file=File(file_type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE, reference=upload.id),
+        )
+        headers["X-Knowledge-FS-Query-Image-Grant"] = reference.access_grant
     handler = KnowledgeFSQueryImageApi()
-
-    with app.test_request_context(
-        f"/?uploadFileId={upload_file_id}&tenantId=tenant-1&subjectId=dify-account:account-1"
-    ):
+    with app.test_request_context(f"/?uploadFileId={upload.id}&tenantId=tenant-1&subjectId={subject}", headers=headers):
         result = inspect.unwrap(handler.get)(handler)
-
     assert result.get_data() == body
     assert result.content_type == "image/png"
-    assert result.headers["X-Query-Image-Sha256"] == "a" * 64
-    assert result.headers["X-Query-Image-Upload-File-Id"] == upload_file_id
-    load_query_image.assert_called_once_with(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        access_grant=None,
-        subject_id="dify-account:account-1",
-        upload_file_id=upload_file_id,
-    )
-
-
-@patch("controllers.inner_api.knowledge_fs.storage.load_query_image")
-def test_query_image_endpoint_forwards_workflow_grant_without_requiring_an_account_subject(
-    load_query_image: MagicMock,
-    app: Flask,
-) -> None:
-    upload_file_id = "00000000-0000-4000-8000-000000000001"
-    body = b"\x89PNG\r\n\x1a\nquery"
-    load_query_image.return_value = KnowledgeFSResolvedQueryImage(
-        upload_file_id=upload_file_id,
-        byte_size=len(body),
-        mime_type="image/png",
-        body=body,
-        sha256="a" * 64,
-    )
-    handler = KnowledgeFSQueryImageApi()
-
-    with app.test_request_context(
-        f"/?uploadFileId={upload_file_id}&tenantId=tenant-1&subjectId=dify-app:app-1",
-        headers={"X-Knowledge-FS-Query-Image-Grant": "short-lived-grant"},
-    ):
-        result = inspect.unwrap(handler.get)(handler)
-
-    assert result.get_data() == body
-    load_query_image.assert_called_once_with(
-        tenant_id="tenant-1",
-        account_id=None,
-        access_grant="short-lived-grant",
-        subject_id="dify-app:app-1",
-        upload_file_id=upload_file_id,
-    )
+    assert result.headers["X-Query-Image-Sha256"] == hashlib.sha256(body).hexdigest()
+    assert result.headers["X-Query-Image-Upload-File-Id"] == upload.id
 
 
 @patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")

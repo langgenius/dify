@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, create_autospec, patch, sentinel
+from unittest.mock import MagicMock, Mock, create_autospec, patch, sentinel
 
 import pytest
 from pydantic import JsonValue
@@ -613,6 +613,10 @@ class TestNodeFactoryCasesWorkflow:
                 MagicMock(return_value=constructor),
             )
 
+            if constructor_name == "KnowledgeIndexNode":
+                registry = Mock()
+                monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: registry)
+
             if constructor_name == "HumanInputNode":
                 factory._build_human_input_callback = MagicMock(return_value=sentinel.hitl_callback)
 
@@ -644,6 +648,9 @@ class TestNodeFactoryCasesWorkflow:
             elif constructor_name == "ToolNode":
                 assert isinstance(kwargs["tool_file_manager"], DifyToolFileManager)
                 assert kwargs["runtime"] is factory._tool_runtime
+            elif constructor_name == "KnowledgeIndexNode":
+                registry.knowledge.pipeline_indexer.assert_called_once_with(factory._knowledge_index_files)
+                assert kwargs["index_processor"] is registry.knowledge.pipeline_indexer.return_value
             elif constructor_name == "DocumentExtractorNode":
                 assert kwargs["unstructured_api_config"] is factory._document_extractor_unstructured_api_config
                 assert kwargs["http_client"] is factory._remote_file_http_client

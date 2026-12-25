@@ -126,7 +126,7 @@ def fixture() -> ServiceFixture:
         datasource_type=source.source_type, document_model=source.document_model
     )
     rules = create_autospec(ProcessRuleReader, instance=True, spec_set=True)
-    rules.get_by_id.return_value = {"mode": "custom", "rules": {"segmentation": dict[str, object]()}}
+    rules.get_process_rule.return_value = {"mode": "custom", "rules": {"segmentation": dict[str, object]()}}
     runner = create_autospec(IndexingEstimateRunner, instance=True, spec_set=True)
     runner.run.side_effect = lambda **kwargs: IndexingEstimate(
         total_segments=len(kwargs["extract_settings"]), preview=[]
@@ -275,7 +275,7 @@ def test_estimate_batch_preserves_first_document_contract_and_loads_its_rule(fix
     fixture.service.estimate_batch(_context(), dataset_id="dataset-1", batch="batch-1")
 
     fixture.stored.resolve.assert_called_once_with(StoredSource.from_document(documents[0]))
-    fixture.rules.get_by_id.assert_called_once_with(
+    fixture.rules.get_process_rule.assert_called_once_with(
         dataset_ref=DatasetRef("workspace-1", "dataset-1"),
         process_rule_id="rule-1",
     )
@@ -295,12 +295,12 @@ def test_estimate_uses_automatic_rule_when_document_has_no_saved_rule(fixture: S
     fixture.documents.get_estimate_document.assert_called_once_with(
         DatasetRef("workspace-1", "dataset-1").document("document-1")
     )
-    fixture.rules.get_by_id.assert_not_called()
+    fixture.rules.get_process_rule.assert_not_called()
     assert fixture.runner.run.call_args.kwargs["tmp_processing_rule"] == {"mode": "automatic", "rules": {}}
 
 
 def test_estimate_rejects_missing_saved_process_rule(fixture: ServiceFixture) -> None:
-    fixture.rules.get_by_id.return_value = None
+    fixture.rules.get_process_rule.return_value = None
 
     with pytest.raises(EstimateSourceNotFoundError, match="rule-1"):
         fixture.service.estimate_document(_context(), dataset_id="dataset-1", document_id="document-1")

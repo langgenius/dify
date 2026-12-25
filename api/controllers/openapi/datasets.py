@@ -35,7 +35,6 @@ from controllers.openapi._models import (
     DocumentUpdateByTextPayload,
     DocumentUpdateResponse,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     WORKSPACE_READ_GUARDS,
     CheckDocumentsUploadQuota,
@@ -46,18 +45,17 @@ from controllers.openapi.auth.requirements import (
 )
 from extensions.ext_application_services import application_services
 from libs.helper import to_timestamp
+from machinery.context import RequestContext
 from models.account import TenantAccountRole
-from models.enums import DocumentCreatedFrom
 from services.errors.dataset import DatasetNameDuplicateError as DatasetNameDuplicateFailure
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
-from services.knowledge.datasets.application import DatasetListFilter
+from services.knowledge.datasets.contracts import DatasetListFilter
 from services.knowledge.documents.application import (
     DocumentApplicationError,
-    DocumentListFilter,
     DocumentNotFoundError,
     DocumentProviderError,
-    DocumentTextUpload,
 )
+from services.knowledge.documents.contracts import DocumentListFilter
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 
 _DATASET_EDIT_ROLES: Final = frozenset(
@@ -206,54 +204,8 @@ def _document_row(record: Mapping[str, Any], *, dataset_id: str) -> DocumentResp
     )
 
 
-def _dataset_defaults(ctx: Context, dataset_id: str) -> Mapping[str, Any]:
-    with _dataset_errors():
-        return application_services().knowledge.datasets.get_dataset(ctx.request_context, dataset_id=dataset_id)
-
-
-def _document_settings(
-    ctx: Context,
-    dataset_id: str,
-    body: DocumentCreateByTextPayload | DocumentUpdateByTextPayload,
-    *,
-    original_document_id: str | None,
-) -> tuple[dict[str, Any], DocumentTextUpload | None]:
-    """Resolve dataset defaults and translate the payload without writing files."""
-    defaults = _dataset_defaults(ctx, dataset_id)
-    if defaults["provider"] == "external":
-        raise BadRequest("External datasets do not support local documents.")
-    settings: dict[str, Any] = {
-        "name": body.name,
-        "doc_form": body.doc_form or defaults.get("doc_form") or "text_model",
-        "indexing_technique": defaults.get("indexing_technique"),
-        "process_rule": body.process_rule,
-    }
-    if isinstance(body, DocumentCreateByTextPayload):
-        settings.update(
-            doc_language=body.doc_language or "English",
-            indexing_technique=body.indexing_technique or settings["indexing_technique"],
-            retrieval_model=body.retrieval_model,
-            embedding_model=body.embedding_model,
-            embedding_model_provider=body.embedding_model_provider,
-        )
-    if settings["indexing_technique"] is None:
-        raise BadRequest("indexing_technique is required for the first document of a knowledge base.")
-    if original_document_id is not None:
-        settings["original_document_id"] = original_document_id
-    else:
-        # `duplicate=False` keeps create from silently overwriting a same-name
-        # document; update passes `original_document_id` instead.
-        settings["duplicate"] = False
-    text_upload = (
-        DocumentTextUpload(text=body.text, name=body.name or defaults.get("name") or "document")
-        if body.text is not None
-        else None
-    )
-    return {key: value for key, value in settings.items() if value is not None}, text_upload
-
-
 def _create_documents(
-    ctx: Context,
+    ctx: RequestContext,
     dataset_id: str,
     body: DocumentCreateByTextPayload | DocumentUpdateByTextPayload,
     *,
@@ -261,19 +213,18 @@ def _create_documents(
 ) -> dict[str, Any]:
     """Translate text ingestion inputs and map service failures to HTTP errors."""
     with _document_errors():
-        settings, text_upload = _document_settings(ctx, dataset_id, body, original_document_id=original_document_id)
-        return application_services().knowledge.documents.create_documents(
-            ctx.request_context,
+        return application_services().knowledge.documents.ingest_text(
+            ctx,
             dataset_id=dataset_id,
-            settings=settings,
-            created_from=DocumentCreatedFrom.API,
-            text_upload=text_upload,
+            original_document_id=original_document_id,
+            settings=body.model_dump(exclude_none=True),
         )
 
 
 @openapi_ns.route(_COLLECTION)
 class DatasetsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.dataset",
         pat_policy=_PAT,
         kind=Kind.LIST,
@@ -283,10 +234,10 @@ class DatasetsApi(Resource):
         query=DatasetListQuery,
         returns=(HTTPStatus.OK, DatasetListResponse, "Knowledge bases"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: DatasetListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: DatasetListQuery):
         """List the workspace's knowledge bases, optionally filtered by name."""
         page = application_services().knowledge.datasets.list_accessible_datasets(
-            ctx.request_context,
+            ctx,
             DatasetListFilter(page=query.page, limit=query.limit, keyword=query.query or None),
         )
         return DatasetListResponse.build(
@@ -297,6 +248,7 @@ class DatasetsApi(Resource):
         )
 
     @endpoint(
+        context="workspace",
         op="create.dataset",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -311,7 +263,7 @@ class DatasetsApi(Resource):
         body=DatasetCreatePayload,
         returns=(HTTPStatus.CREATED, DatasetResponse, "Knowledge base created"),
     )
-    def post(self, ctx: Context, workspace_id: str, *, body: DatasetCreatePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, *, body: DatasetCreatePayload):
         """Create an empty knowledge base. `provider=external` binds an external
         knowledge API instead of indexing documents locally."""
         if not dify_config.RBAC_ENABLED and body.permission == DatasetPermission.PARTIAL_MEMBERS:
@@ -331,13 +283,14 @@ class DatasetsApi(Resource):
             # The payload validates the shape so this can no longer escape as a 500.
             values["retrieval_model"] = RetrievalModel.model_validate(body.retrieval_model)
         with _dataset_errors():
-            result = application_services().knowledge.datasets.create_dataset(ctx.request_context, values=values)
+            result = application_services().knowledge.datasets.create_dataset(ctx, values=values)
         return _dataset_row(result), HTTPStatus.CREATED
 
 
 @openapi_ns.route(_ITEM)
 class DatasetApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.dataset",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -346,13 +299,14 @@ class DatasetApi(Resource):
         requirements=_DATASET_READ_GUARDS,
         returns=(HTTPStatus.OK, DatasetDetailResponse, "Knowledge base"),
     )
-    def get(self, ctx: Context, workspace_id: str, dataset_id: str):
+    def get(self, ctx: RequestContext, workspace_id: str, dataset_id: str):
         """Read one knowledge base by id."""
         with _dataset_errors():
-            result = application_services().knowledge.datasets.get_dataset(ctx.request_context, dataset_id=dataset_id)
+            result = application_services().knowledge.datasets.get_dataset(ctx, dataset_id=dataset_id)
         return _dataset_detail_row(result)
 
     @endpoint(
+        context="workspace",
         op="set.dataset",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -364,7 +318,7 @@ class DatasetApi(Resource):
         body=DatasetUpdatePayload,
         returns=(HTTPStatus.OK, DatasetDetailResponse, "Knowledge base updated"),
     )
-    def patch(self, ctx: Context, workspace_id: str, dataset_id: str, *, body: DatasetUpdatePayload):
+    def patch(self, ctx: RequestContext, workspace_id: str, dataset_id: str, *, body: DatasetUpdatePayload):
         """Update a knowledge base. Only the fields present in the body change.
 
         Indexing settings are fixed after creation; changing them rebuilds the
@@ -378,13 +332,14 @@ class DatasetApi(Resource):
             raise BadRequest("partial_member_list must be supplied exactly when permission is partial_members")
         with _dataset_errors():
             result = application_services().knowledge.datasets.update_dataset(
-                ctx.request_context,
+                ctx,
                 dataset_id=dataset_id,
                 values=values,
             )
         return _dataset_detail_row(result)
 
     @endpoint(
+        context="workspace",
         op="delete.dataset",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -394,16 +349,17 @@ class DatasetApi(Resource):
         requirements=_DATASET_DELETE_GUARDS,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Knowledge base deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, dataset_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, dataset_id: str):
         """Delete a knowledge base and its documents."""
         with _dataset_errors():
-            application_services().knowledge.datasets.delete_dataset(ctx.request_context, dataset_id=dataset_id)
+            application_services().knowledge.datasets.delete_dataset(ctx, dataset_id=dataset_id)
         return SimpleResultResponse(result="success")
 
 
 @openapi_ns.route(_DOCUMENT_CREATE)
 class DocumentCreateByTextApi(Resource):
     @endpoint(
+        context="workspace",
         op="create.dataset_document",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -418,7 +374,7 @@ class DocumentCreateByTextApi(Resource):
         body=DocumentCreateByTextPayload,
         returns=(HTTPStatus.OK, DocumentAndBatchResponse, "Document created"),
     )
-    def post(self, ctx: Context, workspace_id: str, dataset_id: str, *, body: DocumentCreateByTextPayload):
+    def post(self, ctx: RequestContext, workspace_id: str, dataset_id: str, *, body: DocumentCreateByTextPayload):
         """Create a document from raw text. Indexing runs asynchronously; track
         it with the document's `display_status` or the batch indexing-status op."""
         result = _create_documents(ctx, dataset_id, body, original_document_id=None)
@@ -431,6 +387,7 @@ class DocumentCreateByTextApi(Resource):
 @openapi_ns.route(_DOCUMENTS)
 class DatasetDocumentsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.dataset_document",
         pat_policy=_PAT,
         kind=Kind.LIST,
@@ -440,11 +397,11 @@ class DatasetDocumentsApi(Resource):
         query=DocumentListQuery,
         returns=(HTTPStatus.OK, DocumentListResponse, "Documents"),
     )
-    def get(self, ctx: Context, workspace_id: str, dataset_id: str, *, query: DocumentListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, dataset_id: str, *, query: DocumentListQuery):
         """List the documents of a knowledge base."""
         with _document_errors():
             result = application_services().knowledge.documents.list_documents(
-                ctx.request_context,
+                ctx,
                 dataset_id=dataset_id,
                 query=DocumentListFilter(
                     page=query.page,
@@ -463,6 +420,7 @@ class DatasetDocumentsApi(Resource):
 @openapi_ns.route(_DOCUMENT)
 class DatasetDocumentApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.dataset_document",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -476,15 +434,16 @@ class DatasetDocumentApi(Resource):
         requirements=_DATASET_READ_GUARDS,
         returns=(HTTPStatus.OK, DocumentResponse, "Document"),
     )
-    def get(self, ctx: Context, workspace_id: str, dataset_id: str, document_id: str):
+    def get(self, ctx: RequestContext, workspace_id: str, dataset_id: str, document_id: str):
         """Read one document, including its indexing status."""
         with _document_errors():
             result = application_services().knowledge.documents.get_document(
-                ctx.request_context, dataset_id=dataset_id, document_id=document_id
+                ctx, dataset_id=dataset_id, document_id=document_id
             )
         return _document_row(result, dataset_id=dataset_id)
 
     @endpoint(
+        context="workspace",
         op="delete.dataset_document",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -499,11 +458,11 @@ class DatasetDocumentApi(Resource):
         requirements=_DOCUMENT_DELETE_GUARDS,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Document deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, dataset_id: str, document_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, dataset_id: str, document_id: str):
         """Delete a document from the knowledge base."""
         with _document_errors():
             application_services().knowledge.documents.delete_document(
-                ctx.request_context, dataset_id=dataset_id, document_id=document_id
+                ctx, dataset_id=dataset_id, document_id=document_id
             )
         return SimpleResultResponse(result="success")
 
@@ -511,6 +470,7 @@ class DatasetDocumentApi(Resource):
 @openapi_ns.route(_DOCUMENT_UPDATE)
 class DocumentUpdateByTextApi(Resource):
     @endpoint(
+        context="workspace",
         op="set.dataset_document",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -531,7 +491,13 @@ class DocumentUpdateByTextApi(Resource):
         returns=(HTTPStatus.OK, DocumentUpdateResponse, "Document updated"),
     )
     def post(
-        self, ctx: Context, workspace_id: str, dataset_id: str, document_id: str, *, body: DocumentUpdateByTextPayload
+        self,
+        ctx: RequestContext,
+        workspace_id: str,
+        dataset_id: str,
+        document_id: str,
+        *,
+        body: DocumentUpdateByTextPayload,
     ):
         """Replace a document's content and re-index it. Poll the document by ID
         to track indexing; its original import batch does not track this update."""
@@ -542,6 +508,7 @@ class DocumentUpdateByTextApi(Resource):
 @openapi_ns.route(_DOCUMENT_BATCH)
 class DocumentBatchIndexingStatusApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.dataset_document.indexing_status",
         pat_policy=_PAT,
         kind=Kind.OBJECT,
@@ -555,12 +522,12 @@ class DocumentBatchIndexingStatusApi(Resource):
         requirements=_DATASET_READ_GUARDS,
         returns=(HTTPStatus.OK, DocumentIndexingStatusResponse, "Indexing statuses"),
     )
-    def get(self, ctx: Context, workspace_id: str, dataset_id: str, batch: str):
+    def get(self, ctx: RequestContext, workspace_id: str, dataset_id: str, batch: str):
         """Aggregate indexing status for a batch: `error` if any document failed,
         `available` once all complete, even if some are disabled or archived."""
         with _document_errors():
             result = application_services().knowledge.documents.get_batch_indexing_status(
-                ctx.request_context, dataset_id=dataset_id, batch=batch
+                ctx, dataset_id=dataset_id, batch=batch
             )
         rows = result["data"]
         statuses = [_display_status(row) for row in rows]

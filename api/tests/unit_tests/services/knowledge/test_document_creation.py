@@ -9,11 +9,11 @@ import pytest
 from enums.knowledge import DocumentCreatedFrom
 from machinery.context import RequestContext
 from services.knowledge.dataset_access import AccessibleDataset
-from services.knowledge.documents.adapters import DocumentResponsePresentationAdapter
 from services.knowledge.documents.application import (
     DatasetDocumentApplicationService,
     DocumentNotFoundError,
-    DocumentTextUpload,
+    DocumentTextSettingsError,
+    prepare_text_ingestion,
 )
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
@@ -27,6 +27,7 @@ from services.knowledge.documents.contracts import (
     DocumentIndexingJobs,
     DocumentReadProjection,
     DocumentState,
+    DocumentTextUpload,
     DocumentWriteConfig,
 )
 from services.knowledge.documents.creation import build_document_write_config
@@ -477,7 +478,6 @@ def _service(
         source_authorization=_SourceAuthorization(),
         creator_access=_CreatorAccess(),
         tasks=tasks,
-        presenter=DocumentResponsePresentationAdapter(),
     )
 
 
@@ -565,12 +565,11 @@ def test_openapi_update_checks_original_before_allocating_upload(
     uploads = _Uploads()
     service = _service(documents=documents, tasks=_Tasks(events), uploads=uploads)
     with pytest.raises(DocumentNotFoundError if missing else ValueError, match="not found|not available"):
-        service.create_documents(
+        service.ingest_text(
             CONTEXT,
             dataset_id=REF.dataset_id,
-            settings={**_settings(), "original_document_id": "original"},
-            created_from=DocumentCreatedFrom.API,
-            text_upload=DocumentTextUpload("text", "file"),
+            settings={**_settings(), "name": "file", "text": "text"},
+            original_document_id="original",
         )
     assert uploads.uploaded == []
 
@@ -580,12 +579,34 @@ def test_openapi_preflight_failure_reclaims_unattached_upload() -> None:
     uploads = _Uploads()
     service = _service(documents=_Documents(events), tasks=_Tasks(events), uploads=uploads)
     with pytest.raises(ValueError, match="mode"):
-        service.create_documents(
+        service.ingest_text(
             CONTEXT,
             dataset_id=REF.dataset_id,
-            settings={**_settings(), "process_rule": {"mode": "invalid"}},
-            created_from=DocumentCreatedFrom.API,
-            text_upload=DocumentTextUpload("text", "file"),
+            settings={**_settings(), "name": "file", "text": "text", "process_rule": {"mode": "invalid"}},
+            original_document_id=None,
         )
     assert uploads.reclaimed == ["uploaded-text"]
     assert events == []
+
+
+def test_text_ingestion_inherits_defaults_without_overwriting_existing_names() -> None:
+    defaults = DocumentCreationDefaults("vendor", "hierarchical_model", "economy", "Guide")
+    values, upload = prepare_text_ingestion(defaults, {"name": "guide.md", "text": "hello"}, None)
+    assert values == {
+        "name": "guide.md",
+        "doc_form": "hierarchical_model",
+        "indexing_technique": "economy",
+        "doc_language": "English",
+        "duplicate": False,
+    }
+    assert upload == DocumentTextUpload("hello", "guide.md")
+    update, upload = prepare_text_ingestion(defaults, {"name": "renamed.md"}, "doc-1")
+    assert update["original_document_id"] == "doc-1"
+    assert "duplicate" not in update
+    assert upload is None
+
+
+@pytest.mark.parametrize("original", [None, "doc-1"])
+def test_external_dataset_rejects_text_before_upload(original: str | None) -> None:
+    with pytest.raises(DocumentTextSettingsError, match="External datasets"):
+        prepare_text_ingestion(DocumentCreationDefaults("external", None, "economy"), {"text": "hello"}, original)

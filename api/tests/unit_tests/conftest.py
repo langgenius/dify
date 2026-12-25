@@ -144,7 +144,7 @@ def tenant_queue_commands(
     redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
 ) -> MagicMock:
     """Run tenant queue serialization and command building without Redis I/O."""
-    from core.rag.pipeline import queue
+    from services.rag_pipeline.adapters import queue
 
     redis, commands = redis_transport
     monkeypatch.setattr(queue, "redis_client", redis)
@@ -480,6 +480,14 @@ def application_service_graph(
         initialization_password="",
         redis=redis,
     )
+
+
+@pytest.fixture
+def worker_application_services(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bind Celery entry points to the SQLite-backed application graph for this test."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
 
 
 @pytest.fixture

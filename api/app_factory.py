@@ -175,6 +175,7 @@ def create_app() -> tuple[socketio.WSGIApp, DifyApp]:
 def initialize_extensions(app: DifyApp):
     # Initialize Flask context capture for workflow execution
     from context.flask_app_context import init_flask_context
+    from core.app.workflow import file_runtime
     from extensions import (
         ext_app_metrics,
         ext_application_services,
@@ -223,6 +224,7 @@ def initialize_extensions(app: DifyApp):
         ext_migrate,
         ext_redis,
         ext_storage,
+        file_runtime,
         ext_key_provider,  # Initialize after storage, since RSAKeyProvider reads private keys from it
         ext_set_secretkey,
         ext_logstore,  # Initialize logstore after storage, before celery

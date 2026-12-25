@@ -2,9 +2,9 @@
 
 from collections.abc import Sequence
 
+from services.knowledge_fs.query_image_files import KnowledgeFSQueryImagePreview
 from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
 from services.knowledge_fs.query_image_previews.contracts import QueryImagePreview
-from services.knowledge_fs.query_images import KnowledgeFSQueryImagePreview
 
 
 class _StoredPreviews:

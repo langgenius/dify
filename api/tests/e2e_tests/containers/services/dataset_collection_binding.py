@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from models.dataset import DatasetCollectionBinding
 from models.enums import CollectionBindingType
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_collection_binding,
     get_or_create_dataset_collection_binding,
 )

@@ -12,12 +12,10 @@ from pydantic import (
     model_validator,
 )
 
-from core.rag.entities import Rule
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.knowledge import ProcessRuleMode
+from enums.knowledge import IndexStructureType, IndexTechniqueType, ProcessRuleMode, RetrievalMethod
 from libs.uuid_utils import UUIDStr
 from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.processing import Rule
 
 DocForm = Annotated[
     str,

@@ -2,9 +2,6 @@
 
 import logging
 
-from sqlalchemy import event
-from sqlalchemy.orm import Session
-
 from services.knowledge.datasets.contracts import DatasetIndexAction
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 
@@ -27,40 +24,29 @@ def dispatch_dataset_cleanup(cleanup: DatasetCleanupRecord) -> None:
     )
 
 
-def dispatch_dataset_index_update_after_commit(
-    session: Session,
+def dispatch_dataset_index_update(
     *,
     dataset_id: str,
-    action: DatasetIndexAction | None,
+    action: DatasetIndexAction,
     from_rag_pipeline: bool,
 ) -> None:
-    """Publish legacy dataset indexing work after the owning transaction commits."""
+    """Publish the indexing tasks selected by the committed dataset update."""
+    try:
+        if from_rag_pipeline:
+            from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
 
-    if action is None:
-        return
-    action_value = action.value
+            deal_dataset_index_update_task.delay(dataset_id, action.value)
+            return
 
-    def dispatch(_committed_session: Session) -> None:
-        try:
-            if from_rag_pipeline:
-                from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
+        from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
 
-                deal_dataset_index_update_task.delay(dataset_id, action_value)
-                return
+        deal_dataset_vector_index_task.delay(dataset_id, action.value)
+        if action is DatasetIndexAction.UPDATE:
+            from tasks.regenerate_summary_index_task import regenerate_summary_index_task
 
-            from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
-
-            deal_dataset_vector_index_task.delay(dataset_id, action_value)
-            if action is DatasetIndexAction.UPDATE:
-                from tasks.regenerate_summary_index_task import regenerate_summary_index_task
-
-                regenerate_summary_index_task.delay(
-                    dataset_id,
-                    regenerate_reason="embedding_model_changed",
-                    regenerate_vectors_only=True,
-                )
-        except Exception:
-            logger.exception("Failed to dispatch dataset index update for dataset %s", dataset_id)
-            raise
-
-    event.listen(session, "after_commit", dispatch, once=True)
+            regenerate_summary_index_task.delay(
+                dataset_id, regenerate_reason="embedding_model_changed", regenerate_vectors_only=True
+            )
+    except Exception:
+        logger.exception("Failed to dispatch dataset index update for dataset %s", dataset_id)
+        raise

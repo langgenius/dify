@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from fields.dataset_fields import (
     DatasetDetailResponse,
 )
@@ -21,7 +21,7 @@ from models.dataset import (
 )
 from models.enums import DatasetMetadataType, DataSourceType, DocumentCreatedFrom, IndexingStatus, TagType
 from models.model import App, AppMode, IconType, Tag, TagBinding
-from services.knowledge.dataset_read_service import load_dataset_detail, load_dataset_details
+from repositories.knowledge.datasets.dataset_read_repository import load_dataset_detail, load_dataset_details
 
 
 def _dataset_detail_payload(**overrides: object) -> dict[str, object]:

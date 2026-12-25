@@ -8,13 +8,13 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, ProcessRuleMode
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
 from services.file_adapters import build_file_service
@@ -23,8 +23,8 @@ from services.knowledge.documents import adapters as document_adapters
 from services.knowledge.documents.adapters import (
     CeleryDocumentTaskDispatcher,
     DocumentModelConfigurationAdapter,
+    DocumentOperationsAdapter,
     DocumentUploadAdapter,
-    SQLAlchemyDocumentOperations,
 )
 from services.knowledge.documents.application import (
     DocumentListFilter,
@@ -95,11 +95,10 @@ def _document(**values: object) -> Document:
 
 
 @pytest.fixture
-def operations(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyDocumentOperations:
+def operations(sqlite_session_factory: sessionmaker[Session]) -> DocumentOperationsAdapter:
     with sqlite_session_factory.begin() as session:
         session.add_all([make_tenant(tenant_id="tenant-1"), _dataset(), _document()])
-    return SQLAlchemyDocumentOperations(
-        session_factory=sqlite_session_factory,
+    return DocumentOperationsAdapter(
         documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
         files=build_file_service(session_factory=sqlite_session_factory),
     )
@@ -107,7 +106,7 @@ def operations(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyDocum
 
 @pytest.mark.parametrize("foreign", [{"tenant_id": "other"}, {"dataset_id": "other"}])
 def test_document_detail_rejects_incorrect_owner(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     foreign: dict[str, str],
 ) -> None:
@@ -119,7 +118,7 @@ def test_document_detail_rejects_incorrect_owner(
 
 
 def test_listing_filters_by_complete_owner_chain(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -148,7 +147,7 @@ def test_listing_filters_by_complete_owner_chain(
     ],
 )
 def test_listing_reports_clamped_pagination(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     query: DocumentListFilter,
     expected_page: int,
     expected_limit: int,
@@ -158,7 +157,7 @@ def test_listing_reports_clamped_pagination(
     assert result["limit"] == expected_limit
 
 
-def test_detail_is_materialized_before_session_closes(operations: SQLAlchemyDocumentOperations) -> None:
+def test_detail_is_materialized_before_session_closes(operations: DocumentOperationsAdapter) -> None:
     result = operations.get_detail(REF.document("document-1"), metadata_only=False)
 
     assert result["id"] == "document-1"
@@ -167,8 +166,12 @@ def test_detail_is_materialized_before_session_closes(operations: SQLAlchemyDocu
     assert result["created_at"] == int(datetime(2024, 1, 1).timestamp())
 
 
-def test_metadata_only_avoids_loading_full_details(operations: SQLAlchemyDocumentOperations) -> None:
-    with patch("services.knowledge.documents.adapters.get_document_source_detail") as source:
+def test_metadata_only_survives_json_null_source(
+    operations: DocumentOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Document, "document-1").data_source_info = "null"
+    with patch("repositories.knowledge.documents.document_repository.get_dataset_process_rules") as source:
         result = operations.get_detail(REF.document("document-1"), metadata_only=True)
 
     assert set(result) == {"id", "doc_type", "doc_metadata"}
@@ -177,7 +180,7 @@ def test_metadata_only_avoids_loading_full_details(operations: SQLAlchemyDocumen
 
 @pytest.mark.parametrize("rules", [None, {"segmentation": {"delimiter": "\\n", "max_tokens": 500}}])
 def test_process_rule_preserves_null_and_legacy_delimiter(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     rules: dict[str, object] | None,
 ) -> None:
@@ -206,7 +209,7 @@ def test_process_rule_preserves_null_and_legacy_delimiter(
     ],
 )
 def test_download_url_resolves_scoped_upload_file(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     source_type: DataSourceType,
@@ -242,7 +245,7 @@ def test_download_url_resolves_scoped_upload_file(
     ],
 )
 def test_download_url_rejects_missing_foreign_or_non_file_source(
-    operations: SQLAlchemyDocumentOperations,
+    operations: DocumentOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     source_type: DataSourceType,
     source_info: dict[str, str],

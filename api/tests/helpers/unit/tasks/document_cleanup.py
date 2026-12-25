@@ -7,10 +7,10 @@ from pathlib import Path
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
 
 from core.db.session_factory import create_session
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.models.document import Document
+from enums.vector_store import VectorType
 from models.dataset import Dataset
+from services.knowledge.embedding.vector import Vector
+from services.knowledge.entities.document import Document
 
 
 def _seed_nodes(path: Path, dataset: Dataset, nodes: Sequence[str]) -> None:
@@ -30,7 +30,7 @@ def read_vector_index(dataset_id: str) -> Vector:
     with create_session() as session:
         dataset = session.get(Dataset, dataset_id)
         assert dataset is not None
-    return Vector(dataset, session=None, vector_type=VectorType.QDRANT)
+    return Vector(dataset, vector_type=VectorType.QDRANT)
 
 
 @contextmanager

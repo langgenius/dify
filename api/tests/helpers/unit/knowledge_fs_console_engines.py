@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, JsonValue
 
 from models.account import Account
-from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSLifecycleOperation, KnowledgeFSLifecycleOutbox
+from models.knowledge_fs import KnowledgeFSControlSpace
+from services.knowledge_fs.authorization import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.control_space_commands import (
     KnowledgeFSDeletionIntentResult,
@@ -39,8 +40,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceTagResponse,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
-from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata, KnowledgeFSQueryImagePreview
+from services.knowledge_fs.query_image_files import KnowledgeFSQueryImageMetadata, KnowledgeFSQueryImagePreview
 from services.knowledge_fs_capability import CapabilityPublicJwk, CapabilityPublicJwks
 from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer, RecordingRemote
 
@@ -560,22 +560,3 @@ class RecordingKeyIssuer:
         if answer is None:
             return {"keys": [dict(PUBLIC_JWK)]}  # type: ignore[typeddict-item]
         return answer  # type: ignore[return-value]
-
-
-def lifecycle_outbox(operation: KnowledgeFSLifecycleOperation) -> KnowledgeFSLifecycleOutbox:
-    """The outbox row a lifecycle command leaves behind; the console never reads it."""
-    return KnowledgeFSLifecycleOutbox(
-        tenant_id="workspace-1",
-        control_space_id=SPACE_ID,
-        operation_id="operation-1",
-        idempotency_key="intent-1",
-        operation=operation,
-        command_payload={
-            "schema_version": 1,
-            "idempotency_key": "intent-1",
-            "expected_revision": 0,
-            "knowledge_space_id": None,
-            "provisioning_key": "dify:w:space",
-        },
-        expected_control_space_version=1,
-    )

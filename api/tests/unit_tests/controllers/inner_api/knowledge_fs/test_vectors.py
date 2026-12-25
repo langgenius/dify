@@ -181,7 +181,7 @@ def test_http_quota_failure_cannot_allocate_a_cluster(
 
 
 def test_pending_cluster_returns_explicit_retry_after_without_secrets(app: Flask) -> None:
-    from services.tidb_binding_service import TidbBindingPendingError
+    from services.knowledge.embedding.tidb import TidbBindingPendingError
 
     handler = KnowledgeFSVectorApi()
     with (
@@ -203,8 +203,8 @@ def test_http_pending_response_preserves_retry_after_header(
 ) -> None:
     from controllers.inner_api import inner_api_ns
     from libs.external_api import ExternalApi
+    from services.knowledge.embedding.tidb import TidbBindingPendingError
     from services.knowledge_fs.vector_store import VectorCollectionPendingError
-    from services.tidb_binding_service import TidbBindingPendingError
 
     config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
     http_app = Flask(__name__)

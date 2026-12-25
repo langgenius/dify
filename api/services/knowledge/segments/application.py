@@ -68,7 +68,19 @@ class SegmentScopeReader(Protocol):
     ) -> SegmentScope: ...
 
 
-class SegmentStore(Protocol):
+class ChildChunkStore(Protocol):
+    def get_children(self, segment_ref: SegmentRef) -> tuple[ChildChunkState, ...] | None: ...
+    def save_children(
+        self,
+        segment_ref: SegmentRef,
+        *,
+        added: Sequence[ChildChunkState] = (),
+        updated: Sequence[ChildChunkState] = (),
+        deleted: Sequence[ChildChunkState] = (),
+    ) -> None: ...
+
+
+class SegmentStore(ChildChunkStore, Protocol):
     """Owner-scoped persistence; each operation owns a short session."""
 
     def list_segments(
@@ -98,7 +110,6 @@ class SegmentStore(Protocol):
     def set_segments(
         self, document_ref: DocumentRef, segment_ids: Sequence[str], values: Mapping[str, object]
     ) -> None: ...
-    def get_children(self, segment_ref: SegmentRef) -> tuple[ChildChunkState, ...] | None: ...
     def child_mutation(
         self,
         segment_ref: SegmentRef,
@@ -107,14 +118,6 @@ class SegmentStore(Protocol):
         updated: Sequence[ChildChunkState] = (),
         deleted: Sequence[ChildChunkState] = (),
     ) -> AbstractContextManager[None]: ...
-    def save_children(
-        self,
-        segment_ref: SegmentRef,
-        *,
-        added: Sequence[ChildChunkState] = (),
-        updated: Sequence[ChildChunkState] = (),
-        deleted: Sequence[ChildChunkState] = (),
-    ) -> None: ...
 
 
 class SegmentIndex(Protocol):

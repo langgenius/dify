@@ -3,4 +3,8 @@ omit =
     api/conftest.py
     api/tests/*
     api/migrations/*
-    api/core/rag/datasource/vdb/*
+    api/providers/vdb/contracts.py
+    api/providers/vdb/field.py
+    api/providers/vdb/integration_test_support.py
+    api/providers/vdb/vector_backend_registry.py
+    api/providers/vdb/vector_base.py

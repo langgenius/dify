@@ -8,13 +8,13 @@ import pytest
 from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import build_file_reference
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models.dataset import ChildChunk, Dataset, DatasetKeywordTable, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.indexing.adapters import cleanup
-from services.knowledge.summaries import adapters as summaries
 from tasks.batch_clean_document_task import batch_clean_document_task
 from tasks.clean_document_task import clean_document_task
 from tasks.clean_notion_document_task import clean_notion_document_task
@@ -220,7 +220,7 @@ def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     monkeypatch.setattr(dataset_task, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
     monkeypatch.setattr(dataset_task, "build_website_crawl_retention_for_worker", worker_crawl_retention())
     monkeypatch.setattr(
-        "core.rag.index_processor.processor.parent_child_index_processor.Vector",
+        "extensions.application_services.knowledge.build_index_vector",
         lambda *_args, **_kwargs: vector,
     )
 
@@ -281,7 +281,10 @@ def test_failed_vector_cleanup_preserves_records_for_retry(
     vector.delete_by_ids.side_effect = RuntimeError("unavailable")
     with pytest.raises(RuntimeError, match="unavailable"):
         cleanup.clean_document_indexes(
-            dataset_id=dataset.id, document_ids=[document.id], doc_form="text_model", new_session=sqlite_session_factory
+            dataset_id=dataset.id,
+            document_ids=[document.id],
+            doc_form="text_model",
+            store=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
         )
     assert sqlite_session.get(DocumentSegmentSummary, summary.id) is not None
     assert sqlite_session.get(ChildChunk, child.id) is not None
@@ -400,7 +403,10 @@ def test_cleanup_keeps_other_documents_and_datasets(
     backend = MagicMock()
     monkeypatch.setattr(cleanup, "Vector", MagicMock(return_value=backend))
     cleanup.clean_document_indexes(
-        dataset_id=dataset.id, document_ids=[document.id], doc_form="text_model", new_session=sqlite_session_factory
+        dataset_id=dataset.id,
+        document_ids=[document.id],
+        doc_form="text_model",
+        store=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
     )
     backend.delete_by_ids.assert_called_once_with(["summary-node", "body-node"])
     sqlite_session.expire_all()
@@ -424,37 +430,15 @@ def test_economy_cleanup_preserves_unrelated_keyword_entries(
     sqlite_session.add(keyword_table)
     sqlite_session.commit()
     cleanup.clean_document_indexes(
-        dataset_id=dataset.id, document_ids=[document.id], doc_form="text_model", new_session=sqlite_session_factory
+        dataset_id=dataset.id,
+        document_ids=[document.id],
+        doc_form="text_model",
+        store=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
     )
     sqlite_session.refresh(keyword_table)
     assert json.loads(keyword_table.keyword_table)["__data__"]["table"] == {"term": ["unrelated-node"]}
     sqlite_session.expire_all()
     assert sqlite_session.get(DocumentSegmentSummary, summary_id) is None
-
-
-def test_legacy_summary_delete_does_not_commit_callers_transaction(
-    graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    dataset, _, segment, summary, _ = graph
-    dataset_id, summary_id = dataset.id, summary.id
-    monkeypatch.setattr(summaries, "Vector", MagicMock())
-
-    def rollback_delete() -> None:
-        with sqlite_session.begin():
-            dataset.name = "Uncommitted name"
-            summaries.SummaryIndexAdapter.delete_summaries_for_segments(dataset, [segment.id], session=sqlite_session)
-            assert sqlite_session.in_transaction()
-            assert sqlite_session.get(DocumentSegmentSummary, summary_id) is None
-            raise RuntimeError("rollback caller")
-
-    with pytest.raises(RuntimeError, match="rollback caller"):
-        rollback_delete()
-    assert sqlite_session.get(DocumentSegmentSummary, summary_id) is not None
-    stored_dataset = sqlite_session.get(Dataset, dataset_id)
-    assert stored_dataset is not None
-    assert stored_dataset.name == "Dataset"
 
 
 def test_empty_document_selection_does_not_clear_the_dataset_index(
@@ -466,7 +450,10 @@ def test_empty_document_selection_does_not_clear_the_dataset_index(
     dataset, _, segment, summary, child = graph
     assert (
         cleanup.clean_document_indexes(
-            dataset_id=dataset.id, document_ids=[], doc_form="text_model", new_session=sqlite_session_factory
+            dataset_id=dataset.id,
+            document_ids=[],
+            doc_form="text_model",
+            store=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
         )
         is None
     )

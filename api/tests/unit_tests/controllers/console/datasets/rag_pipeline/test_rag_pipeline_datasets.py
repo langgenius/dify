@@ -19,7 +19,7 @@ from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.feature_entities import KnowledgeRateLimitModel
 from services.feature_service import FeatureService
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.rbac.contracts import RBACResourceType, ReplaceMemberBindings
@@ -306,7 +306,7 @@ def test_creator_access_failure_compensates_template_and_keeps_confirmation(
         raise ConnectionError("Creator access unavailable")
 
     with monkeypatch.context() as failure:
-        failure.setattr(SQLAlchemyDatasetOperations, "initialize_creator_access", staticmethod(unavailable))
+        failure.setattr(DatasetOperationsAdapter, "initialize_creator_access", staticmethod(unavailable))
         failure.setattr(clean_dataset_task, "delay", lambda dataset_id, *_: removed.append(dataset_id))
         assert client.post(target).status_code == 500
     assert len(removed) == 1

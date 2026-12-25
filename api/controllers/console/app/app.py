@@ -36,8 +36,7 @@ from controllers.console.wraps import (
     validate_request,
 )
 from core.file.remote_file_metadata import FileInfo
-from core.rag.entities import PreProcessingRule, Rule, Segmentation
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import RetrievalMethod
 from extensions.ext_application_services import application_services
 from fields.app_fields import (
     AppDetail,
@@ -107,6 +106,7 @@ from services.knowledge.entities.knowledge_entities import (
     WeightModel,
     WeightVectorSetting,
 )
+from services.knowledge.entities.processing import PreProcessingRule, Rule, Segmentation
 
 register_enum_models(console_ns, IconType)
 

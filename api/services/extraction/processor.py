@@ -6,29 +6,29 @@ from urllib.parse import unquote, urlsplit
 
 from configs import dify_config
 from core.file import remote_fetcher
-from core.rag.extractor.csv_extractor import CSVExtractor
-from core.rag.extractor.excel_extractor import ExcelExtractor
-from core.rag.extractor.extractor_base import BaseExtractor
-from core.rag.extractor.html_extractor import HtmlExtractor
-from core.rag.extractor.markdown_extractor import MarkdownExtractor
-from core.rag.extractor.notion_extractor import NotionExtractor
-from core.rag.extractor.pdf_extractor import PdfExtractor
-from core.rag.extractor.text_extractor import TextExtractor
-from core.rag.extractor.unstructured.unstructured_doc_extractor import UnstructuredWordExtractor
-from core.rag.extractor.unstructured.unstructured_eml_extractor import UnstructuredEmailExtractor
-from core.rag.extractor.unstructured.unstructured_epub_extractor import UnstructuredEpubExtractor
-from core.rag.extractor.unstructured.unstructured_markdown_extractor import UnstructuredMarkdownExtractor
-from core.rag.extractor.unstructured.unstructured_msg_extractor import UnstructuredMsgExtractor
-from core.rag.extractor.unstructured.unstructured_ppt_extractor import UnstructuredPPTExtractor
-from core.rag.extractor.unstructured.unstructured_pptx_extractor import UnstructuredPPTXExtractor
-from core.rag.extractor.unstructured.unstructured_xml_extractor import UnstructuredXmlExtractor
-from core.rag.extractor.word_extractor import WordExtractor
-from core.rag.models.document import Document
 from domain.website_crawl.job_ref import WebsiteJobRef
 from extensions.ext_storage import storage
 from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import DatasourceType, ExtractionResult, ExtractSetting, ImageWriter
+from services.extraction.extractors.csv_extractor import CSVExtractor
+from services.extraction.extractors.excel_extractor import ExcelExtractor
+from services.extraction.extractors.extractor_base import BaseExtractor
+from services.extraction.extractors.html_extractor import HtmlExtractor
+from services.extraction.extractors.markdown_extractor import MarkdownExtractor
+from services.extraction.extractors.notion_extractor import NotionExtractor
+from services.extraction.extractors.pdf_extractor import PdfExtractor
+from services.extraction.extractors.text_extractor import TextExtractor
+from services.extraction.extractors.unstructured.unstructured_doc_extractor import UnstructuredWordExtractor
+from services.extraction.extractors.unstructured.unstructured_eml_extractor import UnstructuredEmailExtractor
+from services.extraction.extractors.unstructured.unstructured_epub_extractor import UnstructuredEpubExtractor
+from services.extraction.extractors.unstructured.unstructured_markdown_extractor import UnstructuredMarkdownExtractor
+from services.extraction.extractors.unstructured.unstructured_msg_extractor import UnstructuredMsgExtractor
+from services.extraction.extractors.unstructured.unstructured_ppt_extractor import UnstructuredPPTExtractor
+from services.extraction.extractors.unstructured.unstructured_pptx_extractor import UnstructuredPPTXExtractor
+from services.extraction.extractors.unstructured.unstructured_xml_extractor import UnstructuredXmlExtractor
+from services.extraction.extractors.word_extractor import WordExtractor
+from services.knowledge.entities.document import Document
 
 SUPPORT_URL_CONTENT_TYPES = ["application/pdf", "text/plain", "application/json"]
 USER_AGENT = (

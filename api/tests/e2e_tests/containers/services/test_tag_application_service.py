@@ -8,7 +8,7 @@ from threading import Barrier
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus

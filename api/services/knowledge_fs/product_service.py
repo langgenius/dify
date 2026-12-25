@@ -7,23 +7,10 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
-from typing import Literal, NamedTuple
+from typing import Literal, Protocol
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from models.knowledge_fs import (
-    AppKnowledgeFSSpaceJoin,
-    KnowledgeFSAppSpaceJoinStatus,
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpaceState,
-    KnowledgeFSSpaceTagBinding,
-)
-from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
-    resolve_local_role,
-    resolve_local_roles,
-    visible_control_space_statement,
-)
+from enums.knowledge_fs import KnowledgeFSControlSpacePermissionRole, KnowledgeFSControlSpaceState
+from services.knowledge_fs.authorization import AuthorizationRevision, AuthorizedKnowledgeFSControlSpace, ProductSpace
 from services.knowledge_fs.batch_capability import (
     MAX_BATCH_SPACE_SUMMARIES,
     KnowledgeFSBatchCapabilityIssuerPort,
@@ -54,7 +41,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRemotePort,
 )
-from services.knowledge_fs.space_tag_service import load_space_tags
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +48,22 @@ _MAX_SEARCH_CANDIDATES = 1_000
 _MAX_PARALLEL_SUMMARY_BATCHES = 4
 
 
-class AuthorizedKnowledgeFSControlSpace(NamedTuple):
-    control_space: KnowledgeFSControlSpace
-    permission: KnowledgeFSProductPermission
-    permission_keys: tuple[KnowledgeFSProductPermission, ...]
+class ProductSpaces(Protocol):
+    def candidates(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        control_space_ids: list[str] | None,
+        creator_ids: list[str] | None,
+        tag_ids: list[str] | None,
+    ) -> tuple[tuple[ProductSpace, ...], dict[str, KnowledgeFSControlSpacePermissionRole | None]]: ...
+    def local_access(
+        self, tenant_id: str, account_id: str, control_space_id: str
+    ) -> tuple[ProductSpace, KnowledgeFSControlSpacePermissionRole | None, AuthorizationRevision | None]: ...
+    def page_details(
+        self, tenant_id: str, control_space_ids: tuple[str, ...]
+    ) -> tuple[dict[str, int], dict[str, list[KnowledgeFSSpaceTagResponse]]]: ...
 
 
 class KnowledgeFSProductService:
@@ -73,7 +71,7 @@ class KnowledgeFSProductService:
 
     def __init__(
         self,
-        session_maker: sessionmaker[Session],
+        store: ProductSpaces,
         *,
         batch_capabilities: KnowledgeFSBatchCapabilityIssuerPort,
         cutover_gate: KnowledgeFSWorkspaceRuntimeGatePort,
@@ -82,7 +80,7 @@ class KnowledgeFSProductService:
         metrics: KnowledgeFSOperationalMetricsPort | None = None,
         clock: Callable[[], float] = perf_counter,
     ) -> None:
-        self._session_maker = session_maker
+        self._store = store
         self._batch_capabilities = batch_capabilities
         self._cutover_gate = cutover_gate
         self._remote = remote
@@ -104,39 +102,28 @@ class KnowledgeFSProductService:
     ) -> KnowledgeFSSpaceListResponse:
         """List the Spaces the member can read; ``control_space_ids`` restricts the listing to those ids."""
         self.require_product_routes(tenant_id=tenant_id)
-        with self._session_maker() as session:
-            statement = visible_control_space_statement(tenant_id=tenant_id, account_id=account_id)
-            if control_space_ids is not None:
-                statement = statement.where(KnowledgeFSControlSpace.id.in_(control_space_ids))
-            if creator_ids:
-                statement = statement.where(KnowledgeFSControlSpace.owner_account_id.in_(creator_ids))
-            if tag_ids:
-                statement = statement.where(
-                    sa.exists().where(
-                        KnowledgeFSSpaceTagBinding.tenant_id == KnowledgeFSControlSpace.tenant_id,
-                        KnowledgeFSSpaceTagBinding.control_space_id == KnowledgeFSControlSpace.id,
-                        KnowledgeFSSpaceTagBinding.tag_id.in_(tag_ids),
-                    )
-                )
-            statement = statement.order_by(KnowledgeFSControlSpace.created_at.desc(), KnowledgeFSControlSpace.id.desc())
-            candidates = tuple(session.scalars(statement))
-            rbac_permissions = self._rbac.permission_keys_by_control_space(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_ids=[space.id for space in candidates],
+        candidates, local_roles = self._store.candidates(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            control_space_ids=control_space_ids,
+            creator_ids=creator_ids,
+            tag_ids=tag_ids,
+        )
+        rbac_permissions = self._rbac.permission_keys_by_control_space(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            control_space_ids=[space.id for space in candidates],
+        )
+        effective_permissions = {
+            space.id: effective_product_permissions(
+                local_roles.get(space.id),
+                rbac_permissions.get(space.id, frozenset()),
             )
-            local_roles = resolve_local_roles(session, control_spaces=candidates, account_id=account_id)
-            effective_permissions = {
-                space.id: effective_product_permissions(
-                    local_roles.get(space.id),
-                    rbac_permissions.get(space.id, frozenset()),
-                )
-                for space in candidates
-            }
-            authorized_candidates = tuple(
-                space for space in candidates if KnowledgeFSProductPermission.READ in effective_permissions[space.id]
-            )
-            session.expunge_all()
+            for space in candidates
+        }
+        authorized_candidates = tuple(
+            space for space in candidates if KnowledgeFSProductPermission.READ in effective_permissions[space.id]
+        )
 
         normalized_query = query.strip().casefold() if query and query.strip() else None
         summary_candidates = authorized_candidates if normalized_query is not None else ()
@@ -181,17 +168,9 @@ class KnowledgeFSProductService:
                 trace_id=str(uuid.uuid4()),
             )
 
-        with self._session_maker() as session:
-            linked_apps_by_control_space_id = _active_app_counts(
-                session,
-                tenant_id=tenant_id,
-                control_space_ids=tuple(space.id for space in authorized),
-            )
-            tags_by_control_space_id = load_space_tags(
-                session,
-                tenant_id=tenant_id,
-                control_space_ids=tuple(space.id for space in authorized),
-            )
+        linked_apps_by_control_space_id, tags_by_control_space_id = self._store.page_details(
+            tenant_id, tuple(space.id for space in authorized)
+        )
 
         return KnowledgeFSSpaceListResponse(
             data=[
@@ -219,39 +198,7 @@ class KnowledgeFSProductService:
         require_active: bool = False,
     ) -> AuthorizedKnowledgeFSControlSpace:
         self.require_product_routes(tenant_id=tenant_id)
-        with self._session_maker() as session:
-            authorized = self.authorize_control_space_in_session(
-                session=session,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                permission=permission,
-                require_active=require_active,
-            )
-            session.expunge(authorized.control_space)
-            return authorized
-
-    def authorize_control_space_in_session(
-        self,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        permission: KnowledgeFSProductPermission,
-        require_active: bool = False,
-    ) -> AuthorizedKnowledgeFSControlSpace:
-        """Authorize against the caller's transaction for issuance fencing."""
-
-        control_space = session.scalar(
-            sa.select(KnowledgeFSControlSpace).where(
-                KnowledgeFSControlSpace.tenant_id == tenant_id,
-                KnowledgeFSControlSpace.id == control_space_id,
-            )
-        )
-        if control_space is None:
-            raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
-        role = resolve_local_role(session, control_space=control_space, account_id=account_id)
+        control_space, role, revision = self._store.local_access(tenant_id, account_id, control_space_id)
         rbac_permissions = self._rbac.permission_keys_by_control_space(
             tenant_id=tenant_id,
             account_id=account_id,
@@ -261,19 +208,28 @@ class KnowledgeFSProductService:
             role,
             rbac_permissions.get(control_space.id, frozenset()),
         )
-        if not local_role_allows(role, permission) or permission not in permission_keys:
-            if (
-                permission is not KnowledgeFSProductPermission.READ
-                and local_role_allows(role, KnowledgeFSProductPermission.READ)
-                and KnowledgeFSProductPermission.READ in permission_keys
-            ):
-                raise PermissionError("KnowledgeFS operation is not allowed")
-            raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
+        _require_permission(role, permission_keys, permission)
         if require_active and (
             control_space.state is not KnowledgeFSControlSpaceState.ACTIVE or control_space.knowledge_space_id is None
         ):
             raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
-        return AuthorizedKnowledgeFSControlSpace(control_space, permission, permission_keys)
+        return AuthorizedKnowledgeFSControlSpace(control_space, permission, permission_keys, revision)
+
+    def authorize_workflow_bindings(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
+    ) -> None:
+        """Require read and query rights for the complete publication snapshot in one RBAC lookup."""
+        grants = self._rbac.permission_keys_by_control_space(
+            tenant_id=tenant_id, account_id=account_id, control_space_ids=tuple(roles)
+        )
+        for space_id, role in roles.items():
+            permissions = effective_product_permissions(role, grants.get(space_id, frozenset()))
+            _require_permission(role, permissions, KnowledgeFSProductPermission.READ)
+            _require_permission(role, permissions, KnowledgeFSProductPermission.QUERY)
 
     def get_space(
         self,
@@ -436,7 +392,7 @@ class KnowledgeFSProductService:
 
 
 def _list_item(
-    space: KnowledgeFSControlSpace,
+    space: ProductSpace,
     *,
     summaries: dict[str, KnowledgeFSTechnicalSummary],
     permission_keys: tuple[KnowledgeFSProductPermission, ...],
@@ -448,7 +404,7 @@ def _list_item(
 
 
 def _space_matches_query(
-    space: KnowledgeFSControlSpace,
+    space: ProductSpace,
     *,
     summaries: dict[str, KnowledgeFSTechnicalSummary],
     query: str,
@@ -461,7 +417,7 @@ def _space_matches_query(
 
 
 def _space_response(
-    space: KnowledgeFSControlSpace,
+    space: ProductSpace,
     *,
     summaries: dict[str, KnowledgeFSTechnicalSummary],
     permission_keys: tuple[KnowledgeFSProductPermission, ...],
@@ -491,27 +447,20 @@ def _space_response(
     )
 
 
-def _active_app_counts(
-    session: Session,
-    *,
-    tenant_id: str,
-    control_space_ids: tuple[str, ...],
-) -> dict[str, int]:
-    if not control_space_ids:
-        return {}
-    rows = session.execute(
-        sa.select(
-            AppKnowledgeFSSpaceJoin.control_space_id,
-            sa.func.count(sa.distinct(AppKnowledgeFSSpaceJoin.app_id)),
-        )
-        .where(
-            AppKnowledgeFSSpaceJoin.tenant_id == tenant_id,
-            AppKnowledgeFSSpaceJoin.control_space_id.in_(control_space_ids),
-            AppKnowledgeFSSpaceJoin.status == KnowledgeFSAppSpaceJoinStatus.ACTIVE,
-        )
-        .group_by(AppKnowledgeFSSpaceJoin.control_space_id)
-    )
-    return dict(rows.tuples().all())
+def _require_permission(
+    role: KnowledgeFSControlSpacePermissionRole | None,
+    permission_keys: tuple[KnowledgeFSProductPermission, ...],
+    permission: KnowledgeFSProductPermission,
+) -> None:
+    """Conceal inaccessible spaces while distinguishing insufficient permissions on a readable space."""
+    if not local_role_allows(role, permission) or permission not in permission_keys:
+        if (
+            permission is not KnowledgeFSProductPermission.READ
+            and local_role_allows(role, KnowledgeFSProductPermission.READ)
+            and KnowledgeFSProductPermission.READ in permission_keys
+        ):
+            raise PermissionError("KnowledgeFS operation is not allowed")
+        raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
 
 
 __all__ = ["AuthorizedKnowledgeFSControlSpace", "KnowledgeFSProductService"]

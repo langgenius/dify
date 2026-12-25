@@ -33,8 +33,11 @@ from dev.check_knowledge_fs_coverage import (
         "api/extensions/ext_knowledge_fs_observability.py",
         "api/models/knowledge_fs.py",
         "api/repositories/sqlalchemy_knowledge_fs_cutover_repository.py",
-        "api/services/dataset_knowledge_fs_upgrade_file_lease.py",
-        "api/services/dataset_knowledge_fs_upgrade_service.py",
+        "api/services/knowledge/upgrades/application.py",
+        "api/repositories/knowledge/upgrades/upgrade_repository.py",
+        "api/repositories/knowledge/upgrades/checkpoints.py",
+        "api/repositories/knowledge/upgrades/file_leases.py",
+        "api/services/knowledge/upgrades/worker.py",
         "api/services/knowledge_fs/builtin_tool/knowledge_fs/knowledge_fs.py",
         "api/services/knowledge_fs/knowledge_retrieval_v2/knowledge_retrieval_v2_node.py",
         "api/services/knowledge_fs/retrieval_contracts.py",
@@ -61,7 +64,13 @@ def test_core_coverage_scope_excludes_glue_migrations_and_tests(path: str) -> No
 
 
 @pytest.mark.parametrize(
-    "owned_path", ["api/services/knowledge_fs/runtime.py", "api/services/knowledge_fs/resource.py"]
+    "owned_path",
+    [
+        "api/services/knowledge_fs/runtime.py",
+        "api/services/knowledge_fs/resource.py",
+        "api/services/knowledge/upgrades/worker.py",
+        "api/repositories/knowledge/upgrades/checkpoints.py",
+    ],
 )
 def test_core_coverage_aggregates_lines_and_branches_and_fails_closed(tmp_path: Path, owned_path: str) -> None:
     service_path = tmp_path / owned_path

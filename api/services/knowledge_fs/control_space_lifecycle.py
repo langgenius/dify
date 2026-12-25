@@ -8,72 +8,36 @@ traffic.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from datetime import datetime
 
+from domain.knowledge_fs.control_space import (
+    KnowledgeFSControlSpaceNotFoundError,
+    KnowledgeFSControlSpaceVersionConflictError,
+    validate_transition,
+)
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from repositories.knowledge_fs_control_space_repository import (
     KnowledgeFSControlSpaceCASUpdate,
     KnowledgeFSControlSpaceRepository,
+    control_space_snapshot,
 )
 from services.knowledge_fs.observability import (
     KnowledgeFSControlSpaceStateMetric,
     KnowledgeFSOperationalMetricsPort,
     get_knowledge_fs_operational_metrics,
 )
-
-logger = logging.getLogger(__name__)
-
-
-class KnowledgeFSControlSpaceLifecycleError(RuntimeError):
-    """Base error for a rejected local control-space lifecycle operation."""
+from services.knowledge_fs.spaces.intents import ControlSpaceStateChange
 
 
-class KnowledgeFSControlSpaceNotFoundError(KnowledgeFSControlSpaceLifecycleError):
-    pass
-
-
-class KnowledgeFSControlSpaceVersionConflictError(KnowledgeFSControlSpaceLifecycleError):
-    pass
-
-
-class KnowledgeFSInvalidLifecycleTransitionError(KnowledgeFSControlSpaceLifecycleError):
-    pass
-
-
-class KnowledgeFSSpaceRegistrationConflictError(KnowledgeFSControlSpaceLifecycleError):
-    pass
-
-
-class KnowledgeFSWorkspaceDeletionBlockedError(KnowledgeFSControlSpaceLifecycleError):
-    def __init__(self, control_space_ids: tuple[str, ...]):
-        self.control_space_ids = control_space_ids
-        super().__init__("Workspace deletion is blocked by non-terminal KnowledgeFS control-spaces")
-
-
-_ALLOWED_TRANSITIONS: Mapping[KnowledgeFSControlSpaceState, frozenset[KnowledgeFSControlSpaceState]] = {
-    KnowledgeFSControlSpaceState.PROVISIONING: frozenset(
-        {
-            KnowledgeFSControlSpaceState.ACTIVE,
-            KnowledgeFSControlSpaceState.DELETING,
-            KnowledgeFSControlSpaceState.ERROR,
-        }
-    ),
-    KnowledgeFSControlSpaceState.ACTIVE: frozenset(
-        {KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.ERROR}
-    ),
-    KnowledgeFSControlSpaceState.DELETING: frozenset(
-        {KnowledgeFSControlSpaceState.DELETED, KnowledgeFSControlSpaceState.ERROR}
-    ),
-    KnowledgeFSControlSpaceState.ERROR: frozenset(
-        {
-            KnowledgeFSControlSpaceState.PROVISIONING,
-            KnowledgeFSControlSpaceState.ACTIVE,
-            KnowledgeFSControlSpaceState.DELETING,
-        }
-    ),
-    KnowledgeFSControlSpaceState.DELETED: frozenset(),
-}
+def record_transition_metric(metrics: KnowledgeFSOperationalMetricsPort, change: ControlSpaceStateChange) -> None:
+    """Report dwell time without identifiers. Telemetry failures cannot undo a transition."""
+    try:
+        duration = max(0.0, (change.changed_at - change.entered_at).total_seconds())
+        metrics.record_control_space_state(
+            KnowledgeFSControlSpaceStateMetric(duration, change.previous.value, change.current.value)
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("KnowledgeFS control-space state metric export failed", exc_info=True)
 
 
 class KnowledgeFSControlSpaceLifecycleService:
@@ -101,40 +65,27 @@ class KnowledgeFSControlSpaceLifecycleService:
         last_error_code: str | None = None,
         last_error_message: str | None = None,
     ) -> KnowledgeFSControlSpace:
+        """Validate the transition and report dwell time on a successful CAS.
+
+        The caller owns the transaction. Rejected transitions emit no metric.
+        """
         control_space = self._repository.get(tenant_id=tenant_id, control_space_id=control_space_id)
         if control_space is None:
             raise KnowledgeFSControlSpaceNotFoundError("KnowledgeFS control-space was not found in this tenant")
-        if control_space.resource_version != expected_resource_version:
-            raise KnowledgeFSControlSpaceVersionConflictError("KnowledgeFS control-space resource version changed")
-        if control_space.deletion_irreversible_at is not None and new_state in {
-            KnowledgeFSControlSpaceState.ACTIVE,
-            KnowledgeFSControlSpaceState.PROVISIONING,
-        }:
-            raise KnowledgeFSInvalidLifecycleTransitionError(
-                "KnowledgeFS control-space deletion is irreversible and cannot be recovered"
-            )
-        if new_state not in _ALLOWED_TRANSITIONS[control_space.state]:
-            raise KnowledgeFSInvalidLifecycleTransitionError(
-                f"Cannot transition KnowledgeFS control-space from {control_space.state} to {new_state}"
-            )
-
-        registered_space_id = control_space.knowledge_space_id
-        if registered_space_id is not None and knowledge_space_id not in {None, registered_space_id}:
-            raise KnowledgeFSSpaceRegistrationConflictError("KnowledgeFS Space registration is immutable")
-        effective_space_id = knowledge_space_id or registered_space_id
-        if new_state is KnowledgeFSControlSpaceState.ACTIVE and effective_space_id is None:
-            raise KnowledgeFSSpaceRegistrationConflictError("An active control-space must have a KnowledgeFS Space ID")
-        if knowledge_space_revision is not None and knowledge_space_revision < control_space.knowledge_space_revision:
-            raise KnowledgeFSControlSpaceVersionConflictError("KnowledgeFS Space revision moved backwards")
-        previous_state = control_space.state
-        previous_updated_at = control_space.updated_at
-
-        changed = self._repository.compare_and_set_lifecycle(
+        validate_transition(
+            control_space_snapshot(control_space),
+            expected_resource_version=expected_resource_version,
+            new_state=new_state,
+            knowledge_space_id=knowledge_space_id,
+            knowledge_space_revision=knowledge_space_revision,
+        )
+        previous, entered_at = control_space.state, control_space.updated_at
+        transitioned = self._repository.compare_and_set_lifecycle(
             KnowledgeFSControlSpaceCASUpdate(
                 tenant_id=tenant_id,
                 control_space_id=control_space_id,
                 expected_resource_version=expected_resource_version,
-                expected_state=control_space.state,
+                expected_state=previous,
                 new_state=new_state,
                 lifecycle_operation_id=lifecycle_operation_id,
                 knowledge_space_id=knowledge_space_id,
@@ -143,37 +94,11 @@ class KnowledgeFSControlSpaceLifecycleService:
                 last_error_message=last_error_message,
             )
         )
-        if not changed:
-            raise KnowledgeFSControlSpaceVersionConflictError("KnowledgeFS control-space changed during transition")
-
-        transitioned = self._repository.get(tenant_id=tenant_id, control_space_id=control_space_id)
         if transitioned is None:
-            raise KnowledgeFSControlSpaceNotFoundError("KnowledgeFS control-space disappeared after transition")
-        self._record_state_metric(
-            previous_state=previous_state,
-            previous_updated_at=previous_updated_at,
-            transitioned=transitioned,
-        )
+            raise KnowledgeFSControlSpaceVersionConflictError("KnowledgeFS control-space changed during transition")
+        change = ControlSpaceStateChange(previous, entered_at, transitioned.state, transitioned.updated_at)
+        record_transition_metric(self._metrics, change)
         return transitioned
-
-    def _record_state_metric(
-        self,
-        *,
-        previous_state: KnowledgeFSControlSpaceState,
-        previous_updated_at: datetime,
-        transitioned: KnowledgeFSControlSpace,
-    ) -> None:
-        try:
-            duration_seconds = max(0.0, (transitioned.updated_at - previous_updated_at).total_seconds())
-            self._metrics.record_control_space_state(
-                KnowledgeFSControlSpaceStateMetric(
-                    duration_seconds,
-                    previous_state.value,
-                    transitioned.state.value,
-                )
-            )
-        except Exception:
-            logger.warning("KnowledgeFS control-space state metric export failed", exc_info=True)
 
     def mark_deletion_irreversible(
         self,
@@ -195,21 +120,3 @@ class KnowledgeFSControlSpaceLifecycleService:
             raise KnowledgeFSControlSpaceVersionConflictError(
                 "KnowledgeFS control-space changed before deletion became irreversible"
             )
-
-    def assert_workspace_deletion_allowed(self, *, tenant_id: str) -> None:
-        """Fence tenant deletion until every control-space reaches ``deleted``."""
-
-        blocking_ids = self._repository.list_workspace_deletion_blockers(tenant_id=tenant_id)
-        if blocking_ids:
-            raise KnowledgeFSWorkspaceDeletionBlockedError(blocking_ids)
-
-
-__all__ = [
-    "KnowledgeFSControlSpaceLifecycleError",
-    "KnowledgeFSControlSpaceLifecycleService",
-    "KnowledgeFSControlSpaceNotFoundError",
-    "KnowledgeFSControlSpaceVersionConflictError",
-    "KnowledgeFSInvalidLifecycleTransitionError",
-    "KnowledgeFSSpaceRegistrationConflictError",
-    "KnowledgeFSWorkspaceDeletionBlockedError",
-]

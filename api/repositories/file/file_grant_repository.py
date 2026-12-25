@@ -5,13 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from models.enums import EndUserType
 from models.model import App, EndUser, UploadFile
 from models.tools import ToolFile
+from services.entities.file_access import FileAccessScopeView
 from services.entities.file_grant_entities import (
     FileContentRecord,
     FileGrantContext,
@@ -19,6 +20,57 @@ from services.entities.file_grant_entities import (
     FileRef,
     ResolvedFile,
 )
+
+
+def apply_upload_file_filters(
+    stmt: Select[tuple[UploadFile]], *, scope: FileAccessScopeView | None
+) -> Select[tuple[UploadFile]]:
+    if scope is None:
+        return stmt
+
+    scoped_stmt = stmt.where(UploadFile.tenant_id == scope.tenant_id)
+    if not scope.requires_user_ownership:
+        return scoped_stmt
+
+    user_owned_filter = and_(
+        UploadFile.created_by_role == CreatorUserRole.END_USER,
+        UploadFile.created_by == scope.user_id,
+    )
+    if not scope.granted_upload_file_ids:
+        return scoped_stmt.where(user_owned_filter)
+
+    return scoped_stmt.where(
+        or_(
+            user_owned_filter,
+            UploadFile.id.in_(scope.granted_upload_file_ids),
+        )
+    )
+
+
+def apply_tool_file_filters(
+    stmt: Select[tuple[ToolFile]], *, scope: FileAccessScopeView | None
+) -> Select[tuple[ToolFile]]:
+    """Keep run-owned artifacts private unless this execution explicitly grants them in the same tenant."""
+    if scope is None:
+        return stmt.where(ToolFile.agent_run_id.is_(None))
+
+    scoped_stmt = stmt.where(
+        ToolFile.tenant_id == scope.tenant_id,
+        or_(ToolFile.agent_run_id.is_(None), ToolFile.id.in_(scope.granted_tool_file_ids)),
+    )
+    if not scope.requires_user_ownership:
+        return scoped_stmt
+
+    user_owned_filter = ToolFile.user_id == scope.user_id
+    if not scope.granted_tool_file_ids:
+        return scoped_stmt.where(user_owned_filter)
+
+    return scoped_stmt.where(
+        or_(
+            user_owned_filter,
+            ToolFile.id.in_(scope.granted_tool_file_ids),
+        )
+    )
 
 
 def find_file_row(

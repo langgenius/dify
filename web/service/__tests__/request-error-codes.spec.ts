@@ -119,15 +119,23 @@ describe('request error codes', () => {
       path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
       'utf8',
     )
-    const knowledgeRateLimit = readFileSync(
-      path.resolve(process.cwd(), '../api/services/knowledge_rate_limit_service.py'),
+    const knowledgeLimits = readFileSync(
+      path.resolve(process.cwd(), '../api/services/knowledge/admission/limits.py'),
       'utf8',
     )
+    const knowledgeMessages = [
+      'KnowledgeApiPaidPlanRequiredError',
+      'KnowledgeApiRateLimitExceededError',
+    ].map((name) => {
+      expect(wraps).toContain(name)
+      const definition = knowledgeLimits.split(`class ${name}(`)[1]?.split('\nclass ')[0]
+      const message = definition?.match(/super\(\)\.__init__\(\s*"([^"]+)"/)?.[1]
+      expect(message, `Missing console plan-limit message for ${name}`).toBeDefined()
+      return message!
+    })
     const backendMessages = [
       ...[...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map((match) => match[1]!),
-      ...[...knowledgeRateLimit.matchAll(/KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g)].map(
-        (match) => match[1]!,
-      ),
+      ...knowledgeMessages,
     ]
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())

@@ -43,10 +43,10 @@ from commands.data_migration import (
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
-from models import Dataset, DatasetPermission, DatasetPermissionEnum, TenantAccountJoin, TenantAccountRole
+from models import Dataset, DatasetPermission, TenantAccountJoin, TenantAccountRole
 from models.account import Tenant
 from models.base import TypeBase
-from models.enums import CredentialSourceType
+from models.enums import CredentialSourceType, PermissionEnum
 from models.model import AppMode
 from models.provider import LoadBalancingModelConfig, ProviderModel
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
@@ -715,7 +715,7 @@ def _persist_dataset(
     *,
     dataset_id: str = "dataset-1",
     tenant_id: str = "tenant-1",
-    permission: DatasetPermissionEnum = DatasetPermissionEnum.ONLY_ME,
+    permission: PermissionEnum = PermissionEnum.ONLY_ME,
     created_by: str = "creator-account-1",
     maintainer: str | None = None,
 ) -> Dataset:
@@ -1073,15 +1073,15 @@ class TestLegacyModelTypeMigrationCases:
         rbac_module = importlib.import_module("commands.rbac")
 
         assert (
-            rbac_module._rbac_dataset_scope_for_legacy_permission(rbac_module.DatasetPermissionEnum.ALL_TEAM)
+            rbac_module._rbac_dataset_scope_for_legacy_permission(PermissionEnum.ALL_TEAM)
             is rbac_module.RBACResourceWhitelistScope.ALL
         )
         assert (
-            rbac_module._rbac_dataset_scope_for_legacy_permission(rbac_module.DatasetPermissionEnum.PARTIAL_TEAM)
+            rbac_module._rbac_dataset_scope_for_legacy_permission(PermissionEnum.PARTIAL_TEAM)
             is rbac_module.RBACResourceWhitelistScope.SPECIFIC
         )
-        assert rbac_module._dataset_permission_enum("partial_members") is rbac_module.DatasetPermissionEnum.PARTIAL_TEAM
-        assert rbac_module._dataset_permission_enum(None) is rbac_module.DatasetPermissionEnum.ONLY_ME
+        assert rbac_module._dataset_permission_enum("partial_members") is PermissionEnum.PARTIAL_TEAM
+        assert rbac_module._dataset_permission_enum(None) is PermissionEnum.ONLY_ME
 
     @staticmethod
     def test_dataset_permission_rbac_migration_uses_dataset_creator_as_operator(
@@ -1130,13 +1130,21 @@ class TestLegacyModelTypeMigrationCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         rbac_module = importlib.import_module("commands.rbac")
-        dataset = _persist_dataset(rbac_session, permission=DatasetPermissionEnum.PARTIAL_TEAM)
+        dataset = _persist_dataset(rbac_session, permission=PermissionEnum.PARTIAL_TEAM)
         rbac_session.add(
             DatasetPermission(
                 dataset_id=dataset.id,
                 account_id="member-account-1",
                 tenant_id=dataset.tenant_id,
             )
+        )
+        rbac_session.add_all(
+            [
+                DatasetPermission(
+                    dataset_id=dataset.id, account_id="revoked", tenant_id=dataset.tenant_id, has_permission=False
+                ),
+                DatasetPermission(dataset_id=dataset.id, account_id="wrong-workspace", tenant_id="tenant-2"),
+            ]
         )
         rbac_session.commit()
         monkeypatch.setattr(

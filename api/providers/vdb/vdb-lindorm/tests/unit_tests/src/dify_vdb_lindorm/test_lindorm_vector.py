@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from pydantic import ValidationError
 
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_opensearch_modules():
@@ -364,26 +364,30 @@ def test_lindorm_factory_branches(lindorm_module, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_QUERY_TIMEOUT", 3.0)
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_INDEX_TYPE", "hnsw")
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_DISTANCE_TYPE", "l2")
-    monkeypatch.setattr(lindorm_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
 
-    dataset = Dataset(id="dataset-1")
+    dataset = VectorDataset(collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-1")
     embeddings = SimpleNamespace(embed_query=lambda _q: [0.1, 0.2, 0.3])
 
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_USING_UGC", None)
     with pytest.raises(ValueError, match="LINDORM_USING_UGC is not set"):
-        factory.init_vector(dataset, attributes=[], embeddings=embeddings, session=None)
+        factory.init_vector(dataset, attributes=[], embeddings=embeddings)
 
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_USING_UGC", False)
 
-    dataset_existing_plain = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}, "using_ugc": False})
+    dataset_existing_plain = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}, "using_ugc": False}),
     )
     with patch.object(lindorm_module, "LindormVectorStore", return_value="vector") as store_cls:
-        result = factory.init_vector(dataset_existing_plain, attributes=[], embeddings=embeddings, session=None)
+        result = factory.init_vector(dataset_existing_plain, attributes=[], embeddings=embeddings)
     assert result == "vector"
     assert store_cls.call_args.args[0] == "existing"
 
-    dataset_existing_ugc = Dataset(
+    dataset_existing_ugc = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
         id="dataset-1",
         index_struct=json.dumps(
             {
@@ -396,22 +400,26 @@ def test_lindorm_factory_branches(lindorm_module, monkeypatch: pytest.MonkeyPatc
         ),
     )
     with patch.object(lindorm_module, "LindormVectorStore", return_value="vector") as store_cls:
-        factory.init_vector(dataset_existing_ugc, attributes=[], embeddings=embeddings, session=None)
+        factory.init_vector(dataset_existing_ugc, attributes=[], embeddings=embeddings)
     assert store_cls.call_args.args[0] == "ugc_index_1536_hnsw_l2"
     assert store_cls.call_args.kwargs["routing_value"] == "ROUTING"
 
-    dataset_new = Dataset(id="dataset-2")
+    dataset_new = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_USING_UGC", True)
     with patch.object(lindorm_module, "LindormVectorStore", return_value="vector") as store_cls:
-        factory.init_vector(dataset_new, attributes=[], embeddings=embeddings, session=None)
+        factory.init_vector(dataset_new, attributes=[], embeddings=embeddings)
     assert store_cls.call_args.args[0] == "ugc_index_3_hnsw_l2"
     assert store_cls.call_args.kwargs["routing_value"] == "auto_collection"
     assert dataset_new.index_struct is not None
 
-    dataset_new_plain = Dataset(id="dataset-3")
+    dataset_new_plain = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-3"
+    )
     monkeypatch.setattr(lindorm_module.dify_config, "LINDORM_USING_UGC", False)
     with patch.object(lindorm_module, "LindormVectorStore", return_value="vector") as store_cls:
-        factory.init_vector(dataset_new_plain, attributes=[], embeddings=embeddings, session=None)
+        factory.init_vector(dataset_new_plain, attributes=[], embeddings=embeddings)
     assert store_cls.call_args.args[0] == "auto_collection"
     assert store_cls.call_args.kwargs["routing_value"] is None

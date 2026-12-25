@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models import Account, Tenant
 from models.dataset import PipelineCustomizedTemplate
-from repositories.knowledge.pipeline_template_repository import WorkspaceTemplateRepository
+from repositories.knowledge.rag_pipeline.pipeline_template_repository import WorkspaceTemplateRepository
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
 from services.errors.rag_pipeline import PipelineTemplateNameConflictError, RagPipelineResourceNotFoundError
 

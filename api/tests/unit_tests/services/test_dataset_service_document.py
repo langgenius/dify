@@ -6,7 +6,7 @@ from enums.knowledge import ProcessRuleMode
 from models.account import Account
 from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DocumentCreatedFrom
-from repositories.knowledge.document_repository import save_prepared_documents
+from repositories.knowledge.documents.creation import save_prepared_documents
 from services.knowledge.documents.contracts import (
     DocumentPersistenceDatasetNotFoundError,
     DocumentSourceFileNotFoundError,

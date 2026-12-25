@@ -8,7 +8,7 @@ from typing import Any, Protocol
 import yaml
 
 from constants import DOCUMENT_EXTENSIONS
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration, RetrievalSetting
 from services.knowledge.dataset_access import DatasetAccess

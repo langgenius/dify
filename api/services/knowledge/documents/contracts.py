@@ -6,9 +6,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Protocol
 
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.knowledge import ProcessRuleMode
+from enums.knowledge import ProcessRuleMode, RetrievalMethod
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
+from services.knowledge.entities.read_results import ProcessRuleResult
 from services.knowledge.entities.resource_scope import DatasetRef
 
 DOCUMENT_METADATA_SCHEMA: Mapping[str, Mapping[str, type]] = {
@@ -142,19 +142,32 @@ class DocumentProcessRuleProjection:
 
 
 @dataclass(frozen=True, slots=True)
-class DocumentReadProjection:
+class DocumentMetadataFields:
     id: str
+    data_source_type: str
+    name: str
+    created_at: datetime
+    updated_at: datetime
+    metadata: tuple[DocumentMetadataProjection, ...]
+    doc_metadata: Mapping[str, object]
+    built_in_enabled: bool
+    uploader_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentMetadataDetail(DocumentMetadataFields):
+    doc_type: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentReadProjection(DocumentMetadataFields):
     tenant_id: str
     dataset_id: str
     position: int
-    data_source_type: str
     data_source_info: Mapping[str, object]
     dataset_process_rule_id: str | None
-    name: str
     created_from: str
     created_by: str
-    created_at: datetime
-    updated_at: datetime
     tokens: int | None
     indexing_status: str
     error: str | None
@@ -171,13 +184,18 @@ class DocumentReadProjection:
     summary_index_status: str | None
     hit_count: int
     source_file: DocumentSourceFileProjection | None
-    metadata: tuple[DocumentMetadataProjection, ...]
-    doc_metadata: Mapping[str, object]
-    built_in_enabled: bool
-    uploader_name: str | None
     process_rule: DocumentProcessRuleProjection | None
     doc_language: str | None = None
     completed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentDetailProjection:
+    document: DocumentReadProjection
+    doc_type: str | None
+    indexing_latency: float | None
+    segment_count: int
+    dataset_process_rule: ProcessRuleResult | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +257,7 @@ class DocumentCreationDefaults:
     provider: str
     doc_form: str | None
     indexing_technique: str | None
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -538,3 +557,11 @@ class DocumentStatusMutation:
 
     indexing_document_ids: tuple[str, ...] = ()
     rollbacks: tuple[DocumentStatusRollback, ...] = ()
+
+
+@dataclass(frozen=True)
+class DocumentTextUpload:
+    """Caller-supplied text and filename; the adapter owns the upload lifecycle."""
+
+    text: str
+    name: str

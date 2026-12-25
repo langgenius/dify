@@ -2,8 +2,8 @@ from typing import override
 
 from dify_vdb_upstash.upstash_vector import UpstashVector, UpstashVectorConfig
 
-from core.rag.datasource.vdb.vector_integration_test_support import AbstractVectorTest, get_example_text
-from core.rag.models.document import Document
+from providers.vdb.integration_test_support import AbstractVectorTest, get_example_text
+from services.knowledge.entities.document import Document
 
 
 class UpstashVectorTest(AbstractVectorTest):

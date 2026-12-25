@@ -45,8 +45,10 @@ jobs:
             knowledge-fs:
               - 'api/knowledge-fs-contract/**'
               - 'api/tests/e2e_tests/knowledge_fs_vector/**'
-              - 'api/services/tidb_binding_service.py'
+              - 'api/services/knowledge/embedding/tidb.py'
+              - 'api/repositories/knowledge/embedding/tidb_binding_repository.py'
               - 'api/tests/unit_tests/services/test_tidb_binding_service.py'
+              - 'api/tests/unit_tests/schedule/test_create_tidb_serverless_task.py'
               - 'api/providers/vdb/vdb-tidb-on-qdrant/**'
               - 'api/Dockerfile'
               - 'api/dev/generate_knowledge_fs_contract.py'
@@ -55,6 +57,8 @@ jobs:
               - 'api/knowledge-fs-product-operation-gaps.json'
               - 'api/knowledge-fs-product-operations.json'
               - 'api/**/knowledge_fs/**'
+              - 'api/{services,repositories}/knowledge/upgrades/**'
+              - 'api/tests/unit_tests/{services,repositories}/knowledge/upgrades/**'
               - 'api/**/*knowledge_fs*'
               - 'api/**/*knowledge-fs*'
               - 'api/.env.example'
@@ -193,7 +197,7 @@ jobs:
           }
 
           while IFS= read -r -d '' path; do
-            if [[ "$path" == *knowledge_fs* ]]; then
+            if [[ "$path" == *knowledge_fs* || "$path" == */knowledge/upgrades/* ]]; then
               add_production_target "$path"
             fi
           done < <(
@@ -235,7 +239,8 @@ jobs:
             api/services/enterprise/rbac_service.py
             api/services/entities/agent_tool_inner.py
             api/services/vector_space_admission_service.py
-            api/services/tidb_binding_service.py
+            api/services/knowledge/embedding/tidb.py
+            api/repositories/knowledge/embedding/tidb_binding_repository.py
             api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_service.py
             api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_on_qdrant_vector.py
           )
@@ -261,7 +266,7 @@ jobs:
           }
 
           while IFS= read -r -d '' path; do
-            if [[ "$path" == *knowledge_fs* ]]; then
+            if [[ "$path" == *knowledge_fs* || "$path" == */knowledge/upgrades/* ]]; then
               add_test_target "$path"
             fi
           done < <(find api/tests/unit_tests api/tests/e2e_tests/contracts api/tests/helpers/unit -type f -name '*.py' -print0)
@@ -289,6 +294,9 @@ jobs:
             api/tests/unit_tests/repositories/test_tool_file_repository.py
             api/tests/unit_tests/services/test_vector_space_admission_service.py
             api/tests/unit_tests/services/test_tidb_binding_service.py
+            api/tests/unit_tests/schedule/test_create_tidb_serverless_task.py
+            api/providers/vdb/vdb-tidb-on-qdrant/tests/unit_tests/src/dify_vdb_tidb_on_qdrant/test_tidb_service.py
+            api/providers/vdb/vdb-tidb-on-qdrant/tests/unit_tests/src/dify_vdb_tidb_on_qdrant/test_tidb_on_qdrant_vector.py
           )
           for path in "${test_touchpoints[@]}"; do
             add_test_target "$path"

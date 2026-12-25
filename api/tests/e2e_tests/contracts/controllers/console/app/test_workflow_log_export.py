@@ -25,6 +25,7 @@ from controllers.console.workspace import log_export_results
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.application_services.rbac import RBACServices
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -50,6 +51,7 @@ from services.retention.log_export_task import (
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
 from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
+from services.setup_service import SetupService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tasks.log_export_tasks import dispatch_log_export_head, prepare_log_export_task
@@ -78,6 +80,7 @@ class _ResultIndex:
 
 @dataclass(frozen=True)
 class _Services:
+    setup: SetupService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     log_export_email_notifications: LogExportEmailNotifications
@@ -127,6 +130,7 @@ class _ExportClient:
 @pytest.fixture
 def export_client(
     sqlite_engine: Engine,
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     log_export_redis: LogExportRedisIo,
@@ -216,6 +220,7 @@ def export_client(
     logs = WorkflowAppLogQueryService(logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory))
     result_index = _ResultIndex()
     app.extensions["application_services"] = _Services(
+        setup=account_application_services.setup,
         workflow_app_logs=logs,
         log_export_results=result_index,
         log_export_email_notifications=LogExportEmailNotifications(

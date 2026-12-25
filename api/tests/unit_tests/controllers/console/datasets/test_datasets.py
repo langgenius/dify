@@ -48,24 +48,15 @@ from controllers.console.datasets.error import (
     IndexingEstimateError,
     KnowledgeFSUpgradeModelsUnavailableHTTPError,
 )
+from enums.knowledge_fs import KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from machinery.context import RequestContext
-from models.knowledge_fs import KnowledgeFSUpgradeJob, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from services.data_source.entities.notion_import import NotionPageType
-from services.dataset_knowledge_fs_upgrade_service import (
-    KnowledgeFSUpgradeConflictError,
-    KnowledgeFSUpgradeModelsUnavailableError,
-    KnowledgeFSUpgradeNotFoundError,
-)
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.datasets.contracts import (
     DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure,
 )
 from services.knowledge.datasets.contracts import DatasetListFilter
-from services.knowledge.datasets.upgrades import (
-    KnowledgeFSUpgradeUnavailableError,
-    KnowledgeUpgradeApplicationService,
-)
 from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
@@ -79,11 +70,19 @@ from services.knowledge.indexing.estimate import (
     IndexingEstimateProviderUnavailableError,
     UnsupportedEstimateSourceError,
 )
-from services.knowledge_fs.product_dto import (
+from services.knowledge.upgrades.application import KnowledgeUpgradeApplicationService
+from services.knowledge.upgrades.contracts import (
     KnowledgeFSUpgradeModelIssueResponse,
     KnowledgeFSUpgradeModelsPayload,
-    KnowledgeFSUpgradePreparationResponse,
+    UpgradeJob,
 )
+from services.knowledge.upgrades.errors import (
+    KnowledgeFSUpgradeConflictError,
+    KnowledgeFSUpgradeModelsUnavailableError,
+    KnowledgeFSUpgradeNotFoundError,
+    KnowledgeFSUpgradeUnavailableError,
+)
+from services.knowledge_fs.product_dto import KnowledgeFSUpgradePreparationResponse
 from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks, rbac_checks
 
 CONTEXT = RequestContext("request-1", None, "account-1", "tenant-1")
@@ -405,24 +404,18 @@ def test_new_source_estimate_authorizes_before_execution(
     estimates.estimate_new_sources.assert_not_called()
 
 
-def _upgrade_job(job_id: str = "upgrade-job-1") -> KnowledgeFSUpgradeJob:
-    job = KnowledgeFSUpgradeJob(
-        tenant_id="tenant-1",
+def _upgrade_job(job_id: str = "upgrade-job-1") -> UpgradeJob:
+    return UpgradeJob(
+        id=job_id,
         old_dataset_id=str(DATASET_ID),
-        requested_by_account_id="account-1",
-        owner_account_id="account-1",
-        idempotency_key="upgrade-request-1",
         snapshot_at=datetime.datetime(2026, 8, 17, tzinfo=datetime.UTC),
-        config_snapshot={},
-        permission_snapshot={},
-        app_binding_snapshot=[],
-        tag_ids_snapshot=[],
         status=KnowledgeFSUpgradeJobStatus.QUEUED,
         stage=KnowledgeFSUpgradeStage.VALIDATING,
         total_documents=1,
+        completed_documents=0,
+        total_sources=0,
+        completed_sources=0,
     )
-    job.id = job_id
-    return job
 
 
 @dataclass(frozen=True)

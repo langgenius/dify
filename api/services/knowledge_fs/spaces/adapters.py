@@ -19,24 +19,19 @@ from models.knowledge_fs import (
     KnowledgeFSRetrievalProfileIntentPayload,
     KnowledgeFSScoreThresholdIntentPayload,
 )
-from services.knowledge_fs.control_space_commands import (
-    KnowledgeFSControlSpaceIntentConflictError,
-    KnowledgeFSProvisionIntent,
-    KnowledgeFSProvisionIntentResult,
-)
+from services.knowledge_fs.authorization import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSSpaceNotFoundError,
+    KnowledgeFSSpaceTagValidationError,
 )
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSSpaceDetailResponse, KnowledgeFSSpaceListResponse
-from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.contracts import SpaceGrant
-from services.knowledge_fs.space_tag_service import KnowledgeFSSpaceTagValidationError
 from services.knowledge_fs.spaces.contracts import (
     InitialSource,
     ModelChoice,
@@ -54,6 +49,11 @@ from services.knowledge_fs.spaces.errors import (
     SpaceMetadataRevisionConflictError,
     SpaceRequestInvalidError,
     SpaceTagsInvalidError,
+)
+from services.knowledge_fs.spaces.intents import (
+    KnowledgeFSControlSpaceIntentConflictError,
+    KnowledgeFSProvisionIntent,
+    KnowledgeFSProvisionIntentResult,
 )
 from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError
 
@@ -222,11 +222,12 @@ class ControlPlaneSpaceRecords:
                     else _retrieval_profile_intent(creation.retrieval),
                     visibility=creation.visibility,
                     member_account_ids=creation.member_account_ids,
+                    upgrade_job_id=creation.upgrade_job_id,
                 )
             )
         return SpaceCreated(
-            control_space_id=result.control_space.id,
-            state=result.control_space.state,
+            control_space_id=result.control_space_id,
+            state=result.state,
             operation_id=provisioning.operation_id,
             model_setup_required=result.model_setup_required,
         )

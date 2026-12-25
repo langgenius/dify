@@ -5,13 +5,9 @@ from __future__ import annotations
 import logging
 
 from celery import shared_task
-from sqlalchemy import select
 
-from core.db.session_factory import session_factory
-from models.account import Account, AccountStatus, TenantAccountJoin
 from services.knowledge_fs.initial_source_preview import (
     KnowledgeFSInitialSourcePreviewCanceledError,
-    KnowledgeFSInitialSourcePreviewService,
 )
 from services.knowledge_fs.initial_source_preview_job import (
     KnowledgeFSInitialSourcePreviewJobNotFoundError,
@@ -33,7 +29,9 @@ def run_knowledge_fs_initial_source_preview(
     job_id: str,
     payload: dict[str, object],
 ) -> None:
-    job_service = KnowledgeFSInitialSourcePreviewJobService(session_factory.get_session_maker())
+    from extensions.ext_application_services import application_services
+
+    job_service = application_services().knowledge_fs.preview_jobs
     try:
         if not job_service.transition_status(
             tenant_id=tenant_id,
@@ -43,26 +41,10 @@ def run_knowledge_fs_initial_source_preview(
             allowed_from=("pending",),
         ):
             return
-        with session_factory.create_session() as session:
-            account = session.get(Account, account_id)
-            if account is None or account.status != AccountStatus.ACTIVE:
-                raise LookupError("Datasource preview account is unavailable")
-            membership = session.scalar(
-                select(TenantAccountJoin.id).where(
-                    TenantAccountJoin.tenant_id == tenant_id,
-                    TenantAccountJoin.account_id == account_id,
-                )
-            )
-            if membership is None:
-                raise PermissionError("Datasource preview account is not a tenant member")
-            account.set_tenant_id_with_session(tenant_id, session=session)
-            if account.current_tenant_id != tenant_id:
-                raise PermissionError("Datasource preview account is not a tenant member")
-            session.expunge(account)
         preview_payload = KnowledgeFSInitialWebsiteSourcePreviewPayload.model_validate(payload)
-        result = KnowledgeFSInitialSourcePreviewService(session_factory.get_session_maker()).preview(
+        result = job_service.preview(
             tenant_id=tenant_id,
-            account_id=account.id,
+            account_id=account_id,
             payload=preview_payload,
             is_canceled=lambda: _preview_was_canceled(
                 job_service=job_service,

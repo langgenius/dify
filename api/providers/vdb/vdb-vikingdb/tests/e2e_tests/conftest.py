@@ -16,7 +16,7 @@ from volcengine.viking_db import (
     VikingDBService,
 )
 
-from core.rag.datasource.vdb.field import Field as vdb_Field
+from providers.vdb.field import Field as vdb_Field
 
 
 class MockVikingDBClass:

@@ -741,7 +741,7 @@ class WorkspaceRepository(
                 account.status = AccountStatus.ACTIVE
                 account.initialized_at = naive_utc_now()
             if previous_role != role:
-                from services.knowledge_fs.membership_changes import (
+                from repositories.knowledge_fs.membership_changes import (
                     KnowledgeFSWorkspaceMembershipChange,
                     apply_workspace_membership_change,
                 )
@@ -817,7 +817,7 @@ class WorkspaceRepository(
                 actor_membership.role = TenantAccountRole.NORMAL
                 affected_account_ids.append(actor_account_id)
             membership.role = role
-            from services.knowledge_fs.membership_changes import (
+            from repositories.knowledge_fs.membership_changes import (
                 KnowledgeFSWorkspaceMembershipChange,
                 apply_workspace_membership_change,
             )
@@ -965,7 +965,7 @@ class WorkspaceMemberRemovalRepository(WorkspaceMemberRemovalStore):
             .where(Dataset.tenant_id == workspace_id, Dataset.maintainer == account_id)
             .values(maintainer=owner_id)
         )
-        from services.knowledge_fs.membership_changes import (
+        from repositories.knowledge_fs.membership_changes import (
             KnowledgeFSWorkspaceMembershipChange,
             apply_workspace_membership_change,
         )

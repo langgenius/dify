@@ -23,7 +23,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App
 from repositories.agent.agent_app_repository import AgentAppRepository
-from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.knowledge_fs.publication import stage_published_agent_knowledge_bindings
 from services.agent_call_publication import CallAgentFindingReason, CallAgentPublicationError, PublicationCheckStatus
 from services.evaluation_service import EvaluationService
 from tests.unit_tests.controllers.console.agent import test_api_access as api_access_tests

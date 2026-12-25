@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from domain.knowledge_fs.source_edit import normalize_source_url as normalize_website_url
-from enums.knowledge_fs import KnowledgeFSScoreThresholdStage
+from enums.knowledge_fs import KnowledgeFSScoreThresholdStage, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from fields.base import ResponseModel
 from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from fields.knowledge_fs.documents import KnowledgeFSDocumentChunkListQuery, KnowledgeFSDocumentReindexPayload
@@ -44,8 +44,18 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpacePermissionRole,
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
-    KnowledgeFSUpgradeJobStatus,
-    KnowledgeFSUpgradeStage,
+)
+from services.knowledge.upgrades.contracts import (
+    KnowledgeFSUpgradeBlockReason,
+    KnowledgeFSUpgradeModelIssueResponse,
+    KnowledgeFSUpgradeModelRecommendationsResponse,
+    KnowledgeFSUpgradeModelsPayload,
+)
+from services.knowledge_fs.model_intent import (
+    KnowledgeFSModelIntent,
+    KnowledgeFSRerankIntent,
+    KnowledgeFSRetrievalProfileIntent,
+    KnowledgeFSScoreThresholdIntent,
 )
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.retrieval_contracts import (
@@ -83,76 +93,6 @@ KnowledgeFSIconBackground = Annotated[
     str,
     Field(pattern=r"^#[0-9A-Fa-f]{6}$"),
 ]
-
-
-class KnowledgeFSModelIntent(BaseModel):
-    plugin_id: str = Field(
-        min_length=1,
-        max_length=255,
-        validation_alias=AliasChoices("plugin_id", "pluginId"),
-        serialization_alias="pluginId",
-    )
-    provider: str = Field(min_length=1, max_length=255)
-    model: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
-
-
-class KnowledgeFSRerankIntent(BaseModel):
-    enabled: bool
-    model: KnowledgeFSModelIntent | None = None
-
-    model_config = ConfigDict(extra="forbid")
-
-    @model_validator(mode="after")
-    def validate_enabled_model(self) -> KnowledgeFSRerankIntent:
-        if not self.enabled or self.model is None:
-            raise ValueError("Agent Knowledge Base retrieval requires an enabled rerank model")
-        return self
-
-
-class KnowledgeFSScoreThresholdIntent(BaseModel):
-    enabled: bool
-    stage: Literal["mode-final", "rerank"] = "mode-final"
-    value: float | None = Field(default=None, ge=0, le=1)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @model_validator(mode="after")
-    def validate_enabled_value(self) -> KnowledgeFSScoreThresholdIntent:
-        if self.enabled and self.value is None:
-            raise ValueError("Enabled score threshold requires a value")
-        return self
-
-
-class KnowledgeFSRetrievalProfileIntent(BaseModel):
-    default_mode: Literal["fast", "research", "deep"] = Field(
-        validation_alias=AliasChoices("default_mode", "defaultMode"),
-        serialization_alias="defaultMode",
-    )
-    reasoning_model: KnowledgeFSModelIntent = Field(
-        validation_alias=AliasChoices("reasoning_model", "reasoningModel"),
-        serialization_alias="reasoningModel",
-    )
-    rerank: KnowledgeFSRerankIntent
-    score_threshold: KnowledgeFSScoreThresholdIntent = Field(
-        validation_alias=AliasChoices("score_threshold", "scoreThreshold"),
-        serialization_alias="scoreThreshold",
-    )
-    top_k: int = Field(
-        ge=1,
-        le=100,
-        validation_alias=AliasChoices("top_k", "topK"),
-        serialization_alias="topK",
-    )
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
-
-    @model_validator(mode="after")
-    def validate_mode_threshold(self) -> KnowledgeFSRetrievalProfileIntent:
-        if self.default_mode != "research" and self.score_threshold.enabled and not self.rerank.enabled:
-            raise ValueError("Fast/Deep mode-final score threshold requires rerank")
-        return self
 
 
 class KnowledgeFSInitialWebsiteCrawlOptionsPayload(BaseModel):
@@ -412,11 +352,12 @@ class KnowledgeFSSpaceCreatePayload(BaseModel):
         return self
 
 
-def space_creation(payload: KnowledgeFSSpaceCreatePayload) -> SpaceCreation:
+def space_creation(payload: KnowledgeFSSpaceCreatePayload, *, upgrade_job_id: str | None = None) -> SpaceCreation:
     """The knowledge base a validated create request asks for, shared by the console and the dataset upgrade."""
     return SpaceCreation(
         name=payload.name,
         slug=payload.slug,
+        upgrade_job_id=upgrade_job_id,
         icon=payload.icon,
         description=payload.description,
         visibility=payload.visibility,
@@ -472,35 +413,11 @@ class KnowledgeFSUpgradeJobListResponse(ResponseModel):
     data: list[KnowledgeFSUpgradeJobResponse]
 
 
-type KnowledgeFSUpgradeBlockReason = Literal[
-    "feature_disabled",
-    "unsupported_dataset_provider",
-    "upgrade_in_progress",
-    "retry_required",
-    "already_upgraded",
-]
-
-
 class KnowledgeFSUpgradeDiscoveryResponse(ResponseModel):
     job: KnowledgeFSUpgradeJobResponse | None = None
     can_upgrade: bool
     can_retry: bool
     block_reason: KnowledgeFSUpgradeBlockReason | None = None
-
-
-class KnowledgeFSUpgradeModelChoice(BaseModel):
-    provider: str = Field(min_length=1, max_length=255)
-    model: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSUpgradeModelsPayload(BaseModel):
-    embedding: KnowledgeFSUpgradeModelChoice
-    rerank: KnowledgeFSUpgradeModelChoice
-    reasoning: KnowledgeFSUpgradeModelChoice
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class KnowledgeFSUpgradeStartPayload(BaseModel):
@@ -510,62 +427,9 @@ class KnowledgeFSUpgradeStartPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-type KnowledgeFSUpgradeModelUnavailableReason = Literal[
-    "missing",
-    "not_found",
-    "deprecated",
-    "no-configure",
-    "quota-exceeded",
-    "no-permission",
-    "disabled",
-    "credential-removed",
-]
-
-
-class KnowledgeFSUpgradeModelRecommendationResponse(ResponseModel):
-    value: KnowledgeFSUpgradeModelChoice | None
-    source: Literal["legacy", "workspace_default"] | None
-    available: bool
-    unavailable_reason: (
-        Literal[
-            "missing",
-            "not_found",
-            "deprecated",
-            "no-configure",
-            "quota-exceeded",
-            "no-permission",
-            "disabled",
-            "credential-removed",
-        ]
-        | None
-    ) = None
-
-
-class KnowledgeFSUpgradeModelRecommendationsResponse(ResponseModel):
-    embedding: KnowledgeFSUpgradeModelRecommendationResponse
-    rerank: KnowledgeFSUpgradeModelRecommendationResponse
-    reasoning: KnowledgeFSUpgradeModelRecommendationResponse
-
-
 class KnowledgeFSUpgradePreparationResponse(KnowledgeFSUpgradeDiscoveryResponse):
     # A blocked upgrade does not need model-provider I/O merely to explain its block reason.
     models: KnowledgeFSUpgradeModelRecommendationsResponse | None = None
-
-
-class KnowledgeFSUpgradeModelIssueResponse(ResponseModel):
-    field: Literal["embedding", "reasoning", "rerank"]
-    reason: Literal[
-        "credential-removed",
-        "deprecated",
-        "disabled",
-        "missing",
-        "no-configure",
-        "no-permission",
-        "not_found",
-        "quota-exceeded",
-    ]
-    provider: str | None = None
-    model: str | None = None
 
 
 class KnowledgeFSUpgradeModelErrorDetailsResponse(ResponseModel):

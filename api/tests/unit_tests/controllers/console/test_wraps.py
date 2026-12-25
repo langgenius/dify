@@ -1,13 +1,11 @@
-import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from functools import cache, partial
+from functools import cache
 from types import SimpleNamespace
 from typing import override
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Blueprint, Flask, g
+from flask import Blueprint, Flask
 from flask_login import LoginManager, UserMixin
 from flask_restx import Api, Namespace, Resource
 from pydantic import BaseModel
@@ -30,7 +28,6 @@ from controllers.console.wraps import (
     RBACResourceScope,
     _is_setup_completed,
     account_initialization_required,
-    check_knowledge_rate_limit,
     cloud_edition_billing_paid_plan_required,
     cloud_edition_billing_resource_check,
     cloud_utm_record,
@@ -53,16 +50,16 @@ from controllers.console.wraps import (
     workflow_point_and_talk_required,
 )
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi, register_external_error_handlers
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from machinery.errors import ActiveWorkspaceRequiredError
-from models import Account, DifySetup, Tenant
+from models import Account, DifySetup
 from models.account import AccountStatus, TenantAccountRole
-from models.dataset import RateLimitLog
-from services.entities.feature_entities import KnowledgeRateLimitModel, LicenseStatus
+from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingUpstreamUnavailableError
-from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
+from services.knowledge.admission.limits import KnowledgeApiRateLimitExceededError
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -1164,16 +1161,21 @@ class TestBillingResourceLimits:
         assert result == "member_added"
         get_features.assert_called_once_with("tenant123", exclude_vector_space=True)
 
-    def test_should_load_vector_space_from_dedicated_quota_api(self, config_overrides: Callable[..., None]):
-        """Test vector-space limit checks avoid loading the full feature payload."""
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    @pytest.mark.parametrize(
+        "edition", [DeploymentEdition.CLOUD, DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE]
+    )
+    def test_should_load_vector_space_from_dedicated_quota_api(
+        self, config_overrides: Callable[..., None], edition: DeploymentEdition
+    ) -> None:
+        """Only Cloud requests load the dedicated vector quota. No edition needs the full feature payload."""
+        config_overrides(DEPLOYMENT_EDITION=edition)
         # Arrange
         mock_vector_space = MagicMock()
         mock_vector_space.limit = 10
         mock_vector_space.size = 5
 
         @cloud_edition_billing_resource_check("vector_space")
-        def add_segment():
+        def add_segment() -> str:
             return "segment_added"
 
         # Act
@@ -1190,7 +1192,10 @@ class TestBillingResourceLimits:
 
         # Assert
         assert result == "segment_added"
-        get_vector_space.assert_called_once_with("tenant123")
+        if edition == DeploymentEdition.CLOUD:
+            get_vector_space.assert_called_once_with("tenant123")
+        else:
+            get_vector_space.assert_not_called()
         get_features.assert_not_called()
 
     @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -1264,88 +1269,35 @@ class TestBillingResourceLimits:
                     assert exc_info.value.code == 403
 
 
-@dataclass
-class InMemorySortedSets:
-    """In-memory Redis sorted sets with the operations the knowledge rate limit uses."""
+@pytest.mark.parametrize("limited", [False, True])
+def test_knowledge_limit_maps_only_denials_to_forbidden(monkeypatch: pytest.MonkeyPatch, limited: bool) -> None:
+    calls: list[str] = []
 
-    sets: dict[str | bytes, dict[str | bytes | int | float, float]] = field(default_factory=dict)
+    class Services:
+        @staticmethod
+        def check_rate_limit(workspace_id: str) -> None:
+            calls.append(workspace_id)
+            if limited:
+                raise KnowledgeApiRateLimitExceededError
 
-    def zadd(self, name: str | bytes, mapping: dict[str | bytes | int | float, float | int | str | bytes]) -> int:
-        members = self.sets.setdefault(name, {})
-        added = sum(1 for member in mapping if member not in members)
-        members.update({member: float(score) for member, score in mapping.items()})
-        return added
+        @property
+        def knowledge(self):
+            return self
 
-    def zremrangebyscore(self, name: str | bytes, min: float | str, max: float | str) -> int:
-        members = self.sets.get(name, {})
-        expired = [member for member, score in members.items() if float(min) <= score <= float(max)]
-        for member in expired:
-            del members[member]
-        return len(expired)
+    monkeypatch.setattr(wraps_module, "application_services", Services)
+    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (MockUser("test_user"), "tenant123"))
 
-    def zcard(self, name: str | bytes) -> int:
-        return len(self.sets.get(name, {}))
+    @wraps_module.cloud_edition_billing_rate_limit_check("knowledge")
+    def view() -> str:
+        return "ok"
 
-
-def _account_in_tenant(tenant_id: str) -> Account:
-    account = make_account()
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = tenant_id
-    account._current_tenant = tenant
-    return account
-
-
-class TestRateLimiting:
-    """Test the console knowledge rate limit with real Redis-shaped state and a real SQLite session."""
-
-    @staticmethod
-    def _enforcer(redis: InMemorySortedSets, session_maker: sessionmaker[Session]) -> Callable[[str], None]:
-        return partial(
-            enforce_knowledge_rate_limit,
-            redis=redis,
-            session_maker=session_maker,
-            get_knowledge_rate_limit=lambda _tenant_id: KnowledgeRateLimitModel(
-                enabled=True, limit=10, subscription_plan="professional"
-            ),
-        )
-
-    def test_should_allow_requests_within_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
-        redis = InMemorySortedSets()
-        app = create_app_with_login()
-
-        with app.test_request_context():
-            g._login_user = _account_in_tenant("tenant123")
-            check_knowledge_rate_limit(self._enforcer(redis, sqlite_session_factory))
-
-        assert redis.zcard("rate_limit_tenant123") == 1
-        with sqlite_session_factory() as session:
-            assert session.scalars(select(RateLimitLog)).all() == []
-
-    def test_should_reject_requests_over_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
-        """Over-limit requests are rejected and logged without committing the request session."""
-        now = int(time.time() * 1000)
-        redis = InMemorySortedSets(sets={"rate_limit_tenant123": {f"earlier-{i}": float(now - i) for i in range(10)}})
-        app = create_app_with_login()
-
-        with sqlite_session_factory() as request_session:
-            # Unrelated pending work on the request-scoped session must not be committed by the audit write.
-            request_session.add(RateLimitLog(tenant_id="pending", subscription_plan="team", operation="knowledge"))
-
-            with app.test_request_context():
-                g._login_user = _account_in_tenant("tenant123")
-                with pytest.raises(HTTPException) as exc_info:
-                    check_knowledge_rate_limit(self._enforcer(redis, sqlite_session_factory))
-
-            assert exc_info.value.code == 403
-            assert "rate limit" in str(exc_info.value.description)
-
-        with sqlite_session_factory() as verify_session:
-            rate_limit_logs = verify_session.scalars(select(RateLimitLog)).all()
-
-        assert len(rate_limit_logs) == 1
-        assert rate_limit_logs[0].tenant_id == "tenant123"
-        assert rate_limit_logs[0].subscription_plan == "professional"
-        assert rate_limit_logs[0].operation == "knowledge"
+    if limited:
+        with pytest.raises(HTTPException, match="request rate limit") as exc:
+            view()
+        assert exc.value.code == 403
+    else:
+        assert view() == "ok"
+    assert calls == ["tenant123"]
 
 
 class TestCloudUtmRecord:
@@ -1397,6 +1349,12 @@ class TestCloudUtmRecord:
 class TestSystemSetup:
     """Test system setup decorator"""
 
+    @pytest.fixture(autouse=True)
+    def _setup_services(
+        self, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+    ) -> None:
+        monkeypatch.setattr(wraps_module, "application_services", lambda: account_application_services)
+
     @staticmethod
     def _complete_setup(session: Session) -> DifySetup:
         setup = DifySetup(version="1.0")
@@ -1416,6 +1374,7 @@ class TestSystemSetup:
         sqlite_session.delete(setup)
         sqlite_session.commit()
         assert admin_view() == "admin_success"
+
         assert sqlite_session.get(DifySetup, "1.0") is None
 
     def test_should_not_cache_missing_setup(self, sqlite_session: Session):
@@ -1431,8 +1390,8 @@ class TestSystemSetup:
         assert admin_view() == "admin_success"
 
     def test_should_raise_not_init_validate_error_with_init_password(
-        self, sqlite_session: Session, config_overrides: Callable[..., None]
-    ):
+        self, config_overrides: Callable[..., None]
+    ) -> None:
         """Test NotInitValidateError when INIT_PASSWORD is set but setup not complete"""
 
         @setup_required
@@ -1444,22 +1403,27 @@ class TestSystemSetup:
             admin_view()
 
     @staticmethod
-    def _request_session(sqlite_session_factory: sessionmaker[Session]) -> scoped_session[Session]:
-        """The request-scoped session the wrapped view and later wrappers share."""
-        return scoped_session(sqlite_session_factory)
+    def _request_session(
+        sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    ) -> scoped_session[Session]:
+        """The request-scoped ``db.session`` the wrapped view and later wrappers share."""
+        registry = scoped_session(sqlite_session_factory)
+        monkeypatch.setattr("extensions.ext_database.db.session", registry)
+        return registry
 
     @pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing"])
     def test_uncached_setup_read_leaves_no_request_transaction(
         self,
         sqlite_session_factory: sessionmaker[Session],
         sqlite_engine: Engine,
+        monkeypatch: pytest.MonkeyPatch,
         complete: bool,
     ) -> None:
         """The setup read ends before the wrapped view and the later wrappers' external checks."""
         if complete:
             with sqlite_session_factory.begin() as session:
                 session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory)
+        registry = self._request_session(sqlite_session_factory, monkeypatch)
         opened: list[int] = []
         event.listen(sqlite_engine, "begin", lambda _conn: opened.append(1))
         event.listen(sqlite_engine, "commit", lambda _conn: opened.append(-1))
@@ -1483,12 +1447,12 @@ class TestSystemSetup:
 
     @pytest.mark.parametrize("write", ["orm_flushed", "core_dml"])
     def test_setup_read_never_touches_a_callers_request_transaction(
-        self, sqlite_session_factory: sessionmaker[Session], write: str
+        self, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, write: str
     ) -> None:
         """A request transaction already holding another owner's write is left exactly as it was."""
         with sqlite_session_factory.begin() as session:
             session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory)
+        registry = self._request_session(sqlite_session_factory, monkeypatch)
         scoped = registry()
         if write == "orm_flushed":
             scoped.add(DifySetup(version="caller-write"))

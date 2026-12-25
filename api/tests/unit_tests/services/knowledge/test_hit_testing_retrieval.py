@@ -11,11 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.rag.datasource.retrieval_service import RetrievalService
-from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import Document as RetrievalDocument
 from enums.creator import CreatorUserRole
+from enums.knowledge import DocType, IndexStructureType
 from extensions.storage.storage_type import StorageType
 from fields.hit_testing_fields import HitTestingRecord, HitTestingResponse
 from machinery.context import RequestContext
@@ -36,10 +33,12 @@ from models.enums import (
     SummaryStatus,
 )
 from models.model import UploadFile
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess
+from services.knowledge.entities.document import Document as RetrievalDocument
 from services.knowledge.entities.external import ExternalRetrievalCandidate, ExternalRetrievalConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -47,6 +46,8 @@ from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.hit_testing.entities import HitTestingRequest
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import DatasetCandidateRetriever
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -182,14 +183,17 @@ def _scope() -> FileAccessScope:
 def gateway(sqlite_session_factory: sessionmaker[Session]) -> DatasetHitTestingGateway:
     with sqlite_session_factory.begin() as session:
         session.add(Dataset(id=REF.dataset_id, tenant_id=REF.tenant_id, name="Dataset", created_by="admin"))
+    retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     return DatasetHitTestingGateway(
+        internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
         datasets=SQLAlchemyDatasetRepository(
             session_factory=sqlite_session_factory,
             revoke_keys_after_commit=lambda _session, _keys: None,
         ),
         documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
         segments=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
-        session_factory=sqlite_session_factory,
+        attachments=retrieval_repository,
         external_retrieval=_UnexpectedExternalRetrieval(),
     )
 
@@ -241,8 +245,8 @@ def test_invalid_segment_and_child_owners_never_reach_response_or_authorization(
     hits = [_hit("safe-node"), _hit("poisoned-node", score=0.99), _hit("safe-file", image=True)]
     if not parent_child:
         hits.append(_hit("poisoned-file", image=True))
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits)
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=hits)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     signed: list[str] = []
     signer = adapters.sign_upload_file_preview_url
 
@@ -276,11 +280,11 @@ def test_top_k_is_applied_after_current_segment_filtering(
     with sqlite_session_factory.begin() as session:
         session.add_all([_document("document"), disabled_segment, _segment("safe-segment", "safe-node")])
     retrieval = create_autospec(
-        RetrievalService.retrieve,
+        DatasetCandidateRetriever.retrieve,
         spec_set=True,
         return_value=[_hit("disabled-node", score=0.99), _hit("safe-node", score=0.8)],
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     model = {
         "search_method": "semantic_search",
         "reranking_enable": False,
@@ -329,7 +333,7 @@ def test_attachment_binding_and_file_owners_are_checked_before_signing_and_grant
         if broken != "unbound":
             session.add(bad_binding)
     retrieval = create_autospec(
-        RetrievalService.retrieve,
+        DatasetCandidateRetriever.retrieve,
         spec_set=True,
         return_value=[
             _hit("safe-node"),
@@ -337,7 +341,7 @@ def test_attachment_binding_and_file_owners_are_checked_before_signing_and_grant
             _hit("poisoned-file", image=True, score=0.99),
         ],
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     signer = create_autospec(adapters.sign_upload_file_preview_url, spec_set=True, return_value="signed-url")
     monkeypatch.setattr(adapters, "sign_upload_file_preview_url", signer)
     with bind_file_access_scope(_scope()):
@@ -372,11 +376,11 @@ def test_duplicate_attachment_bindings_are_deduplicated_per_segment(
             ]
         )
     retrieval = create_autospec(
-        RetrievalService.retrieve,
+        DatasetCandidateRetriever.retrieve,
         spec_set=True,
         return_value=[_hit("shared-file", image=True)],
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     signer = create_autospec(adapters.sign_upload_file_preview_url, spec_set=True, return_value="signed-url")
     monkeypatch.setattr(adapters, "sign_upload_file_preview_url", signer)
 
@@ -430,7 +434,7 @@ def test_legacy_attachment_hit_uses_current_binding_owner_in_source_dataset(
     def retrieve(**_options: object) -> list[RetrievalDocument]:
         return [hit]
 
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(retrieve))
 
     with bind_file_access_scope(_scope()):
         response = HitTestingResponse.model_validate(
@@ -467,7 +471,7 @@ def test_metadata_filter_passes_physical_attachment_ids_and_retains_logical_allo
         options.update(retrieval_options)
         return []
 
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(retrieve))
     model: dict[str, object] = {
         "search_method": "semantic_search",
         "top_k": 4,
@@ -508,11 +512,11 @@ def test_summary_owner_and_state_never_leak_content(
     with sqlite_session_factory.begin() as session:
         session.add_all([_document("document"), _segment("safe-segment", "safe-node"), summary])
     retrieval = create_autospec(
-        RetrievalService.retrieve,
+        DatasetCandidateRetriever.retrieve,
         spec_set=True,
         return_value=[_hit("safe-segment", summary=True, summary_segment_id="safe-segment")],
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     response = HitTestingResponse.model_validate(
         gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", None, None, None)).response
     )
@@ -548,9 +552,9 @@ def test_summary_scores_only_use_current_node_identity_and_preserve_parent_mappi
     with sqlite_session_factory.begin() as session:
         session.add_all(rows)
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
-        create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits),
+        create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=hits),
     )
 
     response = HitTestingResponse.model_validate(
@@ -613,9 +617,9 @@ def test_summary_hit_returns_bound_image_once(
     if include_direct_image_hit:
         hits.append(_hit("bound-image", image=True, score=0.5))
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
-        create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits),
+        create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=hits),
     )
 
     with bind_file_access_scope(_scope()):
@@ -657,9 +661,9 @@ def test_summary_hit_without_vector_node_identity_is_rejected(
     hit = _hit("placeholder", summary=True, summary_segment_id="safe-segment", score=0.99)
     hit.metadata["doc_id"] = missing_node_id
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
-        create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[hit]),
+        create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[hit]),
     )
 
     response = HitTestingResponse.model_validate(
@@ -693,9 +697,9 @@ def test_summary_vector_document_owner_must_match_current_summary(
     hit = _hit("current-summary-node", summary=True, summary_segment_id="safe-segment", score=0.99)
     hit.metadata["document_id"] = "other-document"
     monkeypatch.setattr(
-        RetrievalService,
+        DatasetCandidateRetriever,
         "retrieve",
-        create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[hit]),
+        create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[hit]),
     )
 
     response = HitTestingResponse.model_validate(
@@ -765,7 +769,7 @@ def test_valid_results_aggregate_scores_and_release_connections_before_signing_a
 
     monkeypatch.setattr(adapters, "sign_upload_file_preview_url", sign)
     monkeypatch.setattr(adapters, "grant_upload_file_access", authorize)
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", staticmethod(retrieve))
     event.listen(sqlite_engine, "checkout", checkout)
     event.listen(sqlite_engine, "checkin", checkin)
     try:
@@ -808,8 +812,8 @@ def test_index_form_only_includes_the_matching_kind_of_node(
                 _child("safe-child", "child-node"),
             ]
         )
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[_hit(node_id)])
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[_hit(node_id)])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     with bind_file_access_scope(_scope()):
         assert gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", None, None, None)).response["records"] == []
         scope = get_current_file_access_scope()
@@ -833,8 +837,8 @@ def test_response_batches_do_not_add_per_record_queries_or_keep_connections_open
             hit = _hit(f"node-{i}")
             hit.metadata["document_id"] = document.id
             hits.append(hit)
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits)
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=hits)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     queries: list[str] = []
     active_connections = 0
     maximum_connections = 0
@@ -892,9 +896,11 @@ def test_signing_failure_does_not_grant_file_or_segment_access(
             ]
         )
     retrieval = create_autospec(
-        RetrievalService.retrieve, spec_set=True, return_value=[_hit("safe-node"), _hit("safe-file", image=True)]
+        DatasetCandidateRetriever.retrieve,
+        spec_set=True,
+        return_value=[_hit("safe-node"), _hit("safe-file", image=True)],
     )
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
 
     def fail_signing(_file_id: str, _extension: str) -> str:
         raise RuntimeError("signing failed")
@@ -942,8 +948,8 @@ def test_manual_metadata_filter_applies_to_text_and_image_queries(
             else [{"name": "category", "comparison_operator": "is", "value": "finance" if matched else "missing"}],
         },
     }
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     query = "query" if query_kind == "text" else ""
     attachment_ids = None if query_kind == "text" else ["upload"]
     with sqlite_session.begin() as caller_transaction:
@@ -1002,8 +1008,8 @@ def test_real_metadata_filter_preserves_retrieval_and_query_history_behavior(
             ],
         },
     }
-    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
-    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    retrieval = create_autospec(DatasetCandidateRetriever.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", retrieval)
     with sqlite_session.begin() as caller_transaction:
         pending_document = _document("pending-document")
         sqlite_session.add(pending_document)

@@ -21,12 +21,9 @@ from controllers.console.datasets.error import (
     ChildChunkIndexingError,
     InvalidActionError,
 )
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import KnowledgeWritePolicy, console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
-    cloud_edition_billing_knowledge_limit_check,
-    cloud_edition_billing_rate_limit_check,
-    cloud_edition_billing_resource_check,
     model_validate,
 )
 from extensions.ext_application_services import application_services
@@ -259,8 +256,8 @@ class DatasetDocumentSegmentListApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT)
     @console_ns.doc(params=query_params_from_model(SegmentIdListQuery))
     @console_ns.response(204, "Segments deleted successfully")
@@ -291,9 +288,8 @@ class DatasetDocumentSegmentApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.VECTOR,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     def patch(
         self,
@@ -325,10 +321,8 @@ class DatasetDocumentSegmentAddApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.ADD_SEGMENT,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_knowledge_limit_check("add_segment")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.expect(console_ns.models[SegmentCreatePayload.__name__])
     @console_ns.response(200, "Segment created successfully", console_ns.models[SegmentDetailResponse.__name__])
     @model_validate(SegmentCreatePayload)
@@ -362,9 +356,8 @@ class DatasetDocumentSegmentUpdateApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.VECTOR,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.expect(console_ns.models[SegmentUpdatePayload.__name__])
     @console_ns.response(200, "Segment updated successfully", console_ns.models[SegmentDetailResponse.__name__])
     @model_validate(SegmentUpdatePayload)
@@ -395,8 +388,8 @@ class DatasetDocumentSegmentUpdateApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT_SEGMENT)
     @console_ns.response(204, "Segment deleted successfully")
     def delete(
@@ -425,10 +418,8 @@ class DatasetDocumentSegmentBatchImportApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.ADD_SEGMENT,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_knowledge_limit_check("add_segment")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.expect(console_ns.models[BatchImportPayload.__name__])
     @model_validate(BatchImportPayload)
     def post(
@@ -473,10 +464,8 @@ class ChildChunkAddApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.ADD_SEGMENT,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_knowledge_limit_check("add_segment")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.expect(console_ns.models[ChildChunkCreatePayload.__name__])
     @console_ns.response(200, "Child chunk created successfully", console_ns.models[ChildChunkDetailResponse.__name__])
     @model_validate(ChildChunkCreatePayload)
@@ -531,9 +520,8 @@ class ChildChunkAddApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.VECTOR,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT_PARENT_SEGMENT)
     @console_ns.response(
         200,
@@ -571,8 +559,8 @@ class ChildChunkUpdateApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT_CHILD_CHUNK)
     @console_ns.response(204, "Child chunk deleted successfully")
     def delete(
@@ -601,9 +589,8 @@ class ChildChunkUpdateApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.VECTOR,
     )
-    @cloud_edition_billing_resource_check("vector_space")
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT_CHILD_CHUNK)
     @console_ns.expect(console_ns.models[ChildChunkUpdatePayload.__name__])
     @console_ns.response(200, "Child chunk updated successfully", console_ns.models[ChildChunkDetailResponse.__name__])

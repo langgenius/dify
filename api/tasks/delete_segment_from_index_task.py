@@ -8,11 +8,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset, Document, SegmentAttachmentBinding
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.file_adapters import build_upload_file_reclaimer, delete_upload_blob
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY, pending_upload_cleanup_ids
 from services.knowledge.indexing.locks import (
@@ -20,7 +20,6 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
-from services.knowledge.summaries.adapters import SummaryIndexAdapter
 from tasks.indexing_task_retry import TaskRetriesExhaustedError, is_final_attempt, lock_busy_countdown
 
 logger = logging.getLogger(__name__)
@@ -201,8 +200,8 @@ def _delete_segment_from_index(
     )
     start_at = time.perf_counter()
     tenant_id: str | None = None
-    with session_factory.create_session() as session:
-        try:
+    try:
+        with session_factory.create_session() as session:
             dataset = session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
             if not dataset:
                 logger.warning(
@@ -226,34 +225,36 @@ def _delete_segment_from_index(
             if not dataset_document:
                 return
 
-            doc_form = dataset_document.doc_form
+        doc_form = dataset_document.doc_form
 
-            # Segment rows are committed before this message is published, so
-            # processor-level node-to-segment lookup cannot discover their
-            # summaries. The message already carries the validated segment
-            # identities; constrain them by the trusted document owner chain.
-            if segment_ids:
-                SummaryIndexAdapter.delete_summaries_for_segments(
-                    dataset,
-                    segment_ids,
-                    document_id=document_id,
-                    session=session,
-                )
+        # Segment rows are committed before this message is published, so
+        # processor-level node-to-segment lookup cannot discover their
+        # summaries. The message already carries the validated segment
+        # identities; constrain them by the trusted document owner chain.
+        if segment_ids:
+            from extensions.ext_application_services import application_services
 
-            # Proceed with index cleanup using the index_node_ids directly
-            index_processor = IndexProcessorFactory(doc_form).init_index_processor()
-            lease.assert_owned()
-            index_processor.clean(
+            application_services().knowledge.summaries.delete_summaries_for_segments(
                 dataset,
-                index_node_ids,
-                with_keywords=True,
-                delete_child_chunks=True,
-                precomputed_child_node_ids=child_node_ids,
-                delete_summaries=False,
-                session=session,
+                segment_ids,
+                document_id=document_id,
             )
-            lease.assert_owned()
-            session.commit()
+
+        # Proceed with index cleanup using the index_node_ids directly
+        from extensions.application_services.knowledge import build_index_maintenance
+
+        index_processor = IndexProcessorFactory(doc_form).init_index_processor()
+        lease.assert_owned()
+        index_processor.clean(
+            dataset,
+            index_node_ids,
+            with_keywords=True,
+            delete_child_chunks=True,
+            precomputed_child_node_ids=child_node_ids,
+            maintenance=build_index_maintenance(session_factory.get_session_maker()),
+        )
+        lease.assert_owned()
+        with session_factory.create_session() as session:
             # Commit owner removal and durable candidates before taking the
             # UploadFile locks used by global reclamation. This keeps the lock
             # order acyclic and leaves retry evidence if reference checks fail.
@@ -266,16 +267,17 @@ def _delete_segment_from_index(
             )
             if cleanup_ids:
                 session.commit()
-                sessions = session_factory.get_session_maker()
-                files = UploadFileRepository(session_factory=sessions)
-                reclaimer = build_upload_file_reclaimer(session_factory=sessions, files=files)
-                deleted_ids = reclaimer.delete_unreferenced_files(
-                    tenant_id=dataset.tenant_id,
-                    file_ids=cleanup_ids,
-                    delete_blob=delete_upload_blob,
-                    retry_on_contention=True,
-                )
-                lease.assert_owned()
+            sessions = session_factory.get_session_maker()
+            files = UploadFileRepository(session_factory=sessions)
+            reclaimer = build_upload_file_reclaimer(session_factory=sessions, files=files)
+            deleted_ids = reclaimer.delete_unreferenced_files(
+                tenant_id=dataset.tenant_id,
+                file_ids=cleanup_ids,
+                delete_blob=delete_upload_blob,
+                retry_on_contention=True,
+            )
+            lease.assert_owned()
+            with session_factory.get_session_maker().begin() as session:
                 _acknowledge_attachment_cleanup(
                     session,
                     tenant_id=dataset.tenant_id,
@@ -283,28 +285,24 @@ def _delete_segment_from_index(
                     document_id=document_id,
                     processed_file_ids=deleted_ids,
                 )
-                session.commit()
-            else:
-                session.rollback()
 
-            # Attachment vectors remain dataset-wide physical objects. Reads
-            # require a current binding, and dataset cleanup owns vector GC.
+        # Attachment vectors remain dataset-wide physical objects. Reads
+        # require a current binding, and dataset cleanup owns vector GC.
 
-            end_at = time.perf_counter()
-            logger.info(
-                click.style(
-                    f"Segment deleted from index: tenant_id={tenant_id}, dataset_id={dataset_id}, "
-                    f"document_id={document_id}, segment_ids={segment_ids}, latency={end_at - start_at}",
-                    fg="green",
-                )
+        end_at = time.perf_counter()
+        logger.info(
+            click.style(
+                f"Segment deleted from index: tenant_id={tenant_id}, dataset_id={dataset_id}, "
+                f"document_id={document_id}, segment_ids={segment_ids}, latency={end_at - start_at}",
+                fg="green",
             )
-        except Exception:
-            session.rollback()
-            logger.exception(
-                "Delete segment from index failed: tenant_id=%s dataset_id=%s document_id=%s segment_ids=%s",
-                tenant_id,
-                dataset_id,
-                document_id,
-                segment_ids,
-            )
-            raise
+        )
+    except Exception:
+        logger.exception(
+            "Delete segment from index failed: tenant_id=%s dataset_id=%s document_id=%s segment_ids=%s",
+            tenant_id,
+            dataset_id,
+            document_id,
+            segment_ids,
+        )
+        raise

@@ -27,16 +27,14 @@ from controllers.console.datasets.error import (
 )
 from controllers.console.datasets.permission_keys import get_dataset_permission_keys
 from controllers.console.error import ApiKeyLimitExceededHTTPError
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import KnowledgeWritePolicy, console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
-    cloud_edition_billing_rate_limit_check,
     model_validate,
 )
 from core.entities.knowledge_entities import IndexingEstimate
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.index_processor.constant.query_type import QueryType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, QueryType
 from extensions.ext_application_services import application_services
 from fields.api_key_fields import ApiKeyItem, ApiKeyList, build_masked_api_key_list
 from fields.base import ResponseModel
@@ -50,22 +48,14 @@ from libs.external_api import error_responses
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
-from models.enums import DatasetQuerySource
-from models.enums import PermissionEnum as DatasetPermissionEnum
+from models.enums import DatasetQuerySource, PermissionEnum
 from models.model import AppMode, IconType
-from services.dataset_knowledge_fs_upgrade_service import (
-    KnowledgeFSUpgradeConflictError,
-    KnowledgeFSUpgradeModelsUnavailableError,
-    KnowledgeFSUpgradeNotFoundError,
-    upgrade_job_response,
-)
 from services.errors.dataset import DatasetNameDuplicateError as DatasetNameDuplicateFailure
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.contracts import (
     DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure,
 )
 from services.knowledge.datasets.contracts import DatasetListFilter
-from services.knowledge.datasets.upgrades import KnowledgeFSUpgradeUnavailableError
 from services.knowledge.entities.indexing_estimate import (
     NewEstimateSource,
     NewSourcesEstimateCommand,
@@ -81,6 +71,12 @@ from services.knowledge.indexing.estimate import (
     IndexingEstimateExecutionError,
     IndexingEstimateProviderUnavailableError,
     UnsupportedEstimateSourceError,
+)
+from services.knowledge.upgrades.errors import (
+    KnowledgeFSUpgradeConflictError,
+    KnowledgeFSUpgradeModelsUnavailableError,
+    KnowledgeFSUpgradeNotFoundError,
+    KnowledgeFSUpgradeUnavailableError,
 )
 from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeDiscoveryResponse,
@@ -170,7 +166,7 @@ class DatasetCreatePayload(BaseModel):
     name: str = Field(..., min_length=1, max_length=40)
     description: str = Field("", max_length=dify_config.DATASET_DESCRIPTION_MAX_LENGTH)
     indexing_technique: str | None = None
-    permission: DatasetPermissionEnum | None = DatasetPermissionEnum.ONLY_ME
+    permission: PermissionEnum | None = PermissionEnum.ONLY_ME
     provider: str = "vendor"
     external_knowledge_api_id: str | None = None
     external_knowledge_id: str | None = None
@@ -191,7 +187,7 @@ class DatasetCreatePayload(BaseModel):
 class DatasetUpdatePayload(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=40)
     description: str | None = Field(None, max_length=dify_config.DATASET_DESCRIPTION_MAX_LENGTH)
-    permission: DatasetPermissionEnum | None = None
+    permission: PermissionEnum | None = None
     indexing_technique: str | None = None
     embedding_model: str | None = None
     embedding_model_provider: str | None = None
@@ -460,8 +456,8 @@ class DatasetListApi(Resource):
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @model_validate(DatasetCreatePayload)
     def post(self, req_data: DatasetCreatePayload, request_context: RequestContext):
         try:
@@ -516,9 +512,10 @@ class DatasetApi(Resource):
     @console_ns.response(409, "Dataset changed during the update")
     @error_responses(DatasetConcurrentUpdateError)
     @console_account_admission(
-        allowed_roles=_DATASET_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),)
+        allowed_roles=_DATASET_EDIT_ROLES,
+        rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     @model_validate(DatasetUpdatePayload)
     def patch(self, req_data: DatasetUpdatePayload, request_context: RequestContext, dataset_id: UUID):
         try:
@@ -536,9 +533,10 @@ class DatasetApi(Resource):
 
     @console_ns.response(204, "Dataset deleted successfully")
     @console_account_admission(
-        allowed_roles=_DATASET_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.DATASET_DELETE, DatasetId()),)
+        allowed_roles=_DATASET_EDIT_ROLES,
+        rbac_checks=(RBACCheck(RBACPermission.DATASET_DELETE, DatasetId()),),
+        knowledge_write=KnowledgeWritePolicy.REQUEST,
     )
-    @cloud_edition_billing_rate_limit_check("knowledge")
     def delete(self, request_context: RequestContext, dataset_id: UUID):
         try:
             application_services().knowledge.datasets.delete_dataset(request_context, dataset_id=str(dataset_id))
@@ -557,7 +555,7 @@ class DatasetKnowledgeFSUpgradeJobsApi(Resource):
     @console_account_admission()
     def get(self, request_context: RequestContext):
         jobs = application_services().knowledge.upgrades.list_recoverable_jobs(request_context)
-        return dump_response(KnowledgeFSUpgradeJobListResponse, {"data": [upgrade_job_response(job) for job in jobs]})
+        return dump_response(KnowledgeFSUpgradeJobListResponse, {"data": jobs})
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/knowledge-fs-upgrades")
@@ -598,7 +596,7 @@ class DatasetKnowledgeFSUpgradeApi(Resource):
                 idempotency_key=_knowledge_fs_upgrade_idempotency_key(),
                 models=payload.models,
             )
-        return dump_response(KnowledgeFSUpgradeJobResponse, upgrade_job_response(job)), 202
+        return dump_response(KnowledgeFSUpgradeJobResponse, job), 202
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/knowledge-fs-upgrades/<string:job_id>")
@@ -614,7 +612,7 @@ class DatasetKnowledgeFSUpgradeJobApi(Resource):
             job = application_services().knowledge.upgrades.get_job(
                 request_context, dataset_id=str(dataset_id), job_id=job_id
             )
-        return dump_response(KnowledgeFSUpgradeJobResponse, upgrade_job_response(job))
+        return dump_response(KnowledgeFSUpgradeJobResponse, job)
 
     @console_ns.response(
         202,

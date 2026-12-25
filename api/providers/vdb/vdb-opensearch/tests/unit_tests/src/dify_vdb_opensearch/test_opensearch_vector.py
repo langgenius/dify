@@ -8,10 +8,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from core.rag.datasource.vdb.field import Field
-from core.rag.models.document import Document
-from extensions import ext_redis
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.field import Field
+from services.knowledge.entities.document import Document
 
 
 def _opensearch_build_fake_opensearch_modules():
@@ -236,106 +235,6 @@ class TestOpensearchCases:
             vector._client.indices.delete.assert_called_once_with(
                 index=self.COLLECTION_NAME.lower(), ignore_unavailable=True
             )
-
-        def test_delete_existing_index(self, opensearch_module):
-            vector = self._make_vector(opensearch_module)
-            vector.delete()
-
-            vector._client.indices.delete.assert_called_once_with(
-                index=self.COLLECTION_NAME.lower(), ignore_unavailable=True
-            )
-
-    @staticmethod
-    @pytest.fixture(scope="module")
-    def setup_mock_redis():
-        ext_redis.redis_client.get = MagicMock(return_value=None)
-        ext_redis.redis_client.set = MagicMock(return_value=None)
-
-        mock_redis_lock = MagicMock()
-        mock_redis_lock.__enter__ = MagicMock()
-        mock_redis_lock.__exit__ = MagicMock()
-        ext_redis.redis_client.lock = MagicMock(return_value=mock_redis_lock)
-
-    @pytest.mark.usefixtures("setup_mock_redis")
-    class TestOpenSearchVectorWithRedis:
-        COLLECTION_NAME = "test_collection"
-        EXAMPLE_DOC_ID = "example_doc_id"
-
-        def _make_vector(self, module):
-            vector = module.OpenSearchVector(self.COLLECTION_NAME, _opensearch_config(module))
-            vector._client = MagicMock()
-            return vector
-
-        def test_search_by_full_text(self, opensearch_module):
-            vector = self._make_vector(opensearch_module)
-            search_response = {
-                "hits": {
-                    "total": {"value": 1},
-                    "hits": [
-                        {"_source": {"page_content": get_example_text(), "metadata": {"document_id": "example_doc_id"}}}
-                    ],
-                }
-            }
-            vector._client.search.return_value = search_response
-
-            hits = vector.search_by_full_text(query=get_example_text())
-            assert len(hits) == 1
-            assert hits[0].metadata["document_id"] == "example_doc_id"
-
-        def test_get_ids_by_metadata_field(self, opensearch_module):
-            vector = self._make_vector(opensearch_module)
-            mock_response = {"hits": {"total": {"value": 1}, "hits": [{"_id": "mock_id"}]}}
-            vector._client.search.return_value = mock_response
-
-            doc = Document(page_content="Test content", metadata={"document_id": self.EXAMPLE_DOC_ID})
-            embedding = [0.1] * 128
-
-            opensearch_module.helpers.bulk.reset_mock()
-            vector.add_texts([doc], [embedding])
-
-            ids = vector.get_ids_by_metadata_field(key="document_id", value=self.EXAMPLE_DOC_ID)
-            assert len(ids) == 1
-            assert ids[0] == "mock_id"
-
-        def test_add_texts(self, opensearch_module):
-            vector = self._make_vector(opensearch_module)
-            vector._client.index.return_value = {"result": "created"}
-
-            doc = Document(page_content="Test content", metadata={"document_id": self.EXAMPLE_DOC_ID})
-            embedding = [0.1] * 128
-
-            opensearch_module.helpers.bulk.reset_mock()
-            vector.add_texts([doc], [embedding])
-
-            mock_response = {"hits": {"total": {"value": 1}, "hits": [{"_id": "mock_id"}]}}
-            vector._client.search.return_value = mock_response
-
-            ids = vector.get_ids_by_metadata_field(key="document_id", value=self.EXAMPLE_DOC_ID)
-            assert len(ids) == 1
-            assert ids[0] == "mock_id"
-
-        def test_search_by_vector(self, opensearch_module):
-            vector = self._make_vector(opensearch_module)
-            query_vector = [0.1] * 128
-            mock_response = {
-                "hits": {
-                    "total": {"value": 1},
-                    "hits": [
-                        {
-                            "_source": {
-                                Field.CONTENT_KEY: get_example_text(),
-                                Field.METADATA_KEY: {"document_id": self.EXAMPLE_DOC_ID},
-                            },
-                            "_score": 1.0,
-                        }
-                    ],
-                }
-            }
-            vector._client.search.return_value = mock_response
-
-            hits = vector.search_by_vector(query_vector=query_vector)
-            assert len(hits) > 0
-            assert hits[0].metadata["document_id"] == self.EXAMPLE_DOC_ID
 
 
 # TODO(wylswz): There's a known issue with namespace collision
@@ -678,12 +577,16 @@ class TestOpensearchVectorCases:
         opensearch_module, monkeypatch: pytest.MonkeyPatch
     ):
         factory = opensearch_module.OpenSearchVectorFactory()
-        dataset_with_index = Dataset(
-            id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+        dataset_with_index = VectorDataset(
+            collection_name="AUTO_COLLECTION",
+            tenant_id="tenant-1",
+            id="dataset-1",
+            index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
         )
-        dataset_without_index = Dataset(id="dataset-2")
+        dataset_without_index = VectorDataset(
+            collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+        )
 
-        monkeypatch.setattr(opensearch_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
         monkeypatch.setattr(opensearch_module.dify_config, "OPENSEARCH_HOST", "localhost")
         monkeypatch.setattr(opensearch_module.dify_config, "OPENSEARCH_PORT", 9200)
         monkeypatch.setattr(opensearch_module.dify_config, "OPENSEARCH_SECURE", True)
@@ -695,8 +598,8 @@ class TestOpensearchVectorCases:
         monkeypatch.setattr(opensearch_module.dify_config, "OPENSEARCH_AWS_SERVICE", None)
 
         with patch.object(opensearch_module, "OpenSearchVector", return_value="vector") as vector_cls:
-            result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-            result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+            result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+            result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
         assert result_1 == "vector"
         assert result_2 == "vector"

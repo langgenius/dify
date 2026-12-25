@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from models.dataset import Dataset
 from models.enums import CollectionBindingType, ConversationFromSource
 from models.model import (
@@ -18,7 +17,7 @@ from models.model import (
     load_annotation_reply_config,
 )
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
-from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
+from repositories.knowledge.datasets.dataset_read_repository import get_or_create_dataset_collection_binding
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
@@ -37,9 +36,8 @@ class AnnotationReplyFeature:
     ) -> MessageAnnotation | None:
         """Return the closest annotation reply and record a hit in ``session``.
 
-        The setting lookup, vector access, annotation lookup, and hit-history
-        write share the caller-owned session. Vector-search failures are logged
-        and return ``None``; transaction cleanup remains the caller's responsibility.
+        The vector factory sees flushed bindings. The caller owns the transaction.
+        Vector-search failures are logged and return ``None``.
         """
         try:
             annotation_reply_config = load_annotation_reply_config(session, app_record.id)
@@ -71,7 +69,9 @@ class AnnotationReplyFeature:
                 collection_binding_id=dataset_collection_binding.id,
             )
 
-            vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+            from extensions.application_services.knowledge import build_index_vector
+
+            vector = build_index_vector(dataset, session, attributes=["doc_id", "annotation_id", "app_id"])
 
             documents = vector.search_by_vector(
                 query=query, top_k=1, score_threshold=score_threshold, filter={"group_id": [dataset.id]}

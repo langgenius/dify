@@ -86,6 +86,7 @@ class FakeComponent:
 class FakeRuntime:
     """The subset of ``KnowledgeFSRuntime`` that controllers resolve per request."""
 
+    query_images: FakeComponent = field(default_factory=FakeComponent)
     facade: FakeComponent = field(default_factory=FakeComponent)
     application: FakeComponent = field(default_factory=FakeComponent)
     control_plane: FakeComponent = field(default_factory=FakeComponent)

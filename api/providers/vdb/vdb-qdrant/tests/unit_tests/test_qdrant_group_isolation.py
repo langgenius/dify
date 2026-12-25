@@ -7,7 +7,7 @@ import pytest
 from dify_vdb_qdrant import qdrant_vector
 from qdrant_client.http import models
 
-from core.rag.models.document import Document
+from services.knowledge.entities.document import Document
 
 
 @pytest.fixture

@@ -7,15 +7,13 @@ from typing import Any, override
 
 from clickhouse_connect import get_client  # type: ignore[import-untyped]
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from enums.vector_store import VectorType
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -197,15 +195,12 @@ class MyScaleVector(BaseVector):
 
 class MyScaleVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> MyScaleVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> MyScaleVector:
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix.lower()
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id).lower()
+            collection_name = dataset.collection_name.lower()
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.MYSCALE, collection_name))
 
         return MyScaleVector(

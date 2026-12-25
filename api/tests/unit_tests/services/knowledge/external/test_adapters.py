@@ -14,7 +14,7 @@ from controllers.console.datasets.external import ExternalKnowledgeApiListRespon
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetQuery, ExternalKnowledgeApis, ExternalKnowledgeBindings
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from services.errors.dataset import DatasetNameDuplicateError
 from services.errors.knowledge_retrieval import (
@@ -23,7 +23,7 @@ from services.errors.knowledge_retrieval import (
     ExternalTemplateNotFoundError,
 )
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.entities.external import (
     ExternalDatasetCreatePayload,
     ExternalKnowledgeRetrievalRequest,
@@ -89,8 +89,8 @@ def application(
         session_factory=sqlite_session_factory,
         revoke_keys_after_commit=lambda _session, _key_ids: None,
     )
-    dataset_details = SQLAlchemyDatasetOperations(
-        session_factory=sqlite_session_factory,
+    dataset_details = DatasetOperationsAdapter(
+        datasets=datasets,
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,

@@ -1,12 +1,13 @@
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.index_processor import IndexProcessorFactory
-from core.rag.models.document import Document
+from repositories.file.upload_file_repository import UploadFileRepository
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.indexing_estimate import (
     EstimateValidationError,
     normalize_process_rule,
 )
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 
 
 def test_normalize_process_rule_sets_empty_rules_for_automatic_mode() -> None:
@@ -129,7 +130,9 @@ def test_normalize_process_rule_defaults_hierarchical_parent_mode() -> None:
     assert rules["subchunk_segmentation"] == {"separator": "###", "max_tokens": 128}
 
 
-def test_estimate_rule_preserves_actual_splitter_overlap_and_legacy_delimiter(sqlite_session: Session) -> None:
+def test_estimate_rule_preserves_actual_splitter_overlap_and_legacy_delimiter(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     process_rule: dict[str, object] = {
         "mode": "custom",
         "rules": {
@@ -162,7 +165,7 @@ def test_estimate_rule_preserves_actual_splitter_overlap_and_legacy_delimiter(sq
             tenant_id="tenant-1",
             on_upload_file_created=lambda _file_id: None,
             doc_language="English",
-            session=sqlite_session,
+            uploads=UploadFileRepository(session_factory=sqlite_session_factory),
         )
 
     actual_chunks = transform(process_rule)
@@ -180,7 +183,7 @@ def test_estimate_rule_preserves_actual_splitter_overlap_and_legacy_delimiter(sq
     ],
 )
 def test_estimate_and_actual_splitter_reject_the_same_segmentation_boundaries(
-    segmentation: dict[str, object], message: str, sqlite_session: Session
+    segmentation: dict[str, object], message: str, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     process_rule: dict[str, object] = {
         "mode": "custom",
@@ -198,5 +201,5 @@ def test_estimate_and_actual_splitter_reject_the_same_segmentation_boundaries(
                 tenant_id="tenant-1",
                 on_upload_file_created=lambda _file_id: None,
                 doc_language="English",
-                session=sqlite_session,
+                uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )

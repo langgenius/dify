@@ -1,6 +1,6 @@
 from dify_vdb_pgvector.pgvector import PGVector, PGVectorConfig
 
-from core.rag.datasource.vdb.vector_integration_test_support import (
+from providers.vdb.integration_test_support import (
     AbstractVectorTest,
 )
 

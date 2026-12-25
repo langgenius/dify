@@ -20,9 +20,9 @@ from controllers.inner_api.knowledge_fs.texts import KnowledgeFSTextApi
 from libs.external_api import ExternalApi
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
+from services.knowledge.embedding.tidb import TidbBindingPendingError
 from services.knowledge_fs.text_store import TextIndexPendingError
 from services.knowledge_fs.vector_store import VectorResult
-from services.tidb_binding_service import TidbBindingPendingError
 
 """Exercise provider failures through the real HTTP bridge and TiDB store."""
 
@@ -72,7 +72,7 @@ class TestTextDiagnosticsCases:
             status=TidbAuthBindingStatus.ACTIVE,
         )
         with (
-            patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=binding),
+            patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=binding),
             patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("private-host", 4000)),
             patch("pymysql.connect") as connect,
             caplog.at_level(logging.WARNING),
@@ -424,7 +424,7 @@ class TestTextsCases:
         }
         with (
             patch(
-                "services.tidb_binding_service.resolve_tidb_auth_binding",
+                "services.knowledge.embedding.vector.resolve_tidb_auth_binding",
                 side_effect=[TidbBindingPendingError(), binding, binding, binding, binding],
             ) as resolver,
             patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.test", 4000)),

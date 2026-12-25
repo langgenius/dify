@@ -3,9 +3,16 @@ from dataclasses import dataclass, field
 from typing import Literal, Never
 from unittest.mock import patch
 
+import pytest
+from flask import Flask
+
 from core.db.session_factory import session_factory
+from extensions.ext_application_services import ApplicationServices, application_services
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
-from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewCanceledError
+from services.knowledge_fs.initial_source_preview import (
+    KnowledgeFSInitialSourcePreviewCanceledError,
+    KnowledgeFSInitialSourcePreviewService,
+)
 from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewJobResponse,
     KnowledgeFSInitialSourcePreviewResponse,
@@ -83,18 +90,27 @@ def _seed_account(*, member: bool) -> None:
         session.commit()
 
 
+@pytest.fixture(autouse=True)
+def _wire_services(
+    app: Flask, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
+
+
 def _run_preview(job_service: _PreviewJobService, preview_service: _PreviewService | None) -> list[dict[str, object]]:
     """Run the task and return the cleanup schedules it requested."""
     scheduled_cleanups: list[dict[str, object]] = []
+    jobs = application_services().knowledge_fs.preview_jobs
     with (
-        patch(
-            "tasks.knowledge_fs_initial_source_preview_tasks.KnowledgeFSInitialSourcePreviewJobService",
-            return_value=job_service,
-        ),
-        patch(
-            "tasks.knowledge_fs_initial_source_preview_tasks.KnowledgeFSInitialSourcePreviewService",
-            return_value=preview_service,
-        ) as preview_service_type,
+        patch.object(jobs, "transition_status", new=job_service.transition_status),
+        patch.object(jobs, "get", new=job_service.get),
+        patch.object(jobs, "store_content", new=job_service.store_content),
+        patch.object(jobs, "release_active_job", new=job_service.release_active_job),
+        patch.object(
+            KnowledgeFSInitialSourcePreviewService,
+            "preview",
+            side_effect=preview_service.preview if preview_service else AssertionError("unexpected preview"),
+        ) as preview,
         patch(
             "tasks.knowledge_fs_initial_source_preview_tasks.cleanup_knowledge_fs_initial_source_preview.apply_async",
             side_effect=lambda **kwargs: scheduled_cleanups.append(kwargs),
@@ -107,7 +123,7 @@ def _run_preview(job_service: _PreviewJobService, preview_service: _PreviewServi
             payload=_payload(),
         )
     if preview_service is None:
-        preview_service_type.assert_not_called()
+        preview.assert_not_called()
     return scheduled_cleanups
 
 

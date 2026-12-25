@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Unpack, cast
@@ -20,8 +19,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from core.app.file_access import FileAccessScope
+from core.app.file_access import DatabaseFileAccessController, get_current_file_access_scope
 from enums import DeploymentEdition
+from graphon.file import File
 from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
@@ -46,7 +46,7 @@ from services.agent.config_assets_store import AgentConfigTargetError
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
+from services.knowledge_fs.query_image_files import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.knowledge_fs_services_b_fakes import RecordingCallable
@@ -121,8 +121,21 @@ class FakeAppCapabilities:
         return {}
 
 
+class ImageReader:
+    def issue(self, *, app_id: str, tenant_id: str, file: File) -> KnowledgeFSWorkflowQueryImageReference:
+        scope = get_current_file_access_scope()
+        assert scope is not None
+        assert scope.user_id == "account"
+        assert (app_id, tenant_id) == ("app", "tenant")
+        assert file.reference is not None
+        return KnowledgeFSWorkflowQueryImageReference(
+            upload_file_id=file.reference, access_grant="private-image-grant", byte_size=10, mime_type="image/png"
+        )
+
+
 @dataclass
 class FakeRuntime:
+    image_reader: ImageReader = field(default_factory=ImageReader)
     broker: FakeBroker = field(default_factory=FakeBroker)
     app_capabilities: FakeAppCapabilities = field(default_factory=FakeAppCapabilities)
 
@@ -216,7 +229,7 @@ def authorized_gateway(
             configs=authorized_configs,
             load_runtime=lambda: cast(KnowledgeFSRuntime, runtime),
             validate_query_images=SQLAlchemyQueryImageFileRepository(
-                session_maker=sqlite_session_factory
+                file_access=DatabaseFileAccessController(), session_maker=sqlite_session_factory
             ).check_references,
         ),
         runtime,
@@ -407,34 +420,14 @@ def test_preview_query_images_use_current_account_authorization_without_app_gran
 
 
 def test_published_query_images_use_file_scope_and_keep_grants_out_of_public_payload(
-    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime], monkeypatch: pytest.MonkeyPatch
+    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
 ) -> None:
     from services.knowledge_fs.product_remote import KNOWLEDGE_FS_QUERY_IMAGE_GRANTS_HEADER
 
     service, _ = authorized_gateway
     image_id = str(uuid4())
-    file = object()
-    resolve = RecordingCallable(result=file)
-    grant = RecordingCallable(
-        result=KnowledgeFSWorkflowQueryImageReference(
-            upload_file_id=image_id, access_grant="private-image-grant", byte_size=10, mime_type="image/png"
-        )
-    )
-    scope = RecordingCallable[AbstractContextManager[None]](result=nullcontext())
-    monkeypatch.setattr(gateway, "build_from_mapping", resolve)
-    monkeypatch.setattr(gateway, "issue_workflow_query_image_reference", grant)
-    monkeypatch.setattr(gateway, "bind_file_access_scope", scope)
     context = CONTEXT.model_copy(update={"invoke_from": "web-app"})
     result = service.prepare(request("search", context=context, query="diagram", image_file_ids=[image_id]))
-    assert resolve.calls[-1].kwargs["mapping"] == {
-        "type": "image",
-        "transfer_method": "local_file",
-        "upload_file_id": image_id,
-    }
-    bound_scope = scope.calls[-1].args[0]
-    assert isinstance(bound_scope, FileAccessScope)
-    assert bound_scope.user_id == "account"
-    assert [call.kwargs for call in grant.calls] == [{"app_id": "app", "tenant_id": "tenant", "file": file}]
     assert result.payload is not None
     assert result.payload["queryImages"] == [{"uploadFileId": image_id}]
     assert result.headers[KNOWLEDGE_FS_QUERY_IMAGE_GRANTS_HEADER]
@@ -448,7 +441,9 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
         contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
         configs=authorized_configs,
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
-        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
+        validate_query_images=SQLAlchemyQueryImageFileRepository(
+            file_access=DatabaseFileAccessController(), session_maker=sqlite_session_factory
+        ).check_references,
     )
     assert service._authorize_context(request()) == SOUL
     with pytest.raises(AgentConfigTargetError):
@@ -496,7 +491,9 @@ def test_execution_admission_closes_its_session_before_config_reads(
         contexts=AgentKnowledgeRepository(session_factory=admission_session),
         configs=AgentConfigRepository(session_factory=config_session),
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
-        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
+        validate_query_images=SQLAlchemyQueryImageFileRepository(
+            file_access=DatabaseFileAccessController(), session_maker=sqlite_session_factory
+        ).check_references,
     )
     assert service._authorize_context(request()) == SOUL
     assert len(admission_sessions) == len(config_sessions) == 1

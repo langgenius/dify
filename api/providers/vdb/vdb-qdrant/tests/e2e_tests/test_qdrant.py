@@ -3,10 +3,10 @@ from typing import override
 
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
 
-from core.rag.datasource.vdb.vector_integration_test_support import (
+from providers.vdb.integration_test_support import (
     AbstractVectorTest,
 )
-from core.rag.models.document import Document
+from services.knowledge.entities.document import Document
 
 
 class QdrantVectorTest(AbstractVectorTest):

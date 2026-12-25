@@ -91,7 +91,7 @@ def _commit_knowledge_fs_rbac_invalidation(
     member_account_id: str | None = None,
 ) -> None:
     """Commit one local invalidation after its remote RBAC mutation succeeded."""
-    from services.knowledge_fs.membership_changes import (
+    from repositories.knowledge_fs.membership_changes import (
         KnowledgeFSWorkspaceMembershipChange,
         apply_workspace_membership_change,
         apply_workspace_rbac_role_change,

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.capability_broker import (
     KnowledgeFSProductCapabilityIssuer,
 )
@@ -63,8 +64,6 @@ from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSRetrievalTestPayload,
     KnowledgeFSRetrievalTestResponse,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
-from services.knowledge_fs.service_query_image_upload import validate_service_query_image_references
 from services.knowledge_fs.space_settings.change_rule import (
     DraftEdit,
     EmbeddingProfileReplacement,
@@ -88,7 +87,9 @@ class KnowledgeFSDataFacade:
         *,
         broker: KnowledgeFSProductCapabilityIssuer,
         remote: KnowledgeFSProductRemotePort,
+        validate_query_images: Callable[[KnowledgeFSServiceApiProfile, Sequence[str]], None],
     ) -> None:
+        self._validate_query_images = validate_query_images
         self._broker = broker
         self._remote = remote
 
@@ -568,10 +569,7 @@ class KnowledgeFSDataFacade:
             and isinstance(payload, KnowledgeFSResearchTaskCreatePayload | KnowledgeFSResearchTaskPlanPayload)
             and payload.query_images
         ):
-            validate_service_query_image_references(
-                profile=profile,
-                upload_file_ids=[image.upload_file_id for image in payload.query_images],
-            )
+            self._validate_query_images(profile, [image.upload_file_id for image in payload.query_images])
         issued = self._broker.issue_service(profile=profile, operation_id=operation_id, resource_id=resource_id)
         return self._execute(
             operation_id=operation_id,

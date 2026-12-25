@@ -14,6 +14,7 @@ root_packages =
     machinery
     models
     repositories
+    schedule
     tasks
     services
 include_external_packages = True
@@ -225,11 +226,6 @@ ignore_imports =
     core.mcp.auth_client -> services
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
-    core.rag.index_processor.index_processor -> services.vector_space_admission_service
-    core.rag.index_processor.index_processor_base -> services.file_service
-    core.rag.index_processor.processor.paragraph_index_processor -> services.knowledge.summaries.adapters
-    core.rag.index_processor.processor.parent_child_index_processor -> services.knowledge.summaries.adapters
-    core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
     core.tools.tool_manager -> services
@@ -308,10 +304,6 @@ forbidden_modules =
     services.knowledge.summaries.application
 allow_indirect_imports = True
 unmatched_ignore_imports_alerting = error
-ignore_imports =
-    core.rag.index_processor.processor.paragraph_index_processor -> services.knowledge.summaries.adapters
-    core.rag.index_processor.processor.parent_child_index_processor -> services.knowledge.summaries.adapters
-    core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
 
 [importlinter:contract:no-direct-rsa-imports]
 # Note: `libs` itself is deliberately excluded from source_modules -- import-linter's
@@ -476,6 +468,14 @@ type = forbidden
 source_modules =
     services.extraction.contracts
     services.knowledge.entities.segments
+    services.knowledge.entities.document
+    services.knowledge.entities.processing
+    services.knowledge.entities.index_settings
+    services.knowledge.entities.retrieval_settings
+    services.knowledge.indexing.cleaning
+    services.knowledge.indexing.splitting
+    services.knowledge.embedding.contracts
+    services.knowledge.retrieval.records
     services.knowledge.entities.datasets
     services.knowledge.entities.model_configuration
     services.data_source.binding_application_service
@@ -495,6 +495,9 @@ source_modules =
     services.knowledge.dataset_access
     services.knowledge.admission.application
     services.knowledge.admission.limits
+    services.knowledge.api_key_contracts
+    services.knowledge.api_key_service
+    services.knowledge.summaries.contracts
     services.knowledge.datasets.contracts
     services.knowledge.datasets.application
     services.knowledge.datasets.retrieval
@@ -502,12 +505,15 @@ source_modules =
     services.knowledge.documents.application
     services.knowledge.documents.contracts
     services.knowledge.documents.creation
+    services.knowledge.documents.presentation
     services.knowledge.external.application
     services.knowledge.indexing.contracts
+    services.knowledge.indexing.dataset_update
     services.knowledge.indexing.errors
     services.knowledge.indexing.estimate
     services.knowledge.indexing.execution
     services.knowledge.indexing.locks
+    services.knowledge.indexing.unused_dataset_cleanup
     services.knowledge.entities.resource_scope
     services.knowledge.segments.application
     services.knowledge.segments.contracts
@@ -516,6 +522,10 @@ source_modules =
     services.knowledge.hit_testing.application
     services.knowledge.hit_testing.entities
     services.knowledge.hit_testing.errors
+    services.knowledge.upgrades.application
+    services.knowledge.upgrades.contracts
+    services.knowledge.upgrades.errors
+    services.knowledge_fs.model_intent
     services.knowledge.summaries.application
 forbidden_modules =
     fields
@@ -537,7 +547,149 @@ forbidden_modules =
     services.knowledge.segments.adapters
     services.knowledge.segments.indexing
     core.datasource.datasource_manager
-    core.rag.extractor.notion_extractor
+    services.extraction.extractors.notion_extractor
+
+[importlinter:contract:dataset-index-workers]
+name = Dataset index workers delegate persistence and provider operations to application services
+type = forbidden
+source_modules =
+    tasks.deal_dataset_index_update_task
+    tasks.deal_dataset_vector_index_task
+    schedule.clean_unused_datasets_task
+forbidden_modules =
+    repositories
+    sqlalchemy
+    models
+    core.db
+    extensions.ext_database
+    services.knowledge.indexing.adapters
+allow_indirect_imports = True
+
+[importlinter:contract:dataset-controller-persistence-boundary]
+name = Dataset controllers and console admission delegate database access
+type = forbidden
+source_modules =
+    controllers.console.datasets
+    controllers.console.flask_admission
+    controllers.console.wraps
+    controllers.service_api.dataset
+    controllers.openapi.datasets
+    controllers.openapi.knowledge_fs
+    controllers.service_api.knowledge_fs
+    controllers.openapi.knowledge_bases
+forbidden_modules =
+    repositories
+    sqlalchemy
+    extensions.ext_database
+    core.db
+    models.dataset
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-document-and-search-boundary]
+name = Document operations and retrieval search workers receive their context and storage dependencies
+type = forbidden
+source_modules =
+    services.knowledge.retrieval.candidate_search
+    services.knowledge.documents.adapters
+forbidden_modules =
+    flask
+    werkzeug
+    sqlalchemy
+    repositories
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:retrieval-application-boundary]
+name = Retrieval use cases depend on ports and detached contracts
+type = forbidden
+source_modules =
+    services.knowledge.retrieval.application
+    services.knowledge.retrieval.contracts
+forbidden_modules =
+    controllers
+    flask
+    werkzeug
+    models
+    sqlalchemy
+    repositories
+    tasks
+    services.knowledge.retrieval.adapters
+    services.knowledge.retrieval.candidate_search
+    services.knowledge.retrieval.records
+    services.knowledge.retrieval.metadata_filtering
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-retrieval-storage]
+name = Search, reranking and index cleanup use persistence ports
+type = forbidden
+source_modules =
+    services.knowledge.retrieval.adapters
+    services.knowledge.indexing.adapters.cleanup
+forbidden_modules =
+    repositories
+    sqlalchemy
+    models.dataset
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-index-persistence]
+name = Knowledge services and indexing operations use persistence ports
+type = forbidden
+source_modules =
+    services.knowledge
+    services.extraction.images
+    services.vector_space_admission_service
+forbidden_modules =
+    repositories
+    sqlalchemy
+    core.db
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-vector-composition]
+name = Knowledge services do not import application composition
+type = forbidden
+source_modules =
+    services.knowledge
+    services.vector_space_admission_service
+forbidden_modules =
+    extensions.application_services
+    extensions.ext_application_services
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-candidate-search]
+name = Candidate search delegates provider, keyword and database access to injected dependencies
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    services.knowledge.retrieval.candidate_search
+forbidden_modules =
+    services.knowledge.keyword
+    services.knowledge.retrieval.adapters
+    providers
+    repositories
+    sqlalchemy
+
+[importlinter:contract:knowledge-adapter-persistence-boundary]
+name = Knowledge operations and workers use persistence ports
+type = forbidden
+source_modules =
+    services.knowledge.datasets.adapters
+    services.knowledge.hit_testing.adapters
+    services.knowledge.retrieval.finalization
+    services.knowledge.segments.adapters
+    services.knowledge.segments.indexing
+    services.knowledge.summaries.adapters
+    services.knowledge.upgrades.worker
+    services.knowledge.upgrades.application
+forbidden_modules =
+    services.knowledge_fs.initial_source_import
+    sqlalchemy
+    repositories
+    extensions.ext_database
+    flask
+    werkzeug
+allow_indirect_imports = True
 
 [importlinter:contract:knowledge-repository-boundary]
 name = Knowledge persistence adapters only depend on their consumer-owned application contracts
@@ -550,6 +702,7 @@ forbidden_modules =
     flask
     tasks
     werkzeug
+    services.knowledge.admission.application
     services.knowledge.api_key_service
     services.knowledge.datasets.adapters
     services.knowledge.datasets.application
@@ -570,10 +723,11 @@ forbidden_modules =
     services.knowledge.segments.indexing
     services.knowledge.summaries.adapters
     services.knowledge.summaries.application
+    services.knowledge_fs.product_dto
+    services.knowledge.upgrades.application
+    services.knowledge.upgrades.adapters
+    services.knowledge.upgrades.worker
 allow_indirect_imports = True
-ignore_imports =
-    repositories.knowledge.dataset_api_key_repository -> services.knowledge.api_key_service
-    repositories.knowledge.summary_repository -> services.knowledge.summaries.application
 
 [importlinter:contract:datasource-credential-repository-boundary]
 name = Data source credential persistence does not depend on SQLAlchemy service helpers
@@ -606,11 +760,12 @@ name = Knowledge retrieval repositories do not import execution or file presenta
 type = forbidden
 allow_indirect_imports = True
 source_modules =
-    repositories.knowledge.document_repository
-    repositories.knowledge.segment_repository
-    repositories.knowledge.metadata_filter
+    repositories.knowledge
 forbidden_modules =
-    core.rag.datasource.retrieval_service
+    services.knowledge.keyword
+    services.knowledge.embedding.cached_embedding
+    services.knowledge.embedding.token_counter
+    providers
     core.tools.signature
     core.app.file_access
 
@@ -3288,6 +3443,39 @@ forbidden_modules =
     repositories
 allow_indirect_imports = True
 
+[importlinter:contract:knowledge-fs-command-storage]
+name = KnowledgeFS commands, authorization and query image uploads use injected persistence ports
+type = forbidden
+source_modules =
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.control_space_management
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.orphan_reconciler
+    services.knowledge_fs.initial_source_import
+    services.knowledge_fs.initial_source_preview
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_admission_service
+    services.knowledge_fs.capability_broker
+    services.knowledge_fs.batch_capability
+    services.knowledge_fs.service_api_authorization
+    services.knowledge_fs.authorization
+    services.knowledge_fs.workspace_members
+    services.knowledge_fs.product_service
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.service_query_image_upload
+    services.knowledge_fs.query_image_files
+    services.knowledge_fs.query_images
+forbidden_modules =
+    core.db
+    extensions
+    flask
+    models
+    repositories
+    services.knowledge_fs.runtime
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:knowledge-fs-application-boundary]
 name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
@@ -3680,6 +3868,36 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-storage-direction]
+name = Control space persistence uses domain rules and never calls use cases
+type = forbidden
+source_modules =
+    repositories.knowledge_fs.control_space_commands
+    repositories.knowledge_fs.access
+    repositories.knowledge_fs.revocation_commands
+    repositories.knowledge_fs.membership_changes
+    repositories.knowledge_fs.app_bindings
+    repositories.knowledge_fs.authorization
+    repositories.knowledge_fs.product_spaces
+    repositories.knowledge_fs.publication
+    repositories.knowledge_fs_control_space_repository
+    domain.knowledge_fs.control_space
+forbidden_modules =
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.control_space_management
+    services.knowledge_fs.control_space_lifecycle
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.orphan_reconciler
+    services.knowledge_fs.initial_source_import
+    services.knowledge_fs.initial_source_preview
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_admission_service
+    services.knowledge_fs.capability_broker
+    services.knowledge_fs.batch_capability
+    services.knowledge_fs.service_api_authorization
+    services.knowledge_fs.product_service
+    services.knowledge_fs.space_tag_service
 
 [importlinter:contract:app-run-access-boundary]
 name = App access rules are framework and persistence neutral

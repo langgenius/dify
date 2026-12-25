@@ -13,7 +13,7 @@ from dify_vdb_analyticdb.analyticdb_vector_openapi import (
 )
 from Tea.exceptions import TeaException
 
-from core.rag.models.document import Document
+from services.knowledge.entities.document import Document
 
 # Fields every request sends to address the instance as its manager account.
 MANAGER = {

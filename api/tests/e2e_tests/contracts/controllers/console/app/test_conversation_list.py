@@ -39,6 +39,7 @@ from controllers.console.app.conversation_log_export import (
 )
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -70,6 +71,7 @@ from services.retention.log_export_task import (
     LogExportTaskService,
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.setup_service import SetupService
 from tasks.log_export_tasks import dispatch_log_export_head
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
@@ -81,6 +83,7 @@ _CREATED_AT = datetime(2024, 1, 15, 6, 30, 0)
 
 @dataclass(frozen=True)
 class _Services:
+    setup: SetupService
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
 
@@ -169,6 +172,7 @@ class _Harness:
 @pytest.fixture
 def harness(
     sqlite_engine: Engine,
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     log_export_redis: LogExportRedisIo,
@@ -227,6 +231,7 @@ def harness(
 
     conversations = ConversationRepository(session_factory=factory)
     app.extensions["application_services"] = _Services(
+        setup=account_application_services.setup,
         conversation_queries=ConversationQueryService(
             files=MessageFileResolver(),
             conversations=conversations,

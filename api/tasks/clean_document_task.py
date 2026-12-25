@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
+from extensions.application_services.knowledge import build_indexing_segment_repository
 from extensions.ext_storage import storage
 from models.dataset import (
     ChildChunk,
@@ -23,7 +24,7 @@ from models.dataset import (
 )
 from models.model import UploadFile
 from repositories.file.upload_file_repository import UploadFileRepository
-from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
+from repositories.knowledge.upgrades.file_leases import reserve_upgrade_file_cleanup
 from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.indexing.adapters.cleanup import (
@@ -366,7 +367,7 @@ def _clean_documents_owned(
             dataset_id=dataset_id,
             document_ids=unique_document_ids,
             doc_form=doc_form,
-            new_session=session_factory.create_session,
+            store=build_indexing_segment_repository(session_factory=session_factory.get_session_maker()),
             owned_leases=owned_leases,
         )
     except (KnowledgeIndexingLockBusyError, KnowledgeIndexingLeaseLostError):

@@ -19,10 +19,13 @@ from models.knowledge_fs import (
     KnowledgeFSCapabilityReservationSummary,
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
-    KnowledgeFSLifecycleOperation,
     KnowledgeFSLifecycleOutbox,
     KnowledgeFSLifecycleOutboxStatus,
     KnowledgeFSRevokeCommandPayload,
+)
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
+from services.knowledge_fs.errors import (
+    KnowledgeFSRevocationCommandError,
 )
 from services.knowledge_fs.lifecycle_port import (
     KnowledgeFSCapabilityGrantRevokeAck,
@@ -37,10 +40,6 @@ from services.knowledge_fs.observability import (
     KnowledgeFSCapabilityIssuanceMetric,
     KnowledgeFSControlSpaceStateMetric,
     KnowledgeFSLifecycleTaskMetric,
-)
-from services.knowledge_fs.revocation_commands import (
-    KnowledgeFSRevocationCommandError,
-    KnowledgeFSRevocationCommandProducer,
 )
 from services.knowledge_fs.revocation_reconciler import KnowledgeFSRevocationReconciler
 from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedLifecycleRemote, revoke_payload
@@ -147,18 +146,6 @@ def _reservation(
         subject=subject,
         caller_kind=caller_kind,
         request_summary=cast(KnowledgeFSCapabilityReservationSummary, summary),
-    )
-
-
-def _revoke_command(grant_id: str) -> KnowledgeFSLifecycleOutbox:
-    return KnowledgeFSLifecycleOutbox(
-        tenant_id="tenant-1",
-        control_space_id="control-1",
-        operation_id=grant_id,
-        idempotency_key=f"kfs-revoke:{grant_id}",
-        operation=KnowledgeFSLifecycleOperation.REVOKE,
-        command_payload=cast(KnowledgeFSRevokeCommandPayload, {"grant_id": grant_id}),
-        expected_control_space_version=0,
     )
 
 
@@ -546,7 +533,6 @@ def test_principal_revocation_revalidates_persisted_reservation_bindings(
 
 def test_control_space_revocation_validates_callers_and_deduplicates_grants(
     sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     producer = KnowledgeFSRevocationCommandProducer()
     with pytest.raises(KnowledgeFSRevocationCommandError, match="caller kind"):
@@ -566,49 +552,80 @@ def test_control_space_revocation_validates_callers_and_deduplicates_grants(
             caller_kinds=("interactive",),
         )
 
-    control_space = _control_space(knowledge_space_id="space-1")
+    space = _control_space(knowledge_space_id="space-1")
     sqlite_session.add_all(
         [
-            control_space,
-            _claims_audit(
-                {"subject": "member-b", "caller_kind": "interactive"},
-                control_space_id=control_space.id,
-                jti="a",
-            ),
-            _claims_audit(
-                {"subject": "excluded", "caller_kind": "interactive"},
-                control_space_id=control_space.id,
-                jti="b",
-            ),
+            space,
+            _revision(control_space_id=space.id),
+            _audit(control_space_id=space.id, grant_id=_GRANT_B, subject="member-b", jti="a"),
+            _audit(control_space_id=space.id, grant_id=_GRANT_A, subject="member-a", jti="b"),
+            _audit(control_space_id=space.id, grant_id=_GRANT_A, subject="excluded", jti="c"),
             _reservation(
-                summary={"subject": "member-a", "caller_kind": "interactive"},
+                summary={"subject": "member-a", "caller_kind": "interactive", "grant_id": _GRANT_A},
                 subject="member-a",
                 caller_kind="interactive",
-                control_space_id=control_space.id,
+                control_space_id=space.id,
             ),
         ]
     )
     sqlite_session.commit()
-    commands_by_subject = {
-        "member-a": (_revoke_command(_GRANT_A),),
-        "member-b": (_revoke_command(_GRANT_B),),
-    }
-    enqueue_calls: list[dict[str, object]] = []
-
-    def enqueue(**kwargs: object) -> tuple[KnowledgeFSLifecycleOutbox, ...]:
-        enqueue_calls.append(kwargs)
-        return commands_by_subject[str(kwargs["subject"])]
-
-    monkeypatch.setattr(producer, "enqueue_principal_grants", enqueue)
-
     commands = producer.enqueue_control_space_grants(
         session=sqlite_session,
-        tenant_id="tenant-1",
-        control_space_id=control_space.id,
+        tenant_id=space.tenant_id,
+        control_space_id=space.id,
         reason_code="permission_revoked",
         caller_kinds=("interactive", "interactive"),
         excluded_subjects=("excluded",),
     )
+    assert [revoke_payload(c)["grant_id"] for c in commands] == [_GRANT_A, _GRANT_B]
+    assert [revoke_payload(c)["revoke_sequence"] for c in commands] == [1, 2]
+    with pytest.raises(KnowledgeFSRevocationCommandError, match="multiple subjects"):
+        producer.enqueue_control_space_grants(
+            session=sqlite_session,
+            tenant_id=space.tenant_id,
+            control_space_id=space.id,
+            reason_code="permission_revoked",
+            caller_kinds=("interactive",),
+        )
 
-    assert [revoke_payload(command)["grant_id"] for command in commands] == [_GRANT_A, _GRANT_B]
-    assert [call["subject"] for call in enqueue_calls] == ["member-a", "member-b"]
+
+@pytest.mark.parametrize("count", [1, 10])
+def test_channel_revocation_has_constant_select_count(sqlite_session: Session, count: int) -> None:
+    from uuid import UUID
+
+    from sqlalchemy import event
+
+    space = _control_space(knowledge_space_id="space-1")
+    sqlite_session.add_all([space, _revision(control_space_id=space.id)])
+    for index in range(count):
+        sqlite_session.add(
+            _audit(
+                control_space_id=space.id,
+                grant_id=str(UUID(int=index + 1)),
+                subject=f"subject-{index}",
+                jti=f"{index:x}",
+                caller_kind="service",
+            )
+        )
+    sqlite_session.commit()
+    space_id = space.id
+    selects = []
+
+    def track(_connection: object, _cursor: object, statement: str, *_args: object) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    connection = sqlite_session.connection()
+    event.listen(connection, "before_cursor_execute", track)
+    try:
+        commands = KnowledgeFSRevocationCommandProducer().enqueue_control_space_grants(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            control_space_id=space_id,
+            reason_code="external_access_revoked",
+            caller_kinds=("service",),
+        )
+    finally:
+        event.remove(connection, "before_cursor_execute", track)
+    assert len(commands) == count
+    assert len(selects) == 4

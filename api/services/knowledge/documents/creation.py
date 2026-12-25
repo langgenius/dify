@@ -16,6 +16,9 @@ from services.knowledge.documents.contracts import (
     DocumentWriteWebsiteSource,
 )
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
+from services.knowledge.entities.read_results import (
+    ProcessRuleResult,
+)
 
 _SUPPORTED_DATA_SOURCES = frozenset({"upload_file", "notion_import", "website_crawl"})
 _SUPPORTED_INDEXING_TECHNIQUES = frozenset({"high_quality", "economy"})
@@ -88,7 +91,7 @@ def build_document_write_config(config: KnowledgeConfig) -> DocumentWriteConfig:
     )
 
 
-def build_default_process_rules(indexing_max_segmentation_tokens_length: int) -> dict[str, object]:
+def build_default_process_rules(indexing_max_segmentation_tokens_length: int) -> ProcessRuleResult:
     """Return a fresh default process-rule projection for API responses."""
 
     return {

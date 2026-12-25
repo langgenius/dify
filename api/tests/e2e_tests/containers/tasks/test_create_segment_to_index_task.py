@@ -15,14 +15,14 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
-from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
+from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
+from services.knowledge.indexing.adapters.qa_index_processor import QAIndexProcessor
 from tasks.create_segment_to_index_task import create_segment_to_index, create_segment_to_index_task
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.tasks.segment_indexing import SegmentIndex
@@ -726,7 +726,12 @@ class TestCreateSegmentToIndexTask:
             raise RedisConnectionError("Redis connection failed")
 
         with pytest.raises(RedisConnectionError, match="Redis connection failed"):
-            create_segment_to_index(segment.id, processor_factory=index.processor, delete_marker=fail_cache_cleanup)
+            create_segment_to_index(
+                segment.id,
+                processor_factory=index.processor,
+                delete_marker=fail_cache_cleanup,
+                embeddings=index.embeddings,
+            )
 
         # Assert: Verify indexing still completed successfully despite Redis failure
         db_session_with_containers.refresh(segment)

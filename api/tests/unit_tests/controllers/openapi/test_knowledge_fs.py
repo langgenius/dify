@@ -4,6 +4,7 @@ import inspect
 import uuid
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
+from unittest.mock import Mock
 
 import pytest
 from flask import Flask
@@ -372,7 +373,6 @@ def test_each_custom_interface_delegates_with_an_internal_product_query(
 def test_knowledge_fs_facade_uses_the_configured_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
     from controllers.openapi import knowledge_fs as module
 
-    session_maker = object()
     facade = FakeComponent()
     get_runtime = Recorder(FakeRuntime(facade=facade))
     monkeypatch.setattr(
@@ -380,11 +380,12 @@ def test_knowledge_fs_facade_uses_the_configured_runtime(monkeypatch: pytest.Mon
         "get_knowledge_fs_features",
         lambda: KnowledgeFSFeatures(enabled=True, upload_enabled=False, agent_enabled=False),
     )
-    monkeypatch.setattr(module.session_factory, "get_session_maker", lambda: session_maker)
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", get_runtime)
+    services = Mock()
+    services.knowledge_fs.load_runtime = get_runtime
+    monkeypatch.setattr(module, "application_services", lambda: services)
 
     assert module._knowledge_fs_facade() is facade
-    assert get_runtime.calls == [invocation(session_maker)]
+    assert get_runtime.calls == [invocation()]
 
 
 def test_knowledge_fs_facade_does_not_start_runtime_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -396,7 +397,9 @@ def test_knowledge_fs_facade_does_not_start_runtime_when_disabled(monkeypatch: p
         "get_knowledge_fs_features",
         lambda: KnowledgeFSFeatures(enabled=False, upload_enabled=False, agent_enabled=False),
     )
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", get_runtime)
+    services = Mock()
+    services.knowledge_fs.load_runtime = get_runtime
+    monkeypatch.setattr(module, "application_services", lambda: services)
 
     with pytest.raises(NotFound):
         module._knowledge_fs_facade()

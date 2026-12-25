@@ -41,29 +41,26 @@ from models.dataset import (
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from models.model import UploadFile
 from models.tools import ToolFile
-from repositories.knowledge import dataset_read_repository
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets import dataset_read_repository
+from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_for_tenant,
     get_dataset_list_actor_role,
+    get_dataset_queries,
     get_query_upload_files,
     list_dataset_permission_member_ids,
     list_datasets_by_ids,
     list_visible_datasets,
     list_visible_datasets_by_ids,
 )
-from repositories.knowledge.document_query_repository import load_document_read_projections
-from repositories.knowledge.retrieval_source_repository import get_authorized_retrieval_attachment_file_keys
-from repositories.knowledge.segment_query_repository import (
+from repositories.knowledge.documents.document_query_repository import load_document_read_projections
+from repositories.knowledge.retrieval.retrieval_source_repository import get_authorized_retrieval_attachment_file_keys
+from repositories.knowledge.segments.segment_query_repository import (
     get_content_file_ids,
     get_segments_for_document,
-    segment_content_file_ids,
 )
-from services.knowledge.dataset_read_service import (
-    format_document_read_projection,
-    get_dataset_queries,
-    get_document_metadata_details,
-)
-from services.knowledge.segments.adapters import sign_segment_content
+from services.file_reference_parser import segment_content_file_ids
+from services.knowledge.documents.presentation import format_document_read_projection
+from services.knowledge.segments.adapters import sign_segment_text
 
 
 def _dataset() -> Dataset:
@@ -204,11 +201,7 @@ def _sign_authorized_segment(segment: DocumentSegment, *, session: Session) -> s
         scope=get_current_file_access_scope(),
         session=session,
     )
-    return sign_segment_content(
-        segment,
-        allowed_upload_file_ids=allowed_uploads,
-        allowed_tool_file_ids=allowed_tools,
-    )
+    return sign_segment_text(segment.content, allowed_uploads=allowed_uploads, allowed_tools=allowed_tools)
 
 
 def test_mixed_links_are_signed_in_place_and_old_parameters_are_replaced(sqlite_session: Session) -> None:
@@ -302,7 +295,7 @@ def test_plain_text_query_is_not_confused_with_json_records(sqlite_session: Sess
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
     )
-    assert get_dataset_queries(query, session=sqlite_session) == [
+    assert get_dataset_queries([query], session=sqlite_session)[0] == [
         {"content_type": "text_query", "content": content, "file_info": None}
     ]
 
@@ -325,7 +318,11 @@ def test_document_metadata_respects_dataset_builtin_flag(sqlite_session: Session
     )
     sqlite_session.add_all([dataset, document, metadata, binding])
     sqlite_session.flush()
-    details = get_document_metadata_details(document, session=sqlite_session)
+    from repositories.knowledge.documents.document_query_repository import load_document_read_projections
+
+    details = format_document_read_projection(load_document_read_projections([document], session=sqlite_session)[0])[
+        "doc_metadata_details"
+    ]
     assert details is not None
     assert details[0]["value"] == "value"
     assert len([item for item in details if item["id"] == "built-in"]) == (5 if enabled else 0)
@@ -465,7 +462,7 @@ def test_dataset_id_reads_enforce_tenant_and_resolved_scope(sqlite_session: Sess
             True,
             {"all-team", "only-own", "only-other", "partial-member", "partial-hidden"},
         ),
-        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member"}),
+        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-other"}),
         (None, None, False, {"all-team"}),
     ],
 )
@@ -530,6 +527,9 @@ def test_non_rbac_explicit_and_ordinary_lists_share_dataset_visibility(
     sqlite_session.add_all(
         [
             *datasets,
+            DatasetPermission(tenant_id="tenant-1", dataset_id="only-other", account_id="actor-1"),
+            DatasetPermission(tenant_id="tenant-1", dataset_id="all-team", account_id="actor-1", has_permission=False),
+            DatasetPermission(tenant_id="tenant-2", dataset_id="partial-hidden", account_id="actor-1"),
             DatasetPermission(tenant_id="tenant-1", dataset_id="partial-member", account_id="actor-1"),
             DatasetPermission(tenant_id="tenant-1", dataset_id="partial-hidden", account_id="account-3"),
         ]
@@ -600,7 +600,7 @@ def test_workspace_scope_lists_skip_account_visibility(
         del args, kwargs
         raise AssertionError("account visibility must be bypassed for workspace-scope listing")
 
-    monkeypatch.setattr(dataset_read_repository, "_apply_legacy_dataset_visibility", fail_account_visibility)
+    monkeypatch.setattr(dataset_read_repository, "_apply_account_visibility", fail_account_visibility)
 
     grant_cases: tuple[tuple[tuple[str, ...] | None, set[str]], ...] = (
         (None, {"all-team", "only-other", "partial-hidden"}),
@@ -727,11 +727,14 @@ def test_query_history_keeps_mixed_records_with_invalid_file_ids(sqlite_session:
     ]
     query = _image_query(json.dumps(records))
     with _queries(sqlite_session) as statements:
-        result = get_dataset_queries(query, session=sqlite_session)
+        result, second = get_dataset_queries([query, _image_query(query.content)], session=sqlite_session)
+    assert [row["content"] for row in second] == [row["content"] for row in result]
+    assert second[1]["file_info"] is not None
+    assert second[1]["file_info"]["id"] == upload.id
     assert len(statements) == 1
     assert [{"content_type": row["content_type"], "content": row["content"]} for row in result] == records
     assert result[0]["file_info"] is None
-    assert all(row["file_info"]["id"] == upload.id for row in result[1:4])
+    assert all(row["file_info"] is not None and row["file_info"]["id"] == upload.id for row in result[1:4])
     assert all(row["file_info"] is None for row in result[4:])
     assert query.content == json.dumps(records)
 

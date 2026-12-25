@@ -20,7 +20,7 @@ from domain.rag_pipeline.errors import (
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import DatasetRuntimeMode, DataSourceType
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.rag_pipeline_repository import (
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import (
     SQLAlchemyPipelineDraftOwnerRepository,
     SQLAlchemyPipelineDslRepository,
 )

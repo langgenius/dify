@@ -32,7 +32,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import get_pipeline_workflow
 from services.file_service import FileService
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader

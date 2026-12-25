@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums.account import TenantAccountRole
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Pipeline
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 from tasks.rag_pipeline.priority_rag_pipeline_run_task import (
     priority_rag_pipeline_run_task,
     run_single_rag_pipeline_task,

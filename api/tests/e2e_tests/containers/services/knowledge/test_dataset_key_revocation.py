@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from models.dataset import Dataset
 from models.enums import ApiTokenType, DataSourceType
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from services.api_token_service import ApiTokenCache
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.resource_scope import DatasetRef

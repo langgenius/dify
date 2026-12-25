@@ -23,8 +23,8 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset
 from models.enums import ApiTokenType
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.index import IndexNotInitializedError
 from services.errors.knowledge_retrieval import KnowledgeRetrievalUnavailableError, KnowledgeUnavailableReason

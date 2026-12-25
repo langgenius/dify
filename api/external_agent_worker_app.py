@@ -42,9 +42,11 @@ def create_external_agent_worker_app() -> tuple[DifyApp, Celery]:
     # to create it. Normally SECRET_KEY is configured and the broker parent
     # never initializes storage; the generated-key fallback requires it.
     if not dify_config.SECRET_KEY:
+        from core.app.workflow import file_runtime
         from extensions import ext_set_secretkey, ext_storage
 
         ext_storage.init_app(app)
+        file_runtime.init_app(app)
         ext_set_secretkey.init_app(app)
     celery = ext_celery.init_app(app, external_agent_worker=True)
     # Preserve process-level error reporting for broker startup and native
@@ -67,6 +69,7 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
         return
 
     from context.flask_app_context import init_flask_context
+    from core.app.workflow import file_runtime
     from core.db.session_factory import get_session_maker
     from extensions import (
         ext_database,
@@ -86,6 +89,7 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
     ext_redis.init_app(app)
     if "workflow_file_runtime" not in app.extensions:
         ext_storage.init_app(app)
+        file_runtime.init_app(app)
     ext_key_provider.init_app(app)
     ext_set_secretkey.init_app(app)
     if ext_logstore.is_enabled():

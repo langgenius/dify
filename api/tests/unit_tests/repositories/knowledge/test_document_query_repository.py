@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from sqlalchemy import Table, insert
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from models.account import Account
 from models.dataset import (
@@ -25,17 +25,11 @@ from models.enums import (
     SegmentStatus,
 )
 from models.model import UploadFile
-from repositories.knowledge.document_query_repository import (
+from repositories.knowledge.documents.document_query_repository import (
     DocumentReadBatch,
     get_document_dataset,
-    get_document_hit_count,
-    get_document_metadata_rows,
     get_document_process_rule,
-    get_document_segment_count,
     get_document_segment_counts,
-    get_document_upload_file,
-    get_document_uploader,
-    get_documents_by_ids,
     get_documents_position,
     get_error_documents,
     list_dataset_documents,
@@ -165,14 +159,6 @@ def test_document_collection_queries_enforce_tenant_dataset_and_id_scope(sqlite_
     sqlite_session.add_all([selected, error, paused, other_dataset, other_tenant])
     sqlite_session.flush()
 
-    by_ids = get_documents_by_ids(
-        sqlite_session,
-        tenant_id=_TENANT_ID,
-        dataset_id=_DATASET_ID,
-        document_ids=[selected.id, other_dataset.id, other_tenant.id, selected.id],
-    )
-
-    assert [document.id for document in by_ids] == [selected.id]
     assert {
         document.id for document in list_dataset_documents(sqlite_session, tenant_id=_TENANT_ID, dataset_id=_DATASET_ID)
     } == {
@@ -190,15 +176,6 @@ def test_document_collection_queries_enforce_tenant_dataset_and_id_scope(sqlite_
 
 
 def test_document_queries_return_detached_empty_results_without_fabricated_rows(sqlite_session: Session) -> None:
-    assert (
-        get_documents_by_ids(
-            sqlite_session,
-            tenant_id=_TENANT_ID,
-            dataset_id=_DATASET_ID,
-            document_ids=[],
-        )
-        == ()
-    )
     assert load_document_read_batch([], session=sqlite_session) == DocumentReadBatch()
     assert load_document_read_projections([], session=sqlite_session) == ()
     assert get_document_segment_counts(sqlite_session, []) == {}
@@ -304,13 +281,7 @@ def test_read_batch_follows_document_owner_chain_for_relations_and_counts(sqlite
     assert batch.process_rules == {process_rule.id: process_rule}
     assert counts == {document.id: (1, 2)}
     assert get_document_process_rule(document, session=sqlite_session) is process_rule
-    assert get_document_segment_count(document, session=sqlite_session) == 2
-    assert get_document_hit_count(document, session=sqlite_session) == 8
-    assert get_document_upload_file(document, session=sqlite_session) is upload
-    assert get_document_upload_file(foreign_file_document, session=sqlite_session) is None
-    assert get_document_metadata_rows(document, session=sqlite_session) == [metadata]
     assert get_document_dataset(document, session=sqlite_session) is dataset
-    assert get_document_uploader(document, session=sqlite_session) == "Ada"
     assert details[0].source_file is not None
     assert details[0].source_file.id == upload.id
     assert details[0].process_rule is not None

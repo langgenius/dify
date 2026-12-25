@@ -7,9 +7,7 @@ from celery import shared_task
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.models.document import Document
+from enums.knowledge import IndexTechniqueType
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset
@@ -19,10 +17,11 @@ from repositories.annotation_reply_job_repository import (
     RedisAnnotationReplyJobRepository,
     annotation_reply_job_owner_key,
 )
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_collection_binding,
     get_or_create_dataset_collection_binding,
 )
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +85,9 @@ def enable_annotation_reply_task(
                             collection_binding_id=old_dataset_collection_binding.id,
                         )
 
-                        old_vector = Vector(
+                        from extensions.application_services.knowledge import build_index_vector
+
+                        old_vector = build_index_vector(
                             old_dataset,
                             attributes=["doc_id", "annotation_id", "app_id"],
                             session=session,
@@ -126,7 +127,9 @@ def enable_annotation_reply_task(
                     )
                     documents.append(document)
 
-                vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+                from extensions.application_services.knowledge import build_index_vector
+
+                vector = build_index_vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
                 try:
                     vector.delete_by_metadata_field("app_id", app_id)
                 except Exception:

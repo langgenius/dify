@@ -213,6 +213,16 @@ class WorkflowNodeExecutionResponseSource(SessionResponseSource[Any]):
     """Expose session-backed node-execution accessors during response validation."""
 
     @property
+    def extras(self) -> Any:
+        """Resolve provider metadata for persisted executions and keep preassembled trace extras."""
+        from models.workflow import WorkflowNodeExecutionModel
+        from services.workflow.node_execution_extras import node_execution_extras
+
+        if isinstance(self._source, WorkflowNodeExecutionModel):
+            return node_execution_extras(self._source)
+        return self._source.extras
+
+    @property
     def created_by_account(self) -> Any:
         return self._source.created_by_account(self._session)
 

@@ -22,17 +22,16 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSExternalAccessPolicy,
     KnowledgeFSLifecycleOutbox,
+    KnowledgeFSUpgradeJob,
 )
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
 from services.knowledge_fs import app_execution_capability
-from services.knowledge_fs.app_admission_service import (
-    KnowledgeFSAppAdmissionError,
-    KnowledgeFSAppAdmissionService,
-    KnowledgeFSAppPrincipalProfile,
-)
+from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionError, KnowledgeFSAppAdmissionService
 from services.knowledge_fs.app_execution_capability import (
     KnowledgeFSAppExecutionCapabilityService,
     KnowledgeResourceRef,
 )
+from services.knowledge_fs.authorization import KnowledgeFSAppPrincipalProfile
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.product_dto import (
     KnowledgeFSResearchTaskCreatePayload,
@@ -142,6 +141,7 @@ class TestKnowledgeFsAppExecutionCases:
             (
                 KnowledgeFSControlSpace,
                 KnowledgeFSExternalAccessPolicy,
+                KnowledgeFSUpgradeJob,
                 KnowledgeFSAuthorizationRevision,
                 KnowledgeFSCapabilityIssuanceAudit,
                 KnowledgeFSCapabilityIssuanceReservation,
@@ -205,7 +205,7 @@ class TestKnowledgeFsAppExecutionCases:
         remote = _KnowledgeFsAppExecutionRemote()
         service = KnowledgeFSAppExecutionCapabilityService(  # type: ignore[arg-type]
             admission=KnowledgeFSAppAdmissionService(
-                sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+                SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
             ),
             broker=broker,
             remote=remote,
@@ -236,7 +236,7 @@ class TestKnowledgeFsAppExecutionCases:
         remote = _KnowledgeFsAppExecutionRemote()
         service = KnowledgeFSAppExecutionCapabilityService(  # type: ignore[arg-type]
             admission=KnowledgeFSAppAdmissionService(
-                sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+                SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
             ),
             broker=broker,
             remote=remote,

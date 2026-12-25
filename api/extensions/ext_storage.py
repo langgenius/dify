@@ -157,6 +157,3 @@ storage = Storage()
 
 def init_app(app: DifyApp):
     storage.init_app(app)
-    from core.app.workflow import file_runtime
-
-    file_runtime.init_app(app)

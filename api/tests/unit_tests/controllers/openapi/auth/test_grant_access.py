@@ -295,17 +295,16 @@ def test_a_workspace_the_grant_does_not_reach_is_refused_before_the_routes_own_c
 def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
     fresh_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spent: list[str] = []
     monkeypatch.setattr(FeatureService, "has_knowledge_subscription_limits", staticmethod(lambda: True))
-    monkeypatch.setattr("controllers.openapi.auth.requirements.enforce_knowledge_rate_limit", spent.append)
     _mount(fresh_app, CheckKnowledgeRateLimit())
     auth = grant_auth(scopes={"openapi:read"}, tenant_id=TENANT_ID)
 
-    response = call_route(fresh_app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
+    with patch("controllers.openapi.auth.requirements.application_services") as services:
+        response = call_route(fresh_app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
 
     assert response.status_code == 403
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
-    assert spent == []
+    services.return_value.knowledge.check_rate_limit.assert_not_called()
 
 
 @pytest.fixture

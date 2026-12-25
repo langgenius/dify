@@ -6,17 +6,14 @@ import logging
 
 from celery import shared_task
 
-from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
-from services.dataset_knowledge_fs_upgrade_file_lease import cleanup_deferred_upgrade_files
-from services.dataset_knowledge_fs_upgrade_service import (
-    UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS,
+from services.knowledge.upgrades.contracts import UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
+from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeBusyError,
-    KnowledgeFSUpgradeDocumentReconciler,
+    KnowledgeFSUpgradeImportPendingError,
     KnowledgeFSUpgradeNotReadyError,
-    KnowledgeFSUpgradeRunner,
-    KnowledgeFSUpgradeSnapshotService,
 )
+from services.knowledge.upgrades.worker import KnowledgeFSUpgradeRunner
 
 KNOWLEDGE_FS_UPGRADE_QUEUE = "knowledge_fs_upgrade"
 logger = logging.getLogger(__name__)
@@ -35,12 +32,7 @@ logger = logging.getLogger(__name__)
 def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
     """Run one checkpoint and enqueue the next only after it is committed."""
 
-    runner = KnowledgeFSUpgradeRunner(
-        session_factory.get_session_maker(),
-        uploads=application_services().knowledge_fs.uploads,
-        documents=application_services().knowledge_fs.documents,
-        spaces=application_services().knowledge_fs.spaces,
-    )
+    runner = application_services().knowledge_fs.upgrade_runner
     try:
         has_more = runner.run_next(job_id=job_id, celery_task_id=self.request.id)
     except KnowledgeFSUpgradeBusyError as error:
@@ -56,6 +48,8 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
             )
             raise
         runner.release_for_retry(job_id=job_id, celery_task_id=self.request.id)
+        if isinstance(error, KnowledgeFSUpgradeImportPendingError):
+            raise self.retry(exc=error, countdown=30) from error
         raise self.retry(exc=error) from error
     except Exception as error:
         runner.fail(job_id=job_id, celery_task_id=self.request.id, error=error)
@@ -70,12 +64,11 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
 
 
 def _dispatch_next_checkpoint(runner: KnowledgeFSUpgradeRunner, *, job_id: str, celery_task_id: str | None) -> None:
-    from services.knowledge.datasets.upgrades import enqueue_upgrade_job
 
     tenant_id = runner.release_for_dispatch(job_id=job_id, celery_task_id=celery_task_id)
     if tenant_id is None:
         return
-    enqueue_upgrade_job(KnowledgeFSUpgradeSnapshotService(session_factory.get_session_maker()), tenant_id, job_id)
+    application_services().knowledge.upgrades.enqueue(tenant_id, job_id)
 
 
 @shared_task(
@@ -89,7 +82,7 @@ def _dispatch_next_checkpoint(runner: KnowledgeFSUpgradeRunner, *, job_id: str, 
 def reconcile_knowledge_fs_upgrade_documents(self, *, job_id: str) -> None:
     """Apply document checkpoints under a recoverable lease, independent of parent success."""
 
-    reconciler = KnowledgeFSUpgradeDocumentReconciler(session_factory.get_session_maker())
+    reconciler = application_services().knowledge_fs.upgrade_reconciler
     task_id = self.request.id
     if not reconciler.start_delivery(job_id=job_id, task_id=task_id):
         return
@@ -107,7 +100,7 @@ def reconcile_knowledge_fs_upgrade_documents(self, *, job_id: str) -> None:
 
 
 def _dispatch_reconciliations(*, job_id: str | None = None) -> int:
-    reconciler = KnowledgeFSUpgradeDocumentReconciler(session_factory.get_session_maker())
+    reconciler = application_services().knowledge_fs.upgrade_reconciler
     deliveries = reconciler.claim_deliveries(job_id=job_id)
     for tenant_id, pending_job_id, task_id in deliveries:
         try:
@@ -127,19 +120,18 @@ def _dispatch_reconciliations(*, job_id: str | None = None) -> int:
 def cleanup_deferred_knowledge_fs_upgrade_files() -> int:
     """Delete orphaned source files after abandoned upgrade leases expire."""
 
-    return cleanup_deferred_upgrade_files(session_factory.get_session_maker())
+    return application_services().knowledge_fs.cleanup_upgrade_files()
 
 
 @shared_task(queue=KNOWLEDGE_FS_UPGRADE_QUEUE)
 def recover_stalled_knowledge_fs_upgrades() -> int:
     """Redispatch abandoned checkpoints and publisher claims from durable state."""
-    from services.knowledge.datasets.upgrades import enqueue_upgrade_job
 
-    snapshots = KnowledgeFSUpgradeSnapshotService(session_factory.get_session_maker())
-    recovered = snapshots.recover_stalled_jobs()
+    upgrades = application_services().knowledge.upgrades
+    recovered = upgrades.recover_stalled_jobs()
     for tenant_id, job_id in recovered:
         try:
-            enqueue_upgrade_job(snapshots, tenant_id, job_id)
+            upgrades.enqueue(tenant_id, job_id)
             logger.info("Recovered KnowledgeFS upgrade tenant_id=%s job_id=%s", tenant_id, job_id)
         except Exception:
             # The next sweep recovers this unclaimed job even if the broker is down.

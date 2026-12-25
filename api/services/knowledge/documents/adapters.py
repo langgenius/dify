@@ -1,4 +1,4 @@
-"""Session-owning adapters for document queries and existing document operations."""
+"""Adapt document projections, file operations and asynchronous work."""
 
 import logging
 from collections.abc import Generator, Mapping, Sequence
@@ -7,12 +7,9 @@ from dataclasses import asdict, replace
 from typing import Any, Protocol, TypedDict
 from uuid import uuid4
 
-from sqlalchemy.orm import Session, sessionmaker
-
 from constants import DOCUMENT_EXTENSIONS
 from core.entities.document_task import DocumentTask
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from domain.website_crawl.errors import InvalidCrawlProviderError
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
@@ -22,18 +19,6 @@ from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from machinery.context import RequestContext
-from models import Dataset, Document
-from repositories.knowledge.dataset_read_repository import (
-    get_dataset_process_rules,
-    get_latest_dataset_process_rule,
-)
-from repositories.knowledge.dataset_repository import _get_dataset
-from repositories.knowledge.document_query_repository import (
-    get_document_hit_count,
-    get_document_process_rule,
-    get_document_segment_count,
-)
-from repositories.knowledge.document_repository import _get_document
 from services.data_source.credential_gateway import (
     ActorDatasourceCredentialResolver,
     DatasourceCredentialError,
@@ -46,19 +31,12 @@ from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
 from services.feature_service import FeatureService
 from services.file_service import FileService
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
-from services.knowledge.dataset_read_service import (
-    format_document_creation,
-    format_document_page,
-    format_document_read_projection,
-    get_document_metadata_details,
-    get_document_source_detail,
-)
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
 from services.knowledge.documents.application import (
     DocumentModelConfigurationGateway,
     DocumentNotFoundError,
     DocumentProviderError,
-    DocumentRepository,
+    DocumentQueries,
     DocumentSourceAuthorization,
     DocumentTaskDispatcher,
     DocumentUploadError,
@@ -67,12 +45,10 @@ from services.knowledge.documents.application import (
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
     DocumentCleanupJob,
-    DocumentCreationProjection,
     DocumentIndexingJobs,
     DocumentListFilter,
     DocumentPersistenceDatasetNotFoundError,
     DocumentPersistenceNotFoundError,
-    DocumentReadProjection,
     DocumentStatusAction,
     DocumentWriteConfig,
     DocumentWriteWebsiteSource,
@@ -80,16 +56,26 @@ from services.knowledge.documents.contracts import (
 )
 from services.knowledge.documents.creation import build_document_write_config
 from services.knowledge.documents.creation_adapters import default_document_process_rules
+from services.knowledge.documents.presentation import (
+    format_document_detail,
+    format_document_page,
+)
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
 from services.knowledge.entities.model_configuration import (
     DatasetModelConfiguration,
     EmbeddingModelConfiguration,
 )
+from services.knowledge.entities.read_results import (
+    DocumentSummaryStatusDetailDict,
+    IndexingStatuses,
+    IndexingStatusRecord,
+    ProcessRuleResult,
+)
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
-from services.knowledge.summaries.adapters import SummaryIndexAdapter
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 from services.system_feature_service import SystemFeatureService
 from services.vector_space_admission_service import get_vector_space_admission_error_fields
 
@@ -106,18 +92,6 @@ class StoredWebsiteSourceValidator(Protocol):
     """Checks a stored website source is complete and still reachable. Raises ``WebsiteCrawlError`` subtypes."""
 
     def validate_stored_source(self, *, workspace_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef: ...
-
-
-class DocumentResponsePresentationAdapter:
-    """Format persistence-neutral document projections for API responses."""
-
-    @staticmethod
-    def creation(result: DocumentCreationProjection) -> dict[str, Any]:
-        return format_document_creation(result)
-
-    @staticmethod
-    def document(result: DocumentReadProjection) -> dict[str, Any]:
-        return format_document_read_projection(result)
 
 
 class CeleryBatchTask(Protocol):
@@ -472,39 +446,25 @@ def _translate_upload_errors() -> Generator[None]:
         raise DocumentUploadError(error.description, kind=DocumentUploadFailure.UNSUPPORTED) from error
 
 
-def _require_dataset(session: Session, ref: DatasetRef) -> Dataset:
-    dataset = _get_dataset(session, ref)
-    if dataset is None:
-        raise DatasetNotFoundError()
-    return dataset
-
-
-def _require_document(session: Session, ref: DocumentRef) -> Document:
-    document = _get_document(session, ref)
-    if document is None:
-        raise DocumentNotFoundError("Document not found.")
-    return document
-
-
-class SQLAlchemyDocumentOperations:
+class DocumentOperationsAdapter:
     def __init__(
         self,
         *,
-        session_factory: sessionmaker[Session],
-        documents: DocumentRepository,
+        documents: DocumentQueries,
         files: FileService,
     ) -> None:
-        self._sessions = session_factory
         self._documents = documents
         self._files = files
 
-    def get_process_rule(self, ref: DatasetRef | None) -> dict[str, Any]:
+    def get_process_rule(self, ref: DatasetRef | None) -> ProcessRuleResult:
         result = default_document_process_rules()
         if ref is not None:
-            with self._sessions() as session:
-                rule = get_latest_dataset_process_rule(_require_dataset(session, ref), session=session)
-                if rule is not None:
-                    result.update(mode=rule.mode, rules=rule.rules_dict)
+            try:
+                rule = self._documents.get_process_rule(ref)
+            except DocumentPersistenceDatasetNotFoundError as error:
+                raise DatasetNotFoundError() from error
+            if rule is not None:
+                result.update(rule)
         return result
 
     def list_documents(self, ref: DatasetRef, query: DocumentListFilter) -> dict[str, Any]:
@@ -514,93 +474,31 @@ class SQLAlchemyDocumentOperations:
             raise DatasetNotFoundError() from error
 
     def get_detail(self, ref: DocumentRef, *, metadata_only: bool) -> dict[str, Any]:
-        with self._sessions() as session:
-            dataset = _require_dataset(session, ref.dataset)
-            document = _require_document(session, ref)
-            result: dict[str, Any] = {
-                "id": document.id,
-                "doc_type": document.doc_type,
-                "doc_metadata": get_document_metadata_details(document, session=session),
-            }
-            if metadata_only:
-                return result
-            rule = get_document_process_rule(document, session=session)
-            segment_count = get_document_segment_count(document, session=session)
-            result.update(
-                {
-                    "position": document.position,
-                    "data_source_type": document.data_source_type,
-                    "dataset_process_rule_id": document.dataset_process_rule_id,
-                    "name": document.name,
-                    "created_from": document.created_from,
-                    "created_by": document.created_by,
-                    "tokens": document.tokens,
-                    "indexing_status": document.indexing_status,
-                    "indexing_latency": document.indexing_latency,
-                    "error": document.error,
-                    "enabled": document.enabled,
-                    "disabled_by": document.disabled_by,
-                    "archived": document.archived,
-                    "display_status": document.display_status,
-                    "doc_form": document.doc_form,
-                    "doc_language": document.doc_language,
-                }
-            )
-            result.update(
-                {
-                    "created_at": int(document.created_at.timestamp()) if document.created_at else None,
-                    "completed_at": int(document.completed_at.timestamp()) if document.completed_at else None,
-                    "updated_at": int(document.updated_at.timestamp()) if document.updated_at else None,
-                    "disabled_at": int(document.disabled_at.timestamp()) if document.disabled_at else None,
-                }
-            )
-            process_rule_mode, process_rule_rules = get_dataset_process_rules(
-                session,
-                tenant_id=ref.dataset.tenant_id,
-                dataset_id=ref.dataset.dataset_id,
-            )
-            result.update(
-                data_source_info=document.data_source_info_dict,
-                data_source_detail_dict=get_document_source_detail(document, session=session),
-                dataset_process_rule={"mode": process_rule_mode, "rules": process_rule_rules},
-                document_process_rule=dict(rule.to_dict()) if rule else None,
-                segment_count=segment_count,
-                average_segment_length=(document.word_count or 0) // segment_count if segment_count else 0,
-                hit_count=get_document_hit_count(document, session=session),
-                need_summary=bool(document.need_summary),
-            )
-            has_summary_index = bool(
-                dataset.summary_index_setting and dataset.summary_index_setting.get("enable") is True
-            )
-            result["summary_index_status"] = (
-                SummaryIndexAdapter.get_document_summary_index_status(
-                    document_id=document.id,
-                    dataset_id=dataset.id,
-                    tenant_id=dataset.tenant_id,
-                    session=session,
-                )
-                if has_summary_index and document.need_summary is True
-                else None
-            )
-            return result
+        try:
+            detail = self._documents.get_detail(ref, metadata_only=metadata_only)
+        except DocumentPersistenceDatasetNotFoundError as error:
+            raise DatasetNotFoundError() from error
+        except DocumentPersistenceNotFoundError as error:
+            raise DocumentNotFoundError(str(error)) from error
+        return dict(format_document_detail(detail))
 
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]:
+    def get_indexing_status(self, ref: DocumentRef) -> IndexingStatusRecord:
         try:
             value = self._documents.get_indexing_status(ref)
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
         processing_error = value.pop("_processing_error", value.get("error"))
-        value.update(get_vector_space_admission_error_fields(processing_error))
+        value.update(**get_vector_space_admission_error_fields(processing_error))
         return value
 
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]:
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> IndexingStatuses:
         try:
             result = self._documents.get_batch_indexing_status(ref, batch)
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
         for value in result["data"]:
             processing_error = value.pop("_processing_error", value.get("error"))
-            value.update(get_vector_space_admission_error_fields(processing_error))
+            value.update(**get_vector_space_admission_error_fields(processing_error))
         return result
 
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]:
@@ -609,17 +507,11 @@ class SQLAlchemyDocumentOperations:
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
 
-    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]:
-        with self._sessions() as session:
-            _require_document(session, ref)
-            return dict(
-                SummaryIndexAdapter.get_document_summary_status_detail(
-                    tenant_id=ref.dataset.tenant_id,
-                    document_id=ref.document_id,
-                    dataset_id=ref.dataset.dataset_id,
-                    session=session,
-                )
-            )
+    def get_summary_status(self, ref: DocumentRef) -> DocumentSummaryStatusDetailDict:
+        try:
+            return self._documents.get_summary_status(ref)
+        except DocumentPersistenceNotFoundError as error:
+            raise DocumentNotFoundError(str(error)) from error
 
     def get_download_url(self, ref: DocumentRef) -> str:
         uploads = self._download_uploads(ref.dataset, [ref.document_id])

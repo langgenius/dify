@@ -37,6 +37,24 @@ _PREVIEW_SOURCE_PATTERN = re.compile(
 _PREVIEW_SOURCE_MARKER = "-preview"
 
 
+_FILE_ID = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
+SEGMENT_FILE_LINK = re.compile(
+    rf"/files/(?:(?P<upload>{_FILE_ID})/(?P<preview>image-preview|file-preview)"
+    rf"|tools/(?P<tool>{_FILE_ID})\.(?P<extension>[a-zA-Z0-9]+))"
+    r"(?:\?[^\s)\"'<>]*)?"
+)
+
+
+def segment_content_file_ids(content: str) -> tuple[set[str], set[str]]:
+    """Return normalized persisted file identifiers without presenting their links."""
+
+    matches = list(SEGMENT_FILE_LINK.finditer(content))
+    return (
+        {match["upload"].lower() for match in matches if match["upload"]},
+        {match["tool"].lower() for match in matches if match["tool"]},
+    )
+
+
 class TextLinkedUploadFileId(str):  # noqa: FURB189 - a marker type; no str behavior is overridden
     """An upload id that ``trusted_upload_file_ids`` found only in free text.
 

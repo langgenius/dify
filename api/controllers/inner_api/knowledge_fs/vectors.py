@@ -14,6 +14,7 @@ from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
+from services.knowledge.embedding.tidb import TidbBindingPendingError
 from services.knowledge_fs.search_deadline import SearchDeadline
 from services.knowledge_fs.vector_store import (
     VectorCollectionPendingError,
@@ -23,7 +24,6 @@ from services.knowledge_fs.vector_store import (
     configured_vector_client,
     execute_vector_request,
 )
-from services.tidb_binding_service import TidbBindingPendingError
 from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
 
 

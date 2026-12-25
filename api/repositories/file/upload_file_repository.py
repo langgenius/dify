@@ -198,8 +198,8 @@ class UploadFileRepository:
         with self._session_factory.begin() as session:
             self.save_created_upload_file_in_session(session, file=file)
 
+    @staticmethod
     def save_created_upload_file_in_session(
-        self,
         session: Session,
         *,
         file: UploadFileRecord,
@@ -234,14 +234,29 @@ class UploadFileRepository:
             )
             return _to_upload_file_record(file) if file is not None else None
 
-    @staticmethod
-    def get_extracted_image_in_session(
-        session: Session,
+    def publish_images(self, files: Sequence[UploadFileRecord]) -> None:
+        with self._session_factory() as session:
+            for file in files:
+                self.save_created_upload_file_in_session(session, file=file)
+            session.commit()
+
+    def tool_source(self, *, tenant_id: str, file_id: str) -> tuple[str, str, str] | None:
+        from repositories.file.file_grant_repository import find_file_row
+        from services.entities.file_grant_entities import FileKind
+
+        with self._session_factory() as session:
+            row = find_file_row(session, file_id=file_id, kind=FileKind.TOOL, tenant_id=tenant_id)
+            if not isinstance(row, ToolFile):
+                return None
+            return row.file_key, row.name, row.mimetype
+
+    def get_extracted_image(
+        self,
         *,
         tenant_id: str,
         name: str,
     ) -> UploadFileRecord | None:
-        """Reuse a tenant's source/content image identity in the caller's transaction.
+        """Reuse a tenant's source/content image identity from committed uploads.
 
         Extraction stores its stable identity as the upload name, including in
         legacy rows whose name equals their storage key. New rows use independent
@@ -249,16 +264,17 @@ class UploadFileRepository:
         Only extractor-owned storage keys qualify; an ordinary upload's display
         name must never impersonate a cached image identity.
         """
-        file = session.scalar(
-            select(UploadFile)
-            .where(
-                UploadFile.tenant_id == tenant_id,
-                UploadFile.name == name,
-                UploadFile.key.startswith(f"image_files/{tenant_id}/", autoescape=True),
+        with self._session_factory() as session:
+            file = session.scalar(
+                select(UploadFile)
+                .where(
+                    UploadFile.tenant_id == tenant_id,
+                    UploadFile.name == name,
+                    UploadFile.key.startswith(f"image_files/{tenant_id}/", autoescape=True),
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
-        return _to_upload_file_record(file) if file is not None else None
+            return _to_upload_file_record(file) if file is not None else None
 
     def get_files(self, *, tenant_id: str, file_ids: Sequence[str]) -> dict[str, UploadFileRecord]:
         ids = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
