@@ -1077,6 +1077,11 @@ class WorkflowConfig(BaseSettings):
         default=False,
     )
 
+    WORKFLOW_POINT_AND_TALK_ENABLED: bool = Field(
+        description="Expose Workflow and Chatflow Point and Talk canvas editing (console routes + UI flag).",
+        default=True,
+    )
+
 
 class WorkflowNodeExecutionConfig(BaseSettings):
     """

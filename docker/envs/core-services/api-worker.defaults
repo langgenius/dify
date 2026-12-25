@@ -379,6 +379,8 @@ AGENT_CALL_RECOVERY_INTERVAL_SECONDS=${AGENT_CALL_RECOVERY_INTERVAL_SECONDS-5}
 ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # Notification sweep interval in minutes.
 # DIFY_BUILDER_RECONCILE_INTERVAL=5
+# Set WORKFLOW_POINT_AND_TALK_ENABLED=false to disable Point and Talk canvas editing.
+# WORKFLOW_POINT_AND_TALK_ENABLED=true
 
 # ------------------------------
 # Workflow storage and retention
