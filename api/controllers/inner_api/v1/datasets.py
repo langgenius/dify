@@ -35,7 +35,7 @@ register_response_schema_models(
 )
 
 
-@inner_api_ns.route("/v1/datasets:batch-get")
+@inner_api_ns.route("/v1/datasets:batchGet")
 class InnerV1DatasetBatchGet(Resource):
     @setup_required
     @inner_api_only
@@ -83,7 +83,7 @@ class InnerV1DatasetDetail(Resource):
         return InnerDatasetResponse.from_record(record).model_dump(mode="json")
 
 
-@inner_api_ns.route("/v1/pipelines:batch-get")
+@inner_api_ns.route("/v1/pipelines:batchGet")
 class InnerV1PipelineBatchGet(Resource):
     @setup_required
     @inner_api_only

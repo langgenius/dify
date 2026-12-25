@@ -94,7 +94,7 @@ class InnerV1WorkspaceSearch(Resource):
         ).model_dump(mode="json")
 
 
-@inner_api_ns.route("/v1/workspaces:batch-get")
+@inner_api_ns.route("/v1/workspaces:batchGet")
 class InnerV1WorkspaceBatchGet(Resource):
     @setup_required
     @inner_api_only

@@ -228,7 +228,7 @@ def test_inner_v1_accounts_endpoints(
     assert test_client_with_containers.get(f"/inner/api/v1/accounts/{missing_id}", headers=HEADERS).status_code == 404
 
     batch = test_client_with_containers.post(
-        "/inner/api/v1/accounts:batch-get",
+        "/inner/api/v1/accounts:batchGet",
         json={"ids": [ids["acc1"], ids["acc1"], missing_id]},
         headers=HEADERS,
     )
@@ -236,7 +236,7 @@ def test_inner_v1_accounts_endpoints(
     assert [item["id"] for item in batch.get_json()["items"]] == [ids["acc1"]]
 
     empty_batch = test_client_with_containers.post(
-        "/inner/api/v1/accounts:batch-get",
+        "/inner/api/v1/accounts:batchGet",
         json={"ids": []},
         headers=HEADERS,
     )
@@ -306,7 +306,7 @@ def test_inner_v1_workspaces_and_members_endpoints(
     assert [item["id"] for item in ws_search.get_json()["items"]] == [ids["ws1"]]
 
     ws_batch = test_client_with_containers.post(
-        "/inner/api/v1/workspaces:batch-get",
+        "/inner/api/v1/workspaces:batchGet",
         json={"ids": [ids["ws1"], ids["ws2"]]},
         headers=HEADERS,
     )
@@ -358,7 +358,7 @@ def test_inner_v1_apps_sites_and_api_tokens_endpoints(
     assert [item["id"] for item in by_model_config.get_json()["items"]] == [ids["app2"]]
 
     app_batch = test_client_with_containers.post(
-        "/inner/api/v1/apps:batch-get",
+        "/inner/api/v1/apps:batchGet",
         json={"ids": [ids["app1"], ids["app2"]]},
         headers=HEADERS,
     )
@@ -420,7 +420,7 @@ def test_inner_v1_datasets_pipelines_and_documents_endpoints(
     missing_id = str(uuid4())
 
     ds_batch = test_client_with_containers.post(
-        "/inner/api/v1/datasets:batch-get",
+        "/inner/api/v1/datasets:batchGet",
         json={"pipeline_ids": [ids["pipeline1"]]},
         headers=HEADERS,
     )
@@ -433,7 +433,7 @@ def test_inner_v1_datasets_pipelines_and_documents_endpoints(
     assert test_client_with_containers.get(f"/inner/api/v1/datasets/{missing_id}", headers=HEADERS).status_code == 404
 
     pl_batch = test_client_with_containers.post(
-        "/inner/api/v1/pipelines:batch-get",
+        "/inner/api/v1/pipelines:batchGet",
         json={"ids": [ids["pipeline1"], missing_id]},
         headers=HEADERS,
     )

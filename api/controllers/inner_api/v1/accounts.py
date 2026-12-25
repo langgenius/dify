@@ -78,7 +78,7 @@ class InnerV1AccountSearch(Resource):
         ).model_dump(mode="json")
 
 
-@inner_api_ns.route("/v1/accounts:batch-get")
+@inner_api_ns.route("/v1/accounts:batchGet")
 class InnerV1AccountBatchGet(Resource):
     @setup_required
     @inner_api_only

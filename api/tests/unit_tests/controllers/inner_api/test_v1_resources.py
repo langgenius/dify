@@ -216,7 +216,7 @@ def test_accounts_search_batch_get_and_detail(inner_v1_client: FlaskClient) -> N
     assert missing.status_code == 404
 
     batch = inner_v1_client.post(
-        "/inner/api/v1/accounts:batch-get",
+        "/inner/api/v1/accounts:batchGet",
         json={"ids": [ACCOUNT_1, ACCOUNT_1, MISSING_UUID]},
         headers=HEADERS,
     )
@@ -260,7 +260,7 @@ def test_workspaces_and_members_endpoints(inner_v1_client: FlaskClient) -> None:
     assert [item["id"] for item in ws_search.get_json()["items"]] == [WORKSPACE_1]
 
     ws_batch = inner_v1_client.post(
-        "/inner/api/v1/workspaces:batch-get",
+        "/inner/api/v1/workspaces:batchGet",
         json={"ids": [WORKSPACE_1, WORKSPACE_2]},
         headers=HEADERS,
     )
@@ -288,7 +288,7 @@ def test_apps_sites_and_api_tokens_endpoints(inner_v1_client: FlaskClient) -> No
     assert [item["id"] for item in app_search.get_json()["items"]] == [APP_1]
 
     app_batch = inner_v1_client.post(
-        "/inner/api/v1/apps:batch-get",
+        "/inner/api/v1/apps:batchGet",
         json={"ids": [APP_1, APP_2]},
         headers=HEADERS,
     )
@@ -328,7 +328,7 @@ def test_apps_sites_and_api_tokens_endpoints(inner_v1_client: FlaskClient) -> No
 
 def test_datasets_pipelines_and_documents_endpoints(inner_v1_client: FlaskClient) -> None:
     ds_batch = inner_v1_client.post(
-        "/inner/api/v1/datasets:batch-get",
+        "/inner/api/v1/datasets:batchGet",
         json={"pipeline_ids": [PIPELINE_1]},
         headers=HEADERS,
     )
@@ -340,7 +340,7 @@ def test_datasets_pipelines_and_documents_endpoints(inner_v1_client: FlaskClient
     assert ds_detail.get_json()["name"] == "Knowledge Base"
 
     pl_batch = inner_v1_client.post(
-        "/inner/api/v1/pipelines:batch-get",
+        "/inner/api/v1/pipelines:batchGet",
         json={"ids": [PIPELINE_1]},
         headers=HEADERS,
     )

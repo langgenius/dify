@@ -101,7 +101,7 @@ class InnerV1AppSearch(Resource):
         ).model_dump(mode="json")
 
 
-@inner_api_ns.route("/v1/apps:batch-get")
+@inner_api_ns.route("/v1/apps:batchGet")
 class InnerV1AppBatchGet(Resource):
     @setup_required
     @inner_api_only
