@@ -8,7 +8,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -42,4 +41,4 @@ const RemoveVarConfirm = ({ isShow, onConfirm, onCancel }: Props) => {
     </AlertDialog>
   )
 }
-export default memo(RemoveVarConfirm)
+export default RemoveVarConfirm

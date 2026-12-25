@@ -1,7 +1,6 @@
 import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
@@ -27,4 +26,4 @@ const Header = ({ backLinkRef }: { backLinkRef: RefObject<HTMLAnchorElement | nu
   )
 }
 
-export default memo(Header)
+export default Header

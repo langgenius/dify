@@ -6,7 +6,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
@@ -244,4 +244,4 @@ const NewSegmentModal = ({
   )
 }
 
-export default memo(NewSegmentModal)
+export default NewSegmentModal

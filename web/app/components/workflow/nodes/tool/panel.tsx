@@ -1,7 +1,7 @@
 import type { ToolNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -147,4 +147,4 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

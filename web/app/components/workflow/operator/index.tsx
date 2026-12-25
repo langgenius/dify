@@ -1,5 +1,5 @@
 import type { Node } from 'reactflow'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { MiniMap } from 'reactflow'
 import UndoRedo from '../header/undo-redo'
 import { useStore } from '../store/workflow'
@@ -78,4 +78,4 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   )
 }
 
-export default memo(Operator)
+export default Operator

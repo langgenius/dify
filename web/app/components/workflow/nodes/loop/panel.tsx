@@ -1,6 +1,5 @@
 import type { LoopNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { LOOP_NODE_MAX_COUNT } from '@/config'
@@ -126,4 +125,4 @@ const Panel = ({ id, data }: NodePanelProps<LoopNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

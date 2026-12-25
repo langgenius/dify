@@ -6,7 +6,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InstallStep } from '../../types'
 import useHideLogic from '../hooks/use-hide-logic'
@@ -121,4 +121,4 @@ function InstallBundleContent({
   )
 }
 
-export default memo(InstallBundle)
+export default InstallBundle

@@ -7,7 +7,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo } from 'react'
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import Chat from '@/app/components/base/chat/chat'
@@ -335,4 +335,4 @@ const ChatWrapper = ({
 
 ChatWrapper.displayName = 'ChatWrapper'
 
-export default memo(ChatWrapper)
+export default ChatWrapper

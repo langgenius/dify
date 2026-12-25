@@ -24,7 +24,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { memo, Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -304,38 +304,36 @@ function DocumentUpdatedCell({ updatedAt }: { updatedAt: string }) {
   )
 }
 
-const DocumentRow = memo(
-  ({
-    document,
-    onReindex,
-    onRemove,
-    onRename,
-  }: {
-    document: LogicalDocument
-    onReindex: () => void
-    onRemove: (row: HTMLTableRowElement | null) => void
-    onRename: () => void
-  }) => {
-    const rowRef = useRef<HTMLTableRowElement>(null)
-    return (
-      <tr ref={rowRef} className="h-12 border-t border-divider-subtle">
-        <DocumentSelectionCell document={document} />
-        <DocumentTitleCell document={document} />
-        <DocumentSourceCell documentId={document.id} />
-        <DocumentStatusCell documentId={document.id} />
-        <DocumentUpdatedCell updatedAt={document.updatedAt} />
-        <td className="w-10 align-middle">
-          <DocumentActionsMenu
-            document={document}
-            onReindex={onReindex}
-            onRemove={() => onRemove(rowRef.current)}
-            onRename={onRename}
-          />
-        </td>
-      </tr>
-    )
-  },
-)
+const DocumentRow = ({
+  document,
+  onReindex,
+  onRemove,
+  onRename,
+}: {
+  document: LogicalDocument
+  onReindex: () => void
+  onRemove: (row: HTMLTableRowElement | null) => void
+  onRename: () => void
+}) => {
+  const rowRef = useRef<HTMLTableRowElement>(null)
+  return (
+    <tr ref={rowRef} className="h-12 border-t border-divider-subtle">
+      <DocumentSelectionCell document={document} />
+      <DocumentTitleCell document={document} />
+      <DocumentSourceCell documentId={document.id} />
+      <DocumentStatusCell documentId={document.id} />
+      <DocumentUpdatedCell updatedAt={document.updatedAt} />
+      <td className="w-10 align-middle">
+        <DocumentActionsMenu
+          document={document}
+          onReindex={onReindex}
+          onRemove={() => onRemove(rowRef.current)}
+          onRename={onRename}
+        />
+      </td>
+    </tr>
+  )
+}
 
 export function DocumentsEmpty() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])

@@ -2,7 +2,6 @@ import type { AssignerNodeType } from './types'
 import type { OperationName } from './utils'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
@@ -93,4 +92,4 @@ const NodeComponent = ({ data }: NodeProps<AssignerNodeType>) => {
   )
 }
 
-export default memo(NodeComponent)
+export default NodeComponent

@@ -10,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AnnotationFull from '@/app/components/billing/annotation-full'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
@@ -180,4 +180,4 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     </Dialog>
   )
 }
-export default memo(BatchModal)
+export default BatchModal

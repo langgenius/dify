@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ENABLE_WEBSITE_FIRECRAWL,
@@ -82,4 +81,4 @@ const NoData = ({ onConfig, provider }: Props) => {
     </div>
   )
 }
-export default memo(NoData)
+export default NoData

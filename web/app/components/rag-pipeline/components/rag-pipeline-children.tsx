@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import { useRagPipelineSearch } from '../hooks/use-rag-pipeline-search'
 import PublishToast from './publish-toast'
@@ -17,4 +16,4 @@ const RagPipelineChildren = () => {
   )
 }
 
-export default memo(RagPipelineChildren)
+export default RagPipelineChildren

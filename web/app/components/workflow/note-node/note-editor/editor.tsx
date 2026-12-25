@@ -7,7 +7,6 @@ import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 // import TreeView from '@/app/components/base/prompt-editor/plugins/tree-view'
 import Placeholder from '@/app/components/base/prompt-editor/plugins/placeholder'
@@ -57,4 +56,4 @@ const Editor = ({ placeholder, onChange, containerElement }: EditorProps) => {
   )
 }
 
-export default memo(Editor)
+export default Editor

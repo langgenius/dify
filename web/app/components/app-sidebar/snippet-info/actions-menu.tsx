@@ -13,7 +13,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
@@ -203,4 +203,4 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   )
 }
 
-export default memo(SnippetInfoMenu)
+export default SnippetInfoMenu

@@ -1,5 +1,3 @@
-import { memo } from 'react'
-
 type LineProps = {
   list: number[]
 }
@@ -49,4 +47,4 @@ const Line = ({ list }: LineProps) => {
   )
 }
 
-export default memo(Line)
+export default Line
