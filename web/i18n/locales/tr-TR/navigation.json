@@ -7,7 +7,7 @@
   "mainNav.help.stepByStepTour": "Adım adım tur",
   "mainNav.home": "Ana sayfa",
   "mainNav.integrations": "Entegrasyonlar",
-  "mainNav.marketplace": "Marketplace",
+  "mainNav.marketplace": "Pazar Yeri",
   "mainNav.publishedApps": "Yayınlanan uygulamalar",
   "mainNav.publishedAppsDescription": "Çalışma alanı tarafından yayınlanan uygulamalar",
   "mainNav.skills": "Beceriler",
@@ -46,6 +46,6 @@
   "settings.swaggerAPIAsTool": "Araç Olarak Swagger API",
   "settings.trigger": "Tetikleyici",
   "settings.workspace": "ÇALIŞMA ALANI",
-  "toolsPage.description": "Workspace’inizde kullanılabilen tüm araçlar — yerleşik araçlar ve Marketplace’ten yüklenen entegrasyonler.",
+  "toolsPage.description": "Çalışma alanınızda kullanılabilen tüm araçlar — yerleşik araçlar ve Pazar Yeri'nden yüklenen entegrasyonlar.",
   "toolsPage.toolPlugin": "Araç Eklentisi"
 }
