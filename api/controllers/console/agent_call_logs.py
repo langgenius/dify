@@ -267,8 +267,14 @@ def _log_files(
     for file in files:
         file_id = ids[file.reference]
         status = states[file_id] if file_id else CallLogFileAvailability.PERMISSION_DENIED
-        projected = ConsoleCallLogFile.model_validate(
-            {**file.model_dump(exclude={"source_url"}), "availability": status}
+        projected = ConsoleCallLogFile(
+            reference=file.reference,
+            name=file.name,
+            mime_type=file.mime_type,
+            size=file.size,
+            variable_name=file.variable_name,
+            variable_type=file.variable_type,
+            availability=status,
         )
         if file_id and status == CallLogFileAvailability.AVAILABLE:
             projected.download_url = _log_file_url(origin, call_id, file_id)
@@ -400,11 +406,11 @@ def _previous_location(
 
 
 def _authorized_trace_link(
-    context: RequestContext, scope: ParentScope, detail: ConsoleCallLogDetail
+    context: RequestContext, scope: ParentScope, detail: CallLogExchange, target_execution: NativeCallLogResponse | None
 ) -> AgentCallTraceLink | None:
     """Check current root and target permissions before returning the accepted span URL."""
     try:
-        if detail.target_kind == TargetKind.DIFY and detail.target_execution is None:
+        if detail.target_kind == TargetKind.DIFY and target_execution is None:
             return None
         if detail.target_kind == TargetKind.EXTERNAL:
             _check(context, _AGENT_LOG, agent_id=detail.target_id)
@@ -548,18 +554,43 @@ def _read_log(
                 detail = services.agent_call_logs.detail(
                     scope, call_id, after_sequence=query.after_sequence, limit=query.limit or 100
                 )
-                enriched = ConsoleCallLogDetail.model_validate(detail.model_dump(exclude={"files"}))
-                enriched.error_message = call_error_message(detail)
-                enriched.files = _log_files(origin, scope, context.account_id, call_id, detail.files)
-                enriched.previous_location = _previous_location(context, origin, scope, detail)
+                target_execution = None
+                internal_trace = None
                 if detail.target_kind == TargetKind.DIFY:
-                    enriched.target_execution = _can_open_native(context, detail.target_id, call_id)
-                if detail.target_kind == TargetKind.EXTERNAL:
+                    target_execution = _can_open_native(context, detail.target_id, call_id)
+                elif detail.target_kind == TargetKind.EXTERNAL:
                     capability = services.external_agents.call_internal_trace.status(context, scope, call_id)
-                    enriched.internal_trace = CallLogTraceResponse(state=capability.state, reason=capability.reason)
-                enriched.usage = _call_usage(scope, call_id, detail.target_kind)
-                enriched.third_party_trace = _authorized_trace_link(context, scope, enriched)
-                response.detail = enriched
+                    internal_trace = CallLogTraceResponse(state=capability.state, reason=capability.reason)
+                response.detail = ConsoleCallLogDetail(
+                    call_id=detail.call_id,
+                    target_id=detail.target_id,
+                    target_kind=detail.target_kind,
+                    task_name=detail.task_name,
+                    task_title=detail.task_title,
+                    context_id=detail.context_id,
+                    previous_call_id=detail.previous_call_id,
+                    created_at=detail.created_at,
+                    last_sequence=detail.last_sequence,
+                    status=detail.status,
+                    reply_state=detail.reply_state,
+                    status_details=detail.status_details,
+                    status_message=detail.status_message,
+                    target_name=detail.target_name,
+                    target_icon=detail.target_icon,
+                    input_gap=detail.input_gap,
+                    input=detail.input,
+                    output=detail.output,
+                    messages=detail.messages,
+                    has_more=detail.has_more,
+                    next_sequence=detail.next_sequence,
+                    error_message=call_error_message(detail),
+                    files=_log_files(origin, scope, context.account_id, call_id, detail.files),
+                    previous_location=_previous_location(context, origin, scope, detail),
+                    target_execution=target_execution,
+                    internal_trace=internal_trace,
+                    usage=_call_usage(scope, call_id, detail.target_kind),
+                    third_party_trace=_authorized_trace_link(context, scope, detail, target_execution),
+                )
     except (ObservationNotFoundError, CallNotFoundError) as exc:
         raise NotFound() from exc
     except ObservationAccessDeniedError as exc:

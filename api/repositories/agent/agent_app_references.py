@@ -1,19 +1,38 @@
 """Direct Call agents usage shared by native and External Agent reads."""
 
+import logging
 from collections.abc import Sequence, Set
 from typing import Any
 
+from pydantic import OnErrorOmit, TypeAdapter, ValidationError
 from sqlalchemy import JSON, cast, select, type_coerce
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from libs.helper import to_timestamp
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot, AgentKind
-from models.agent_config_entities import AgentCallCandidateKind
+from models.agent_config_entities import AgentCallCandidateKind, AgentCallCandidateRef
 from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_app_queries import active_app_backed_agent_filter
 from services.agent.agent_app_contracts import AgentAppReference
+
+logger = logging.getLogger(__name__)
+_CALL_AGENTS = TypeAdapter(list[OnErrorOmit[AgentCallCandidateRef]])
+
+
+def _stored_candidates(value: object) -> list[AgentCallCandidateRef]:
+    """Keep valid siblings in a damaged list without logging any snapshot content."""
+    if value is None:
+        return []
+    try:
+        candidates = _CALL_AGENTS.validate_python(value)
+    except ValidationError:
+        logger.warning("Invalid stored Call agents list")
+        return []
+    if isinstance(value, list) and len(candidates) != len(value):
+        logger.warning("Ignored malformed stored Call agents references")
+    return candidates
 
 
 def _candidates(session: Session, column: InstrumentedAttribute[Any]):
@@ -96,14 +115,10 @@ def load_calling_apps(
         if parent in targets:
             own_apps[parent] = app_id
         matching = {
-            item["agent_id"]
+            item.agent_id
             for refs in (draft, published)
-            if isinstance(refs, list)
-            for item in refs
-            if isinstance(item, dict)
-            and item.get("kind") == kind
-            and isinstance(item.get("agent_id"), str)
-            and item["agent_id"] in targets
+            for item in _stored_candidates(refs)
+            if item.kind == kind and item.agent_id in targets
         }
         for target in matching - {parent}:
             callers = grouped.setdefault(target, {})

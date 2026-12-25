@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from os.path import commonprefix
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 _MAX_TEXT = 16_384
 _MAX_DEPTH = 12
@@ -110,27 +110,48 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
 # The longest supported credential name is shorter than 32 characters. Keep
 # bounded, already-public context across native event pages, never secret bytes.
 _TAIL_LIMIT = 96
-_NATIVE_TAIL = "_native_log_tail"
-_NATIVE_LIMIT = "_native_log_remaining"
 
 
-def native_log_progress(previous: JsonValue, fragment: str) -> dict[str, JsonValue]:
-    """Project a delta against the last safe text of this Call, even across empty redacted pages.
+class NativeLogCursor(BaseModel):
+    """A stored safe delta plus private lookbehind. The aliases preserve the existing on-disk format."""
 
-    The previous projection is read under the Call lock. Its private cursor
-    never enters a public event. Rendering the unconsumed suffix preserves
-    the exact same text as redacting a complete reply once.
-    """
-    remaining = _MAX_TEXT + 1
-    tail = ""
-    if isinstance(previous, dict):
-        if isinstance(prefix := previous.get(_NATIVE_TAIL), str):
-            tail = prefix[-_TAIL_LIMIT:]
-        left = previous.get(_NATIVE_LIMIT)
-        if isinstance(left, int):
-            remaining = max(0, min(_MAX_TEXT + 1, left))
+    model_config = ConfigDict(
+        strict=True, extra="forbid", frozen=True, populate_by_name=True, hide_input_in_errors=True
+    )
+
+    text: str
+    tail: str = Field(
+        validation_alias="_native_log_tail", serialization_alias="_native_log_tail", max_length=_TAIL_LIMIT
+    )
+    remaining: int = Field(
+        validation_alias="_native_log_remaining", serialization_alias="_native_log_remaining", ge=0, le=_MAX_TEXT + 1
+    )
+
+    @classmethod
+    def read(cls, value: JsonValue) -> "NativeLogCursor | None":
+        """Reject incomplete legacy cursors so the caller replays the admitted history."""
+        if value is None:
+            return None
+        try:
+            return cls.model_validate(value, by_alias=True, by_name=False)
+        except ValidationError:
+            return None
+
+
+class _ProgressDelta(BaseModel):
+    """The pre-cursor format contains only text. A broken cursor cannot fall back to it."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+
+    text: str
+
+
+def native_log_progress(previous: NativeLogCursor | None, fragment: str) -> NativeLogCursor:
+    """Project a delta under the Call lock, preserving redaction across empty pages."""
+    remaining = previous.remaining if previous is not None else _MAX_TEXT + 1
+    tail = previous.tail if previous is not None else ""
     if remaining == 0:
-        return {"text": "", _NATIVE_TAIL: "", _NATIVE_LIMIT: 0}
+        return NativeLogCursor(text="", tail="", remaining=0)
     part = _safe_text(fragment[: remaining - 1], 0)
     safe = _redact_text(tail + part) if tail else part
     safe = _MASKED_CREDENTIAL_TAIL.sub(r"\1", safe)
@@ -139,37 +160,41 @@ def native_log_progress(previous: JsonValue, fragment: str) -> dict[str, JsonVal
     text = safe.removeprefix(tail) if safe.startswith(tail) else _REDACTED
     if len(fragment) >= remaining:
         text += "[truncated]"
-    return {
-        "text": text,
-        _NATIVE_TAIL: re.sub(r"\s+", " ", safe)[-_TAIL_LIMIT:],
-        _NATIVE_LIMIT: max(0, remaining - len(fragment)),
-    }
+    return NativeLogCursor(
+        text=text,
+        tail=re.sub(r"\s+", " ", safe)[-_TAIL_LIMIT:],
+        remaining=max(0, remaining - len(fragment)),
+    )
 
 
-def native_log_text(payload: JsonValue) -> str | None:
+def native_log_text(payload: NativeLogCursor | None) -> str | None:
     """Only the delta, never the internal lookbehind, is public on the wire."""
-    if isinstance(payload, dict) and _NATIVE_TAIL in payload and isinstance(text := payload.get("text"), str):
-        return text
-    return None
+    return payload.text if payload is not None else None
 
 
 def replay_native_log_progress(
     progress: Iterable[tuple[int, JsonValue]], wanted: set[int]
-) -> tuple[dict[int, str], JsonValue]:
+) -> tuple[dict[int, str], NativeLogCursor | None]:
     """Rebuild a legacy page and its last public cursor without disclosing private payloads.
 
     The input starts at the first native delta of one admitted Call. A missing
     projection or an exhausted display budget must not expose an unverified suffix.
     """
     projected = dict.fromkeys(wanted, "")
-    state: JsonValue = None
+    state: NativeLogCursor | None = None
     for sequence, payload in progress:
-        if not isinstance(payload, dict) or not isinstance(text := payload.get("text"), str):
-            return projected, {"text": "", _NATIVE_TAIL: "", _NATIVE_LIMIT: 0}
-        state = native_log_progress(state, text)
+        cursor = NativeLogCursor.read(payload)
+        if cursor is not None:
+            state = cursor
+        else:
+            try:
+                delta = _ProgressDelta.model_validate(payload)
+            except ValidationError:
+                return projected, NativeLogCursor(text="", tail="", remaining=0)
+            state = native_log_progress(state, delta.text)
         if sequence in wanted:
-            projected[sequence] = native_log_text(state) or ""
-        if state[_NATIVE_LIMIT] == 0:
+            projected[sequence] = state.text
+        if state.remaining == 0:
             return projected, state
     return projected, state
 

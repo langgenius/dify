@@ -9,7 +9,7 @@ from typing import Protocol, get_args
 from uuid import UUID
 
 from dify_agent.protocol import AgentCallInputGapReason
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from enums import IconType
 
@@ -231,13 +231,30 @@ def call_status_message(summary: CallLogSummary) -> str | None:
             return None
 
 
-def agent_log_outcome(error: str | None, metadata: JsonValue) -> tuple[bool, str | None]:
+class AgentStopMetadata(BaseModel):
+    """Only strict boolean stop flags affect the visible outcome. Ignore unrelated message fields."""
+
+    model_config = ConfigDict(strict=True, frozen=True, hide_input_in_errors=True)
+
+    agent_stop_confirmed: bool = False
+    agent_stop_requested: bool = False
+
+    @classmethod
+    def from_storage(cls, metadata: JsonValue) -> "AgentStopMetadata":
+        """A missing or malformed envelope cannot be treated as positive evidence of a stop."""
+        try:
+            return cls.model_validate(metadata)
+        except ValidationError:
+            return cls()
+
+
+def agent_log_outcome(error: str | None, metadata: AgentStopMetadata) -> tuple[bool, str | None]:
     """Translate machine-only terminal codes for admitted messages, preserving the original reply."""
     if error == "native_run_failed":
         return False, "The Agent execution failed."
-    if error == "native_run_stopped" or (isinstance(metadata, dict) and metadata.get("agent_stop_confirmed") is True):
+    if error == "native_run_stopped" or metadata.agent_stop_confirmed:
         return True, "The Agent execution was stopped."
-    if not error and isinstance(metadata, dict) and metadata.get("agent_stop_requested") is True:
+    if not error and metadata.agent_stop_requested:
         return False, "A stop was requested for this Agent run."
     return False, error
 

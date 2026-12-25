@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import Select, and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased, sessionmaker
@@ -30,6 +30,7 @@ from libs.uuid_utils import uuidv7
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from models.external_agent import ExternalAgentInvocation
 from models.workflow import WorkflowRun
+from repositories.agent_calls.parent_config import StoredParentConfig
 from repositories.agent_calls.scheduling import acquire_dispatch_capacity, lock_workspace_dispatch, root_can_admit
 from services.agent_calls.contracts import (
     AdmissionDeniedError,
@@ -70,8 +71,8 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.external_contracts import ExternalCallState
 from services.agent_calls.log_privacy import (
+    NativeLogCursor,
     native_log_progress,
-    native_log_text,
     replay_native_log_progress,
     sanitize_log_payload,
 )
@@ -80,7 +81,6 @@ from services.external_agents.runtime_contracts import SubmissionState
 
 _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
-_TEMPORARY_DATA = TypeAdapter(dict[str, JsonValue])
 _PARTIAL_EVENT_LIMIT = 20
 _GAP_SETTLE_WINDOW = timedelta(seconds=5)
 _EXTERNAL_TERMINAL = frozenset({"completed", "failed", "canceled", "rejected"})
@@ -95,125 +95,29 @@ _EXTERNAL_TASK_TERMINALS = frozenset(
 )
 
 
-def _temporary_payload(value: TemporaryCallConfiguration | None, configuration_id: str) -> dict[str, JsonValue] | None:
-    """Validate/detach the private capture envelope; runtime-specific interpretation belongs to its trusted adapter."""
-    if value is None:
-        return None
-    if (
-        not isinstance(value, TemporaryCallConfiguration)
-        or value.configuration_id != configuration_id
-        or not isinstance(value.configuration_kind, str)
-        or not value.configuration_kind.strip()
-        or len(value.configuration_kind) > 32
-    ):
-        raise InvalidAgentCallError("invalid_parent_config")
-    try:
-        data = _TEMPORARY_DATA.validate_python(value.data, strict=True)
-    except ValidationError:
-        raise InvalidAgentCallError("invalid_parent_config") from None
-    _fingerprint(data)
-    return {
-        "configuration_id": value.configuration_id,
-        "configuration_kind": value.configuration_kind,
-        "data": deepcopy(data),
-    }
-
-
 def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonValue] | None:
-    """Copy a trusted frozen config into deterministic JSON before entering the registration transaction."""
+    """Validate the frozen authority and persist a deterministic, detached JSON projection."""
     if config is None:
         return None
-    if (
-        not isinstance(config, ParentCallConfig)
-        or not isinstance(config.configuration_id, str)
-        or not config.configuration_id.strip()
-        or len(config.configuration_id) > 255
-        or type(config.allow_temporary) is not bool
-        or not isinstance(config.configured_targets, frozenset)
-        or not isinstance(config.granted_upload_ids, frozenset)
-        or (config.entry_point is not None and not isinstance(config.entry_point, ParentEntryPoint))
-    ):
-        raise InvalidAgentCallError("invalid_parent_config")
-    targets: list[JsonValue] = []
     try:
-        ordered = sorted(config.configured_targets, key=lambda target: (target.kind.value, target.id))
-        for target in ordered:
-            if not isinstance(target.kind, TargetKind):
-                raise InvalidAgentCallError("invalid_parent_config")
-            targets.append({"kind": target.kind.value, "id": str(UUID(target.id))})
-        uploads: list[JsonValue] = []
-        uploads.extend(sorted({str(UUID(identifier)) for identifier in config.granted_upload_ids}))
-    except (AttributeError, TypeError, ValueError) as exc:
+        stored = StoredParentConfig.from_config(config)
+        if stored.temporary_configuration is not None:
+            _fingerprint(stored.temporary_configuration.data)
+        return stored.model_dump(mode="json")
+    except (ValidationError, TypeError, ValueError, AttributeError) as exc:
         raise InvalidAgentCallError("invalid_parent_config") from exc
-    return {
-        "configuration_id": config.configuration_id,
-        "configured_targets": targets,
-        "allow_temporary": config.allow_temporary,
-        "granted_upload_ids": uploads,
-        "entry_point": config.entry_point.value if config.entry_point is not None else None,
-        "temporary_configuration": _temporary_payload(config.temporary_configuration, config.configuration_id),
-    }
 
 
 def _read_parent_config(value: object) -> ParentCallConfig | None:
-    """Fail closed for absent or malformed retained authority without interpreting it as a fresh grant."""
-    if not isinstance(value, dict):
+    """Reject malformed storage before restoring any delegation or upload grant."""
+    if value is None:
         return None
-    identifier, targets, temporary = (
-        value.get("configuration_id"),
-        value.get("configured_targets"),
-        value.get("allow_temporary"),
-    )
-    uploads = value.get("granted_upload_ids", [])
-    entry_point = value.get("entry_point")
-    captured = value.get("temporary_configuration")
-    if (
-        not isinstance(identifier, str)
-        or not isinstance(targets, list)
-        or type(temporary) is not bool
-        or not isinstance(uploads, list)
-    ):
-        return None
-    configured: set[Target] = set()
-    grants: set[str] = set()
     try:
-        for target in targets:
-            if (
-                not isinstance(target, dict)
-                or not isinstance(target.get("kind"), str)
-                or not isinstance(target.get("id"), str)
-            ):
-                return None
-            configured.add(Target(TargetKind(target["kind"]), str(UUID(target["id"]))))
-        for upload in uploads:
-            if not isinstance(upload, str):
-                return None
-            grants.add(str(UUID(upload)))
-        if entry_point is not None and not isinstance(entry_point, str):
-            return None
-        inherited = None
-        if captured is not None:
-            if (
-                not isinstance(captured, dict)
-                or not isinstance(captured.get("configuration_id"), str)
-                or not isinstance(captured.get("configuration_kind"), str)
-                or not isinstance(captured.get("data"), dict)
-            ):
-                return None
-            inherited = TemporaryCallConfiguration(
-                captured["configuration_id"], captured["configuration_kind"], captured["data"]
-            )
-        config = ParentCallConfig(
-            identifier,
-            frozenset(configured),
-            temporary,
-            frozenset(grants),
-            ParentEntryPoint(entry_point) if entry_point is not None else None,
-            inherited,
-        )
-        _parent_config_payload(config)
-        return config
-    except (InvalidAgentCallError, ValueError, TypeError):
+        stored = StoredParentConfig.model_validate(value)
+        if stored.temporary_configuration is not None:
+            _fingerprint(stored.temporary_configuration.data)
+        return stored.to_config()
+    except (ValidationError, InvalidAgentCallError):
         return None
 
 
@@ -1252,7 +1156,7 @@ def _append_message(
     material_ids: tuple[str, ...] = (),
     question_sequence: int | None = None,
     unavailable: bool = False,
-    native_log: dict[str, JsonValue] | None = None,
+    native_log: NativeLogCursor | None = None,
 ) -> CallMessage:
     """Append once under the owning Parent/Call locks; keys are opaque even on MySQL."""
     digest = _digest(message_key)
@@ -1284,7 +1188,9 @@ def _append_message(
         fingerprint=fingerprint,
         kind=kind.value,
         payload=deepcopy(payload),
-        log_payload=native_log if native_log is not None else sanitize_log_payload(payload),
+        log_payload=native_log.model_dump(mode="json", by_alias=True)
+        if native_log is not None
+        else sanitize_log_payload(payload),
         material_ids=list(material_ids) if material_ids else None,
         question_sequence=question_sequence,
         unavailable=unavailable,
@@ -2343,8 +2249,8 @@ class SqlAlchemyAgentCallRepository:
                         return
                 deltas = deltas[start:]
             text = "".join(fragment for _, fragment in deltas)
-            cursor = previous.log_payload if previous is not None else None
-            if previous is not None and native_log_text(cursor) is None:
+            cursor = NativeLogCursor.read(previous.log_payload) if previous is not None else None
+            if previous is not None and cursor is None:
                 # Only an in-flight Call crossing an upgrade lacks the rolling cursor.
                 with session.execute(_native_log_rows(call, previous.sequence)).tuples() as rows:
                     _, cursor = replay_native_log_progress(rows, set())

@@ -8,11 +8,25 @@ from sqlalchemy.orm import Session
 
 from models.agent_call import AgentCall, AgentCallMessage, AgentCallParentRun
 from models.model import App, AppMode
-from repositories.agent_calls.logs import _action, _content, _legacy_sequences, _message, _summary, _target_displays
+from repositories.agent_calls.logs import (
+    _action,
+    _content,
+    _legacy_sequences,
+    _message,
+    _read_action,
+    _summary,
+    _target_displays,
+)
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from services.agent_calls.contracts import CallStatus, MessageKind, ParentSurface, PrincipalKind, TargetKind
 from services.agent_calls.log_privacy import partial_log_output, replay_native_log_progress
-from services.agent_calls.logs import CallLogExchange, agent_log_outcome, call_input_gap, call_status_message
+from services.agent_calls.logs import (
+    AgentStopMetadata,
+    CallLogExchange,
+    agent_log_outcome,
+    call_input_gap,
+    call_status_message,
+)
 from services.entities.message_entities import MessageAccount, MessageActor, MessageRecord, MessageSource
 
 _HISTORY_PAGE_SIZE = 100
@@ -25,7 +39,7 @@ def _exchange(call: AgentCall, events: list[AgentCallMessage]) -> CallLogExchang
     if kind == TargetKind.EXTERNAL:
         for event in events:
             if event.kind == MessageKind.NEEDS_INPUT:
-                action = _action(_content(event.log_payload, event.payload))
+                action = _action(_read_action(_content(event.log_payload, event.payload)))
                 if action is not None:
                     authorization = action
     summary = _summary(call, authorization=authorization, last_sequence=events[-1].sequence if events else 0)
@@ -111,6 +125,6 @@ def with_direct_calls[T: MessageRecord](
     result: list[MessageSource[T]] = []
     for src in page:
         record = src.record
-        _, error = agent_log_outcome(record.error, record.metadata)
+        _, error = agent_log_outcome(record.error, AgentStopMetadata.from_storage(record.metadata))
         result.append(replace(src, record=replace(record, agent_calls=tuple(exchanges[record.id]), error=error)))
     return tuple(result)

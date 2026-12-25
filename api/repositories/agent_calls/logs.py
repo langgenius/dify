@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -19,8 +19,10 @@ from models.agent import Agent, AgentConfigSnapshot, AgentIconType, AgentKind, A
 from models.agent_call import AgentCall, AgentCallContext, AgentCallFile, AgentCallMessage, AgentCallParentRun
 from repositories.file.icon_uploads import owned_icon_file_ids
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
+from services.agent_calls.external_contracts import ExternalActionMessage, ExternalAuthorizationRequired
 from services.agent_calls.files import CallFileSlot
 from services.agent_calls.log_privacy import (
+    NativeLogCursor,
     call_task_title,
     log_reason,
     native_log_text,
@@ -48,11 +50,7 @@ from services.agent_calls.logs import (
 from .repository import _call, _context_filters, _native_log_rows, _parent
 
 _ACTIVE = (CallStatus.QUEUED.value, CallStatus.DISPATCHING.value, CallStatus.RUNNING.value)
-_EXTERNAL_ACTIONS = {
-    "authorization_required": CallLogMessageType.AUTHORIZATION_REQUIRED,
-    "input_required": CallLogMessageType.INPUT_REQUIRED,
-    "input_unavailable": CallLogMessageType.INPUT_UNAVAILABLE,
-}
+_EXTERNAL_ACTION = TypeAdapter(ExternalActionMessage)
 
 
 def _utc(timestamp: datetime | None) -> datetime | None:
@@ -171,18 +169,20 @@ def _target_icon(
     return None
 
 
-def _action(payload: JsonValue) -> CallLogAuthorization | None:
-    """Expose only the server-normalized BYOA authorization fields."""
-    if not isinstance(payload, dict) or payload.get("kind") != "authorization_required":
+def _read_action(payload: JsonValue) -> ExternalActionMessage | None:
+    """Validate the redacted external ledger entry. Unknown or malformed actions convey no authority."""
+    try:
+        return _EXTERNAL_ACTION.validate_python(payload)
+    except ValidationError:
         return None
-    value = payload.get("authorization_url")
-    path = _safe_path(value) if payload.get("path_available") is True else None
-    question = payload.get("question")
-    return CallLogAuthorization(
-        reason=question if isinstance(question, str) else None,
-        path=path,
-        path_available=path is not None,
-    )
+
+
+def _action(message: ExternalActionMessage | None) -> CallLogAuthorization | None:
+    """Only a validated authorization message with a safe explicit path can carry a clickable URL."""
+    if not isinstance(message, ExternalAuthorizationRequired):
+        return None
+    path = _safe_path(message.authorization_url) if message.path_available else None
+    return CallLogAuthorization(reason=message.question, path=path, path_available=path is not None)
 
 
 def _temporary_titles(session: Session, scope: ParentScope, calls: Iterable[AgentCall]) -> dict[str, str]:
@@ -306,7 +306,7 @@ def _legacy_sequences(rows: Iterable[AgentCallMessage], kind: TargetKind) -> set
         if kind != TargetKind.EXTERNAL
         and row.kind == MessageKind.PROGRESS
         and row.message_key.startswith("native-progress:")
-        and native_log_text(row.log_payload) is None
+        and NativeLogCursor.read(row.log_payload) is None
     }
 
 
@@ -332,23 +332,23 @@ def _message(
         case MessageKind.PROGRESS:
             kind = CallLogMessageType.PROGRESS
             if target_kind != TargetKind.EXTERNAL and row.message_key.startswith("native-progress:"):
-                text = repaired.get(row.sequence, native_log_text(payload))
+                text = repaired.get(row.sequence, native_log_text(NativeLogCursor.read(payload)))
                 payload = {"text": text or ""}
             if row.sequence in hidden:
                 payload = {"text": "[redacted]"}
         case MessageKind.NEEDS_INPUT:
             kind = CallLogMessageType.NEEDS_INPUT
-            discriminator = payload.get("kind") if isinstance(payload, dict) else None
-            if target_kind == TargetKind.EXTERNAL and isinstance(discriminator, str):
-                kind = _EXTERNAL_ACTIONS.get(discriminator, kind)
-                if kind == CallLogMessageType.AUTHORIZATION_REQUIRED and isinstance(payload, dict):
-                    action = _action(payload)
+            if target_kind == TargetKind.EXTERNAL:
+                message = _read_action(payload)
+                if message is None:
+                    payload = None
+                else:
+                    kind = CallLogMessageType(message.kind)
+                    payload = message.model_dump(mode="json")
+                    action = _action(message)
                     if action is not None:
-                        payload = {
-                            **payload,
-                            "authorization_url": action.path,
-                            "path_available": action.path_available,
-                        }
+                        payload["authorization_url"] = action.path
+                        payload["path_available"] = action.path_available
     created = _utc(row.created_at)
     assert created is not None
     return CallLogMessage(sequence=row.sequence, role=role, type=kind, payload=payload, created_at=created)
@@ -504,7 +504,7 @@ class SQLAlchemyAgentCallLogs:
                     .limit(1)
                 )
                 if auth_row is not None:
-                    authorization = _action(_content(auth_row.log_payload, auth_row.payload))
+                    authorization = _action(_read_action(_content(auth_row.log_payload, auth_row.payload)))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
             titles = _temporary_titles(session, scope, (call,)) if include_task_titles else {}
             summary = _summary(

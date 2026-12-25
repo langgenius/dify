@@ -494,7 +494,8 @@ def test_native_ticket_context_is_per_call_and_survives_other_messages(logs: _Lo
     assert "secret" not in details[first].model_dump_json()
 
 
-def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Logs) -> None:
+@pytest.mark.parametrize("damaged_cursor", [False, True])
+def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Logs, damaged_cursor: bool) -> None:
     """Existing fragment-local redactions must not leak a suffix when a request skips the prefix page."""
     call_id = logs.start()
     permit = logs.writer.dispatch(logs.scope, call_id)
@@ -509,6 +510,12 @@ def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Lo
             MessageKind.PROGRESS,
             {"text": fragment},
         )
+    if damaged_cursor:
+        with logs.sessions.begin() as session:
+            row = session.scalars(
+                select(AgentCallMessage).where(AgentCallMessage.call_id == call_id, AgentCallMessage.sequence == 2)
+            ).one()
+            row.log_payload = {"text": "private suffix", "_native_log_tail": 42, "_native_log_remaining": 100}
     assert logs.reader.detail(logs.scope, call_id, after_sequence=1, limit=1).messages[0].payload == {"text": ""}
     logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("3-0", "-after-upgrade ready"),))
     logs.writer.finish_call(
@@ -522,7 +529,7 @@ def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Lo
     assert [message.payload for message in detail.messages] == [
         {"text": "Report ?ticket=[redacted]"},
         {"text": ""},
-        {"text": " ready"},
+        {"text": "" if damaged_cursor else " ready"},
     ]
 
 
@@ -1116,3 +1123,35 @@ def test_stop_display_keeps_partial_work_and_distinguishes_an_unconfirmed_reques
         assert view.error is not None
         assert expected in view.error
         assert code not in view.error
+
+
+def test_malformed_external_actions_cannot_expose_authorization_data(logs: _Logs) -> None:
+    call_id = logs.start(target=Target(TargetKind.EXTERNAL, _id()))
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    with logs.sessions.begin() as session:
+        for sequence, kind in enumerate(("input_unavailable", "authorization_required"), 1):
+            session.add(
+                AgentCallMessage(
+                    id=_id(),
+                    tenant_id=logs.scope.tenant_id,
+                    call_id=call_id,
+                    sequence=sequence,
+                    message_key=f"provider-action-{sequence}",
+                    message_key_digest=_id(),
+                    fingerprint=_id(),
+                    kind=MessageKind.NEEDS_INPUT.value,
+                    payload={
+                        "kind": kind,
+                        "question": "Please help",
+                        "path_available": "true",
+                        "authorization_url": "https://provider.example/private-metadata",
+                    },
+                )
+            )
+    read = logs.reader.detail(logs.scope, call_id)
+    assert read.status_details.authorization is None
+    assert read.messages[0].type == CallLogMessageType.INPUT_UNAVAILABLE
+    assert read.messages[0].payload == {"kind": "input_unavailable", "question": "Please help"}
+    assert read.messages[1].type == CallLogMessageType.NEEDS_INPUT
+    assert "private-metadata" not in read.model_dump_json()

@@ -252,11 +252,21 @@ def test_log_message_page_loads_only_selected_messages_and_feedback(
 
 
 @pytest.mark.parametrize(
-    ("error", "metadata"),
-    [(None, {"agent_stop_confirmed": True}), ("native_run_stopped", {})],
+    ("error", "metadata", "outcome", "description"),
+    [
+        (None, {"agent_stop_confirmed": True}, "stopped", "The Agent execution was stopped."),
+        ("native_run_stopped", {}, "stopped", "The Agent execution was stopped."),
+        (None, {"agent_stop_requested": True}, "success", "A stop was requested for this Agent run."),
+        (None, {"agent_stop_confirmed": "true"}, "success", None),
+        (None, {"agent_stop_requested": "false"}, "success", None),
+    ],
 )
 def test_paged_agent_log_preserves_stopped_outcome(
-    sqlite_session_factory: sessionmaker[Session], error: str | None, metadata: dict[str, bool]
+    sqlite_session_factory: sessionmaker[Session],
+    error: str | None,
+    metadata: dict[str, bool | str],
+    outcome: str,
+    description: str | None,
 ) -> None:
     """Read a fresh page so a missing outcome column cannot be masked by a cached message."""
     app = _agent_observability_service_app()
@@ -272,8 +282,8 @@ def test_paged_agent_log_preserves_stopped_outcome(
             app=app, agent_id="agent-1", conversation_id=conversation.id, params=AgentLogQueryParams()
         )
     assert page.total == 1
-    assert page.data[0].status == "stopped"
-    assert page.data[0].error == "The Agent execution was stopped."
+    assert page.data[0].status == outcome
+    assert page.data[0].error == description
     assert page.data[0].answer == "hi"
 
 
@@ -797,8 +807,8 @@ class TestAgentObservabilityQueriesCases:
         service = AgentObservabilityQueries(sqlite_session)
         app = _agent_observability_service_app()
         rows = [
-            {"id": "old", "source": {"id": "webapp:app-1"}, "created_at": 10, "updated_at": 100},
-            {"id": "new", "source": {"id": "webapp:app-1"}, "created_at": 20, "updated_at": 50},
+            {"id": "old", "source": {"id": "webapp:app-1"}, "created_at": 10, "updated_at": 100, "is_sub_agent": False},
+            {"id": "new", "source": {"id": "webapp:app-1"}, "created_at": 20, "updated_at": 50, "is_sub_agent": False},
         ]
         monkeypatch.setattr(service, "_list_webapp_conversation_logs", lambda **kwargs: rows)
         monkeypatch.setattr(service, "_list_workflow_conversation_logs", lambda **kwargs: [])
@@ -1800,7 +1810,12 @@ class TestAgentObservabilityQueriesCases:
             created_by=node_execution.created_by,
             created_at=node_execution.created_at,
             finished_at=node_execution.finished_at,
-            source={"id": "workflow:app-1:workflow-1:v1:node-1"},
+            source=AgentObservabilityQueries._serialize_workflow_source(
+                app=_agent_observability_service_app(),
+                workflow_id="workflow-1",
+                workflow_version="v1",
+                node_id="node-1",
+            ),
         )
 
         assert payload["id"] == "node-execution-1"
@@ -2094,7 +2109,12 @@ class TestWorkflowToolAgentStatisticsCases:
             created_by="end-user-1",
             created_at=datetime(2026, 7, 23, 7, 0, 19),
             finished_at=datetime(2026, 7, 23, 7, 0, 20),
-            source={"id": "workflow:app-1"},
+            source=AgentObservabilityQueries._serialize_workflow_source(
+                app=_agent_observability_service_app(),
+                workflow_id="workflow-1",
+                workflow_version="v1",
+                node_id="node-1",
+            ),
         )
 
         assert item["end_user_id"] == "end-user-1"

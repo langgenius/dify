@@ -1,7 +1,9 @@
 """Direct Agent App references use the same caller identities as Workflow references."""
 
+import json
 from uuid import uuid4
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.agent import AgentConfigDraftType
@@ -224,3 +226,28 @@ def test_external_reference_count_matches_scoped_deletion_preflight(
     (combined,) = repo.references(tenant_id=_TENANT, agent_id=target, app_ids=allowed).apps
     assert combined.agent_id == parent.id
     assert combined.node_ids == ("agent-node",)
+
+
+def test_damaged_draft_keeps_only_valid_caller_references(sqlite_session: Session) -> None:
+    """A bad sibling cannot hide valid references or grant a reference through unknown fields."""
+    parent, _ = _caller(sqlite_session, "Parent")
+    _draft(sqlite_session, parent, AgentSoulConfig())
+    sqlite_session.flush()
+    valid, malformed = str(uuid4()), str(uuid4())
+    raw = json.dumps(
+        {
+            "call_agents": [
+                {"kind": "dify", "agent_id": valid.upper()},
+                {"kind": "dify", "agent_id": malformed, "unexpected": True},
+                {"kind": "dify", "agent_id": "invalid"},
+                None,
+            ]
+        }
+    )
+    sqlite_session.execute(
+        text("UPDATE agent_config_drafts SET config_snapshot = :snapshot WHERE agent_id = :parent"),
+        {"snapshot": raw, "parent": parent.id},
+    )
+    callers = load_calling_apps(sqlite_session, tenant_id=_TENANT, agent_ids=[valid, malformed])
+    assert set(callers) == {valid}
+    assert [row["agent_id"] for row in callers[valid]] == [parent.id]

@@ -15,7 +15,7 @@ from functools import partial
 from itertools import batched
 from tempfile import TemporaryFile
 from types import MappingProxyType
-from typing import Any, TextIO
+from typing import Any, NotRequired, TextIO, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy import Select, and_, func, or_, select
@@ -70,7 +70,7 @@ from services.agent.observability_contracts import (
 )
 from services.agent_calls.contracts import TargetKind
 from services.agent_calls.log_privacy import CALL_CONVERSATION_NAME_LIMIT, call_task_title
-from services.agent_calls.logs import agent_log_outcome
+from services.agent_calls.logs import AgentStopMetadata, agent_log_outcome
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
@@ -115,6 +115,48 @@ class AgentSourceFilter:
     caller_source: str | None = None
     # None means no caller restriction. An empty selection must never widen the query.
     caller_ids: tuple[str, ...] | None = None
+
+
+class _LogSource(TypedDict):
+    """The authorized log owner, with display attributes that may reflect a visible caller."""
+
+    id: str
+    type: str
+    app_id: str
+    app_name: str
+    app_icon_type: str | None
+    app_icon: str | None
+    app_icon_background: str | None
+    workflow_id: str | None
+    workflow_version: str | None
+    node_id: str | None
+
+
+class _LogRow(TypedDict):
+    id: str
+    conversation_id: str
+    title: str
+    is_sub_agent: bool
+    caller_agent_name: NotRequired[str | None]
+    source: _LogSource
+    end_user_id: str | None
+    end_user_session_id: NotRequired[str | None]
+    account_id: str | None
+    message_count: int
+    user_rate: float | None
+    operation_rate: float | None
+    unread: bool
+    status: str
+    created_at: int | None
+    updated_at: int | None
+
+
+class _LogPage(TypedDict):
+    data: list[_LogRow]
+    page: int
+    limit: int
+    total: int
+    has_more: bool
 
 
 @dataclass(frozen=True)
@@ -275,7 +317,9 @@ class AgentObservabilityQueries:
         thoughts: Sequence[MessageAgentThoughtRecord],
     ) -> AgentLogMessage:
         """Detach one selected message with its ordered feedback and tool activity without further queries."""
-        stopped, display_error = agent_log_outcome(message.error, message.message_metadata_dict)
+        stopped, display_error = agent_log_outcome(
+            message.error, AgentStopMetadata.from_storage(message.message_metadata_dict)
+        )
         return AgentLogMessage(
             message_id=message.id,
             conversation_id=message.conversation_id,
@@ -301,10 +345,10 @@ class AgentObservabilityQueries:
             updated_at=message.updated_at,
         )
 
-    def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
+    def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> _LogPage:
         """List the admitted Agent's conversations and direct node runs with their incoming delegation flag."""
         source_filters = self._log_source_filters(app, agent_id, params.sources)
-        rows: list[dict[str, Any]] = []
+        rows: list[_LogRow] = []
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
                 rows.extend(
@@ -321,7 +365,7 @@ class AgentObservabilityQueries:
                         source_filter=source_filter,
                     )
                 )
-        rows_by_scope = {(row["id"], row["source"]["id"] if row.get("source") else ""): row for row in rows}
+        rows_by_scope = {(row["id"], row["source"]["id"]): row for row in rows}
         rows = list(rows_by_scope.values())
         sort_by = "created_at" if params.sort_by == "created_at" else "updated_at"
         rows.sort(key=lambda row: (row[sort_by] or 0, row["id"]), reverse=params.sort_order != "asc")
@@ -340,7 +384,7 @@ class AgentObservabilityQueries:
             "has_more": end < total,
         }
 
-    def _attach_end_user_session_ids(self, *, tenant_id: str, rows: list[dict[str, Any]]) -> None:
+    def _attach_end_user_session_ids(self, *, tenant_id: str, rows: list[_LogRow]) -> None:
         """Fill session IDs on this page only for end users of each log's source app in the admitted tenant.
 
         Workflow executions belong to the host app. Missing users retain their internal ID as a display fallback.
@@ -783,7 +827,7 @@ class AgentObservabilityQueries:
 
     def _list_webapp_conversation_logs(
         self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
+    ) -> list[_LogRow]:
         """Count matching messages but classify the conversation independently of search and source filters."""
         delegated = self._delegated(app, agent_id)
         stmt = (
@@ -821,7 +865,7 @@ class AgentObservabilityQueries:
             for row in rows
         ]
 
-    def _complete_delegated_titles(self, *, app: App, agent_id: str, rows: list[dict[str, Any]]) -> None:
+    def _complete_delegated_titles(self, *, app: App, agent_id: str, rows: list[_LogRow]) -> None:
         """Resolve long or legacy titles in one page-scoped read of verified first Calls.
 
         The conversation column is bounded. A later message may have matched
@@ -830,8 +874,8 @@ class AgentObservabilityQueries:
         pending = {
             row["conversation_id"]: row
             for row in rows
-            if row.get("is_sub_agent")
-            and (row["title"] == "Agent Call context" or len(row["title"] or "") == CALL_CONVERSATION_NAME_LIMIT)
+            if row["is_sub_agent"]
+            and (row["title"] == "Agent Call context" or len(row["title"]) == CALL_CONVERSATION_NAME_LIMIT)
         }
         if not pending:
             return
@@ -969,7 +1013,7 @@ class AgentObservabilityQueries:
 
     def _list_workflow_conversation_logs(
         self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
+    ) -> list[_LogRow]:
         workflow_app = aliased(App)
         stmt = self._select_workflow_log_rows(
             app=app, agent_id=agent_id, workflow_app=workflow_app, params=params, source_filter=source_filter
@@ -1316,12 +1360,12 @@ class AgentObservabilityQueries:
         is_sub_agent: bool,
         paused_count: int,
         failed_count: int,
-        source: dict[str, Any],
+        source: _LogSource,
         created_at: datetime | None,
         updated_at: datetime | None,
         user_rate: float | None,
         operation_rate: float | None,
-    ) -> dict[str, Any]:
+    ) -> _LogRow:
         """Project an owned conversation with its stored initiator IDs for the log list."""
         return {
             "id": conversation.id,
@@ -1351,8 +1395,8 @@ class AgentObservabilityQueries:
         created_by: str,
         created_at: datetime,
         finished_at: datetime | None,
-        source: dict[str, Any],
-    ) -> dict[str, Any]:
+        source: _LogSource,
+    ) -> _LogRow:
         """Project an owned node execution with its creator ID in the matching identity field."""
         created_by_role_value = cls._enum_value(created_by_role)
         return {
@@ -1500,7 +1544,7 @@ class AgentObservabilityQueries:
         return "success"
 
     @staticmethod
-    def _serialize_webapp_source(app: App) -> dict[str, Any]:
+    def _serialize_webapp_source(app: App) -> _LogSource:
         icon_type = app.icon_type.value if app.icon_type else None
         return {
             "id": f"webapp:{app.id}",
@@ -1539,7 +1583,7 @@ class AgentObservabilityQueries:
         workflow_id: str,
         workflow_version: str,
         node_id: str,
-    ) -> dict[str, Any]:
+    ) -> _LogSource:
         icon_type = app.icon_type.value if app.icon_type else None
         return {
             "id": f"workflow:{app.id}:{workflow_id}:{workflow_version}:{node_id}",
@@ -1920,7 +1964,7 @@ class SQLAlchemyAgentObservabilityRepository:
                     app_icon=caller.icon if caller else None,
                     app_icon_background=caller.icon_background if caller else None,
                 )
-        return page
+        return dict(page)
 
     def _caller_displays(
         self, context: RequestContext, agent_id: str, conversation_ids: tuple[str, ...]
