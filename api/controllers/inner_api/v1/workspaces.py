@@ -110,9 +110,7 @@ class InnerV1WorkspaceBatchGet(Resource):
         Postconditions:
             Returns existing matching workspaces.
         """
-        records = application_services().workspaces.inner_queries.batch_get_workspaces(
-            [str(item) for item in args.ids]
-        )
+        records = application_services().workspaces.inner_queries.batch_get_workspaces([str(item) for item in args.ids])
         return InnerWorkspaceListResponse(
             items=[InnerWorkspaceResponse.from_record(item) for item in records],
         ).model_dump(mode="json")

@@ -106,7 +106,9 @@ class InnerV1AccountDetail(Resource):
     @inner_api_only
     @inner_api_ns.doc("inner_v1_get_account")
     @inner_api_ns.response(HTTPStatus.OK, "Success", inner_api_ns.models[InnerAccountResponse.__name__])
-    @inner_api_ns.response(HTTPStatus.NOT_FOUND, "Account not found", inner_api_ns.models[SimpleMessageResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.NOT_FOUND, "Account not found", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     def get(self, account_id: UUID):
         """Fetch a single account by UUID.
 
