@@ -13,6 +13,7 @@ from configs import dify_config
 from core.app.entities.app_invoke_entities import (
     AgentAppGenerateEntity,
     AgentChatAppGenerateEntity,
+    AppGenerateEntity,
     ChatAppGenerateEntity,
     get_credit_usage_app_type,
     get_credit_usage_created_by,
@@ -97,8 +98,8 @@ class _CreditDeductionContext(TypedDict, total=False):
 def handle(
     sender: Message,
     *,
+    application_generate_entity: AppGenerateEntity | None = None,
     session_maker: sessionmaker[Session] | None = None,
-    **kwargs: Any,
 ) -> None:
     """
     Consolidated handler for Provider updates when a message is created.
@@ -111,7 +112,6 @@ def handle(
     consistency and efficiency when updating Provider records.
     """
     message = sender
-    application_generate_entity = kwargs.get("application_generate_entity")
 
     if not isinstance(application_generate_entity, ChatAppGenerateEntity | AgentChatAppGenerateEntity):
         return
