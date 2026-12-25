@@ -26,8 +26,6 @@ export type WorkflowSliceShape = {
   setIsListening: (listening: boolean) => void
   canvasReadOnly: boolean
   setCanvasReadOnly: (readOnly: boolean) => void
-  viewportInteractiveWhileReadOnly: boolean
-  autoFollowExecution: boolean
   listeningTriggerType: TriggerNodeType | null
   setListeningTriggerType: (triggerType: TriggerNodeType | null) => void
   listeningTriggerNodeId: string | null
@@ -73,8 +71,6 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   setIsListening: (listening) => set(() => ({ isListening: listening })),
   canvasReadOnly: false,
   setCanvasReadOnly: (canvasReadOnly) => set(() => ({ canvasReadOnly })),
-  viewportInteractiveWhileReadOnly: false,
-  autoFollowExecution: true,
   listeningTriggerType: null,
   setListeningTriggerType: (triggerType) => set(() => ({ listeningTriggerType: triggerType })),
   listeningTriggerNodeId: null,

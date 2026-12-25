@@ -516,8 +516,7 @@ class TestBuildToolCatalogue:
         assert google["tool_label"] == "Google Search"
         assert google["description"] == "Search the web."
         # Carries the provider's credential requirement so the Builder can
-        # tell a usable tool from one that will fail authorization at test
-        # time (see services/dify_builder/agent/resources.py).
+        # tell a usable tool from one that will fail authorization at test time.
         assert google["needs_credentials"] is True
         time_entry = entries[1]
         assert time_entry["provider_type"] == "builtin"

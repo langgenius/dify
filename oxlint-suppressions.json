@@ -5129,24 +5129,6 @@
       "count": 1
     }
   },
-  "web/features/app-creation/entry.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/app-creation/prompt-dialog/index.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/features/app-creation/prompt-dialog/model-guide.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    }
-  },
   "web/features/collaboration-demo/components/demo-canvas-layer.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 2
@@ -5168,61 +5150,6 @@
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/features/dify-builder/conversation/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/conversation/thinking.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/creation-start.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/index.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/form/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/resource/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/selector.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/status.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/panel/index.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/panel/resizable-panel.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
     }
   },
   "web/features/dsl-import/warning-description.tsx": {

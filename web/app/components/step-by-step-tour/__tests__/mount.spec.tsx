@@ -169,9 +169,6 @@ vi.mock('react-i18next', async () => {
       'onboarding.stepByStepTour.guides.studio.empty.template.description':
         'Browse Dify templates and pick one that matches what you want to build.',
       'onboarding.stepByStepTour.guides.studio.empty.template.title': 'Create from a template',
-      'onboarding.stepByStepTour.guides.studio.empty.workflow.description':
-        'Start a workflow that runs once and finishes.',
-      'onboarding.stepByStepTour.guides.studio.empty.workflow.title': 'Create a workflow',
       'onboarding.stepByStepTour.guides.studio.noCreate.empty.description':
         'You can view apps in this workspace, but there are no apps here yet. To create or edit apps, switch workspaces or ask your Workspace Owner or Admin for access.',
       'onboarding.stepByStepTour.guides.studio.noCreate.empty.title': 'No apps to view yet',

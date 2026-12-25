@@ -34,7 +34,7 @@ import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
-type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'> & {
+type WorkflowPreviewProps = {
   evaluationHref?: string
 }
 type WorkflowRunningData = Shape['workflowRunningData']
@@ -52,7 +52,7 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
   return undefined
 }
 
-const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
+const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -369,7 +369,6 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
                   : undefined
               }
               onOpenTracingTab={handleOpenTracingTab}
-              renderFailureActions={renderFailureActions}
             />
           )}
           {currentTab === 'DETAIL' && evaluationGuidanceHref && (

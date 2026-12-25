@@ -44,8 +44,6 @@
   "stepByStepTour.guides.studio.empty.learnDify.title": "Oppure inizia con Learn Dify",
   "stepByStepTour.guides.studio.empty.template.description": "Sfoglia i template di Dify e scegline uno adatto a ciò che vuoi creare. Un ottimo modo per iniziare senza scrivere nulla da zero.",
   "stepByStepTour.guides.studio.empty.template.title": "Crea da un template",
-  "stepByStepTour.guides.studio.empty.workflow.description": "Inizia con un workflow che viene eseguito una volta e poi termina.",
-  "stepByStepTour.guides.studio.empty.workflow.title": "Crea un workflow",
   "stepByStepTour.guides.studio.noCreate.empty.description": "Qui non ci sono ancora app. Per creare un'app, richiedi l'autorizzazione a creare app o cambia workspace.",
   "stepByStepTour.guides.studio.noCreate.empty.title": "Nessuna app da visualizzare",
   "stepByStepTour.guides.studio.noCreate.withApps.description": "Qui puoi sfogliare le app. Per creare o modificare app, richiedi l'accesso necessario o cambia workspace.",

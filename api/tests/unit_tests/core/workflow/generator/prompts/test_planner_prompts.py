@@ -343,8 +343,7 @@ def _substitute_placeholders(value: _JSONValue) -> _JSONValue:
 def _node_config_for_snippet(node_type: str) -> dict[str, _JSONValue]:
     """Wrap one ``_NODE_SNIPPETS`` example as a node config, exactly the shape
     ``core.workflow.node_factory.validate_node_config`` (== ``Graph.init``'s
-    node-data validation, == ``services/dify_builder/preflight.py``'s check)
-    takes."""
+    node-data validation) takes."""
     example = {
         key: _substitute_placeholders(value) for key, value in _extract_example_json(_NODE_SNIPPETS[node_type]).items()
     }
@@ -355,8 +354,7 @@ class TestNodeSnippetsValidateAgainstTheEngine:
     """Task 5 (docs/superpowers/triage/generator-blockers-2026-09-22/FINDINGS.md,
     Cross-cutting section): "the single highest-value test" the investigation
     found missing -- every _NODE_SNIPPETS example, wrapped as a node config,
-    must pass validate_node_config, the same call
-    services/dify_builder/preflight.py makes. Before Task 4 (commit
+    must pass validate_node_config. Before Task 4 (commit
     4deede53b5), this test failed on parameter-extractor: the snippet's
     ``"query": [["<src>", "<var>"]]`` is an array of value_selector arrays,
     but graphon's ParameterExtractorNodeData.query is ``list[str]`` -- ONE

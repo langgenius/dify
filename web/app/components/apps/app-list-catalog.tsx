@@ -81,18 +81,6 @@ type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> & {
   isCollaborationEnabled: boolean
 }
 
-function CatalogSkeleton() {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <div className={APP_LIST_GRID_CLASS_NAME}>
-        <ResourceCardSkeleton subtitle />
-      </div>
-    </div>
-  )
-}
-
 function AppListCatalogContent({
   appListPages,
   canCreateApp,

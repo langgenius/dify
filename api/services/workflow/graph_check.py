@@ -338,31 +338,6 @@ def _read_graph(graph: Mapping[str, Any]) -> tuple[_Graph, dict[str, Mapping[str
     return view, raw_nodes
 
 
-def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[GraphIssue]:
-    """Return newly broken graph shape, edges or references in a draft edit.
-
-    A pre-existing broken link stays eligible for repair. The issue identity
-    includes the invalid endpoint, handle or selector and ignores changes to
-    suggestions in the diagnostic. Draft checks require no resources or mode.
-    """
-
-    def issues_for(graph: Mapping[str, Any]) -> list[GraphIssue]:
-        shape_issues = _shape_issues(graph)
-        if shape_issues:
-            return shape_issues
-        view, _ = _read_graph(graph)
-        return [*_edge_issues(view), *_reference_issues(view)]
-
-    def key(issue: GraphIssue) -> tuple[IssueCode, tuple[str | int, ...], tuple[str, ...]]:
-        return issue.code, issue.loc, issue.subject or (issue.message,)
-
-    issues = issues_for(after)
-    if not issues:
-        return []
-    known = {key(issue) for issue in issues_for(before)}
-    return [issue for issue in issues if key(issue) not in known]
-
-
 def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
     shape_issues = _shape_issues(graph)
     if shape_issues:

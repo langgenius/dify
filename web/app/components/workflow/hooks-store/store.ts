@@ -62,9 +62,6 @@ export const fullWorkflowAccessControl: WorkflowAccessControl = {
 }
 
 type CommonHooksFnMap = {
-  onViewportInteraction: () => void
-  onWorkflowHistoryOpen: () => void
-  renderNodeDecoration?: (nodeId: string) => ReactNode
   doSyncWorkflowDraft: (
     notRefreshWhenSyncError?: boolean,
     callback?: SyncDraftCallback,
@@ -114,9 +111,6 @@ export type Shape = {
 } & CommonHooksFnMap
 
 export const createHooksStore = ({
-  onViewportInteraction = noop,
-  onWorkflowHistoryOpen = noop,
-  renderNodeDecoration,
   doSyncWorkflowDraft = async () => null,
   syncWorkflowDraftWhenPageClose = noop,
   handleRefreshWorkflowDraft = noop,
@@ -152,9 +146,6 @@ export const createHooksStore = ({
 }: Partial<Shape>) => {
   return createStore<Shape>((set) => ({
     refreshAll: (props) => set((state) => ({ ...state, ...props })),
-    onViewportInteraction,
-    onWorkflowHistoryOpen,
-    renderNodeDecoration,
     doSyncWorkflowDraft,
     syncWorkflowDraftWhenPageClose,
     handleRefreshWorkflowDraft,

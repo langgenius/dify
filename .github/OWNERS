@@ -58,7 +58,6 @@
 /api/core/app/entities/ @QuantumGhost @laipz8200 @wylswz
 /api/core/app/task_pipeline/ @linw1995 @laipz8200 @zyssyz123
 /api/core/datasource/ @JohnJyong @FFXN
-/api/core/dify_builder/ @Mairuis
 /api/core/entities/ @hjlarry @linw1995 @FFXN
 /api/core/evaluation/ @FFXN
 /api/core/helper/ @laipz8200 @GareArc
@@ -117,7 +116,6 @@
 /api/services/authorization_server/ @GareArc @JohnJyong
 /api/services/data_migration/ @41tair
 /api/services/data_source/ @41tair @GareArc
-/api/services/dify_builder/ @Mairuis
 /api/services/end_user_connections/ @linw1995
 /api/services/entities/ @41tair @hjlarry
 /api/services/external_agents/ @zyssyz123
@@ -185,7 +183,6 @@
 /api/tests/unit_tests/core/app/apps/agent_app/ @zyssyz123 @BeautyyuYanli
 /api/tests/unit_tests/core/app/apps/workflow/ @laipz8200 @asukaminato0721 @QuantumGhost
 /api/tests/unit_tests/core/app/task_pipeline/ @asukaminato0721 @laipz8200
-/api/tests/unit_tests/core/dify_builder/ @Mairuis
 /api/tests/unit_tests/core/evaluation/ @FFXN
 /api/tests/unit_tests/core/human_input_v2/ @QuantumGhost
 /api/tests/unit_tests/core/mcp/ @asukaminato0721 @laipz8200
@@ -207,7 +204,6 @@
 /api/tests/unit_tests/services/agent/ @hjlarry @zyssyz123 @BeautyyuYanli
 /api/tests/unit_tests/services/app/ @41tair @GareArc @laipz8200
 /api/tests/unit_tests/services/data_source/ @GareArc @41tair
-/api/tests/unit_tests/services/dify_builder/ @Mairuis
 /api/tests/unit_tests/services/end_user_connections/ @linw1995
 /api/tests/unit_tests/services/external_agents/ @zyssyz123
 /api/tests/unit_tests/services/human_input_v2/ @QuantumGhost
@@ -450,10 +446,6 @@
 /web/features/contacts/ @WTW0313 @QuantumGhost
 /web/features/contacts/im-platform/ @lyzno1
 /web/features/contacts/management/ @lyzno1 @WTW0313
-/web/features/dify-builder/ @Mairuis
-/web/features/dify-builder/interactions/ @Mairuis @lyzno1
-/web/features/dify-builder/session/ @Mairuis @WTW0313
-/web/features/dify-builder/session/__tests__/ @Mairuis
 /web/features/file-scan/ @JohnJyong @lyzno1
 /web/features/home/ @lyzno1 @iamjoel @hyoban
 /web/features/log-export/ @hjlarry @lyzno1

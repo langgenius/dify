@@ -33,7 +33,6 @@ const Control = () => {
     handleModeComment,
     isCommentModeAvailable,
     canUseCommentMode,
-    moveModeReadOnly,
   } = useWorkflowMoveMode()
   const { handleLayout } = useWorkflowOrganize()
   const { handleAddNote } = useOperator()
@@ -71,13 +70,13 @@ const Control = () => {
         <Toggle
           pressed={controlMode === ControlMode.Pointer}
           onPressedChange={handleModePointer}
-          disabled={moveModeReadOnly}
+          disabled={nodesReadOnly}
           className={toolbarModeToggleClassName}
           render={
             <IconButton
               size="lg"
               aria-label={t(($) => $['common.pointerMode'], { ns: 'workflow' })}
-              disabled={moveModeReadOnly}
+              disabled={nodesReadOnly}
               focusableWhenDisabled
               className="me-px rounded-md"
             >
@@ -93,13 +92,13 @@ const Control = () => {
         <Toggle
           pressed={controlMode === ControlMode.Hand}
           onPressedChange={handleModeHand}
-          disabled={moveModeReadOnly}
+          disabled={nodesReadOnly}
           className={toolbarModeToggleClassName}
           render={
             <IconButton
               size="lg"
               aria-label={t(($) => $['common.handMode'], { ns: 'workflow' })}
-              disabled={moveModeReadOnly}
+              disabled={nodesReadOnly}
               focusableWhenDisabled
               className="rounded-md"
             >
