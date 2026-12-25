@@ -53,9 +53,10 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
         return final_chunks
 
     def recursive_split_text(self, text: str) -> list[str]:
-        """Split incoming text and return chunks."""
+        """Split a fixed section in order, retaining character overlap when no delimiter matches.
 
-        final_chunks = []
+        Length and recursive splitting errors propagate to the caller.
+        """
         separator = self._separators[-1]
         new_separators = []
 
@@ -78,31 +79,11 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
         splits = (
             [s for s in splits if s != ""] if separator in {"", "\n"} else [s for s in splits if s not in {"", "\n"}]
         )
-        _good_splits = []
-        _good_splits_lengths = []  # cache the lengths of the splits
-        _separator = "" if self._keep_separator else separator
-        s_lens = self._length_function(splits)
-        if separator != "":
-            for s, s_len in zip(splits, s_lens, strict=False):
-                if s_len < self._chunk_size:
-                    _good_splits.append(s)
-                    _good_splits_lengths.append(s_len)
-                else:
-                    if _good_splits:
-                        merged_text = self._merge_splits(_good_splits, _separator, _good_splits_lengths)
-                        final_chunks.extend(merged_text)
-                        _good_splits = []
-                        _good_splits_lengths = []
-                    if not new_separators:
-                        final_chunks.append(s)
-                    else:
-                        other_info = self._split_text(s, new_separators)
-                        final_chunks.extend(other_info)
-
-            if _good_splits:
-                merged_text = self._merge_splits(_good_splits, _separator, _good_splits_lengths)
-                final_chunks.extend(merged_text)
+        if separator:
+            final_chunks = self._merge_or_recurse(splits, separator, new_separators)
         else:
+            final_chunks = []
+            s_lens = self._length_function(splits)
             current_part = ""
             current_length = 0
             overlap_part = ""
