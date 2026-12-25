@@ -405,6 +405,7 @@ function ExternalAgentConfirmationSession({
     }),
   )
   const hasAgentCallers = references.data?.apps.some((app) => app.agent_id)
+  const confirmLoading = pending || (needsImpact && references.isRefetching)
   const title = deleting
     ? t(($) => $['external.deleteDialog.title'])
     : agent.enabled
@@ -504,12 +505,10 @@ function ExternalAgentConfirmationSession({
           variant="primary"
           size="lg"
           tone={deleting ? 'destructive' : undefined}
-          loading={pending}
-          disabled={
-            needsImpact && (!references.data || references.isFetching || references.isError)
-          }
+          loading={confirmLoading}
+          disabled={needsImpact && (!references.data || references.isError)}
           onClick={() => {
-            if (pending) return
+            if (confirmLoading) return
             onConfirm()
           }}
         >
