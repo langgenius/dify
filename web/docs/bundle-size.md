@@ -1,14 +1,15 @@
 # Bundle analysis in pull requests
 
-The main CI calls **Web Bundle Analysis** when its Web style checks are required,
-for both pull requests and merge queue entries. It builds the event's exact base
+The main CI calls **Web Bundle Analysis** when an input of the production bundle
+changes, for both pull requests and merge queue entries. Changes limited to tests,
+Markdown, or packages the Web app does not ship skip it. It builds the event's exact base
 commit and the tested merge commit from `github.sha` in parallel. Only the merge
 build runs the [unused translations check]; the base build, the E2E Web build, and
 the image build skip it.
 
 Static checks run alongside
 the analysis workflow, and the existing **Web Style** required check succeeds only
-when both complete successfully. Main CI owns change detection and duplicate-run
+when the static checks and any required analysis complete successfully. Main CI owns change detection and duplicate-run
 skipping. Target-branch updates alone do not rerun PRs.
 
 The official Rolldown `bundleAnalyzerPlugin` is added only to the client environment

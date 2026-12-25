@@ -25,7 +25,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 describe('Configure Component', () => {
-  const mockOnUpdate = vi.fn()
+  const mockOnOAuthUpdate = vi.fn()
   const mockPluginPayload: PluginPayload = {
     category: AuthCategory.datasource,
     provider: 'test-provider',
@@ -173,14 +173,14 @@ describe('Configure Component', () => {
         <Configure
           item={itemWithOAuth}
           pluginPayload={mockPluginPayload}
-          onUpdate={mockOnUpdate}
+          onOAuthUpdate={mockOnOAuthUpdate}
         />,
       )
 
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
       await user.click(screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }))
       const settings = screen.getByRole('dialog', { name: 'plugin.auth.oauthClientSettings' })
-      expect(mockOnUpdate).not.toHaveBeenCalled()
+      expect(mockOnOAuthUpdate).not.toHaveBeenCalled()
       await user.type(within(settings).getByRole('textbox', { name: /API Key/ }), 'client-secret')
       await user.click(within(settings).getByRole('button', { name: 'plugin.auth.saveAndAuth' }))
 
@@ -191,7 +191,7 @@ describe('Configure Component', () => {
         params: { provider_id: 'test-provider' },
         body: { client_params: { api_key: 'client-secret' }, enable_oauth_custom_client: true },
       })
-      expect(mockOnUpdate).toHaveBeenCalledOnce()
+      expect(mockOnOAuthUpdate).toHaveBeenCalledOnce()
       expect(
         screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
@@ -200,7 +200,7 @@ describe('Configure Component', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('should call onUpdate and close the portal when an update is triggered', async () => {
+    it('closes the menu after adding an API key and leaves the refresh to the mutation', async () => {
       const user = userEvent.setup()
       const itemWithApiKey: DatasourceProviderAuthResponse = {
         ...mockItemBase,
@@ -210,13 +210,12 @@ describe('Configure Component', () => {
         <Configure
           item={itemWithApiKey}
           pluginPayload={mockPluginPayload}
-          onUpdate={mockOnUpdate}
+          onOAuthUpdate={mockOnOAuthUpdate}
         />,
       )
 
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
       await user.click(screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }))
-      expect(mockOnUpdate).not.toHaveBeenCalled()
       await user.type(screen.getByRole('textbox', { name: /API Key/ }), 'datasource-key')
       await user.type(
         screen.getByRole('textbox', { name: 'plugin.auth.authorizationName' }),
@@ -229,7 +228,7 @@ describe('Configure Component', () => {
         params: { provider_id: 'test-provider' },
         body: { credentials: { api_key: 'datasource-key' }, name: 'Team source' },
       })
-      expect(mockOnUpdate).toHaveBeenCalledTimes(1)
+      expect(mockOnOAuthUpdate).not.toHaveBeenCalled()
       expect(
         screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
       ).not.toBeInTheDocument()

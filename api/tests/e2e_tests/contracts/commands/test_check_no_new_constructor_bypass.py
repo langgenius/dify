@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
@@ -203,9 +202,3 @@ def test_lint_and_ci_run_the_guard() -> None:
     assert command in (REPO_ROOT / "Makefile").read_text()
     style = (REPO_ROOT / ".github/workflows/style.yml").read_text()
     assert f'{command} --base-rev "$GUARD_BASE_REV"' in style
-    workflow = (REPO_ROOT / ".github/workflows/main-ci.yml").read_text()
-    for name in ("api", "python-style"):
-        path_filter = re.search(rf"(?m)^            {name}:\n((?:              - '[^']+'\n)+)", workflow)
-        assert path_filter is not None
-        assert "scripts/check_no_new_constructor_bypass.py" in path_filter.group(1)
-        assert "scripts/ast_grep_rules/no_new_constructor_bypass.yml" in path_filter.group(1)

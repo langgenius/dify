@@ -1,13 +1,15 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppPublisherProps } from '../types'
 import type { WorkflowKind } from '@/types/workflow'
+import { Sheet } from '@langgenius/dify-ui/sheet'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
 import { toDeploymentVersion } from '@/app/components/app/deploy/utils/version'
-import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
+import { WorkflowToolSheetContent } from '@/app/components/tools/workflow-tool'
+import { EditWorkflowToolSheetContent } from '@/app/components/tools/workflow-tool/edit-sheet-content'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { AccessMode } from '@/models/access-control'
@@ -318,14 +320,29 @@ export function PublisherContent({
         />
       )}
       {workflowTool.canManageTools && (
-        <WorkflowToolDrawer
-          open={workflowTool.drawerOpen}
-          isAdd={!workflowTool.published}
-          payload={workflowTool.configuration.payload}
-          onHide={workflowTool.closeDrawer}
-          onCreate={workflowTool.configuration.handleCreate}
-          onSave={workflowTool.configuration.handleUpdate}
-        />
+        <Sheet
+          open={workflowTool.drawer.open}
+          disablePointerDismissal
+          onOpenChange={(open) => {
+            if (!open) workflowTool.closeDrawer()
+          }}
+        >
+          {workflowTool.drawer.isAdd ? (
+            <WorkflowToolSheetContent
+              isAdd
+              payload={workflowTool.configuration.createPayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onCreate={workflowTool.configuration.handleCreate}
+            />
+          ) : (
+            <EditWorkflowToolSheetContent
+              tool={{ workflow_app_id: appDetail.id }}
+              getPayload={workflowTool.configuration.getUpdatePayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onSave={workflowTool.configuration.handleUpdate}
+            />
+          )}
+        </Sheet>
       )}
     </>
   )

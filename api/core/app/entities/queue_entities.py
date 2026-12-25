@@ -11,6 +11,7 @@ from graphon.entities import WorkflowStartReason
 from graphon.enums import NodeType, WorkflowNodeExecutionMetadataKey
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk
 from graphon.variables.segments import Segment
+from services.agent_calls.logs import CallLogDetail
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
@@ -43,6 +44,7 @@ class QueueEvent(StrEnum):
     REASONING_CHUNK = "reasoning_chunk"
     ANNOTATION_REPLY = "annotation_reply"
     AGENT_THOUGHT = "agent_thought"
+    AGENT_CALL = "agent_call"
     MESSAGE_FILE = "message_file"
     AGENT_LOG = "agent_log"
     ERROR = "error"
@@ -478,6 +480,14 @@ class QueueNodeFailedEvent(AppQueueEvent):
     execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None = None
 
     error: str
+
+
+@dataclass(kw_only=True, slots=True)
+class QueueAgentCallEvent(AppQueueEvent):
+    """A sanitized, directly owned Call update from the live Parent."""
+
+    event: QueueEvent = QueueEvent.AGENT_CALL
+    data: CallLogDetail
 
 
 @dataclass(kw_only=True, slots=True)

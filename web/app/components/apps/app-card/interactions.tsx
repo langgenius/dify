@@ -32,8 +32,7 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { AccessMode } from '@/models/access-control'
@@ -49,7 +48,7 @@ import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublishStatus } from '../app-publish-status'
 
-const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
+const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-54'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
   'advanced-chat',
   'workflow',
@@ -191,7 +190,9 @@ function AppCardOperationsMenuItems({
       )}
       {shouldShowSwitchOption && (
         <ActionItem className="gap-2 px-3" onClick={(event) => handleMenuAction(event, onSwitch)}>
-          <span className="text-sm/5 text-text-secondary">{t(($) => $.switch, { ns: 'app' })}</span>
+          <span className="system-sm-regular text-text-secondary">
+            {t(($) => $.switch, { ns: 'app' })}
+          </span>
         </ActionItem>
       )}
       {shouldShowOpenInExploreOption && (
@@ -207,7 +208,7 @@ function AppCardOperationsMenuItems({
           className="gap-2 px-3"
           onClick={(event) => handleMenuAction(event, onAccessConfig)}
         >
-          <span className="text-sm/5 text-text-secondary">
+          <span className="system-sm-regular text-text-secondary">
             {t(($) => $['settings.resourceAccess'], { ns: 'navigation' })}
           </span>
         </ActionItem>
@@ -246,13 +247,7 @@ export function AppCardInteractions({
   stepByStepTourActionMenuHighlightPart,
 }: AppCardInteractionsProps) {
   const { t } = useTranslation(['app', 'common'])
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const navigate = useNavigate()
   const handleStarError = useCallback(
     (error: unknown) => {
@@ -268,17 +263,9 @@ export function AppCardInteractions({
     [queryClient, starSequenceKey],
   )
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
-  const latestStarSequence = useSyncExternalStore(
-    subscribeToStarSequence,
-    readLatestStarSequence,
-    readLatestStarSequence,
-  )
+  const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
-  const optimisticStarred = useSyncExternalStore(
-    subscribeToStarSequence,
-    readOptimisticStarred,
-    readOptimisticStarred,
-  )
+  const optimisticStarred = useSyncExternalStore(subscribeToStarSequence, readOptimisticStarred)
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
     appId: string
@@ -324,21 +311,14 @@ export function AppCardInteractions({
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
     : (optimisticStarred ?? Boolean(app.is_starred))
-  const resourceMaintainer = app.maintainer ?? undefined
-  const maintainerPermissionOptions = useMemo(
-    () => ({
-      currentUserId,
-      resourceMaintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    }),
-    [currentUserId, isRbacEnabled, resourceMaintainer, workspacePermissionKeys],
-  )
   const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(app.permission_keys, maintainerPermissionOptions),
-    [app.permission_keys, maintainerPermissionOptions],
+    () => getAppACLCapabilities(app, permissionContext),
+    [app, permissionContext],
   )
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
 
   const exportCheck = async () => {
     if (isExporting) return

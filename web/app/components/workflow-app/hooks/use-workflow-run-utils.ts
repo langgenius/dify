@@ -70,7 +70,7 @@ const debugLabelMap: Record<DebuggableTriggerType, string> = {
   [TriggerType.Schedule]: 'Schedule',
 }
 
-export const createRunningWorkflowState = () => {
+const createRunningWorkflowState = () => {
   return {
     result: {
       status: WorkflowRunningStatus.Running,

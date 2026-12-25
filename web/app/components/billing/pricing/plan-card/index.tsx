@@ -132,7 +132,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
       aria-describedby={canManageBilling ? undefined : permissionNoteId}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(
-        'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
+        'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-7.5 font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
           ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white outline-offset-2 hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
           : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
@@ -147,7 +147,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   return (
     <Dialog open={confirmationOpen} onOpenChange={setConfirmationOpen}>
       <div
-        className="min-w-0 rounded-2xl border border-(--pricing-card-border) bg-background-default px-6 py-8 xl:min-h-[750px] xl:px-[23px] xl:pt-10 xl:pb-11"
+        className="min-w-0 rounded-2xl border border-(--pricing-card-border) bg-background-default px-6 py-8 xl:min-h-187.5 xl:px-[23px] xl:pt-10 xl:pb-11"
         data-plan={plan}
       >
         <div className="flex flex-col gap-[27px]">
@@ -157,18 +157,18 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 {planName}
               </h3>
               {badge && (
-                <span className="flex h-[26px] items-center rounded-sm bg-state-accent-hover-alt px-2 text-xs leading-[15px] font-semibold text-text-accent uppercase dark:bg-state-accent-hover-alt/85">
+                <span className="flex h-6.5 items-center rounded-sm bg-state-accent-hover-alt px-2 text-xs leading-[15px] font-semibold text-text-accent uppercase dark:bg-state-accent-hover-alt/85">
                   {badge}
                 </span>
               )}
             </div>
-            <div className="relative top-px min-h-[34px] text-sm leading-[17px] text-(--pricing-muted)">
+            <div className="relative top-px min-h-8.5 text-sm leading-[17px] text-(--pricing-muted)">
               {t(($) => $[`${i18nPrefix}.description`], { ns: 'billing' })}
             </div>
           </div>
-          <div className="relative top-[-3px] flex min-h-[30px] flex-wrap items-baseline gap-1.5">
+          <div className="relative top-[-3px] flex min-h-7.5 flex-wrap items-baseline gap-1.5">
             {isFreePlan && (
-              <span className="text-2xl leading-[30px] font-medium">
+              <span className="text-2xl leading-7.5 font-medium">
                 {t(($) => $['plansCommon.free'], { ns: 'billing' })}
               </span>
             )}
@@ -176,7 +176,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
               <>
                 <span
                   className={cn(
-                    'text-2xl leading-[30px] font-medium',
+                    'text-2xl leading-7.5 font-medium',
                     plan === 'professional' && 'text-text-primary',
                   )}
                 >

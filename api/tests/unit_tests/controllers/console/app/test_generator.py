@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from dataclasses import dataclass
 from inspect import unwrap as _generator_api_unwrap
 from unittest.mock import MagicMock
 
@@ -17,13 +19,13 @@ from controllers.console.app.generator import (
     RuleGeneratePayload,
     RuleStructuredOutputPayload,
     WorkflowGeneratePayload,
-    WorkflowInstructionImprovePayload,
     WorkflowInstructionSuggestionsPayload,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
+from machinery.context import RequestContext
 from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
@@ -497,190 +499,6 @@ def test_workflow_instruction_suggestions_route_returns_list(
     assert persisted_dataset.name == "Persisted KB"
 
 
-# ─ /workflow-generate/improve ────────────────────────────────────
-
-
-_SHORT_INSTRUCTION = "Build a finance expense workflow"
-_EXPANDED_INSTRUCTION = (
-    "Build a finance expense workflow. The submitter uploads a receipt and enters the amount and "
-    "category. Check each claim against the expense policy, approve anything within limits, and "
-    "route the rest to the manager for review. Return the decision and the reason."
-)
-
-
-def _improvement_model(monkeypatch: pytest.MonkeyPatch, reply: str):
-    from core.llm_generator import llm_generator as llm_gen_module
-    from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-    from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-    from tests.helpers.unit.core.model_fixtures import make_model_instance
-
-    manager = llm_gen_module.ModelManager.for_tenant(tenant_id="t1")
-    instance = make_model_instance(provider="openai", model="gpt-4o")
-    response = LLMResult(
-        model="gpt-4o", prompt_messages=[], message=AssistantPromptMessage(content=reply), usage=LLMUsage.empty_usage()
-    )
-    monkeypatch.setattr(instance, "invoke_llm", lambda **_kwargs: response)
-    monkeypatch.setattr(manager, "get_default_model_instance", lambda **_kwargs: instance)
-    monkeypatch.setattr(llm_gen_module.ModelManager, "for_tenant", lambda **_kwargs: manager)
-    return instance, manager
-
-
-def test_improve_instruction_expands_a_short_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The default model's rewrite is returned once it clears the echo/shrink checks."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    _improvement_model(monkeypatch, _EXPANDED_INSTRUCTION)
-
-    result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
-    )
-
-    assert result == _EXPANDED_INSTRUCTION
-
-
-def test_improve_instruction_strips_fences_and_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A fenced or quoted rewrite is unwrapped -- the field holds plain text."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    _improvement_model(monkeypatch, f'```text\n"{_EXPANDED_INSTRUCTION}"\n```')
-
-    result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
-    )
-
-    assert result == _EXPANDED_INSTRUCTION
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        _SHORT_INSTRUCTION,  # a verbatim echo
-        "Build a finance flow",  # shorter than the input
-        "   ",  # nothing usable
-    ],
-)
-def test_improve_instruction_reports_no_change_when_it_did_not_improve(
-    reply: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An echo, a shrink, or blank output all mean "no improvement" -- never a raise."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    _improvement_model(monkeypatch, reply)
-
-    result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
-    )
-
-    assert result == ""
-
-
-def test_improve_instruction_no_default_model_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A missing default model degrades to "no improvement", never raising."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    _instance, manager = _improvement_model(monkeypatch, "")
-
-    def unavailable(**_kwargs):
-        raise ProviderTokenNotInitError("no default model")
-
-    monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
-
-    result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
-    )
-
-    assert result == ""
-
-
-def test_improve_instruction_llm_error_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An LLM failure is swallowed: the caller keeps the user's own text."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    instance, _manager = _improvement_model(monkeypatch, "")
-
-    def failed(**_kwargs):
-        raise RuntimeError("upstream exploded")
-
-    monkeypatch.setattr(instance, "invoke_llm", failed)
-
-    result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
-    )
-
-    assert result == ""
-
-
-def test_improve_instruction_route_returns_rewrite(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The route reports the rewrite with ``changed: true`` and forwards mode/language."""
-    api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
-
-    captured: dict = {}
-
-    def _improve(**kwargs):
-        captured.update(kwargs)
-        return _EXPANDED_INSTRUCTION
-
-    monkeypatch.setattr(generator_module.LLMGenerator, "improve_workflow_instruction", _improve)
-
-    with app.test_request_context(
-        "/console/api/workflow-generate/improve",
-        method="POST",
-        json={"instruction": f"  {_SHORT_INSTRUCTION}  ", "mode": "advanced-chat", "language": "French"},
-    ):
-        response = method(api, WorkflowInstructionImprovePayload.model_validate(request.get_json()), "t1")
-
-    assert response == {"instruction": _EXPANDED_INSTRUCTION, "changed": True}
-    assert captured["instruction"] == _SHORT_INSTRUCTION  # trimmed before the model sees it
-    assert captured["mode"] == "advanced-chat"
-    assert captured["language"] == "French"
-    assert captured["tenant_id"] == "t1"
-
-
-def test_improve_instruction_route_soft_fail_keeps_the_users_text(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A soft failure is a 200 carrying the caller's own instruction back."""
-    api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
-
-    monkeypatch.setattr(generator_module.LLMGenerator, "improve_workflow_instruction", lambda **_kwargs: "")
-
-    with app.test_request_context(
-        "/console/api/workflow-generate/improve",
-        method="POST",
-        json={"instruction": _SHORT_INSTRUCTION},
-    ):
-        response = method(api, WorkflowInstructionImprovePayload.model_validate(request.get_json()), "t1")
-
-    assert response == {"instruction": _SHORT_INSTRUCTION, "changed": False}
-
-
-@pytest.mark.parametrize(
-    ("instruction", "code"),
-    [("   ", "EMPTY_INSTRUCTION"), ("x" * 10_001, "INSTRUCTION_TOO_LONG")],
-)
-def test_improve_instruction_route_rejects_bad_input_without_calling_the_model(
-    instruction: str, code: str, app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The boundary guard rejects before spending an LLM round-trip."""
-    api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
-
-    def _must_not_run(**_kwargs):
-        raise AssertionError("the model must not be invoked for a rejected instruction")
-
-    monkeypatch.setattr(generator_module.LLMGenerator, "improve_workflow_instruction", _must_not_run)
-
-    with app.test_request_context(
-        "/console/api/workflow-generate/improve",
-        method="POST",
-        json={"instruction": instruction},
-    ):
-        body, status = method(api, WorkflowInstructionImprovePayload.model_validate(request.get_json()), "t1")
-
-    assert status == 400
-    assert body["errors"][0]["code"] == code
-
-
 # ─ /workflow-generate/stream ──────────────────────────────────────────────────
 
 
@@ -693,6 +511,156 @@ def _read_sse_frames(response) -> list[dict]:
         if chunk.startswith("data: "):
             frames.append(json.loads(chunk[len("data: ") :]))
     return frames
+
+
+def _fragment_request_context() -> RequestContext:
+    return RequestContext(request_id="req", trace_id=None, account_id="account", active_workspace_id="tenant")
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (ProviderTokenNotInitError("missing"), ProviderNotInitializeError),
+        (QuotaExceededError(), generator_module.ProviderQuotaExceededError),
+        (InvokeError("unavailable"), generator_module.CompletionRequestError),
+    ],
+)
+# spec: workflow-point-and-talk/reject-invalid-edits
+def test_fragment_provider_errors_precede_stream(
+    monkeypatch: pytest.MonkeyPatch, cause: Exception, expected: type[Exception]
+) -> None:
+    def unavailable(tenant_id: str, *, is_chatflow: bool) -> None:
+        assert tenant_id == "tenant"
+        assert not is_chatflow
+        raise cause
+
+    monkeypatch.setattr(generator_module, "fragment_model", unavailable)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
+    )
+    with pytest.raises(expected):
+        _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.WORKFLOW)
+        )
+
+
+# spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+def test_fragment_stream_rejects_when_point_and_talk_disabled(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from werkzeug.exceptions import NotFound
+
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, WORKFLOW_POINT_AND_TALK_ENABLED=False)
+    called = False
+
+    def fail_model(*_args: object, **_kwargs: object) -> None:
+        nonlocal called
+        called = True
+        raise AssertionError("fragment_model must not run when Point and Talk is disabled")
+
+    monkeypatch.setattr(generator_module, "fragment_model", fail_model)
+    api = generator_module.WorkflowFragmentApi()
+    with app.test_request_context("/apps/00000000-0000-0000-0000-000000000001/workflow-fragment", method="POST"):
+        with pytest.raises(NotFound):
+            api.post()
+    assert not called
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        ValueError("private input"),
+        InvokeError("model unavailable"),
+        generator_module.FragmentError("invalid edit"),
+        generator_module.RejectedOperationError("invalid field"),
+    ],
+)
+# spec: workflow-point-and-talk/stream-edits-before-completion
+def test_fragment_stream_only_commits_completed_edits(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, failure: ValueError | None
+) -> None:
+    @dataclass
+    class Model:
+        provider: str = "plugin"
+        model_name: str = "demo"
+
+    def stream(
+        instance: Model,
+        tenant_id: str,
+        instruction: str,
+        canvas: str,
+        *,
+        is_chatflow: bool,
+        previous_turns: list[dict[str, str]],
+        apply_error: str,
+        reasoning_effort: str,
+        draft: generator_module.DraftGraph | None,
+        knowledge_base_search: object,
+    ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool] | generator_module.FragmentProgress]:
+        assert callable(knowledge_base_search)
+        assert instance.provider == "plugin"
+        assert tenant_id == "tenant"
+        assert instruction == "move here"
+        assert is_chatflow
+        assert "instruction" not in json.loads(canvas)
+        assert "previous_turns" not in json.loads(canvas)
+        assert "apply_error" not in json.loads(canvas)
+        assert "reasoning_effort" not in json.loads(canvas)
+        assert "draft" not in json.loads(canvas)
+        assert "CANARY_HTTP_AUTH" not in canvas
+        assert draft is not None
+        assert draft.nodes[0].data["answer"] == "private input"
+        assert draft.nodes[1].data["authorization"]["config"]["api_key"] == "CANARY_HTTP_AUTH"
+        assert reasoning_effort == "low"
+        assert apply_error == "Unknown move target"
+        assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
+        plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
+        yield generator_module.FragmentProgress(updates=2, tokens_per_second=None)
+        yield plan, False
+        if failure:
+            raise failure
+        yield plan, True
+
+    monkeypatch.setattr(generator_module, "fragment_model", lambda *_args, **_kwargs: Model())
+    monkeypatch.setattr(generator_module, "generate_fragment", stream)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {
+            "instruction": "move here",
+            "draft": {
+                "nodes": [
+                    {"id": "a", "data": {"type": "answer", "answer": "private input"}},
+                    {
+                        "id": "http",
+                        "data": {
+                            "type": "http-request",
+                            "authorization": {
+                                "type": "api-key",
+                                "config": {"type": "bearer", "api_key": "CANARY_HTTP_AUTH"},
+                            },
+                        },
+                    },
+                ],
+                "links": [],
+            },
+            "nodes": [],
+            "links": [],
+            "origin": {"x": 0, "y": 0},
+            "previous_turns": [{"instruction": "move Search", "clarification": "Where?"}],
+            "apply_error": "Unknown move target",
+        }
+    )
+    with app.test_request_context("/", method="POST"):
+        response = _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT)
+        )
+        frames = _read_sse_frames(response)
+    assert [frame["event"] for frame in frames] == ["generation_progress", "plan", "error" if failure else "result"]
+    if failure:
+        assert frames[-1]["repairable"] == isinstance(failure, generator_module.RejectedOperationError)
+    assert "private input" not in str(frames)
 
 
 def test_workflow_generate_stream_emits_plan_then_result(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

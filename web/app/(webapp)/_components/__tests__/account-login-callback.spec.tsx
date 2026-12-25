@@ -3,8 +3,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import {
@@ -20,7 +18,6 @@ import AccountLoginCallback from '../account-login-callback'
 
 const navigation = createTestNavigation()
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
-const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
@@ -98,7 +95,7 @@ describe('App user callback owner', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('hydrates the real layout before exchanging without starting App initialization', async () => {
+  it('saves the credentials before returning and never starts App initialization', async () => {
     const response = createDeferred<Response>()
     const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(response.promise)
     let credentialsAtNavigation: unknown
@@ -112,47 +109,21 @@ describe('App user callback owner', () => {
         }),
       }
     })
-    const browserWindow = window
-    let markup: string
-    try {
-      vi.stubGlobal('window', undefined)
-      markup = renderToString(content())
-    } finally {
-      vi.stubGlobal('window', browserWindow)
-    }
-    expect(fetch).not.toHaveBeenCalled()
-    const container = document.createElement('div')
-    container.innerHTML = markup
-    document.body.append(container)
-    const onRecoverableError = vi.fn()
-    let root: ReturnType<typeof hydrateRoot> | undefined
-    try {
-      await act(async () => {
-        root = hydrateRoot(
-          container,
-          <navigation.NavigationProvider>{content()}</navigation.NavigationProvider>,
-          { onRecoverableError },
-        )
-      })
-      await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-      const request = new Request(...fetch.mock.calls[0]!)
-      expect(new URL(request.url).pathname).toMatch(/\/passport$/)
-      expect(request.method).toBe('POST')
-      expect(replace).not.toHaveBeenCalled()
-      expect(screen.queryByRole('heading', { name: 'Web App content' })).not.toBeInTheDocument()
-      await act(async () => response.resolve(Response.json({ access_token: 'passport' })))
-      await waitFor(() => expect(replace).toHaveBeenCalledWith(target))
-      expect(credentialsAtNavigation).toEqual({
-        bearer: '',
-        mode: 'end_user',
-        passport: 'passport',
-      })
-      expect(fetch).toHaveBeenCalledOnce()
-      expect(onRecoverableError).not.toHaveBeenCalled()
-    } finally {
-      await act(async () => root?.unmount())
-      container.remove()
-    }
+    render(content())
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    const request = new Request(...fetch.mock.calls[0]!)
+    expect(new URL(request.url).pathname).toMatch(/\/passport$/)
+    expect(request.method).toBe('POST')
+    expect(replace).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Web App content' })).not.toBeInTheDocument()
+    await act(async () => response.resolve(Response.json({ access_token: 'passport' })))
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(target))
+    expect(credentialsAtNavigation).toEqual({
+      bearer: '',
+      mode: 'end_user',
+      passport: 'passport',
+    })
+    expect(fetch).toHaveBeenCalledOnce()
   })
 
   it('shows failure and lets the user return to the App with the failed transaction cleared', async () => {

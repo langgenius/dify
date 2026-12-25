@@ -1,25 +1,27 @@
-import type { SimpleSubscription } from './types'
+import type { SimpleSubscription, TriggerPlugin } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SubscriptionList } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
-import { SubscriptionListMode } from './types'
-import { useSubscriptionList } from './use-subscription-list'
+import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
+import { SubscriptionSelectorView } from './selector-view'
 
 type SubscriptionTriggerButtonProps = {
+  provider: string
   selectedId?: string
   isOpen?: boolean
   className?: string
 }
 
 const SubscriptionTriggerButton = ({
+  provider,
   selectedId,
   isOpen = false,
   className,
 }: SubscriptionTriggerButtonProps) => {
   const { t } = useTranslation(['pluginTrigger'])
-  const { subscriptions } = useSubscriptionList()
+  const { data: subscriptions } = useQuery(triggerSubscriptionsQueryOptions(provider))
 
   const statusConfig = useMemo(() => {
     if (!selectedId) {
@@ -95,11 +97,13 @@ const SubscriptionTriggerButton = ({
 }
 
 export const SubscriptionSelectorEntry = ({
+  plugin,
   selectedId,
   onSelect,
 }: {
+  plugin: TriggerPlugin
   selectedId?: string
-  onSelect: (v: SimpleSubscription, callback?: () => void) => void
+  onSelect: (subscription: SimpleSubscription) => void
 }) => {
   const [isOpen, setIsOpen] = useState(false)
 
@@ -108,7 +112,11 @@ export const SubscriptionSelectorEntry = ({
       <PopoverTrigger
         render={(props, state) => (
           <div {...props}>
-            <SubscriptionTriggerButton selectedId={selectedId} isOpen={state.open} />
+            <SubscriptionTriggerButton
+              provider={plugin.provider}
+              selectedId={selectedId}
+              isOpen={state.open}
+            />
           </div>
         )}
       />
@@ -118,11 +126,11 @@ export const SubscriptionSelectorEntry = ({
         className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >
         <div className="rounded-xl border border-components-panel-border bg-components-panel-bg shadow-lg">
-          <SubscriptionList
-            mode={SubscriptionListMode.SELECTOR}
+          <SubscriptionSelectorView
+            plugin={plugin}
             selectedId={selectedId}
-            onSelect={(...args) => {
-              onSelect(...args)
+            onSelect={(subscription) => {
+              onSelect(subscription)
               setIsOpen(false)
             }}
           />

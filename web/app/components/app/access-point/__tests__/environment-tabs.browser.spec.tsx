@@ -37,13 +37,17 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderAccessPoint(names = ['test-1'], edition: DeploymentEdition = 'ENTERPRISE') {
+async function renderAccessPoint(
+  names = ['test-1'],
+  edition: DeploymentEdition = 'ENTERPRISE',
+  enableAppDeploy = true,
+) {
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient)
   seedSystemFeatures(queryClient, {
     deployment_edition: edition,
-    enable_app_deploy: edition === 'ENTERPRISE',
+    enable_app_deploy: enableAppDeploy,
   })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient)
@@ -141,10 +145,10 @@ it('focuses the first and last tabs with Home and End without activating them', 
   expect(onUrlUpdate).not.toHaveBeenCalled()
 })
 
-it.each(['CLOUD', 'COMMUNITY'] as const)(
+it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
   'shows built-in access points without requesting deployment environments on %s',
   async (edition) => {
-    const { screen } = await renderAccessPoint([], edition)
+    const { screen } = await renderAccessPoint([], edition, false)
 
     await expect
       .element(screen.getByRole('region', { name: 'common.appMenus.accessPoint' }))

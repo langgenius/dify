@@ -1,6 +1,6 @@
 import { atom } from 'jotai'
 import { atomWithResolvedSuspenseQuery } from '@/utils/query-atoms'
-import { systemFeaturesQueryOptions } from './client'
+import { resourceAccessConfigAvailable, systemFeaturesQueryOptions } from './client'
 
 const systemFeaturesQueryAtom = atomWithResolvedSuspenseQuery(() => systemFeaturesQueryOptions())
 
@@ -12,8 +12,14 @@ export const deploymentEditionAtom = atom((get) => {
   return get(systemFeaturesAtom).deployment_edition
 })
 
-export const appDeployEnabledAtom = atom((get) => get(systemFeaturesAtom).enable_app_deploy)
-
 export const rbacEnabledAtom = atom((get) => {
   return get(systemFeaturesAtom).rbac_enabled
+})
+
+export const appDeployEnabledAtom = atom(
+  (get) => get(systemFeaturesAtom).enable_app_deploy === true,
+)
+
+export const resourceAccessConfigAvailableAtom = atom((get) => {
+  return resourceAccessConfigAvailable(get(systemFeaturesAtom))
 })

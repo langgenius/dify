@@ -147,8 +147,8 @@ function renderPublisher({
       queryClient,
       workspacePermissionKeys,
       systemFeatures: {
-        enable_app_deploy: true,
         webapp_auth: { enabled: true },
+        enable_app_deploy: true,
         ...systemFeatures,
       },
     },
@@ -257,12 +257,12 @@ it('offers environment deployment for a workflow app with deploy permission', as
 })
 
 it.each([
+  { mode: 'workflow' as const, permission_keys: [], enabled: true },
+  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy], enabled: true },
   { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], enabled: false },
-  { mode: 'workflow' as const, permission_keys: [] },
-  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy] },
 ])(
-  'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
-  async ({ mode, permission_keys, enabled = true }) => {
+  'withholds environment deployment for $mode (enabled: $enabled, permissions: $permission_keys)',
+  async ({ mode, permission_keys, enabled }) => {
     const user = userEvent.setup()
     renderPublisher({
       systemFeatures: { enable_app_deploy: enabled },

@@ -715,6 +715,7 @@ function render(
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
     builtInSuspension,
     seedAppEnvironments = true,
+    enableAppDeploy = true,
     seedLatestPublishedWorkflow = true,
     errorToasts = false,
   }: {
@@ -723,6 +724,7 @@ function render(
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
+    enableAppDeploy?: boolean
     seedLatestPublishedWorkflow?: boolean
     errorToasts?: boolean
   } = {},
@@ -747,9 +749,11 @@ function render(
       built_in_suspension: builtInSuspension,
     })
   }
-  queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
-    environment_deployments: environmentDeployments,
-  })
+  if (enableAppDeploy) {
+    queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
+      environment_deployments: environmentDeployments,
+    })
+  }
   if (seedLatestPublishedWorkflow) {
     queryClient.setQueryData(
       latestPublishedWorkflowQuery.queryKey,
@@ -802,7 +806,10 @@ function render(
     }),
   )
 
-  return renderWithConsoleQuery(ui, { queryClient, systemFeatures: { enable_app_deploy: true } })
+  return renderWithConsoleQuery(ui, {
+    queryClient,
+    systemFeatures: { enable_app_deploy: enableAppDeploy },
+  })
 }
 
 function environmentTableProps(
@@ -1228,6 +1235,16 @@ describe('AppDeploy', () => {
       screen.getByRole('region', { name: 'deployments.studio.builtInTitle' }),
     )
     expect(builtInEnvironment.getByText('Updated at 03-09 16:03 by --')).toBeInTheDocument()
+  })
+
+  it('does not mount or fetch deployment data when deployment is disabled', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const { container } = render(<AppDeploy />, {
+      enableAppDeploy: false,
+      seedAppEnvironments: false,
+    })
+    expect(container).toBeEmptyDOMElement()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('does not render deployment controls without app deploy ACL permission', () => {

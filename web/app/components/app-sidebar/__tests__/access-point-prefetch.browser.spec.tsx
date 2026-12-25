@@ -44,15 +44,15 @@ it.each([
   ['ENTERPRISE', false],
   ['ENTERPRISE', true],
 ] as const)(
-  'prefetches Access Point queries on hover in %s with App Deploy enabled: %s',
-  async (deploymentEdition, appDeployEnabled) => {
+  'prefetches Access Point queries on hover in %s with deployment enabled: %s',
+  async (deploymentEdition, enableAppDeploy) => {
     const queryClient = createTestQueryClient()
     const input = { params: { app_id: TEST_APP_ID } }
     seedAccountProfileQuery(queryClient)
     seedSystemFeatures(queryClient, {
       deployment_edition: deploymentEdition,
-      enable_app_deploy: appDeployEnabled,
       rbac_enabled: true,
+      enable_app_deploy: enableAppDeploy,
     })
     seedFeatures(queryClient)
     seedWorkspacePermissionsQuery(queryClient)
@@ -61,7 +61,11 @@ it.each([
       createAppDetailFixture({
         id: TEST_APP_ID,
         mode: 'workflow',
-        permission_keys: [AppACLPermission.AccessPointView, AppACLPermission.ViewLayout],
+        permission_keys: [
+          AppACLPermission.AccessPointView,
+          AppACLPermission.ViewLayout,
+          ...(!enableAppDeploy ? [AppACLPermission.Deploy] : []),
+        ],
       }),
     )
     const { NavigationProvider } = createTestNavigation({
@@ -76,6 +80,9 @@ it.each([
     )
 
     await userEvent.hover(screen.getByRole('link', { name: 'common.appMenus.accessPoint' }))
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+      .not.toBeInTheDocument()
 
     const app = fake.console.apps.byAppId
     await expect.poll(() => app.server.get.mock.calls).toEqual([[input]])
@@ -86,9 +93,9 @@ it.each([
     const environmentKey = environments.queryKey({ input })
     await expect
       .poll(() => queryClient.getQueryState(environmentKey)?.status)
-      .toBe(appDeployEnabled ? 'success' : undefined)
+      .toBe(enableAppDeploy ? 'success' : undefined)
     expect(
       fake.console.enterprise.appDeploy.deploymentService.listAppEnvironments.mock.calls,
-    ).toEqual(appDeployEnabled ? [[input]] : [])
+    ).toEqual(enableAppDeploy ? [[input]] : [])
   },
 )

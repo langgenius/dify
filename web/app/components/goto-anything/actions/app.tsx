@@ -1,5 +1,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { ActionItem, AppSearchResult, SearchQueryOptions } from './types'
+import type { PermissionContext } from '@/utils/permission'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
@@ -16,13 +17,16 @@ const appIcon = (app: AppPartial) => (
   </div>
 )
 
-function getAppResults(apps: AppPartial[], appDeployEnabled: boolean): AppSearchResult[] {
+function getAppResults(
+  apps: AppPartial[],
+  permissionContext: PermissionContext,
+): AppSearchResult[] {
   return apps.map((app) => ({
     id: app.id,
     title: app.name,
     description: app.description ?? undefined,
     type: 'app' as const,
-    path: getRedirectionPath(app, { appDeployEnabled }),
+    path: getRedirectionPath(app, permissionContext),
     icon: appIcon(app),
     data: app,
   }))
@@ -38,7 +42,7 @@ export const appAction: ActionItem = {
 
 export function appSearchQueryOptions(
   searchTerm: string,
-  appDeployEnabled: boolean,
+  permissionContext: PermissionContext,
   options: SearchQueryOptions = {},
 ) {
   return consoleQuery.apps.get.queryOptions({
@@ -50,6 +54,6 @@ export function appSearchQueryOptions(
     },
     retry: false,
     ...options,
-    select: (response) => getAppResults(response.data, appDeployEnabled),
+    select: (response) => getAppResults(response.data, permissionContext),
   })
 }

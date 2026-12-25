@@ -1,13 +1,10 @@
 import type { AppPublisherProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useSuspenseQueries } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue } from 'jotai'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { supportsAppDeploy } from '@/app/components/apps/app-type'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { appDeployEnabledAtom } from '@/features/system-features/state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { PublisherContent } from './publisher-content'
@@ -32,21 +29,13 @@ export function AppPublisher(props: AppPublisherProps) {
 function AppPublisherContent(props: AppPublisherProps) {
   const [open, setOpen] = useAtom(appPublisherOpenAtom)
   const { appId } = props
-  const [{ data: appDetail }, { data: profile }] = useSuspenseQueries({
-    queries: [
-      consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
-      userProfileQueryOptions(),
-    ],
-  })
-  const currentUserId = profile.profile.id
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { canDeploy, canViewAccessPoint } = getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-  })
-  const appDeployEnabled = useAtomValue(appDeployEnabledAtom)
-  const supportsMultiEnvironment = supportsAppDeploy(appDetail.mode, appDeployEnabled) && canDeploy
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const { canDeploy, canViewAccessPoint } = getAppACLCapabilities(appDetail, permissionContext)
+  const supportsMultiEnvironment =
+    (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat') && canDeploy
 
   return (
     <AppPublisherStateBoundary

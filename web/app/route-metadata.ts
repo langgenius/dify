@@ -1,7 +1,7 @@
 import type { SelectorParam } from 'i18next'
 import type { RouteMetadata } from './route-handle'
 import type { Namespace } from '@/i18n/resources'
-import { getTranslation } from '@/i18n/server'
+import { getTranslation } from '@/i18n/translation'
 
 export async function getRouteMetadata<T extends Namespace>(
   namespace: T,

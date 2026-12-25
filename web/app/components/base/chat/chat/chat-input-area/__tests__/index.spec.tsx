@@ -263,7 +263,11 @@ describe('ChatInputArea', () => {
       const user = userEvent.setup()
       const onSend = vi.fn()
       initialFiles.value = [
-        makeFile({ supportFileType: SupportUploadFileTypes.image, progress: -1 }),
+        makeFile({
+          supportFileType: SupportUploadFileTypes.image,
+          progress: -1,
+          base64Url: 'data:image/png;base64,abc',
+        }),
         makeFile({
           id: 'report',
           name: 'report.pdf',

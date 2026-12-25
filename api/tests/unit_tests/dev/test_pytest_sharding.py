@@ -174,3 +174,32 @@ def test_invalid_logical_split_threshold_is_rejected(threshold: float) -> None:
 
     with pytest.raises(ValueError, match="positive"):
         build_plan([Path("test_a.py")], {"test_a.py": 10.0}, total=2, threshold=threshold)
+
+
+@pytest.mark.parametrize(
+    ("selected", "shards"),
+    [([], []), (["test_0.py"], [1]), ([f"test_{i}.py" for i in range(8)], [1, 2])],
+)
+def test_selection_limits_files_and_shards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    selected: list[str],
+    shards: list[int],
+) -> None:
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    root = Path("tests")
+    root.mkdir()
+    for index in range(10):
+        (root / f"test_{index}.py").touch()
+    tests = [f"tests/{name}" for name in selected]
+    Path("selection.json").write_text(json.dumps({"mode": "partial", "tests": [*tests, "elsewhere/test_a.py"]}))
+    arguments = "--shard-index 1 --shard-total 2 --write-plan plan.json --selection selection.json"
+    monkeypatch.setattr("sys.argv", ["pytest_sharding.py", *arguments.split(), "--output-prefix", "unit", str(root)])
+    main()
+    plan = json.loads(Path("plan.json").read_text())
+    assert sorted(plan) == tests
+    assert sorted({target for targets in plan.values() for target in targets}) == shards
+    assert capsys.readouterr().out.splitlines() == [f"unit-shards={shards}", f"unit-shard-total={len(shards)}"]

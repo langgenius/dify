@@ -43,7 +43,15 @@ class AccountLifecycleStore(Protocol):
 
     def create(self, creation: AccountCreation) -> AccountSnapshot: ...
 
-    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool: ...
+    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool:
+        """Record login metadata and conditionally activate pending or uninitialized accounts.
+
+        Locks the account row so conditional status transitions cannot race with
+        concurrent updates. Returns ``False`` if the account does not exist;
+        otherwise updates login timestamps/IP and applies only the status
+        transitions explicitly requested in ``preparation``.
+        """
+        ...
 
     def get_credentials(self, account_id: str) -> AccountCredentials | None: ...
 

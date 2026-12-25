@@ -15,10 +15,6 @@ export function isWorkflowAppMode(mode: string): mode is WorkflowAppMode {
   return mode === 'workflow' || mode === 'advanced-chat'
 }
 
-export function supportsAppDeploy(mode: string, enabled: boolean | undefined) {
-  return enabled === true && isWorkflowAppMode(mode)
-}
-
 export function supportsPublishStatusFilter(category: AppPartial['mode'] | 'all') {
   return category === 'all' || isWorkflowAppMode(category)
 }

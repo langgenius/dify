@@ -129,7 +129,7 @@ export function translateLegacy(t: any) {
 
     it('should follow aliased translation factory bindings without trusting shadowed names', () => {
       const source = `import { useTranslation as useI18n } from 'react-i18next'
-import { getTranslation as loadTranslation } from '@/i18n/server'
+import { getTranslation as loadTranslation } from '@/i18n/translation'
 
 function renderUnrelated(useI18n: () => { t: (key: string) => string }) {
   const { t } = useI18n()
@@ -146,7 +146,7 @@ export async function Example() {
       const result = transformSource(source, 'example.tsx')
 
       expect(result.output).toBe(`import { useTranslation as useI18n } from 'react-i18next'
-import { getTranslation as loadTranslation } from '@/i18n/server'
+import { getTranslation as loadTranslation } from '@/i18n/translation'
 
 function renderUnrelated(useI18n: () => { t: (key: string) => string }) {
   const { t } = useI18n()

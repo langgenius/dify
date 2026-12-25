@@ -24,6 +24,7 @@ async function renderSection({
   permissions = [],
   appDeployEnabled = false,
   rbacEnabled = true,
+  deploymentEdition = 'ENTERPRISE',
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
@@ -31,6 +32,7 @@ async function renderSection({
   permissions?: string[]
   appDeployEnabled?: boolean
   rbacEnabled?: boolean
+  deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
 } = {}) {
@@ -39,6 +41,7 @@ async function renderSection({
   seedSystemFeatures(queryClient, {
     enable_app_deploy: appDeployEnabled,
     rbac_enabled: rbacEnabled,
+    deployment_edition: deploymentEdition,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -206,6 +209,18 @@ describe('AppDetailSection', () => {
     const screen = await renderSection({
       permissions: [AppACLPermission.AccessConfig],
       rbacEnabled: false,
+    })
+
+    await expect
+      .element(screen.getByRole('link', { name: 'navigation.settings.resourceAccess' }))
+      .not.toBeInTheDocument()
+  })
+
+  it('hides resource access on Cloud even when RBAC is enabled', async () => {
+    const screen = await renderSection({
+      permissions: [AppACLPermission.AccessConfig],
+      rbacEnabled: true,
+      deploymentEdition: 'CLOUD',
     })
 
     await expect
