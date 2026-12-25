@@ -25,6 +25,7 @@ from services.knowledge.upgrades.contracts import (
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeError,
+    KnowledgeFSUpgradeImportPendingError,
     KnowledgeFSUpgradeNotReadyError,
 )
 from services.knowledge_fs.documents.application import DocumentsService
@@ -38,6 +39,8 @@ from services.knowledge_fs.documents.contracts import (
 )
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
+    KnowledgeFSProductRemoteError,
+    KnowledgeFSProductRequestRejectedError,
     KnowledgeFSRemoteReplyInvalidError,
     KnowledgeFSSpaceNotFoundError,
 )
@@ -101,6 +104,8 @@ class UpgradeDocuments(Protocol):
 
 
 class UpgradeCheckpointStore(UpgradeDocuments, Protocol):
+    def initial_import_run(self, job_id: str, source_key: str) -> str | None: ...
+    def record_reconcile_wait(self, document_id: str, message: str) -> None: ...
     def active_members(self, tenant_id: str, ids: list[str]) -> set[str]: ...
     def fail(self, *, job_id: str, celery_task_id: str, error: Exception) -> None: ...
     def release_for_dispatch(self, *, job_id: str, celery_task_id: str | None) -> str | None: ...
@@ -157,6 +162,7 @@ class KnowledgeFSUpgradeRunner:
         documents: DocumentsService,
         spaces: SpacesService,
         import_source: UpgradeSourceImporter,
+        import_state: Callable[[RequestContext, str, str], str],
         access: Callable[[], UpgradeAccessWriter],
         read_upload: Callable[[str], object],
         resolve_snapshot: Callable[[str, Mapping[str, object]], dict[str, object]],
@@ -166,6 +172,7 @@ class KnowledgeFSUpgradeRunner:
         self._documents = documents
         self._spaces = spaces
         self._import_source = import_source
+        self._import_state = import_state
         self._access = access
         self._read_upload = read_upload
         self._resolve_snapshot = resolve_snapshot
@@ -322,6 +329,26 @@ class KnowledgeFSUpgradeRunner:
             raise KnowledgeFSUpgradeError("Dataset maintainer is not an active account")
         return active
 
+    def _wait_for_disabled_document(self, job: UpgradeExecution, document: UpgradeDocumentState) -> None:
+        """Keep sharing closed until the target exists. Never resubmit an already handed-off source."""
+        if document.source_key and not document.new_logical_document_id:
+            run = self._store.initial_import_run(job.id, document.source_key)
+            try:
+                state = self._import_state(_owner_context(job), _required_space_id(job), run) if run else "missing"
+            except KnowledgeFSProductResourceNotFoundError:
+                state = "missing"
+            if state in {"failed", "canceled", "cancelled", "missing"} or (
+                state == "completed" and document.state_reconcile_attempt_count >= 3
+            ):
+                raise KnowledgeFSUpgradeError(
+                    f"Source import {run or document.source_key} is {state} without disabled document "
+                    f"{document.old_document_id}. Repair the import in KnowledgeFS, then retry the upgrade."
+                )
+            if state == "completed":
+                self._store.record_reconcile_wait(document.id, "Waiting for imported document visibility")
+            raise KnowledgeFSUpgradeImportPendingError(f"Waiting for source import {run} before sharing")
+        raise KnowledgeFSUpgradeNotReadyError("Waiting for the disabled document before sharing")
+
     def _migrate_access(self, job: UpgradeExecution) -> None:
         """Copy access policy from a snapshotted job into its existing new space.
 
@@ -339,14 +366,21 @@ class KnowledgeFSUpgradeRunner:
         _, documents, sources = pending
         disabled = [doc for doc in documents if not doc.desired_enabled and doc.availability_reconciled_at is None]
         if disabled:
-            lookup = _target_lookup(job, self._documents, sources)
-            for document in disabled:
-                target = lookup(document) or _resolve_document(job, document, self._documents, self._store)
-                if target is None:
-                    if not _finish_deleted_document(job, document, self._documents, self._store):
-                        raise KnowledgeFSUpgradeNotReadyError("Waiting for the disabled document before sharing")
-                else:
-                    _restore_availability(job, document, target, self._documents, self._store, before_access=True)
+            try:
+                lookup = _target_lookup(job, self._documents, sources)
+                for document in disabled:
+                    target = lookup(document) or _resolve_document(job, document, self._documents, self._store)
+                    if target is None:
+                        if not _finish_deleted_document(job, document, self._documents, self._store):
+                            self._wait_for_disabled_document(job, document)
+                    else:
+                        _restore_availability(job, document, target, self._documents, self._store, before_access=True)
+            except KnowledgeFSProductRequestRejectedError as error:
+                if error.status_code not in {409, 429, 503, 504}:
+                    raise
+                raise KnowledgeFSUpgradeNotReadyError("Retrying document availability before sharing") from error
+            except KnowledgeFSProductRemoteError as error:
+                raise KnowledgeFSUpgradeNotReadyError("Waiting for KnowledgeFS before sharing") from error
         access = self._access()
         _migrate_metadata_fields(job, self._documents)
         members = [
@@ -465,7 +499,11 @@ def _restore_availability(
     if document.availability_reconciled_at is not None:
         return target
     if not document.desired_enabled and target.enabled:
-        if not before_access and (target.row_version != 1 or target.user_metadata or target.disabled_at is not None):
+        if not before_access and target.disabled_at is not None:
+            # Legacy jobs had no checkpoint. A recorded disable followed by an enable is a later user decision.
+            store.record_availability(job, document.id, target.id)
+            return target
+        if not before_access and (target.row_version != 1 or target.user_metadata):
             raise KnowledgeFSUpgradeNotReadyError("Document disable was not confirmed")
         updated = documents.update_logical_document_availability(
             context=_owner_context(job),

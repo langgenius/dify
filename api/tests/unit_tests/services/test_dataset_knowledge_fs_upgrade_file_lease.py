@@ -182,8 +182,11 @@ def test_last_lease_release_deletes_deferred_orphan_file(
         release_upgrade_file_lease(session, job_id=job.id, upload_file_id=upload_file.id, now=now)
 
     assert cleanup_deferred_upgrade_files(store, now=now) == 1
-    assert cleanup_deferred_upgrade_files(store, now=now + timedelta(minutes=1)) == 0
-    assert attempted == [upload_file.key]
+    with sqlite_session_factory() as session:
+        assert session.get_one(KnowledgeFSUpgradeFileLease, lease.id).pending_blob_key == upload_file.key
+    retry = _cleanup_store(sqlite_session_factory, attempted.append)
+    assert cleanup_deferred_upgrade_files(retry, now=now + timedelta(minutes=1)) == 0
+    assert attempted == [upload_file.key, upload_file.key]
     with sqlite_session_factory() as session:
         persisted = session.get_one(KnowledgeFSUpgradeFileLease, lease.id)
         assert persisted.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
@@ -267,6 +270,9 @@ def test_lease_release_keeps_file_with_another_knowledge_reference(
     deleted: list[str] = []
     assert cleanup_deferred_upgrade_files(_cleanup_store(sqlite_session_factory, deleted.append), now=now) == 0
     assert not deleted
+    assert _cleanup_store(sqlite_session_factory, deleted.append).pending_cleanup(
+        limit=1, now=now + timedelta(minutes=1)
+    ) == [upload_file.id]
     with sqlite_session_factory() as session:
         assert session.get(UploadFile, upload_file.id) is not None
 

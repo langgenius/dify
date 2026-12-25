@@ -244,6 +244,9 @@ def build_knowledge_fs_services(
             upgrade_store,
             access=lambda: load_runtime().control_plane,
             import_source=initial_sources.submit_for_upgrade,
+            import_state=lambda context, space, run: (
+                source_imports.get_workflow(context=context, control_space_id=space, run_id=run).state
+            ),
             read_upload=storage.load,
             resolve_snapshot=resolve_snapshot_configuration,
             uploads=uploads,

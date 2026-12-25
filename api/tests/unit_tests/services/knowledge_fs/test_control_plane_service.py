@@ -1055,3 +1055,45 @@ def test_visibility_cannot_restore_a_member_who_left_the_workspace(sqlite_sessio
     sqlite_session.refresh(space)
     assert space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
     assert sqlite_session.scalar(select(KnowledgeFSAuthorizationRevision.space_acl_epoch)) == 0
+
+
+def test_delegated_owner_can_manage_access_but_cannot_replace_the_space_owner(sqlite_session: Session) -> None:
+    from services.knowledge_fs.workspace_members import AccessChangedError, KnowledgeFSControlPlaneInvariantError
+
+    space = KnowledgeFSControlSpace(tenant_id="tenant", owner_account_id="owner", provisioning_key="space")
+    delegated = KnowledgeFSControlSpacePermission(
+        tenant_id=space.tenant_id,
+        control_space_id=space.id,
+        account_id="delegate",
+        role=KnowledgeFSControlSpacePermissionRole.OWNER,
+    )
+    sqlite_session.add_all(
+        [space, delegated, KnowledgeFSAuthorizationRevision(tenant_id=space.tenant_id, control_space_id=space.id)]
+    )
+    sqlite_session.commit()
+    service = KnowledgeFSControlPlaneService(
+        SQLAlchemyControlSpaceAccess(
+            sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+            FakeMembers(["delegate", "owner"]),
+            KnowledgeFSRevocationCommandProducer(),
+        ),
+        product=FakeProduct(space),
+    )
+
+    def replace(account_id: str) -> None:
+        service.replace_members(
+            tenant_id=space.tenant_id,
+            actor_account_id="delegate",
+            control_space_id=space.id,
+            members=[
+                KnowledgeFSMemberBindingPayload(account_id=account_id, role=KnowledgeFSControlSpacePermissionRole.OWNER)
+            ],
+        )
+
+    replace("delegate")
+    with pytest.raises(KnowledgeFSControlPlaneInvariantError, match="exclude the owner"):
+        replace("owner")
+    delegated.status = KnowledgeFSControlSpacePermissionStatus.REVOKED
+    sqlite_session.commit()
+    with pytest.raises(AccessChangedError):
+        replace("delegate")

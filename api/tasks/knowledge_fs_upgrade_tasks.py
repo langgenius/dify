@@ -8,7 +8,11 @@ from celery import shared_task
 
 from extensions.ext_application_services import application_services
 from services.knowledge.upgrades.contracts import UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
-from services.knowledge.upgrades.errors import KnowledgeFSUpgradeBusyError, KnowledgeFSUpgradeNotReadyError
+from services.knowledge.upgrades.errors import (
+    KnowledgeFSUpgradeBusyError,
+    KnowledgeFSUpgradeImportPendingError,
+    KnowledgeFSUpgradeNotReadyError,
+)
 from services.knowledge.upgrades.worker import KnowledgeFSUpgradeRunner
 
 KNOWLEDGE_FS_UPGRADE_QUEUE = "knowledge_fs_upgrade"
@@ -44,6 +48,8 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
             )
             raise
         runner.release_for_retry(job_id=job_id, celery_task_id=self.request.id)
+        if isinstance(error, KnowledgeFSUpgradeImportPendingError):
+            raise self.retry(exc=error, countdown=30) from error
         raise self.retry(exc=error) from error
     except Exception as error:
         runner.fail(job_id=job_id, celery_task_id=self.request.id, error=error)

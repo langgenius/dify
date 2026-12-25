@@ -165,4 +165,5 @@ class UpgradeDocumentState(BaseModel, from_attributes=True):
     data_source_info: dict[str, object]
     desired_enabled: bool
     availability_reconciled_at: datetime | None
+    state_reconcile_attempt_count: int = 0
     metadata_snapshot: dict[str, object]

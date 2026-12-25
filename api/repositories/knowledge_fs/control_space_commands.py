@@ -160,7 +160,6 @@ class SQLAlchemyControlSpaceCommands:
             or existing.owner_account_id != registration.owner_account_id
             or existing.provisioning_key != registration.provisioning_key
             or existing.knowledge_space_id != registration.knowledge_space_id
-            or existing.knowledge_space_revision != registration.knowledge_space_revision
         ):
             raise KnowledgeFSControlSpaceIntentConflictError(
                 "KnowledgeFS registration conflicts with an existing local identity"

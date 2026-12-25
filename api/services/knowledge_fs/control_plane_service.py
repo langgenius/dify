@@ -13,7 +13,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSMemberBindingPayload,
     KnowledgeFSPermissionListResponse,
 )
-from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError, validate_member_account_ids
+from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError
 
 
 class SpaceAuthorizer(Protocol):
@@ -111,9 +111,6 @@ class KnowledgeFSControlPlaneService:
         members: Sequence[KnowledgeFSMemberBindingPayload],
     ) -> KnowledgeFSPermissionListResponse:
         self._authorize_write(tenant_id, control_space_id, actor_account_id)
-        validate_member_account_ids(
-            owner_account_id=actor_account_id, account_ids=tuple(member.account_id for member in members)
-        )
         return self._store.replace_members(
             tenant_id=tenant_id,
             control_space_id=control_space_id,
@@ -133,9 +130,6 @@ class KnowledgeFSControlPlaneService:
     ) -> None:
         """Apply the upgrade's selection and visibility together, including on retry."""
         self._authorize_write(tenant_id, control_space_id, actor_account_id)
-        validate_member_account_ids(
-            owner_account_id=actor_account_id, account_ids=tuple(member.account_id for member in members)
-        )
         self._store.replace_members(
             tenant_id=tenant_id,
             control_space_id=control_space_id,

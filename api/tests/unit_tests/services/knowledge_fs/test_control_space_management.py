@@ -42,7 +42,10 @@ def test_registration_and_replay_ensure_one_owner_permission(sqlite_session: Ses
     )
 
     created, replayed = service.register(registration)
+    with session_maker.begin() as session:
+        session.get_one(KnowledgeFSControlSpace, created.id).knowledge_space_revision = 8
     replay, was_replayed = service.register(registration)
+    assert replay.knowledge_space_revision == 8
 
     with session_maker() as session:
         permissions = tuple(session.scalars(select(KnowledgeFSControlSpacePermission)))

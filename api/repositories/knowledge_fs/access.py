@@ -32,6 +32,7 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.workspace_members import (
     AccessChangedError,
     KnowledgeFSControlPlaneInvariantError,
+    validate_member_account_ids,
 )
 
 type LockedAccess = tuple[KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision]
@@ -136,7 +137,7 @@ def set_external_access(
     revocations: KnowledgeFSRevocationCommandPort,
 ) -> KnowledgeFSExternalAccessPolicy:
     locked = lock_space_access(session, tenant_id=tenant_id, control_space_id=control_space_id)
-    _require_owner(locked[0], actor_account_id)
+    _require_owner(session, locked[0], actor_account_id)
     _, revision = locked
     policy = session.scalar(
         sa.select(KnowledgeFSExternalAccessPolicy)
@@ -251,13 +252,24 @@ def external_policy_for_space(tenant_id: str) -> sa.ColumnElement[bool]:
     )
 
 
-def _require_owner(space: KnowledgeFSControlSpace, actor_account_id: str) -> None:
-    """Reject a write if the actor lost ownership or deletion began during authorization."""
-    if space.owner_account_id != actor_account_id or space.state in (
-        KnowledgeFSControlSpaceState.DELETING,
-        KnowledgeFSControlSpaceState.DELETED,
-    ):
+def _require_owner(session: Session, space: KnowledgeFSControlSpace, actor_account_id: str) -> None:
+    """With the space locked, reject deletion or loss of the actor's active owner grant."""
+    if space.state in (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED):
         raise AccessChangedError("KnowledgeFS access changed during authorization")
+    if space.owner_account_id != actor_account_id:
+        grant = KnowledgeFSControlSpacePermission
+        role = session.scalar(
+            sa.select(grant.role)
+            .where(
+                grant.tenant_id == space.tenant_id,
+                grant.control_space_id == space.id,
+                grant.account_id == actor_account_id,
+                grant.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+            )
+            .with_for_update()
+        )
+        if role is not KnowledgeFSControlSpacePermissionRole.OWNER:
+            raise AccessChangedError("KnowledgeFS access changed during authorization")
 
 
 def _permissions(
@@ -322,9 +334,13 @@ class SQLAlchemyControlSpaceAccess:
         with self._session_maker.begin() as session:
             locked = lock_space_access(session, tenant_id=tenant_id, control_space_id=control_space_id)
             control_space, revision = locked
-            _require_owner(control_space, actor_account_id)
+            _require_owner(session, control_space, actor_account_id)
             final_visibility = visibility if visibility is not None else control_space.visibility
-            selected = set(desired) - {control_space.owner_account_id}
+            validate_member_account_ids(
+                owner_account_id=control_space.owner_account_id,
+                account_ids=tuple(member.account_id for member in members),
+            )
+            selected = set(desired)
             if not self._members.are_active_members(
                 session=session,
                 tenant_id=tenant_id,
@@ -405,7 +421,7 @@ class SQLAlchemyControlSpaceAccess:
         with self._session_maker.begin() as session:
             locked = lock_space_access(session, tenant_id=tenant_id, control_space_id=control_space_id)
             control_space, revision = locked
-            _require_owner(control_space, actor_account_id)
+            _require_owner(session, control_space, actor_account_id)
             selected = set(
                 _active_members(_permissions(session, tenant_id, control_space_id), control_space.owner_account_id)
             )

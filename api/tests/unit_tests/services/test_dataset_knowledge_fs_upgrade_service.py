@@ -87,7 +87,12 @@ from services.knowledge_fs.documents.contracts import (
     ResolvedDocumentReference,
 )
 from services.knowledge_fs.documents.contracts import Document as DocumentAsset
-from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError, KnowledgeFSSpaceNotFoundError
+from services.knowledge_fs.errors import (
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSProductRemoteError,
+    KnowledgeFSProductRequestRejectedError,
+    KnowledgeFSSpaceNotFoundError,
+)
 from services.knowledge_fs.model_intent import KnowledgeFSModelIntent
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
@@ -489,6 +494,7 @@ def _runner(
     spaces: SpacesService | None = None,
     access: worker.UpgradeAccessWriter | None = None,
     import_source: CallRecorder | None = None,
+    import_state: str = "completed",
     read_upload: Callable[[str], object] = lambda _key: b"shared body",
 ) -> KnowledgeFSUpgradeRunner:
     writer = access or FakeControlPlane()
@@ -503,6 +509,7 @@ def _runner(
         SQLAlchemyUpgradeRepository(session_factory),
         access=lambda: writer,
         import_source=submit,
+        import_state=lambda *_: import_state,
         read_upload=read_upload,
         resolve_snapshot=adapters.resolve_snapshot_configuration,
         uploads=uploads or FakeStagedUploads(),
@@ -3177,6 +3184,15 @@ def test_disable_archived_document_before_sharing(
     log.reset({"tags.replace_tags": lambda: []})
     runner = _runner(sqlite_session_factory, calls, spaces=_spaces(log), access=control_plane)
     if confirmed:
+        for error in (
+            KnowledgeFSProductRequestRejectedError(status_code=409),
+            KnowledgeFSProductRemoteError("timeout"),
+        ):
+            calls.update_logical_document_availability.error = error
+            with pytest.raises(KnowledgeFSUpgradeNotReadyError):
+                runner._migrate_access(UpgradeExecution.model_validate(job))
+            assert not control_plane.members.calls
+        calls.update_logical_document_availability.error = None
         runner._migrate_access(UpgradeExecution.model_validate(job))
         assert control_plane.members.calls
     else:
@@ -3195,7 +3211,7 @@ def test_disable_archived_document_before_sharing(
         )
         reconciler = KnowledgeFSUpgradeDocumentReconciler(SQLAlchemyUpgradeRepository(sqlite_session_factory))
         assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(calls)) == 0
-        assert len(calls.update_logical_document_availability.calls) == 1
+        assert len(calls.update_logical_document_availability.calls) == 3
 
 
 def test_upgrade_space_starts_with_private_channels(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -3209,3 +3225,65 @@ def test_upgrade_space_starts_with_private_channels(sqlite_session_factory: sess
     with sqlite_session_factory() as session:
         policy = session.scalars(select(KnowledgeFSExternalAccessPolicy)).one()
         assert not any((policy.service_api_enabled, policy.agent_enabled, policy.workflow_enabled, policy.mcp_enabled))
+
+
+def test_legacy_reconciliation_respects_a_recorded_disable_followed_by_enable(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    job, document = _pending_reconciliation_job(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(job)
+        job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
+    target = _logical_document(enabled=True, row_version=3)
+    target = replace(target, disabled_at=target.created_at)
+    calls = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(target,), next_cursor=None))
+    )
+    reconciler = KnowledgeFSUpgradeDocumentReconciler(SQLAlchemyUpgradeRepository(sqlite_session_factory))
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(calls)) == 0
+    assert not calls.update_logical_document_availability.calls
+    with sqlite_session_factory() as session:
+        assert session.get_one(KnowledgeFSUpgradeDocument, document.id).availability_reconciled_at is not None
+
+
+@pytest.mark.parametrize("state", ["failed", "running", "completed"])
+def test_missing_disabled_import_keeps_space_private_and_reports_terminal_failure(
+    sqlite_session_factory: sessionmaker[Session], state: str
+) -> None:
+    job, document = _pending_reconciliation_job(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([job, document])
+        job.stage = KnowledgeFSUpgradeStage.MIGRATING_ACCESS
+        document.new_document_asset_id = document.new_logical_document_id = None
+        document.data_source_type = "website_crawl"
+        document.data_source_info = {"url": "https://example.com/page"}
+        document.source_key = "source"
+        document.state_reconcile_attempt_count = 3
+        session.add(
+            KnowledgeFSUpgradeSource(
+                job_id=job.id,
+                tenant_id=job.tenant_id,
+                source_key="source",
+                payload_snapshot=_website_source_payload(),
+                initial_sync_task_id="run-1",
+                status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
+                new_source_id="source-1",
+            )
+        )
+        account = Account(name="Owner", email="owner@example.com")
+        account.id = job.owner_account_id
+        session.add_all(
+            [account, TenantAccountJoin(tenant_id=job.tenant_id, account_id=account.id, role=TenantAccountRole.EDITOR)]
+        )
+    calls = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(), next_cursor=None))
+    )
+    access = FakeControlPlane()
+    runner = _runner(sqlite_session_factory, calls, access=access, import_state=state)
+    if state == "running":
+        with pytest.raises(worker.KnowledgeFSUpgradeImportPendingError):
+            runner._migrate_access(UpgradeExecution.model_validate(job))
+    else:
+        with pytest.raises(KnowledgeFSUpgradeError, match="Repair the import"):
+            runner._migrate_access(UpgradeExecution.model_validate(job))
+    assert not access.members.calls

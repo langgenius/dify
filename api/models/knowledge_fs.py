@@ -995,6 +995,7 @@ class KnowledgeFSUpgradeFileLease(DefaultFieldsDCMixin, TypeBase):
     )
     released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     cleanup_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    pending_blob_key: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
 
 
 __all__ = [

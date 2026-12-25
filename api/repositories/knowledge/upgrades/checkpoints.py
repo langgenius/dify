@@ -210,6 +210,16 @@ class UpgradeCheckpoints:
                 bool(requires_import),
             )
 
+    def initial_import_run(self, job_id: str, source_key: str) -> str | None:
+        """Look up the handed-off import for this job without reclaiming the source."""
+        with self._session_maker() as session:
+            return session.scalar(
+                sa.select(KnowledgeFSUpgradeSource.initial_sync_task_id).where(
+                    KnowledgeFSUpgradeSource.job_id == job_id,
+                    KnowledgeFSUpgradeSource.source_key == source_key,
+                )
+            )
+
     def defer_source(self, source_id: str) -> None:
         with self._session_maker.begin() as session:
             persisted_source = session.get(KnowledgeFSUpgradeSource, source_id)

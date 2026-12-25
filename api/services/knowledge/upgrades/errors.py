@@ -19,6 +19,10 @@ class KnowledgeFSUpgradeNotReadyError(KnowledgeFSUpgradeError):
     """Provisioning is progressing and the dedicated worker should retry."""
 
 
+class KnowledgeFSUpgradeImportPendingError(KnowledgeFSUpgradeNotReadyError):
+    """An external import is still producing documents for the private space."""
+
+
 class KnowledgeFSUpgradeBusyError(KnowledgeFSUpgradeError):
     """Another delivery still owns this checkpoint's bounded execution window."""
 

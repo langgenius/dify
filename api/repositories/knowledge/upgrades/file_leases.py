@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from contextlib import suppress
+from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.knowledge_fs import KnowledgeFSUpgradeFileLease, KnowledgeFSUpgradeFileLeaseStatus, KnowledgeFSUpgradeJob
+from models.model import UploadFile
 from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclaimer
+
+logger = logging.getLogger(__name__)
 
 
 def reserve_upgrade_file_cleanup(
@@ -112,6 +117,8 @@ class SQLAlchemyUpgradeFileCleanup:
             )
 
     def cleanup_file(self, upload_file_id: str, now: datetime) -> bool:
+        """Commit a durable key with metadata removal and acknowledge storage separately."""
+        committed: list[str] = []
         with self._session_maker.begin() as session:
             lease = KnowledgeFSUpgradeFileLease
             rows = session.execute(
@@ -121,18 +128,52 @@ class SQLAlchemyUpgradeFileCleanup:
                 .order_by(lease.id)
                 .with_for_update(of=lease)
             ).all()
-            if not any(row.cleanup_requested_at is not None for row, _ in rows):
+            if not any(row.cleanup_requested_at is not None and row.cleanup_requested_at <= now for row, _ in rows):
                 return False
             for row, _ in rows:
                 if row.status == KnowledgeFSUpgradeFileLeaseStatus.ACTIVE:
                     if row.expires_at > now:
                         return False
                     row.status = KnowledgeFSUpgradeFileLeaseStatus.EXPIRED
-            for row, _ in rows:
-                row.cleanup_requested_at = None
             session.flush()
-            return bool(
-                self._reclaimer.delete_unreferenced_files_in_session(
-                    session, tenant_id=rows[0].tenant_id, file_ids=[upload_file_id], delete_blob=self._delete_blob
+            key = next((row.pending_blob_key for row, _ in rows if row.pending_blob_key), None)
+            newly_removed = False
+            if key is None:
+                file = session.scalar(
+                    sa.select(UploadFile)
+                    .where(UploadFile.id == upload_file_id, UploadFile.tenant_id == rows[0].tenant_id)
+                    .with_for_update()
                 )
+                if file is None:
+                    for row, _ in rows:
+                        row.cleanup_requested_at = None
+                    return False
+                newly_removed = bool(
+                    self._reclaimer.delete_unreferenced_files_in_session(
+                        session, tenant_id=rows[0].tenant_id, file_ids=[upload_file_id], delete_blob=committed.append
+                    )
+                )
+                if newly_removed:
+                    key = file.key
+            for row, _ in rows:
+                row.cleanup_requested_at = now + timedelta(minutes=1)
+                row.pending_blob_key = key
+
+        if key and (not newly_removed or key in committed):
+            try:
+                self._delete_blob_and_ack(upload_file_id, key)
+            except Exception:
+                logger.exception("Deferred blob deletion will retry for upload %s", upload_file_id)
+        return newly_removed
+
+    def _delete_blob_and_ack(self, upload_file_id: str, key: str) -> None:
+        """Called after commit or on redelivery. An interrupted deletion remains eligible for retry."""
+        with suppress(FileNotFoundError):
+            self._delete_blob(key)
+        with self._session_maker.begin() as session:
+            lease = KnowledgeFSUpgradeFileLease
+            session.execute(
+                sa.update(lease)
+                .where(lease.old_upload_file_id == upload_file_id, lease.pending_blob_key == key)
+                .values(pending_blob_key=None, cleanup_requested_at=None)
             )
