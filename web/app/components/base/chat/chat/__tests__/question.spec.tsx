@@ -12,7 +12,6 @@ type RenderProps = {
   enableEdit?: boolean
   switchSibling?: (siblingMessageId: string) => void
   hideAvatar?: boolean
-  answerIcon?: React.ReactNode
 }
 
 const makeItem = (overrides: Partial<ChatItem> = {}): ChatItem => ({
@@ -35,8 +34,6 @@ const renderWithProvider = (
       config={createChatConfigFixture()}
       isResponding={false}
       chatList={[]}
-      questionIcon={props.questionIcon}
-      answerIcon={props.answerIcon}
       onSend={vi.fn()}
       onRegenerate={onRegenerate ?? undefined}
       onAnnotationEdited={vi.fn()}

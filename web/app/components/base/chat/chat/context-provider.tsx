@@ -16,8 +16,6 @@ export const ChatContextProvider = ({
   chatList,
   onOpenLog,
   canOpenLog,
-  questionIcon,
-  answerIcon,
   onSend,
   onRegenerate,
   showRegenerate,
@@ -29,7 +27,6 @@ export const ChatContextProvider = ({
   getHumanInputNodeData,
 }: ChatContextProviderProps) => {
   const stableOnOpenLog = useStableCallback(onOpenLog)
-  const stableCanOpenLog = useStableCallback(canOpenLog)
   const stableOnSend = useStableCallback(onSend)
   const stableOnRegenerate = useStableCallback(onRegenerate)
   const stableOnAnnotationEdited = useStableCallback(onAnnotationEdited)
@@ -42,9 +39,7 @@ export const ChatContextProvider = ({
       config,
       readonly,
       onOpenLog: stableOnOpenLog,
-      canOpenLog: stableCanOpenLog,
-      questionIcon,
-      answerIcon,
+      canOpenLog,
       onSend: stableOnSend,
       onRegenerate: stableOnRegenerate,
       showRegenerate,
@@ -59,9 +54,7 @@ export const ChatContextProvider = ({
       config,
       readonly,
       stableOnOpenLog,
-      stableCanOpenLog,
-      questionIcon,
-      answerIcon,
+      canOpenLog,
       stableOnSend,
       stableOnRegenerate,
       showRegenerate,

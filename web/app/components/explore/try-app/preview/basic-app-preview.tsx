@@ -383,67 +383,74 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const { data: dataSetData, isLoading: isLoadingDatasets } = useQuery(
     tryAppDatasetsQueryOptions(appId, datasetIds),
   )
-  const dataSets = dataSetData?.data || []
   const isLoading = isLoadingDatasets || isLoadingToolProviders
 
-  const modelConfig: ModelConfig = ((modelConfig?: TrialAppDetailResponse['model_config']) => {
-    if (isLoading || !modelConfig?.model) return defaultModelConfig
+  const modelConfig: ModelConfig = useMemo(() => {
+    const rawModelConfig = appDetail.model_config
+    if (isLoading || !rawModelConfig?.model) return defaultModelConfig
 
-    const model = modelConfig.model
-    const mode =
+    const model = rawModelConfig.model
+    const resolvedMode =
       model.mode === ModelModeType.chat || model.mode === ModelModeType.completion
         ? model.mode
         : ModelModeType.unset
 
-    const agentMode = isRecord(modelConfig.agent_mode) ? modelConfig.agent_mode : {}
+    const agentMode = isRecord(rawModelConfig.agent_mode) ? rawModelConfig.agent_mode : {}
     const newModelConfig: ModelConfig = {
       provider: correctModelProvider(model.provider),
       model_id: model.name,
-      mode,
+      mode: resolvedMode,
       configs: {
-        prompt_template: modelConfig.pre_prompt || '',
+        prompt_template: rawModelConfig.pre_prompt || '',
         prompt_variables: userInputsFormToPromptVariables(
           [
-            ...(modelConfig.user_input_form || []),
-            ...(modelConfig.external_data_tools?.length
-              ? modelConfig.external_data_tools.map(normalizeExternalDataToolFormItem)
+            ...(rawModelConfig.user_input_form || []),
+            ...(rawModelConfig.external_data_tools?.length
+              ? rawModelConfig.external_data_tools.map(normalizeExternalDataToolFormItem)
               : []),
           ],
-          modelConfig.dataset_query_variable ?? undefined,
+          rawModelConfig.dataset_query_variable ?? undefined,
         ),
       },
-      more_like_this: normalizeEnabledConfig(modelConfig.more_like_this),
-      opening_statement: modelConfig.opening_statement ?? '',
-      suggested_questions: modelConfig.suggested_questions ?? [],
-      sensitive_word_avoidance: normalizeModeration(modelConfig.sensitive_word_avoidance),
-      speech_to_text: normalizeEnabledConfig(modelConfig.speech_to_text),
-      text_to_speech: normalizeTextToSpeech(modelConfig.text_to_speech),
-      file_upload: normalizeFileUpload(modelConfig.file_upload),
+      more_like_this: normalizeEnabledConfig(rawModelConfig.more_like_this),
+      opening_statement: rawModelConfig.opening_statement ?? '',
+      suggested_questions: rawModelConfig.suggested_questions ?? [],
+      sensitive_word_avoidance: normalizeModeration(rawModelConfig.sensitive_word_avoidance),
+      speech_to_text: normalizeEnabledConfig(rawModelConfig.speech_to_text),
+      text_to_speech: normalizeTextToSpeech(rawModelConfig.text_to_speech),
+      file_upload: normalizeFileUpload(rawModelConfig.file_upload),
       suggested_questions_after_answer: normalizeSuggestedQuestionsAfterAnswer(
-        modelConfig.suggested_questions_after_answer,
+        rawModelConfig.suggested_questions_after_answer,
       ),
-      retriever_resource: normalizeEnabledConfig(modelConfig.retriever_resource),
-      annotation_reply: normalizeAnnotationReply(modelConfig.annotation_reply),
-      external_data_tools: normalizeExternalDataTools(modelConfig.external_data_tools),
+      retriever_resource: normalizeEnabledConfig(rawModelConfig.retriever_resource),
+      annotation_reply: normalizeAnnotationReply(rawModelConfig.annotation_reply),
+      external_data_tools: normalizeExternalDataTools(rawModelConfig.external_data_tools),
       system_parameters: DEFAULT_SYSTEM_PARAMETERS,
-      dataSets,
+      dataSets: dataSetData?.data || [],
       agentConfig:
-        appDetail?.mode === 'agent-chat'
+        appDetail.mode === 'agent-chat'
           ? {
               max_iteration: DEFAULT_AGENT_SETTING.max_iteration,
               // remove dataset
               enabled: true, // modelConfig.agent_mode?.enabled is not correct. old app: the value of app with dataset's is always true
               strategy: normalizeAgentStrategy(agentMode.strategy),
-              tools: getAgentTools(modelConfig.agent_mode)
+              tools: getAgentTools(rawModelConfig.agent_mode)
                 .filter((tool) => {
                   return !tool.dataset
                 })
-                .map((tool) => normalizeAgentTool(tool, appDetail?.deleted_tools, collectionList)),
+                .map((tool) => normalizeAgentTool(tool, appDetail.deleted_tools, collectionList)),
             }
           : DEFAULT_AGENT_SETTING,
     }
     return newModelConfig
-  })(appDetail?.model_config)
+  }, [
+    appDetail.deleted_tools,
+    appDetail.mode,
+    appDetail.model_config,
+    collectionList,
+    dataSetData?.data,
+    isLoading,
+  ])
   const mode = appDetail?.mode
   // const isChatApp = ['chat', 'advanced-chat', 'agent-chat'].includes(mode!)
 
@@ -452,16 +459,10 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     modelConfig?.prompt_type === PromptMode.advanced ? PromptMode.advanced : PromptMode.simple
   const isAdvancedMode = promptMode === PromptMode.advanced
   const isAgent = mode === 'agent-chat'
-  const chatPromptConfig = isAdvancedMode
-    ? modelConfig?.chat_prompt_config || clone(DEFAULT_CHAT_PROMPT_CONFIG)
-    : undefined
-  // completion configuration
-  const completionPromptConfig =
-    modelConfig?.completion_prompt_config || (clone(DEFAULT_COMPLETION_PROMPT_CONFIG) as any)
 
   // prompt & model config
   const query = ''
-  const completionParams = useState<FormValue>({})
+  const [completionParams] = useState<FormValue>({})
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelConfig.provider,
@@ -516,8 +517,14 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     }
   }, [modelConfig])
 
-  const value = useMemo(
-    () => ({
+  const value = useMemo(() => {
+    const chatPromptConfig = isAdvancedMode
+      ? modelConfig?.chat_prompt_config || clone(DEFAULT_CHAT_PROMPT_CONFIG)
+      : undefined
+    const completionPromptConfig =
+      modelConfig?.completion_prompt_config || (clone(DEFAULT_COMPLETION_PROMPT_CONFIG) as any)
+
+    return {
       readonly: true,
       appId,
       isTrailFinished: false,
@@ -592,25 +599,22 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
       isShowAudioConfig,
       rerankSettingModalOpen: false,
       setRerankSettingModalOpen: noop,
-    }),
-    [
-      appId,
-      chatPromptConfig,
-      completionParams,
-      completionPromptConfig,
-      dataSetData?.data,
-      isAdvancedMode,
-      isAgent,
-      isAllowVideoUpload,
-      isShowAudioConfig,
-      isShowDocumentConfig,
-      isShowVisionConfig,
-      mode,
-      modelConfig,
-      promptMode,
-      query,
-    ],
-  )
+    }
+  }, [
+    appId,
+    completionParams,
+    dataSetData?.data,
+    isAdvancedMode,
+    isAgent,
+    isAllowVideoUpload,
+    isShowAudioConfig,
+    isShowDocumentConfig,
+    isShowVisionConfig,
+    mode,
+    modelConfig,
+    promptMode,
+    query,
+  ])
 
   if (isLoading) {
     return (

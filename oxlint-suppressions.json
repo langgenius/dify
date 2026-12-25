@@ -2085,9 +2085,6 @@
     }
   },
   "web/app/components/explore/try-app/preview/basic-app-preview.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     }

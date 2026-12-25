@@ -24,17 +24,50 @@ type Props = {
 const TryApp = ({ appId, appDetail, className }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-  const { removeConversationIdInfo, ...chatData } = useEmbeddedChatbot(AppSourceType.tryApp, appId)
+  const {
+    appSourceType,
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatList,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation: handleChatNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    conversationSession,
+    isInstalledApp,
+    allowResetChat,
+    appId: chatAppId,
+    handleFeedback,
+    currentChatInstanceRef,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+    removeConversationIdInfo,
+  } = useEmbeddedChatbot(AppSourceType.tryApp, appId)
   const theme = useMemo(
     () =>
       createTheme(
-        chatData.appData?.site?.chat_color_theme ?? null,
-        chatData.appData?.site?.chat_color_theme_inverted ?? false,
+        appData?.site?.chat_color_theme ?? null,
+        appData?.site?.chat_color_theme_inverted ?? false,
       ),
-    [chatData.appData?.site?.chat_color_theme, chatData.appData?.site?.chat_color_theme_inverted],
+    [appData?.site?.chat_color_theme, appData?.site?.chat_color_theme_inverted],
   )
-  const currentConversationId = chatData.currentConversationId
-  const inputsForms = chatData.inputsForms
   useEffect(() => {
     if (appId) removeConversationIdInfo()
   }, [appId, removeConversationIdInfo])
@@ -42,17 +75,84 @@ const TryApp = ({ appId, appDetail, className }: Props) => {
 
   const handleNewConversation = () => {
     removeConversationIdInfo()
-    chatData.handleNewConversation()
+    handleChatNewConversation()
   }
-  const contextValue = useMemo(
-    () =>
-      ({
-        ...chatData,
-        disableFeedback: true,
-        isBelowSm,
-        theme,
-      }) as EmbeddedChatbotContextValue,
-    [chatData, isBelowSm, theme],
+  const contextValue = useMemo<EmbeddedChatbotContextValue>(
+    () => ({
+      appSourceType,
+      appData: (appData as EmbeddedChatbotContextValue['appData']) || null,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleNewConversation: handleChatNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      conversationSession,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      appId: chatAppId,
+      disableFeedback: true,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    }),
+    [
+      appSourceType,
+      appData,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleChatNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      conversationSession,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      chatAppId,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    ],
   )
   return (
     <EmbeddedChatbotContext value={contextValue}>

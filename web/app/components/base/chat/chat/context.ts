@@ -7,8 +7,6 @@ export type ChatConfigContextValue = Pick<
   | 'config'
   | 'onOpenLog'
   | 'canOpenLog'
-  | 'questionIcon'
-  | 'answerIcon'
   | 'onSend'
   | 'onRegenerate'
   | 'showRegenerate'
@@ -48,9 +46,7 @@ export const useChatConfigContext = (): ChatConfigContextValue => use(ChatContex
 
 export const useChatIsResponding = (): boolean | undefined => {
   const responding = use(ChatRespondingContext)
-  const legacyResponding = use(ChatContext).isResponding
-
-  return responding === UNSET ? legacyResponding : responding
+  return responding === UNSET ? use(ChatContext).isResponding : responding
 }
 
 export const useChatContext = (): ChatConfigContextValue & ChatStateContextValue => {
