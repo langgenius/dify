@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { consoleQuery } from '@/service/console'
 
 export default function Install({
@@ -24,7 +24,7 @@ export default function Install({
   close: () => void
 }) {
   const { t } = useTranslation(['plugin', 'common'])
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
   const install = useMutation(
     consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
   )
