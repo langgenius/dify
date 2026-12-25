@@ -15,7 +15,7 @@ import { SpinnerSizesDemo } from './demos/sizes'
 - **Name every spinner**: `Spinner` is a progress bar with no value. Give it exactly one accessible name, through `aria-labelledby` when visible text describes the work, or `aria-label` otherwise. The caller passes localized text.
 - **Use Progress when the amount is known**: A spinner says that work is running, not how much is done. Use `Progress` for a task with measurable completion.
 - **Keep status announcements with the feature**: `Spinner` does not announce completion or set `aria-busy` on the region that is loading. The feature that owns the request owns those.
-- **Use SpinnerIcon when a region is already named**: `SpinnerIcon` is the same artwork, always hidden from assistive technology. A `Button` with `loading` draws its own spinner, so do not add a second one inside it.
+- **Use SpinnerIcon only when loading is already exposed**: `SpinnerIcon` is the same artwork, always hidden from assistive technology. Use it only when another element already exposes the loading state accessibly; otherwise use a named `Spinner`. A `Button` with `loading` draws its own spinner, so do not add a second one inside it.
 - **Keep layout outside**: Both parts occupy only their own size, 12, 16 or 20 pixels. Placeholders, centering, delays and page geometry belong to the caller.
 
 ## Anatomy
