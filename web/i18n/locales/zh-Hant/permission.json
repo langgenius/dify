@@ -109,6 +109,8 @@
   "role.ownerOnly": "只有所有者可以轉讓工作空間。",
   "role.searchPlaceholder": "搜尋角色...",
   "role.tab": "角色",
+  "role.upgradeTip.description": "升級您的方案以建立自訂角色並設定工作空間權限。",
+  "role.upgradeTip.title": "升級以管理角色與權限",
   "role.workspaceRoles.description": "建立角色並定義每個角色在此工作空間中可以執行的操作。",
   "role.workspaceRoles.title": "工作空間角色",
   "startFrom.permissionSet": "從現有權限集開始",

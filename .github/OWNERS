@@ -252,10 +252,10 @@
 /web/ @hyoban @lyzno1
 /web/__tests__/ @lyzno1 @CodingOnStar @hyoban
 /web/app/ @lyzno1 @hyoban @iamjoel
-/web/app/(auth)/ @lyzno1 @hyoban
-/web/app/(auth)/device/ @GareArc @hyoban
-/web/app/(auth)/signin/ @lyzno1 @iamjoel @hyoban
-/web/app/account/ @lyzno1 @hyoban @WTW0313
+/web/app/routes/auth/ @lyzno1 @hyoban
+/web/app/routes/auth/device/ @GareArc @hyoban
+/web/app/routes/auth/signin/ @lyzno1 @iamjoel @hyoban
+/web/app/routes/standalone/account/ @lyzno1 @hyoban @WTW0313
 /web/app/components/access-rules-editor/ @WTW0313 @lyzno1
 /web/app/components/api-key/ @lyzno1 @hyoban
 /web/app/components/app-sidebar/ @lyzno1 @hyoban @WTW0313
@@ -421,7 +421,7 @@
 /web/app/components/workflow/variable-inspect/ @lyzno1 @hyoban @CodingOnStar
 /web/app/components/workflow/workflow-generator/ @crazywoola @hyoban
 /web/app/components/workflow/workflow-preview/ @lyzno1 @CodingOnStar @hyoban
-/web/app/education/ @lyzno1 @hyoban
+/web/app/routes/standalone/education/ @lyzno1 @hyoban
 /web/app/styles/ @lyzno1 @hyoban
 /web/features/ @lyzno1 @GareArc @hyoban
 /web/features/agent-v2/ @lyzno1 @WTW0313

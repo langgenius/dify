@@ -3,7 +3,7 @@ import type { PrefetchQuery } from '@/service/prefetch-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { preloadRouteCode } from '@/app/route-code'
+import { preloadRouteCode } from '@/app/routes/preload'
 import { prefetchQuery } from '@/service/prefetch-query'
 
 export const DEFAULT_HOVER_INTENT_DELAY_MS = 150

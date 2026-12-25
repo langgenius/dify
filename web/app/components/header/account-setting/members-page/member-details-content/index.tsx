@@ -1,4 +1,5 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { RoleAssignmentMode } from '../role-assignment'
 import type { Role } from '@/models/access-control'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -14,10 +15,15 @@ import {
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
+import { useQueryState } from 'nuqs'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
@@ -29,7 +35,7 @@ type MemberDetailsContentProps = {
   member: AccountWithRoleResponse
   saving?: boolean
   canAssignRoles?: boolean
-  allowMultipleRoles?: boolean
+  roleAssignment?: RoleAssignmentMode
 }
 
 export const MemberDetailsContent = memo(
@@ -37,13 +43,16 @@ export const MemberDetailsContent = memo(
     member,
     canAssignRoles = false,
     saving = false,
-    allowMultipleRoles = true,
+    roleAssignment = 'multiple',
   }: MemberDetailsContentProps) => {
     const { t } = useTranslation(['common', 'workspaceMembers'])
     const locale = useLocale()
+    const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
     const searchInputRef = useRef<HTMLInputElement>(null)
     const [assignOpen, setAssignOpen] = useState(false)
     const language = useMemo(() => getAccessControlTemplateLanguage(locale), [locale])
+    const allowMultipleRoles = roleAssignment === 'multiple'
+    const requiresUpgrade = roleAssignment === 'upgrade'
 
     const { data: rolesOfMember, isLoading: isLoadingRolesOfMember } = useQuery(
       consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.get.queryOptions({
@@ -145,31 +154,44 @@ export const MemberDetailsContent = memo(
                 </span>
               )}
             </div>
-            {canAssignRoles && (
-              <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
-                <DialogTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ms-auto shrink-0"
-                      disabled={!rolesOfMember}
-                    />
-                  }
+            {canAssignRoles &&
+              (requiresUpgrade ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ms-auto shrink-0"
+                  onClick={() => {
+                    if (pricing !== 'open') void setPricing('open')
+                  }}
                 >
                   <span aria-hidden className={assignActionIconClassName} />
                   {assignActionLabel}
-                </DialogTrigger>
-                <DialogContent className="h-121" initialFocus={searchInputRef}>
-                  <AssignRolesContent
-                    searchInputRef={searchInputRef}
-                    selectedRoles={selectedRoles}
-                    allowMultipleRoles={allowMultipleRoles}
-                    onSubmit={handleAssignSubmit}
-                  />
-                </DialogContent>
-              </Dialog>
-            )}
+                </Button>
+              ) : (
+                <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+                  <DialogTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ms-auto shrink-0"
+                        disabled={!rolesOfMember}
+                      />
+                    }
+                  >
+                    <span aria-hidden className={assignActionIconClassName} />
+                    {assignActionLabel}
+                  </DialogTrigger>
+                  <DialogContent className="h-121" initialFocus={searchInputRef}>
+                    <AssignRolesContent
+                      searchInputRef={searchInputRef}
+                      selectedRoles={selectedRoles}
+                      allowMultipleRoles={allowMultipleRoles}
+                      onSubmit={handleAssignSubmit}
+                    />
+                  </DialogContent>
+                </Dialog>
+              ))}
           </div>
 
           {isLoadingRolesOfMember ? (
@@ -223,7 +245,7 @@ export const MemberDetailsContent = memo(
             </>
           )}
         </DialogBody>
-        {canAssignRoles && (
+        {canAssignRoles && !requiresUpgrade && (
           <DialogFooter>
             <DialogClose render={<Button variant="secondary" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}

@@ -2,7 +2,7 @@ import {
   clearOAuthRegistrationSignal,
   readOAuthRegistrationSignal,
 } from '../components/base/amplitude/registration-session-state'
-import { createAppRouter } from '../router'
+import { createAppRouter } from '../routes/router'
 
 const createBrowserRouter = vi.hoisted(() => vi.fn((): string => window.location.search))
 // boundary: the real router would start loading the landing page.

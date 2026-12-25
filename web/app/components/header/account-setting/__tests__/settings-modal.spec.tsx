@@ -149,6 +149,23 @@ it('exposes the Members content title as a heading', async () => {
   ).toBeVisible()
 })
 
+it('places Roles & Permissions directly below Members in the settings sidebar', async () => {
+  renderSettings(TAB.MEMBERS, {
+    workspacePermissionKeys: ['workspace.member.manage', 'workspace.role.manage', 'channel.manage'],
+  })
+  const dialog = await findSettings()
+  const membersButton = within(dialog).getByRole('button', { name: 'navigation.settings.members' })
+  const rolesButton = within(dialog).getByRole('button', {
+    name: 'navigation.settings.rolesAndPermissions',
+  })
+  const ipPoliciesButton = within(dialog).getByRole('button', {
+    name: 'common.settings.ipPolicies',
+  })
+
+  expect(membersButton.nextElementSibling).toBe(rolesButton)
+  expect(rolesButton.nextElementSibling).toBe(ipPoliciesButton)
+})
+
 beforeEach(() => {
   featureFlags.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN = true
   imPlatformChunkGate.wait = null
