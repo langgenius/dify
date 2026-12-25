@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 _END_USER_ENTRIES = {
     InvokeFrom.SERVICE_API: ParentEntryPoint.SERVICE_API,
+    InvokeFrom.MCP: ParentEntryPoint.MCP,
     InvokeFrom.OPENAPI: ParentEntryPoint.OPENAPI,
     InvokeFrom.WEB_APP: ParentEntryPoint.WEB_APP,
     InvokeFrom.TRIGGER: ParentEntryPoint.TRIGGER,

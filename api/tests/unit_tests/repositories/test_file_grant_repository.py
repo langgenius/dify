@@ -292,3 +292,8 @@ def test_get_owned_content_record_enforces_ownership_and_extension(
     )
     assert repo.get_owned_content_record(context=other_ctx, file_id=_FILE_ID, kind=FileKind.UPLOAD) is None
     assert repo.get_owned_content_record(context=other_ctx, file_id=_OTHER_FILE_ID, kind=FileKind.TOOL) is None
+
+    with sqlite_session_factory.begin() as session:
+        private_file = session.get_one(ToolFile, _OTHER_FILE_ID)
+        private_file.agent_run_id = "66666666-6666-4666-8666-666666666666"
+    assert repo.get_owned_content_record(context=owner_ctx, file_id=_OTHER_FILE_ID, kind=FileKind.TOOL) is None

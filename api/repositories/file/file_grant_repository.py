@@ -198,6 +198,7 @@ class FileGrantRepository:
                             ToolFile.id == file_id,
                             ToolFile.tenant_id == context.tenant_id,
                             ToolFile.user_id == context.end_user_id,
+                            ToolFile.agent_run_id.is_(None),
                             owner_exists,
                         )
                         .limit(1)

@@ -22,6 +22,7 @@ class PrincipalKind(StrEnum):
 
 class ParentEntryPoint(StrEnum):
     SERVICE_API = "service-api"
+    MCP = "mcp"
     OPENAPI = "openapi"
     WEB_APP = "web-app"
     TRIGGER = "trigger"

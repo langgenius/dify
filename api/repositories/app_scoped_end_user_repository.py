@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account, AccountStatus
 from models.enums import AppStatus, EndUserType
 from models.model import App, AppMCPServer, EndUser
+from services.app.mcp_server_service import AppMCPServerStatus
 from services.app_scoped_end_user_query_service import AppScopedEndUserQuery
 from services.app_scoped_end_user_service import AppScopedEndUserRepository
 from services.entities.app_scoped_end_user_entities import (
@@ -26,6 +27,7 @@ class EndUserRunAccess:
     api_enabled: bool
     linked_account_id: str | None
     linked_account_active: bool
+    mcp_enabled: bool = False
 
 
 class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[EndUser]):
@@ -34,8 +36,17 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
 
     def get_run_access(self, *, tenant_id: str, app_id: str, end_user_id: str) -> EndUserRunAccess | None:
         """Return authorization facts only for the original tenant, App and EndUser."""
+        active_mcp = (
+            select(AppMCPServer.id)
+            .where(
+                AppMCPServer.tenant_id == tenant_id,
+                AppMCPServer.app_id == app_id,
+                AppMCPServer.status == AppMCPServerStatus.ACTIVE,
+            )
+            .exists()
+        )
         statement = (
-            select(App.enable_api, EndUser.account_id, Account.status)
+            select(App.enable_api, EndUser.account_id, Account.status, (EndUser.type == EndUserType.MCP) & active_mcp)
             .select_from(EndUser)
             .join(App, App.id == EndUser.app_id)
             .outerjoin(Account, Account.id == EndUser.account_id)
@@ -51,9 +62,12 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
             facts = session.execute(statement).one_or_none()
         if facts is None:
             return None
-        api_enabled, account_id, account_status = facts
+        api_enabled, account_id, account_status, mcp_enabled = facts
         return EndUserRunAccess(
-            bool(api_enabled), account_id, account_status in (AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)
+            api_enabled=bool(api_enabled),
+            linked_account_id=account_id,
+            linked_account_active=account_status in (AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED),
+            mcp_enabled=bool(mcp_enabled),
         )
 
     def get_or_create_forwarded_mcp_user(self, *, server_id: str, tenant_id: str, app_id: str, email: str) -> EndUser:

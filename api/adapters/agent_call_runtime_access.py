@@ -101,6 +101,8 @@ class RuntimeAgentCallAccess:
         match entry_point:
             case ParentEntryPoint.SERVICE_API | ParentEntryPoint.OPENAPI:
                 return actor.api_enabled
+            case ParentEntryPoint.MCP:
+                return actor.mcp_enabled
             case ParentEntryPoint.TRIGGER:
                 return True
             case ParentEntryPoint.WEB_APP:

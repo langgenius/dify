@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
-from models.model import App, AppMode, EndUser
+from models.model import App, AppMCPServer, AppMode, EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo, EndUserRunAccess
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.entities.app_scoped_end_user_entities import AppScopedEndUserRecord, NewAppScopedEndUser
@@ -81,6 +81,39 @@ def test_runtime_access_rereads_the_app_api_switch_without_changing_end_user_ide
         )
         is None
     )
+
+
+def test_mcp_run_access_requires_matching_user_and_live_publication(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    server = AppMCPServer(
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        name="Tool",
+        description="",
+        server_code="tool",
+        status="active",
+        parameters="{}",
+    )
+    sqlite_session.add(server)
+    sqlite_session.add(
+        App(id=_APP_ID, tenant_id=_TENANT_ID, name="Agent", mode=AppMode.AGENT, enable_site=False, enable_api=False)
+    )
+    _persist_end_user(sqlite_session)
+    repository = AppScopedEndUserRepo(session_factory=sqlite_session_factory)
+
+    def mcp_enabled() -> bool:
+        access = repository.get_run_access(tenant_id=_TENANT_ID, app_id=_APP_ID, end_user_id=_END_USER_ID)
+        assert access is not None
+        return access.mcp_enabled
+
+    assert not mcp_enabled()
+    sqlite_session.get_one(EndUser, _END_USER_ID).type = EndUserType.MCP
+    sqlite_session.commit()
+    assert mcp_enabled()
+    server.status = "inactive"
+    sqlite_session.commit()
+    assert not mcp_enabled()
 
 
 def test_find_by_id_scopes_reads_to_tenant_and_app(
