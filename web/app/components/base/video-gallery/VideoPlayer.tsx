@@ -365,7 +365,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   )
 
   const controlButtonClassName = cn(
-    'flex cursor-pointer items-center justify-center border-none bg-transparent text-white hover:rounded-full hover:bg-white/10',
+    'flex items-center justify-center border-none bg-transparent text-white hover:rounded-full hover:bg-white/10',
     isSmallSize ? 'me-1 p-0.5 [&_svg]:size-4' : 'me-2.5 p-1',
   )
 
@@ -394,6 +394,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
           <div className={cn('w-full', isSmallSize ? 'mb-1' : 'mb-2.5')}>
             <div
               ref={progressRef}
+              dir="ltr"
               role="slider"
               tabIndex={0}
               aria-label={t(($) => $['operation.playbackProgress'], { ns: 'common' })}
@@ -401,7 +402,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
               aria-valuemax={Number.isFinite(duration) ? duration : 0}
               aria-valuenow={Number.isFinite(currentTime) ? currentTime : 0}
               aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration || 0)}`}
-              className="relative h-1 w-full cursor-pointer overflow-visible rounded-xs bg-white/30 transition-[height] duration-200 ease-in-out hover:h-1.5 focus-visible:h-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="relative h-1 w-full overflow-visible rounded-xs bg-white/30 transition-[height] duration-200 ease-in-out hover:h-1.5 focus-visible:h-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               onClick={handleProgressClick}
               onKeyDown={handleProgressKeyDown}
               onMouseMove={handleMouseMove}
@@ -454,6 +455,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
                 <div className="me-4 flex items-center">
                   <div
                     ref={volumeRef}
+                    dir="ltr"
                     role="slider"
                     tabIndex={0}
                     aria-label={t(($) => $['operation.volume'], { ns: 'common' })}
@@ -461,7 +463,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
                     aria-valuemax={100}
                     aria-valuenow={Math.round(volume * 100)}
                     aria-valuetext={`${Math.round(volume * 100)}%`}
-                    className="relative ms-3 h-1 w-15 cursor-pointer rounded-xs bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    className="relative ms-3 h-1 w-15 rounded-xs bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     onClick={handleVolumeChange}
                     onKeyDown={handleVolumeKeyDown}
                     onMouseDown={(e) => {
