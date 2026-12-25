@@ -1413,7 +1413,7 @@ class TestAuthOrchestration:
             tokens = refresh_authorization("https://api", None, client_info, "rt", http_post=client.post)
             assert tokens.access_token == "at_new"
 
-            with pytest.raises(MCPRefreshTokenError, match="OAuth token refresh was rejected"):
+            with pytest.raises(MCPRefreshTokenError, match="error_msg"):
                 refresh_authorization("https://api", None, client_info, "rt", http_post=client.post)
 
             metadata = OAuthMetadata(
@@ -1456,7 +1456,7 @@ class TestAuthOrchestration:
             with pytest.raises(ValueError, match="Incompatible auth server"):
                 client_credentials_flow("https://api", metadata, client_info, http_post=client.post)
 
-            with pytest.raises(MCPRefreshTokenError, match="OAuth client credentials request was rejected"):
+            with pytest.raises(ValueError, match="Client credentials token request failed"):
                 client_credentials_flow("https://api", None, client_info, http_post=client.post)
 
         assert len(requests) == 3
@@ -1569,7 +1569,7 @@ class TestAuthOrchestration:
             asm,
             token_response=httpx.Response(401, text="Unauthorized"),
         )
-        with failing_client, pytest.raises(MCPRefreshTokenError, match="OAuth client credentials request was rejected"):
+        with failing_client, pytest.raises(ValueError, match="Client credentials flow failed"):
             auth(provider, http_get=failing_client.get, http_post=failing_client.post)
 
     def test_auth_orchestration_authorization_code(self, provider: MCPProviderEntity) -> None:

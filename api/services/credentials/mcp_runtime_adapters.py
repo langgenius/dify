@@ -9,6 +9,7 @@ import httpx
 
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
+from core.helper import ssrf_proxy
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.mcp.auth.auth_flow import auth
 from core.mcp.entities import AuthActionType
@@ -80,19 +81,38 @@ class MCPProviderCredentialRuntime:
             raise CredentialRefreshUnavailableError()
         if not entity.retrieve_client_information():
             raise MCPCredentialUnavailableError("Authorize the MCP provider in the Dify console.")
+
+        # auth() wraps some token failures in ValueError. Classify the response
+        # before that happens without changing the console's exception contract.
+        permanent_rejection = False
+
+        def post(url: str, **kwargs: Any) -> httpx.Response:
+            nonlocal permanent_rejection
+            response = ssrf_proxy.post(url, **kwargs)
+            grant = kwargs.get("data", {}).get("grant_type")
+            if grant not in ("refresh_token", "client_credentials") or response.status_code not in (400, 401):
+                return response
+            try:
+                payload = response.json()
+            except ValueError:
+                return response
+            permanent_rejection = isinstance(payload, dict) and payload.get("error") in (
+                "invalid_grant",
+                "invalid_client",
+                "unauthorized_client",
+            )
+            return response
+
         try:
             result = auth(
                 entity,
                 authorization_code=authorization_code,
                 resource_metadata_url=resource_metadata_url,
                 scope_hint=scope_hint,
+                http_post=post,
             )
-        except httpx.RequestError as error:
-            raise CredentialRefreshUnavailableError() from error
-        except (MCPRefreshTokenError, ValueError) as error:
-            # Legacy discovery and OAuth wrap transport failures. Only an explicit
-            # permanent OAuth rejection may disable an existing authorization.
-            if isinstance(error, MCPRefreshTokenError) and error.permanent:
+        except (httpx.RequestError, MCPRefreshTokenError, ValueError) as error:
+            if permanent_rejection:
                 raise MCPCredentialUnavailableError("Authorize the MCP provider in the Dify console.") from error
             raise CredentialRefreshUnavailableError() from error
         tokens = next(

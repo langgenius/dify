@@ -8,10 +8,10 @@ import httpx
 import pytest
 
 from core.entities.mcp_provider import MCPProviderEntity
-from core.mcp.auth.auth_flow import refresh_authorization
+from core.helper import ssrf_proxy
 from core.mcp.entities import AuthAction, AuthActionType, AuthResult
-from core.mcp.error import MCPRefreshTokenError
-from core.mcp.types import OAuthClientInformation
+from core.mcp.types import OAuthMetadata
+from core.tools.errors import ToolSSRFError
 from services.credentials.mcp_runtime import (
     MCPCredentialRecord,
     MCPCredentialService,
@@ -63,7 +63,7 @@ def record(monkeypatch: pytest.MonkeyPatch) -> MCPCredentialRecord:
     )
     entity.authed = True
     return MCPCredentialRecord(
-        entity.id, entity.tenant_id, entity.server_identifier, "encrypted", entity.model_dump(), True
+        entity.id, entity.tenant_id, entity.server_identifier, json.dumps(entity.credentials), entity.model_dump(), True
     )
 
 
@@ -95,35 +95,50 @@ def test_refresh_retains_client_and_omitted_token_fields(record: MCPCredentialRe
     assert auth.call_args.kwargs["resource_metadata_url"] == "https://metadata"
 
 
-@pytest.mark.parametrize("permanent", [True, False])
-def test_oauth_failure_mapping(record: MCPCredentialRecord, permanent: bool) -> None:
-    expected = MCPCredentialUnavailableError if permanent else CredentialRefreshUnavailableError
-    with (
-        patch(
-            "services.credentials.mcp_runtime_adapters.auth",
-            side_effect=MCPRefreshTokenError("rejected", permanent=permanent),
-        ),
-        pytest.raises(expected),
-    ):
-        MCPProviderCredentialRuntime().refresh(record)
-
-
 @pytest.mark.parametrize(
-    ("status", "error", "permanent"),
+    ("grant", "outcome", "permanent"),
     [
-        (400, "invalid_grant", True),
-        (401, "invalid_client", True),
-        (503, "invalid_grant", False),
-        (429, "slow_down", False),
+        ("refresh_token", httpx.Response(400, json={"error": "invalid_grant"}), True),
+        ("client_credentials", httpx.Response(401, json={"error": "invalid_client"}), True),
+        ("client_credentials", httpx.Response(400, json={"error": "unauthorized_client"}), True),
+        ("refresh_token", httpx.Response(503, json={"error": "invalid_grant"}), False),
+        ("client_credentials", httpx.Response(429, json={"error": "slow_down"}), False),
+        ("refresh_token", httpx.Response(400, json={"error": "invalid_scope"}), False),
+        ("client_credentials", httpx.Response(401, text="unavailable"), False),
+        ("refresh_token", httpx.Response(400, json=[]), False),
+        ("client_credentials", httpx.Response(400, json={"error": []}), False),
+        ("refresh_token", ssrf_proxy.MaxRetriesExceededError("unavailable"), False),
+        ("client_credentials", ToolSSRFError("blocked"), False),
     ],
 )
-def test_token_endpoint_rejections(status: int, error: str, permanent: bool) -> None:
+def test_token_endpoint_rejections(
+    record: MCPCredentialRecord, grant: str, outcome: httpx.Response | Exception, permanent: bool
+) -> None:
+    metadata = OAuthMetadata(
+        authorization_endpoint="https://auth.example/authorize",
+        token_endpoint="https://auth.example/token",
+        response_types_supported=["code"],
+        grant_types_supported=["authorization_code", grant] if grant == "refresh_token" else [grant],
+    )
+    snapshots = [record]
+    runtime = MCPProviderCredentialRuntime()
+    service = MCPCredentialService(
+        credentials=_ListMCPCredentialStore(snapshots), runtime=runtime, refresh_lock=ThreadCredentialRefreshLock()
+    )
+    expected = MCPCredentialUnavailableError if permanent else CredentialRefreshUnavailableError
     with (
-        patch("core.helper.ssrf_proxy.post", return_value=httpx.Response(status, json={"error": error})),
-        pytest.raises(MCPRefreshTokenError) as raised,
+        patch("core.mcp.auth.auth_flow.discover_oauth_metadata", return_value=(metadata, None, None)),
+        patch.object(ssrf_proxy, "post", side_effect=[outcome]),
+        pytest.raises(expected),
     ):
-        refresh_authorization("https://mcp.example", None, OAuthClientInformation(client_id="client"), "refresh")
-    assert raised.value.permanent is permanent
+        service.resolve(
+            workspace_id=record.workspace_id,
+            provider=record.provider,
+            credential_id=record.id,
+            failed_credential_digest=mcp_credential_digest(runtime.resolve(record)),
+        )
+    assert snapshots[0].authed is not permanent
+    assert snapshots[0].encrypted_credentials == record.encrypted_credentials
 
 
 @pytest.mark.parametrize(

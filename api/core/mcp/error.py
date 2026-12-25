@@ -59,7 +59,5 @@ class MCPAuthError(MCPConnectionError):
         return None
 
 
-class MCPRefreshTokenError(MCPError, ValueError):
-    def __init__(self, message: str, *, permanent: bool = False):
-        super().__init__(message)
-        self.permanent = permanent
+class MCPRefreshTokenError(MCPError):
+    pass
