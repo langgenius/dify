@@ -61,7 +61,11 @@ it.each([
       createAppDetailFixture({
         id: TEST_APP_ID,
         mode: 'workflow',
-        permission_keys: [AppACLPermission.AccessPointView, AppACLPermission.ViewLayout],
+        permission_keys: [
+          AppACLPermission.AccessPointView,
+          AppACLPermission.ViewLayout,
+          ...(!enableAppDeploy ? [AppACLPermission.Deploy] : []),
+        ],
       }),
     )
     const { NavigationProvider } = createTestNavigation({
@@ -76,6 +80,9 @@ it.each([
     )
 
     await userEvent.hover(screen.getByRole('link', { name: 'common.appMenus.accessPoint' }))
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+      .not.toBeInTheDocument()
 
     const app = fake.console.apps.byAppId
     await expect.poll(() => app.server.get.mock.calls).toEqual([[input]])

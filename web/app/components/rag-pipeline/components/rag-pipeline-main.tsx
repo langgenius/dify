@@ -3,7 +3,6 @@ import type { WorkflowProps } from '@/app/components/workflow'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { WorkflowWithInnerContext } from '@/app/components/workflow'
@@ -11,8 +10,7 @@ import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use
 import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { PipelineDslDialogs } from '../dsl/pipeline-dsl-dialogs'
 import { usePipelineDslExport } from '../dsl/use-pipeline-dsl-export'
@@ -29,19 +27,10 @@ type RagPipelineMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 const RagPipelineMain = ({ nodes, edges, viewport }: RagPipelineMainProps) => {
   const workflowStore = useWorkflowStore()
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
 
   type WorkflowDataUpdatePayload = {

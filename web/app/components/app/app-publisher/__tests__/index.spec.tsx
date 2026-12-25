@@ -257,7 +257,7 @@ it.each([
   { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy], enabled: true },
   { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], enabled: false },
 ])(
-  'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
+  'withholds environment deployment for $mode (enabled: $enabled, permissions: $permission_keys)',
   async ({ mode, permission_keys, enabled }) => {
     const user = userEvent.setup()
     renderPublisher({

@@ -6,7 +6,7 @@ import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,9 +17,7 @@ import { SwitchAppDialogContent } from '@/app/components/app/switch-app-dialog'
 import { useSwitchAppMutation } from '@/app/components/app/switch-app-dialog/use-switch-app-mutation'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
@@ -39,12 +37,7 @@ export type AppListDialogHandles = {
 export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const editNameRef = useRef<HTMLInputElement>(null)
   const duplicateNameRef = useRef<HTMLInputElement>(null)
   const editPreparingRef = useRef(false)
@@ -143,14 +136,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                           return
                         }
                         handles.duplicate.close()
-                        void navigate(
-                          getRedirectionPath(newApp, {
-                            currentUserId,
-                            resourceMaintainer: newApp.maintainer ?? undefined,
-                            workspacePermissionKeys,
-                            isRbacEnabled: systemFeatures.rbac_enabled,
-                          }),
-                        )
+                        void navigate(getRedirectionPath(newApp, permissionContext))
                       },
                     },
                   )

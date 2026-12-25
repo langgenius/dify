@@ -30,7 +30,7 @@ function useEmblaValue<T>(
     [api],
   )
   const getSnapshot = useCallback(() => (api ? getValue(api) : fallback), [api, fallback, getValue])
-  return useSyncExternalStore(subscribe, getSnapshot, () => fallback)
+  return useSyncExternalStore(subscribe, getSnapshot)
 }
 
 function Carousel({

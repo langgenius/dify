@@ -1,8 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { seedSystemFeatures } from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/navigation'
@@ -43,25 +42,26 @@ const exportDsl = () => fake.console.apps.byAppId.export.get
 const warning = 'workflow.sidebar.exportWarning'
 const secretWarning = 'app.exportSecret.title'
 
-function Fixture({ client }: { client: QueryClient }) {
+function Fixture() {
   const [handles] = useState(createAppInfoDialogHandles)
   return (
-    <QueryClientProvider client={client}>
+    <>
       <button type="button" onClick={() => handles.export.openWithPayload(null)}>
         Export workflow
       </button>
       <AppInfoDialogs appDetail={app} handles={handles} />
-    </QueryClientProvider>
+    </>
   )
 }
 
 async function setup() {
-  const client = new QueryClient()
-  seedSystemFeatures(client)
+  const { queryClient: client, wrapper: ConsoleProvider } = createConsoleQueryWrapper()
   const { NavigationProvider } = createTestNavigation({ url: `/app/${app.id}/workflow` })
   const screen = await render(
     <NavigationProvider>
-      <Fixture client={client} />
+      <ConsoleProvider>
+        <Fixture />
+      </ConsoleProvider>
     </NavigationProvider>,
   )
   const trigger = screen.getByRole('button', { name: 'Export workflow' })
