@@ -18,6 +18,7 @@ from dify_agent.layers.knowledge.configs import (
     DifyKnowledgeMetadataFilteringConfig,
     DifyKnowledgeRetrievalConfig,
 )
+from dify_agent.layers.read_media import MAX_VISION_BYTES, VISION_MIME_TYPES, normalize_media_mime
 
 
 class DifyKnowledgeBaseClientError(RuntimeError):
@@ -47,6 +48,8 @@ class _DifyKnowledgeCaller(BaseModel):
     app_id: str
     user_from: str
     invoke_from: str
+    conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    agent_run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -73,6 +76,15 @@ class DifyKnowledgeResultMetadata(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="allow", populate_by_name=True)
 
 
+class KnowledgeImage(BaseModel):
+    """Only the run-scoped handle and safe media metadata, never a storage locator."""
+
+    knowledge_ref: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
+    name: str
+    mime_type: str
+    size: int = Field(gt=0, le=MAX_VISION_BYTES)
+
+
 class DifyKnowledgeResult(BaseModel):
     metadata: DifyKnowledgeResultMetadata
     title: str | None = None
@@ -81,6 +93,28 @@ class DifyKnowledgeResult(BaseModel):
     summary: str | None = None
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    def image_files(self) -> list[dict[str, JsonValue]]:
+        """Recognize illustrated hits even if grant issuance was temporarily unavailable."""
+        return [
+            item
+            for item in self.files or ()
+            if isinstance(item, dict)
+            and isinstance(mime := item.get("mime_type"), str)
+            and normalize_media_mime(mime) in VISION_MIME_TYPES
+        ]
+
+    def images(self) -> list[KnowledgeImage]:
+        """An unsupported or partial attachment must not invalidate the text of a hit."""
+        images: list[KnowledgeImage] = []
+        for attachment in self.image_files():
+            if "knowledge_ref" not in attachment:
+                continue
+            try:
+                images.append(KnowledgeImage.model_validate(attachment))
+            except ValidationError:
+                continue
+        return images
 
 
 class DifyKnowledgeRetrieveResponse(BaseModel):
@@ -97,6 +131,8 @@ class DifyKnowledgeBaseClient:
     base_url: str
     api_key: str = field(repr=False)
     http_client: httpx.AsyncClient = field(repr=False)
+    conversation_id: str | None = None
+    agent_run_id: str | None = None
 
     def __post_init__(self) -> None:
         self.base_url = self.base_url.rstrip("/")
@@ -129,6 +165,8 @@ class DifyKnowledgeBaseClient:
                 app_id=app_id,
                 user_from=user_from,
                 invoke_from=invoke_from,
+                conversation_id=self.conversation_id,
+                agent_run_id=self.agent_run_id,
             ),
             dataset_ids=dataset_ids,
             query=query,
@@ -216,4 +254,5 @@ __all__ = [
     "DifyKnowledgeResult",
     "DifyKnowledgeResultMetadata",
     "DifyKnowledgeRetrieveResponse",
+    "KnowledgeImage",
 ]

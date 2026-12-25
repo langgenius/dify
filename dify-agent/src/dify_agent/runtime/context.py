@@ -20,6 +20,7 @@ from dify_agent.runtime_backend import RuntimeBackendProfile, RuntimeLease
 from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
 
 if TYPE_CHECKING:
+    from dify_agent.layers.knowledge.client import KnowledgeImage
     from dify_agent.layers.knowledge_fs.session import KnowledgeFsSessionStore
     from dify_agent.layers.shell.layer import ShellSession
 
@@ -53,6 +54,7 @@ class Services:
 class RunResources:
     leases: dict[str, RuntimeLease] = field(default_factory=dict)
     shells: dict[str, ShellSession] = field(default_factory=dict)
+    knowledge_images: dict[str, KnowledgeImage] = field(default_factory=dict)
 
 
 @dataclass

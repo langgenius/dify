@@ -21,11 +21,14 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import FunctionModel
 
 from dify_agent.agent_stub.protocol import file_reference
+from dify_agent.layers.knowledge.client import KnowledgeImage
+from dify_agent.layers.read_media.history import without_historical_read_media_content
 from dify_agent.layers.read_media.layer import Capability
 from dify_agent.runtime.context import Deps, Services
 from tests.local.dify_agent.shell_support import FakeCommands, completed_shell_command, stub_enabled_shell
 
 FILE = {"transfer_method": "tool_file", "reference": file_reference("tool-file")}
+KNOWLEDGE_REF = "0123456789abcdefghijkl"
 
 
 async def run_read(
@@ -37,6 +40,7 @@ async def run_read(
     error=None,
     shell=None,
     shell_session=None,
+    knowledge_image=None,
 ):
     requests = []
     next_messages = []
@@ -104,6 +108,8 @@ async def run_read(
         )
         if shell_session is not None:
             deps.resources.shells[shell] = shell_session
+        if knowledge_image is not None:
+            deps.resources.knowledge_images[knowledge_image.knowledge_ref] = knowledge_image
         result = await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("read_media")]).run(
             "Inspect the media when needed",
             deps=deps,
@@ -208,6 +214,11 @@ async def test_remote_url_remains_original_and_unknown_size_is_allowed():
     [
         ({}, ["vision"], ("exactly one",)),
         ({"file": FILE, "path": "chart.png"}, ["vision"], ("exactly one",)),
+        ({"file": FILE, "knowledge_ref": KNOWLEDGE_REF}, ["vision"], ("exactly one",)),
+        ({"path": "chart.png", "knowledge_ref": KNOWLEDGE_REF}, ["vision"], ("exactly one",)),
+        ({"knowledge_ref": KNOWLEDGE_REF}, ["vision"], ("current run",)),
+        ({"knowledge_ref": "https://example.com/chart.png"}, ["vision"], ("current run",)),
+        ({"knowledge_ref": KNOWLEDGE_REF}, [], ("does not support any",)),
         ({"file": FILE}, [], ("does not support any",)),
         ({"path": "chart.png"}, [], ("does not support any",)),
         ({"path": "chart.png"}, ["vision"], ("workspace is not enabled",)),
@@ -230,6 +241,28 @@ async def test_invalid_locator_and_text_model_short_circuit_without_io(arguments
     assert requests == [] and attachments(messages) == []
     assert observations(result)[0].startswith("read_media cannot attach multimodal content:")
     assert all(diagnostic in observations(result)[0] for diagnostic in expected)
+
+
+# spec: agent-v2-backend-composition/inspect-a-retrieved-image
+@pytest.mark.anyio
+async def test_knowledge_image_is_read_by_reference_only_in_the_retrieving_run():
+    image = KnowledgeImage(knowledge_ref=KNOWLEDGE_REF, name="chart.png", mime_type="image/png", size=42)
+    args = {"knowledge_ref": KNOWLEDGE_REF, "detail": "low"}
+    result, requests, messages = await run_read(args, knowledge_image=image)
+    assert not requests
+    (part,) = attachments(messages)
+    assert isinstance(part, ImageUrl)
+    assert part.url == f"dify-file://knowledge_image/{KNOWLEDGE_REF}"
+    assert part.vendor_metadata["detail"] == "low"
+    assert json.loads(observations(result)[0])["locator"] == {"knowledge_ref": KNOWLEDGE_REF}
+    history = without_historical_read_media_content(messages)
+    assert not attachments(history)
+    assert b"Retrieve the image again" in ModelMessagesTypeAdapter.dump_json(history)
+
+    result, requests, messages = await run_read(args, knowledge_image=image, modalities=["document"], shell="shell")
+    assert not requests and not attachments(messages)
+    assert "requires vision" in observations(result)[0]
+    assert "workspace commands" not in observations(result)[0]
 
 
 @pytest.mark.anyio
