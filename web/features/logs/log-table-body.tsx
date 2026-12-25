@@ -45,7 +45,7 @@ export function LogTableBody({
           {isEmpty && !isError ? (
             <tr>
               <td colSpan={columns}>
-                <div className="sticky start-0 flex min-h-28 max-w-[100cqi] items-center justify-center py-4 wrap-anywhere text-text-tertiary lg:min-h-80">
+                <div className="sticky inset-s-0 flex min-h-28 max-w-[100cqi] items-center justify-center py-4 wrap-anywhere text-text-tertiary lg:min-h-80">
                   {empty}
                 </div>
               </td>
@@ -65,7 +65,7 @@ function LogLoadError({ columns, onRetry }: { columns: number; onRetry: () => vo
   return (
     <tr className="h-20 border-b border-divider-subtle">
       <td colSpan={columns}>
-        <div className="sticky start-0 flex max-w-[100cqi] items-center justify-center gap-2 px-3 text-text-tertiary">
+        <div className="sticky inset-s-0 flex max-w-[100cqi] items-center justify-center gap-2 px-3 text-text-tertiary">
           <span role="alert">{t(($) => $.loadFailed)}</span>
           <Button variant="secondary" size="sm" onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}

@@ -121,7 +121,7 @@ export function LightboxViewer() {
             // Panning is physical, so scroll offsets must not mirror.
             dir="ltr"
             className={cn(
-              'absolute inset-0 flex [scrollbar-width:none] overflow-auto overscroll-contain px-6 py-18 outline-hidden',
+              'absolute inset-0 flex scrollbar-none overflow-auto overscroll-contain px-6 py-18 outline-hidden',
               items.length > 1 && 'sm:px-20',
             )}
             onPointerDown={(event) => {

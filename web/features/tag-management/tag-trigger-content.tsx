@@ -74,7 +74,7 @@ export const TagTriggerContent = ({
                 'flex max-w-30 min-w-0 shrink-0 items-center gap-x-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75',
                 collapseOverflow && 'w-max',
                 // Keep collapsed chips measurable so they can return when the row grows.
-                collapseOverflow && index >= visibleCount && 'invisible absolute start-0',
+                collapseOverflow && index >= visibleCount && 'invisible absolute inset-s-0',
               )}
             >
               <span className="i-ri-price-tag-3-line size-3 shrink-0 text-text-quaternary" />
@@ -85,7 +85,7 @@ export const TagTriggerContent = ({
           ))}
           {overflowCount > 0 && <span className={overflowCountClassName}>+{overflowCount}</span>}
           {collapseOverflow && (
-            <span ref={countSizerRef} className="invisible absolute start-0 flex w-max">
+            <span ref={countSizerRef} className="invisible absolute inset-s-0 flex w-max">
               {Array.from({ length: countDigits }, (_, index) => {
                 const digits = '0'.repeat(index + 1)
                 return (

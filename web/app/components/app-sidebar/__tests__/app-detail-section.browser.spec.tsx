@@ -39,7 +39,7 @@ async function renderSection({
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
     deployment_edition: deploymentEdition,
-    enable_app_deploy: false,
+    enable_app_deploy: true,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',

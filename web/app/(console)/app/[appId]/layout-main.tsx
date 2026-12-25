@@ -77,7 +77,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     appId, // get appId in path
   } = props
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const { pathname } = useLocation()
+  const pathname = useLocation().pathname.replace(/\/+$/, '').toLowerCase()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)

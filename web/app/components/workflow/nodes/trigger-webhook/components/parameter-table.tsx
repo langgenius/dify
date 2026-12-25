@@ -43,7 +43,7 @@ const ParameterTable = ({
       key: 'type',
       title: t(($) => $['nodes.triggerWebhook.varType'], { ns: 'workflowIntegrations' }),
       type: 'select',
-      width: 'w-[120px]',
+      width: 'w-30',
       placeholder: t(($) => $['nodes.triggerWebhook.varType'], { ns: 'workflowIntegrations' }),
       options: typeOptions,
     },
@@ -51,7 +51,7 @@ const ParameterTable = ({
       key: 'required',
       title: t(($) => $['nodes.triggerWebhook.required'], { ns: 'workflowIntegrations' }),
       type: 'switch',
-      width: 'w-[88px]',
+      width: 'w-22',
     },
   ]
 

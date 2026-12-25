@@ -92,7 +92,7 @@ function Editor() {
           side="bottom"
           align="end"
           trigger={<button type="button">Add node</button>}
-          triggerClassName="absolute end-3 top-3"
+          triggerClassName="absolute inset-e-3 top-3"
           availableBlocksTypes={[BlockEnum.AgentV2, BlockEnum.Loop, BlockEnum.HumanInputV2]}
           standalonePanel={TabType.Blocks}
           onSelect={vi.fn()}

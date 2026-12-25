@@ -114,7 +114,7 @@ const ChildChunkItem = ({
       deleteDisabled={!canEdit}
       className="child-chunk"
       labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
-      labelInnerClassName="text-[10px] font-semibold align-bottom leading-6"
+      labelInnerClassName="text-2xs font-semibold align-bottom leading-6"
       contentClassName={cn(
         'leading-6!',
         isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',

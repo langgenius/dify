@@ -60,17 +60,6 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
-from .dify_builder import (
-    DifyBuilderCheckpoint,
-    DifyBuilderConversationItem,
-    DifyBuilderRun,
-    DifyBuilderSession,
-    DifyBuilderSessionCommit,
-    DifyBuilderSnapshot,
-    DifyBuilderTestInput,
-)
-from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
-from .dify_builder_material import DifyBuilderMaterial
 from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
@@ -367,15 +356,6 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
-    "DifyBuilderCheckpoint",
-    "DifyBuilderCognitionPolicy",
-    "DifyBuilderConversationItem",
-    "DifyBuilderMaterial",
-    "DifyBuilderRun",
-    "DifyBuilderSession",
-    "DifyBuilderSessionCommit",
-    "DifyBuilderSnapshot",
-    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",

@@ -113,7 +113,7 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
           value={list[index].type}
           list={typeList}
           onSelect={handleTypeChange(index)}
-          popupClassName="w-[120px]"
+          popupClassName="w-30"
         />
       </div>
       {/* Value */}

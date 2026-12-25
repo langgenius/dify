@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Hold to talk",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Edit rejected. Check the edit lock and retry.",
+  "pointAndTalk.maxLength": "Use {{limit}} characters or fewer.",
   "pointAndTalk.readOnly": "The canvas is read-only. Restore editing and retry.",
   "pointAndTalk.renderFailed": "Could not render the draft changes.",
   "pointAndTalk.repair": "Send error to agent for repair",

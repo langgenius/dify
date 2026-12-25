@@ -6,7 +6,7 @@ import { getAvatarInitial } from '@/utils/avatar'
 export type WorkspaceAvatarSize = Extract<AvatarSize, 'xs' | 'sm' | 'lg' | '2xl'>
 
 const workspaceAvatarClasses: Record<WorkspaceAvatarSize, { root: string; text: string }> = {
-  xs: { root: 'rounded-md', text: 'text-[10px] leading-3' },
+  xs: { root: 'rounded-md', text: 'text-2xs leading-3' },
   sm: { root: 'rounded-md', text: 'text-[13px] leading-4' },
   lg: { root: 'rounded-lg', text: 'text-base leading-5' },
   '2xl': { root: 'rounded-xl', text: 'text-xl leading-7' },

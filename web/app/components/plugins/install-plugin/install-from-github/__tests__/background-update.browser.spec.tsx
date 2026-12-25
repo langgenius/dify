@@ -15,6 +15,7 @@ it('keeps a reopened GitHub update and its automatic fold independent of the bac
           // Plugin refreshes reload the workspace model lists.
           models: { modelTypes: { byModelType: { get: () => ({ data: [] }) } } },
           plugin: {
+            list: { installations: { ids: { post: () => ({ plugins: [] }) } } },
             tasks: { get: () => ({ tasks: [] }) },
             upgrade: { github: { post: () => ({ all_installed: true, task_id: '' }) } },
             upload: {

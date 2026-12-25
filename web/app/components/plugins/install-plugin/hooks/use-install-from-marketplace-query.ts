@@ -31,6 +31,9 @@ export const useInstallFromMarketplaceQuery = () => {
   const [marketplaceInstall, setMarketplaceInstall] = useState<MarketplaceInstall | null>(null)
   const [dependencies, setDependencies] = useState<Dependency[]>([])
   const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  // Retrying clears the error, which stays on screen until there is an answer.
+  const [hasAccessFailed, setHasAccessFailed] = useState(isInstallError)
+  if (isInstallError !== hasAccessFailed && !isInstallPending) setHasAccessFailed(isInstallError)
 
   useEffect(() => {
     if (!packageId && !bundleInfo) return
@@ -98,10 +101,11 @@ export const useInstallFromMarketplaceQuery = () => {
   }
 
   return {
-    accessFailed: isInstallError && Boolean(packageId || bundleInfo),
+    accessFailed: hasAccessFailed && Boolean(packageId || bundleInfo),
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
+    isRetryingAccess: hasAccessFailed && isInstallPending,
     isShowInstallFromMarketplace,
     marketplaceInstall: marketplaceInstall?.packageId === packageId ? marketplaceInstall : null,
     retryAccess: retryInstall,
