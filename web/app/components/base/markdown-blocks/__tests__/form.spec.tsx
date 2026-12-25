@@ -32,9 +32,7 @@ const { mockOnSend } = vi.hoisted(() => ({
 
 const render = (ui: Parameters<typeof renderUI>[0]) =>
   renderUI(ui, {
-    wrapper: ({ children }) => (
-      <ChatContext value={{ chatList: [], onSend: mockOnSend }}>{children}</ChatContext>
-    ),
+    wrapper: ({ children }) => <ChatContext value={{ onSend: mockOnSend }}>{children}</ChatContext>,
   })
 
 vi.mock('@/config', async () => {

@@ -198,7 +198,6 @@ const Chat = ({
     <ChatContextProvider
       readonly={readonly}
       config={config}
-      chatList={chatList}
       isResponding={isResponding}
       onOpenLog={onOpenLog}
       canOpenLog={canOpenLog}

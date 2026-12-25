@@ -1,6 +1,5 @@
-import type { ChatItem } from '../types'
 import type { ChatProps } from './index'
-import { createContext, use, useMemo } from 'react'
+import { createContext, use } from 'react'
 
 export type ChatConfigContextValue = Pick<
   ChatProps,
@@ -20,14 +19,9 @@ export type ChatConfigContextValue = Pick<
   readonly?: boolean
 }
 
-type ChatStateContextValue = {
-  chatList: ChatItem[]
+export type ChatContextValue = ChatConfigContextValue & {
   isResponding?: boolean
 }
-
-export type ChatContextValue = ChatConfigContextValue & Partial<ChatStateContextValue>
-
-export const EMPTY_CHAT_LIST: ChatItem[] = []
 
 const UNSET = Symbol('unset')
 
@@ -37,26 +31,9 @@ export const ChatContext = createContext<ChatContextValue>({
 
 export const ChatRespondingContext = createContext<boolean | undefined | typeof UNSET>(UNSET)
 
-export const ChatListContext = createContext<ChatItem[] | typeof UNSET>(UNSET)
-
 export const useChatConfigContext = (): ChatConfigContextValue => use(ChatContext)
 
 export const useChatIsResponding = (): boolean | undefined => {
   const responding = use(ChatRespondingContext)
   return responding === UNSET ? use(ChatContext).isResponding : responding
-}
-
-export const useChatContext = (): ChatConfigContextValue & ChatStateContextValue => {
-  const configContext = use(ChatContext)
-  const chatList = use(ChatListContext)
-  const isResponding = use(ChatRespondingContext)
-
-  return useMemo(
-    () => ({
-      ...configContext,
-      chatList: chatList === UNSET ? (configContext.chatList ?? EMPTY_CHAT_LIST) : chatList,
-      isResponding: isResponding === UNSET ? configContext.isResponding : isResponding,
-    }),
-    [configContext, chatList, isResponding],
-  )
 }

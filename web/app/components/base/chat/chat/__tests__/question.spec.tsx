@@ -33,7 +33,6 @@ const renderWithProvider = (
     <ChatContextProvider
       config={createChatConfigFixture()}
       isResponding={false}
-      chatList={[]}
       onSend={vi.fn()}
       onRegenerate={onRegenerate ?? undefined}
       onAnnotationEdited={vi.fn()}

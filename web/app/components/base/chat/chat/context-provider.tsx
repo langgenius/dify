@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
 import { useMemo } from 'react'
-import { ChatContext, ChatListContext, ChatRespondingContext, EMPTY_CHAT_LIST } from './context'
+import { ChatContext, ChatRespondingContext } from './context'
 import { useStableCallback } from './use-stable-callback'
 
 type ChatContextProviderProps = {
@@ -13,7 +13,6 @@ export const ChatContextProvider = ({
   readonly = false,
   config,
   isResponding,
-  chatList,
   onOpenLog,
   canOpenLog,
   onSend,
@@ -67,13 +66,9 @@ export const ChatContextProvider = ({
     ],
   )
 
-  const normalizedChatList = chatList ?? EMPTY_CHAT_LIST
-
   return (
     <ChatContext value={configContextValue}>
-      <ChatRespondingContext value={isResponding}>
-        <ChatListContext value={normalizedChatList}>{children}</ChatListContext>
-      </ChatRespondingContext>
+      <ChatRespondingContext value={isResponding}>{children}</ChatRespondingContext>
     </ChatContext>
   )
 }

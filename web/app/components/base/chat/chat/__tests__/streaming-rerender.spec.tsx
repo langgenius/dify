@@ -12,7 +12,7 @@ import { createRouterTestRenderer, createTestNavigation } from '@/test/navigatio
 import Answer from '../answer'
 import Operation from '../answer/operation'
 import SuggestedQuestions from '../answer/suggested-questions'
-import { ChatContext, useChatConfigContext, useChatContext } from '../context'
+import { ChatContext, useChatConfigContext, useChatIsResponding } from '../context'
 import { ChatContextProvider } from '../context-provider'
 import Chat from '../index'
 import Question from '../question'
@@ -257,7 +257,6 @@ describe('Chat streaming re-render isolation', () => {
             Stream chunk
           </button>
           <ChatContextProvider
-            chatList={messages}
             isResponding={isResponding}
             config={config}
             onSend={() => {}}
@@ -314,13 +313,13 @@ describe('Chat streaming re-render isolation', () => {
     expect(profilerCounts.get('streaming-answer')).toBe(4)
   })
 
-  it('preserves useChatContext compatibility for both ChatContextProvider and direct ChatContext', () => {
+  it('preserves chat context hooks compatibility for both ChatContextProvider and direct ChatContext', () => {
     const ContextReader = () => {
-      const { chatList, isResponding, readonly, onSend } = useChatContext()
+      const { readonly, onSend } = useChatConfigContext()
+      const isResponding = useChatIsResponding()
       return (
         <div
           data-testid="ctx-summary"
-          data-count={chatList.length}
           data-responding={String(isResponding)}
           data-readonly={String(readonly)}
           data-has-send={String(Boolean(onSend))}
@@ -330,24 +329,22 @@ describe('Chat streaming re-render isolation', () => {
 
     const onSend = vi.fn()
     const { rerender } = render(
-      <ChatContextProvider chatList={createConversation(1)} isResponding readonly onSend={onSend}>
+      <ChatContextProvider isResponding readonly onSend={onSend}>
         <ContextReader />
       </ChatContextProvider>,
     )
 
     const summary = screen.getByTestId('ctx-summary')
-    expect(summary).toHaveAttribute('data-count', '2')
     expect(summary).toHaveAttribute('data-responding', 'true')
     expect(summary).toHaveAttribute('data-readonly', 'true')
     expect(summary).toHaveAttribute('data-has-send', 'true')
 
     rerender(
-      <ChatContext value={{ chatList: createConversation(2), isResponding: false, onSend }}>
+      <ChatContext value={{ isResponding: false, onSend }}>
         <ContextReader />
       </ChatContext>,
     )
 
-    expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-count', '4')
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-responding', 'false')
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-has-send', 'true')
   })
@@ -364,12 +361,7 @@ describe('Chat streaming re-render isolation', () => {
     const onOpenLog = vi.fn()
 
     const { rerender } = render(
-      <ChatContextProvider
-        chatList={[item]}
-        config={config}
-        onOpenLog={onOpenLog}
-        canOpenLog={() => false}
-      >
+      <ChatContextProvider config={config} onOpenLog={onOpenLog} canOpenLog={() => false}>
         <Operation
           item={item}
           question="Question"
@@ -386,7 +378,6 @@ describe('Chat streaming re-render isolation', () => {
 
     rerender(
       <ChatContextProvider
-        chatList={[item]}
         config={config}
         onOpenLog={onOpenLog}
         canOpenLog={(entry) => Boolean(entry.workflow_run_id)}
@@ -419,7 +410,6 @@ describe('Chat streaming re-render isolation', () => {
 
     const { rerender } = render(
       <ChatContextProvider
-        chatList={[]}
         isResponding={false}
         config={createChatConfigFixture({ supportFeedback: false })}
       >
@@ -432,7 +422,6 @@ describe('Chat streaming re-render isolation', () => {
 
     rerender(
       <ChatContextProvider
-        chatList={[]}
         isResponding={false}
         config={createChatConfigFixture({ supportFeedback: true })}
       >

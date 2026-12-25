@@ -8,7 +8,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
   const onSend = vi.fn()
   try {
     const screen = await render(
-      <ChatContext value={{ chatList: [], onSend }}>
+      <ChatContext value={{ onSend }}>
         <MarkdownForm
           node={{
             type: 'element',

@@ -6,7 +6,7 @@ import Link from '../link'
 
 const onSend = vi.fn()
 const render = (ui: ReactElement) =>
-  browserRender(<ChatContext value={{ chatList: [], onSend }}>{ui}</ChatContext>)
+  browserRender(<ChatContext value={{ onSend }}>{ui}</ChatContext>)
 
 beforeEach(() => onSend.mockReset())
 
