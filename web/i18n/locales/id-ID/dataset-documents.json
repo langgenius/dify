@@ -1,7 +1,7 @@
 {
   "embedding.childMaxTokens": "Anak",
   "embedding.completed": "Penyematan selesai",
-  "embedding.custom": "Adat",
+  "embedding.custom": "Kustom",
   "embedding.error": "Kesalahan penyematan",
   "embedding.hierarchical": "Orang tua-anak",
   "embedding.mode": "Pengaturan Chunking",
