@@ -3649,75 +3649,77 @@ class TestWorkflowServiceCases:
                 service.validate_graph_structure({"nodes": [{"id": "review", "data": data}]})
             assert str(exc_info.value) == "Node 'Review' (review) is missing the required field user_actions[0].id."
 
-        def test_validate_graph_structure_preserves_human_input_draft_compatibility(
-            self, service: WorkflowService
+        def test_sync_draft_workflow_preserves_human_input_draft_compatibility(
+            self, service: WorkflowService, sqlite_session: Session
         ) -> None:
-            service.validate_graph_structure(
-                {
-                    "nodes": [
-                        {"id": "note", "type": "custom-note", "data": {"type": "human-input", "delivery_methods": "x"}},
-                        {
-                            "id": "v1",
-                            "data": {
-                                "type": "human-input",
-                                "title": "Review",
-                                "delivery_methods": [
-                                    {"type": "webapp"},
-                                    {"type": "webapp", "id": "v9-intake-webapp"},
-                                    {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
-                                    {
-                                        "id": "d3e67c3d-1779-478a-af2e-17d6da044175",
-                                        "type": "email",
-                                        "enabled": False,
-                                    },
-                                ],
-                            },
+            app_model = _app()
+            account = _account()
+            graph: dict[str, Any] = {
+                "nodes": [
+                    {"id": "note", "type": "custom-note", "data": {"type": "human-input", "delivery_methods": "x"}},
+                    {
+                        "id": "v1",
+                        "data": {
+                            "type": "human-input",
+                            "title": "Review",
+                            "delivery_methods": [
+                                {"type": "webapp"},
+                                {"type": "webapp", "id": "v9-intake-webapp"},
+                                {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
+                                {
+                                    "id": "d3e67c3d-1779-478a-af2e-17d6da044175",
+                                    "type": "email",
+                                    "enabled": False,
+                                },
+                            ],
                         },
-                        {
-                            "id": "v1-null-methods",
-                            "data": {
-                                "type": "human-input",
-                                "title": "Review null methods",
-                                "delivery_methods": None,
-                            },
+                    },
+                    {
+                        "id": "v1-null-methods",
+                        "data": {
+                            "type": "human-input",
+                            "title": "Review null methods",
+                            "delivery_methods": None,
                         },
-                        {
-                            "id": "v2",
-                            "data": {
-                                "type": "human-input",
-                                "version": "2",
-                                "title": "Review v2",
-                                "recipients_spec": [],
-                                "message_template": {"subject": "", "body": ""},
-                                "debug_mode": {"enabled": False, "channels": []},
-                            },
+                    },
+                    {
+                        "id": "v2",
+                        "data": {
+                            "type": "human-input",
+                            "version": "2",
+                            "title": "Review v2",
+                            "recipients_spec": [],
+                            "message_template": {"subject": "", "body": ""},
+                            "debug_mode": {"enabled": False, "channels": []},
                         },
-                    ]
-                }
-            )
+                    },
+                ],
+                "edges": [],
+            }
+            with workflow_service_module.app_draft_workflow_was_synced.muted():
+                service.sync_draft_workflow(
+                    app_model=app_model,
+                    graph=graph,
+                    features={},
+                    unique_hash=None,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    sync_agent_bindings=False,
+                )
 
-        @pytest.mark.parametrize(
-            "malformed_graph",
-            [
-                {"nodes": [None]},
-                {"nodes": None},
-                {"nodes": "invalid"},
-                {"nodes": [{"id": "n1", "data": None}]},
-                {"nodes": [{"id": "n1", "data": {"type": []}}]},
-            ],
-        )
-        def test_validate_graph_structure_rejects_malformed_graph(
-            self, service: WorkflowService, malformed_graph: dict[str, Any]
-        ) -> None:
-            with pytest.raises(ValueError, match="Invalid workflow graph"):
-                service.validate_graph_structure(malformed_graph)
+            sqlite_session.expire_all()
+            reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
+            assert reloaded is not None
+            assert reloaded.graph_dict == graph
 
         def test_sync_draft_workflow_preserves_existing_draft_on_malformed_graph(
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             app_model = _app()
             account = _account()
-            original_graph = {
+            original_graph: dict[str, Any] = {
                 "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
                 "edges": [],
             }
@@ -3733,23 +3735,31 @@ class TestWorkflowServiceCases:
                     session=sqlite_session,
                     sync_agent_bindings=False,
                 )
-            with pytest.raises(ValueError, match="Invalid workflow graph"):
-                service.sync_draft_workflow(
-                    app_model=app_model,
-                    graph={"nodes": [None], "edges": []},
-                    features={},
-                    unique_hash=draft.unique_hash,
-                    account=account,
-                    environment_variables=[],
-                    conversation_variables=[],
-                    session=sqlite_session,
-                    sync_agent_bindings=False,
-                )
+            malformed_graphs: list[dict[str, Any]] = [
+                {"nodes": [None], "edges": []},
+                {"nodes": None, "edges": []},
+                {"nodes": "invalid", "edges": []},
+                {"nodes": [{"id": "n1", "data": None}], "edges": []},
+                {"nodes": [{"id": "n1", "data": {"type": []}}], "edges": []},
+            ]
+            for malformed_graph in malformed_graphs:
+                with pytest.raises(ValueError, match="Invalid workflow graph"):
+                    service.sync_draft_workflow(
+                        app_model=app_model,
+                        graph=malformed_graph,
+                        features={},
+                        unique_hash=draft.unique_hash,
+                        account=account,
+                        environment_variables=[],
+                        conversation_variables=[],
+                        session=sqlite_session,
+                        sync_agent_bindings=False,
+                    )
 
-            sqlite_session.expire_all()
-            reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
-            assert reloaded is not None
-            assert reloaded.graph_dict == original_graph
+                sqlite_session.expire_all()
+                reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
+                assert reloaded is not None
+                assert reloaded.graph_dict == original_graph
 
 
 """Tests for human-input delivery with a persisted draft workflow."""
