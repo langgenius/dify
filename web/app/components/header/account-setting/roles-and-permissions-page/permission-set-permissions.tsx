@@ -50,7 +50,7 @@ export function SetPermissions({
           <FillPermissionsMenu
             label={t(($) => $['startFrom.permissionSet'])}
             sources={matrix.flatMap(({ policy }) => (policy ? [policy] : []))}
-            onFill={(policy) => onFill(policy.permission_keys ?? [])}
+            onFill={(policy) => onFill((policy.permission_keys ?? []).filter(isVisible))}
           />
         )}
       </div>

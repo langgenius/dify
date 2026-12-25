@@ -145,6 +145,7 @@ it('hides disabled feature permissions on Cloud while keeping App Library and sa
       ...customRole,
       permission_keys: [
         'workspace.member.manage',
+        'app.acl.preview',
         'skill.view',
         'channel.manage',
         'app.acl.access_config',
@@ -176,6 +177,8 @@ it('hides disabled feature permissions on Cloud while keeping App Library and sa
   await expect
     .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.access_config/ }))
     .not.toBeInTheDocument()
+  await sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.preview/ }).click()
+  await expect.element(sheet.getByText(/checklist.requires/)).not.toBeInTheDocument()
 
   await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
   await expect
@@ -191,6 +194,47 @@ it('hides disabled feature permissions on Cloud while keeping App Library and sa
         name: 'Support',
         description: 'Answers customers',
         permission_keys: ['skill.view', 'channel.manage', 'app.acl.access_config'],
+      },
+    }),
+  )
+})
+
+it('omits hidden permissions when starting a new role from an existing role', async () => {
+  data.roles = [
+    {
+      ...data.roles[0]!,
+      permission_keys: [
+        'app.acl.preview',
+        'app.acl.access_config',
+        'app.acl.deploy',
+        'skill.view',
+        'channel.manage',
+      ],
+    },
+  ]
+  data.sets.dataset[1]!.policy.permission_keys = ['dataset.acl.edit', 'dataset.acl.access_config']
+
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true, enable_app_deploy: false },
+    features: {
+      billing: { subscription: { plan: 'professional' } },
+      enable_skill: false,
+      im_centrally_managed: true,
+    },
+  })
+  await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
+  const sheet = screen.getByRole('dialog', { name: 'permission.role.modal.create.title' })
+  await sheet.getByRole('button', { name: 'permission.startFrom.role' }).click()
+  await screen.getByRole('menuitem', { name: 'Editor' }).click()
+  await sheet.getByRole('textbox', { name: 'permission.role.modal.nameLabel' }).fill('Cloud Copy')
+  await sheet.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(fake.console.workspaces.current.rbac.roles.post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: {
+        name: 'Cloud Copy',
+        description: '',
+        permission_keys: ['app.acl.preview', 'dataset.acl.edit', 'dataset.acl.preview'],
       },
     }),
   )

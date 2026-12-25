@@ -14,7 +14,9 @@ import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import {
   filterVisibleCatalogGroups,
+  isWorkspacePermissionVisible,
   useOptionalWorkspacePermissionVisibility,
+  useWorkspacePermissionVisibility,
 } from '../workspace-permission-visibility'
 import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { EditorForm } from './editor-form'
@@ -114,6 +116,7 @@ function NewRolePermissions({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
+  const visibility = useWorkspacePermissionVisibility()
   const { data } = useSuspenseQuery(roleListOptions(language))
   const setLists = useSuspenseQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
@@ -130,12 +133,14 @@ function NewRolePermissions({
           label={t(($) => $['startFrom.role'])}
           sources={roles}
           onFill={(role) =>
-            onFill([
-              ...(role.permission_keys ?? []),
-              ...setLists.flatMap(({ data }) => [
-                ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
-              ]),
-            ])
+            onFill(
+              [
+                ...(role.permission_keys ?? []),
+                ...setLists.flatMap(({ data }) => [
+                  ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
+                ]),
+              ].filter((key) => isWorkspacePermissionVisible(key, visibility)),
+            )
           }
         />
       </div>
