@@ -2,7 +2,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
@@ -24,7 +24,7 @@ function Item({ marketplace, payload }: Props) {
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj?.[language] || obj?.['en-US'] || obj?.en_US || ''
   const [isShowInstallModal, setIsShowInstallModal] = useState(false)
-  const hideInstallModal = useCallback(() => setIsShowInstallModal(false), [])
+  const hideInstallModal = () => setIsShowInstallModal(false)
   const { canInstall } = usePluginAccess()
 
   return (

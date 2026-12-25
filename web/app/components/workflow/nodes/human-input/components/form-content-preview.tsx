@@ -9,7 +9,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getButtonStyle } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 import { Markdown, MarkdownSkeleton } from '@/app/components/base/markdown'
@@ -73,32 +73,26 @@ const FormContentPreview = memo(
     const { t } = useTranslation(['workflowHumanInput'])
     const nodes = useNodes()
 
-    const nodeName = useCallback(
-      (nodeId: string) => {
-        const node = nodes.find((n) => n.id === nodeId)
-        return node?.data.title || nodeId
-      },
-      [nodes],
-    )
+    const nodeName = (nodeId: string) => {
+      const node = nodes.find((n) => n.id === nodeId)
+      return node?.data.title || nodeId
+    }
 
-    const renderInputPreview = useCallback(
-      ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
-        const dataName = node?.properties?.dataName
-        const name = typeof dataName === 'string' ? dataName : ''
-        const input = formInputs.find((i) => i.output_variable_name === name)
-        if (!input) {
-          return (
-            <div>
-              Can't find note:
-              {name}
-            </div>
-          )
-        }
+    const renderInputPreview = ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
+      const dataName = node?.properties?.dataName
+      const name = typeof dataName === 'string' ? dataName : ''
+      const input = formInputs.find((i) => i.output_variable_name === name)
+      if (!input) {
+        return (
+          <div>
+            Can't find note:
+            {name}
+          </div>
+        )
+      }
 
-        return <Note input={input} nodeName={nodeName} />
-      },
-      [formInputs, nodeName],
-    )
+      return <Note input={input} nodeName={nodeName} />
+    }
 
     return (
       <PreviewSurface onClose={onClose}>

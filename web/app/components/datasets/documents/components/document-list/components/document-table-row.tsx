@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
-import { memo, useCallback, useId, useMemo, useRef } from 'react'
+import { memo, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import ChunkingModeLabel from '@/app/components/datasets/common/chunking-mode-label'
@@ -71,10 +71,7 @@ const DocumentTableRow = memo(
     const documentNameId = useId()
     const { dataset } = useDatasetDetailContext()
     const permissionContext = useAtomValue(permissionContextAtom)
-    const datasetACLCapabilities = useMemo(
-      () => getDatasetACLCapabilities(dataset, permissionContext),
-      [dataset, permissionContext],
-    )
+    const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
 
     const isFile = doc.data_source_type === DataSourceType.FILE
     const fileType = isFile ? doc.data_source_detail_dict?.upload_file?.extension : ''
@@ -83,17 +80,14 @@ const DocumentTableRow = memo(
       `/datasets/${datasetId}/documents/${doc.id}`,
       listQuery,
     )
-    const handleRowClick = useCallback(
-      (event: MouseEvent<HTMLTableRowElement>) => {
-        if ((event.target as HTMLElement).closest('a, button, input')) return
-        void navigate(documentHref)
-      },
-      [navigate, documentHref],
-    )
+    const handleRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+      if ((event.target as HTMLElement).closest('a, button, input')) return
+      void navigate(documentHref)
+    }
 
-    const stopPropagation = useCallback((e: SyntheticEvent) => {
+    const stopPropagation = (e: SyntheticEvent) => {
       e.stopPropagation()
-    }, [])
+    }
 
     return (
       <tr

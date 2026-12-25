@@ -1,5 +1,5 @@
 import type { PluginCategoryEnum, PluginDeclaration } from '../../types'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { InstallStep } from '../../types'
 import Installed from '../base/installed'
 import useRefreshPluginList from '../hooks/use-refresh-plugin-list'
@@ -32,23 +32,17 @@ const ReadyToInstall = ({
 }: Props) => {
   const { refreshPluginList } = useRefreshPluginList()
 
-  const handleInstalled = useCallback(
-    (notRefresh?: boolean) => {
-      onStepChange(InstallStep.installed)
-      if (!notRefresh) refreshPluginList(manifest)
-      setIsInstalling(false)
-    },
-    [manifest, onStepChange, refreshPluginList, setIsInstalling],
-  )
+  const handleInstalled = (notRefresh?: boolean) => {
+    onStepChange(InstallStep.installed)
+    if (!notRefresh) refreshPluginList(manifest)
+    setIsInstalling(false)
+  }
 
-  const handleFailed = useCallback(
-    (errorMsg?: string) => {
-      onStepChange(InstallStep.installFailed)
-      setIsInstalling(false)
-      if (errorMsg) onError(errorMsg)
-    },
-    [onError, onStepChange, setIsInstalling],
-  )
+  const handleFailed = (errorMsg?: string) => {
+    onStepChange(InstallStep.installFailed)
+    setIsInstalling(false)
+    if (errorMsg) onError(errorMsg)
+  }
 
   const completedSteps: InstallStep[] = [
     InstallStep.uploadFailed,

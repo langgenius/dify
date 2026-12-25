@@ -4,7 +4,6 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import Countdown from '@/app/components/signin/countdown'
@@ -28,21 +27,18 @@ export default function VerifyEmail(props: DeleteAccountProps) {
     consoleQuery.account.delete.post.mutationOptions(),
   )
 
-  const handleConfirm = useCallback(
-    async (verificationCode: string) => {
-      if (isDeleting) return
+  const handleConfirm = async (verificationCode: string) => {
+    if (isDeleting) return
 
-      try {
-        const ret = await confirmDeleteAccount({
-          body: { code: verificationCode, token: emailToken },
-        })
-        if (ret.result === 'success') props.onConfirm()
-      } catch (error) {
-        console.error(error)
-      }
-    },
-    [emailToken, confirmDeleteAccount, isDeleting, props],
-  )
+    try {
+      const ret = await confirmDeleteAccount({
+        body: { code: verificationCode, token: emailToken },
+      })
+      if (ret.result === 'success') props.onConfirm()
+    } catch (error) {
+      console.error(error)
+    }
+  }
   return (
     <Form<VerifyEmailFormValues>
       className="contents"

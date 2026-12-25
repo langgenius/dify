@@ -20,7 +20,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createAgentIconSelection,
@@ -138,10 +138,10 @@ export function SaveInlineAgentToRosterDialog({
     appSaveToRosterMutation.isPending || snippetSaveToRosterMutation.isPending
   const isBusy = isPreparingIcon || isSavingToRoster
 
-  const handlePreparingChange = useCallback((preparing: boolean) => {
+  const handlePreparingChange = (preparing: boolean) => {
     preparingRef.current = preparing
     setIsPreparingIcon(preparing)
-  }, [])
+  }
 
   const handleSubmit = (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => {
     if (isSavingToRoster) return

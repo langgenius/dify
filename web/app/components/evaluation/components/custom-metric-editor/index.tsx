@@ -111,16 +111,11 @@ const CustomMetricEditorCard = ({
   const { data: currentSnippetWorkflow } = useQuery(
     snippetPublishedWorkflowQueryOptions(resourceType === 'snippets' ? resourceId : ''),
   )
-  const selectedWorkflowNodes = useMemo(
-    () => getGraphNodes(selectedWorkflow?.graph),
-    [selectedWorkflow?.graph],
-  )
+  const selectedWorkflowNodes = getGraphNodes(selectedWorkflow?.graph)
   const inputVariables = useMemo(() => {
     return getWorkflowInputVariables(selectedWorkflowNodes)
   }, [selectedWorkflowNodes])
-  const workflowOutputs = useMemo(() => {
-    return getWorkflowOutputs(selectedWorkflowNodes)
-  }, [selectedWorkflowNodes])
+  const workflowOutputs = getWorkflowOutputs(selectedWorkflowNodes)
   const publishedGraph = useMemo(() => {
     if (resourceType === 'apps') {
       return {
@@ -146,10 +141,7 @@ const CustomMetricEditorCard = ({
     currentSnippetWorkflow?.graph,
     resourceType,
   ])
-  const inputVariableIds = useMemo(
-    () => inputVariables.map((variable) => variable.id),
-    [inputVariables],
-  )
+  const inputVariableIds = inputVariables.map((variable) => variable.id)
   const isConfigured = isCustomMetricConfigured(metric)
   const isSelectedWorkflowLoaded = !!selectedWorkflow
   const pickerResource: EditorResource | null =

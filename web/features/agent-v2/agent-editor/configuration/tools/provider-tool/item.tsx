@@ -17,7 +17,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -81,14 +81,11 @@ function UnauthorizedCredentialStatus({
 }) {
   const { t } = useTranslation(['tools'])
   const [isOpen, setIsOpen] = useState(false)
-  const pluginPayload = useMemo(
-    () => ({
-      provider: tool.id,
-      category: AuthCategory.tool,
-      providerType: tool.providerType,
-    }),
-    [tool.id, tool.providerType],
-  )
+  const pluginPayload = {
+    provider: tool.id,
+    category: AuthCategory.tool,
+    providerType: tool.providerType,
+  }
   const {
     canApiKey,
     canOAuth,
@@ -96,31 +93,25 @@ function UnauthorizedCredentialStatus({
     invalidPluginCredentialInfo,
     notAllowCustomCredential,
   } = usePluginAuth(pluginPayload, true)
-  const handleCredentialUpdate = useCallback(() => {
+  const handleCredentialUpdate = () => {
     invalidPluginCredentialInfo()
     onCredentialChange(undefined, tool.credentialType)
-  }, [invalidPluginCredentialInfo, onCredentialChange, tool.credentialType])
-  const handleAuthorizationItemClick = useCallback(
-    (id: string) => {
-      const credential = credentials.find((item) => item.id === id)
-      onCredentialChange(id, credential?.credential_type ?? tool.credentialType)
-      setIsOpen(false)
-    },
-    [credentials, onCredentialChange, tool.credentialType],
-  )
-  const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentProps<'button'>) => (
-      <Button
-        {...triggerProps}
-        variant="secondary"
-        size="sm"
-        className={cn('shrink-0', open && 'bg-components-button-secondary-bg-hover')}
-      >
-        {t(($) => $.notAuthorized, { ns: 'tools' })}
-        <StatusDot status="warning" />
-      </Button>
-    ),
-    [t],
+  }
+  const handleAuthorizationItemClick = (id: string) => {
+    const credential = credentials.find((item) => item.id === id)
+    onCredentialChange(id, credential?.credential_type ?? tool.credentialType)
+    setIsOpen(false)
+  }
+  const renderTrigger = (open: boolean, triggerProps: ComponentProps<'button'>) => (
+    <Button
+      {...triggerProps}
+      variant="secondary"
+      size="sm"
+      className={cn('shrink-0', open && 'bg-components-button-secondary-bg-hover')}
+    >
+      {t(($) => $.notAuthorized, { ns: 'tools' })}
+      <StatusDot status="warning" />
+    </Button>
   )
 
   return (
@@ -186,21 +177,15 @@ function CredentialStatus({
   ) => void
 }) {
   const canSwitchCredential = tool.providerType === CollectionType.builtIn && tool.allowDelete
-  const handleAuthorizationItemClick = useCallback(
-    (id: string) => {
-      onCredentialChange(
-        id === '__workspace_default__' ? undefined : id || undefined,
-        tool.credentialType,
-      )
-    },
-    [onCredentialChange, tool.credentialType],
-  )
-  const handleDefaultCredentialChange = useCallback(
-    (id?: string) => {
-      if (!tool.credentialId && id) onCredentialChange(id, tool.credentialType)
-    },
-    [onCredentialChange, tool.credentialId, tool.credentialType],
-  )
+  const handleAuthorizationItemClick = (id: string) => {
+    onCredentialChange(
+      id === '__workspace_default__' ? undefined : id || undefined,
+      tool.credentialType,
+    )
+  }
+  const handleDefaultCredentialChange = (id?: string) => {
+    if (!tool.credentialId && id) onCredentialChange(id, tool.credentialType)
+  }
 
   if (tool.credentialVariant === 'none') return null
 
@@ -307,9 +292,9 @@ const ProviderToolActionItem = memo(
     const handleConfigureAction = useCallback(() => {
       onConfigureAction({ actionId: action.id, toolId: tool.id })
     }, [action.id, onConfigureAction, tool.id])
-    const handleRemoveAction = useCallback(() => {
+    const handleRemoveAction = () => {
       onRemoveAction(action.id)
-    }, [action.id, onRemoveAction])
+    }
 
     return (
       <div>

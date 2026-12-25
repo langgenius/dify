@@ -56,15 +56,12 @@ const useConfigVision = (
     [isChatflow, onChange, payload],
   )
 
-  const handleVisionResolutionChange = useCallback(
-    (config: VisionSetting) => {
-      const newPayload = produce(payload, (draft) => {
-        draft.configs = config
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleVisionResolutionChange = (config: VisionSetting) => {
+    const newPayload = produce(payload, (draft) => {
+      draft.configs = config
+    })
+    onChange(newPayload)
+  }
 
   const handleModelChanged = useCallback(() => {
     const isVisionModel = getIsVisionModel()

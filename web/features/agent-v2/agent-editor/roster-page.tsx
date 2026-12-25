@@ -2,7 +2,6 @@ import type { AgentConfigureRightPanelMode } from './state'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { parseAsStringLiteral, useQueryState } from 'nuqs'
-import { useCallback } from 'react'
 import { useAgentConfigureData, useAgentPreviewEnabled } from './data'
 import { AgentRosterComposerSession } from './roster-session'
 import {
@@ -42,15 +41,12 @@ function AgentConfigurePageContent({ agentId }: AgentConfigurePageProps) {
   const previewEnabled = canTestAndRun && agentPreviewEnabled === true
   const rightPanelMode =
     !canBuild || (requestedMode === 'preview' && previewEnabled) ? 'preview' : 'build'
-  const changeRightPanelMode = useCallback(
-    (nextMode: AgentConfigureRightPanelMode) => {
-      if (nextMode === 'preview' && !previewEnabled) return
-      if (nextMode === 'build' && !canBuild) return
+  const changeRightPanelMode = (nextMode: AgentConfigureRightPanelMode) => {
+    if (nextMode === 'preview' && !previewEnabled) return
+    if (nextMode === 'build' && !canBuild) return
 
-      return setRequestedMode(nextMode)
-    },
-    [canBuild, previewEnabled, setRequestedMode],
-  )
+    return setRequestedMode(nextMode)
+  }
 
   return (
     <AgentRosterComposerSession

@@ -1,7 +1,7 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
@@ -24,21 +24,18 @@ const TextToSpeech = ({ disabled, onChange }: Props) => {
   const features = useFeatures((s) => s.features)
   const featuresStore = useFeaturesStore()
 
-  const handleChange = useCallback(
-    (type: FeatureEnum, enabled: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (type: FeatureEnum, enabled: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft[type] = {
-          ...draft[type],
-          enabled,
-        }
-      })
-      setFeatures(newFeatures)
-      if (onChange) onChange()
-    },
-    [featuresStore, onChange],
-  )
+    const newFeatures = produce(features, (draft) => {
+      draft[type] = {
+        ...draft[type],
+        enabled,
+      }
+    })
+    setFeatures(newFeatures)
+    if (onChange) onChange()
+  }
 
   return (
     <FeatureCard

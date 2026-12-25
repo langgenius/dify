@@ -1,6 +1,5 @@
 import type { ValueSelector } from '../../types'
 import { useAtomValue } from 'jotai'
-import { useMemo } from 'react'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
@@ -12,11 +11,9 @@ type Params = {
 const useIsVarFileAttribute = ({ nodeId }: Params) => {
   const isChatflow = useAtomValue(isChatflowAtom)
   const { getBeforeNodesInSameBranch, getLoopNodeChildren, getNodeById } = useWorkflowGraph()
-  const availableNodes = useMemo(() => {
-    const loop = getNodeById(nodeId)
-    const inside = loop ? [loop, ...getLoopNodeChildren(nodeId)] : []
-    return [...getBeforeNodesInSameBranch(nodeId), ...inside]
-  }, [getBeforeNodesInSameBranch, getLoopNodeChildren, getNodeById, nodeId])
+  const loop = getNodeById(nodeId)
+  const nodesInLoop = loop ? [loop, ...getLoopNodeChildren(nodeId)] : []
+  const availableNodes = [...getBeforeNodesInSameBranch(nodeId), ...nodesInLoop]
   const { getCurrentVariableType } = useWorkflowVariables()
   const getVariableType = (valueSelector: ValueSelector) =>
     getCurrentVariableType({

@@ -1,6 +1,6 @@
 import type { Datasource } from '../../types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { useCallback, useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDatasourceOptions } from '../hooks'
 import OptionCard from './option-card'
@@ -14,18 +14,15 @@ const DataSourceOptions = ({ dataSourceNodeId, onSelect }: DataSourceOptionsProp
   const options = useDatasourceOptions()
   const { t } = useTranslation(['datasetPipeline'])
 
-  const handelSelect = useCallback(
-    (value: string) => {
-      const selectedOption = options.find((option) => option.value === value)
-      if (!selectedOption) return
-      const datasource = {
-        nodeId: selectedOption.value,
-        nodeData: selectedOption.data,
-      }
-      onSelect(datasource)
-    },
-    [onSelect, options],
-  )
+  const handelSelect = (value: string) => {
+    const selectedOption = options.find((option) => option.value === value)
+    if (!selectedOption) return
+    const datasource = {
+      nodeId: selectedOption.value,
+      nodeData: selectedOption.data,
+    }
+    onSelect(datasource)
+  }
 
   const firstOptionValue = options[0]?.value
   const selectFirstOption = useEffectEvent((value: string) => {

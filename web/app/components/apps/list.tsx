@@ -5,7 +5,7 @@ import type { AppListUrlQuery } from './query-params'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { throttle, useQueryStates } from 'nuqs'
-import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { hasPermission } from '@/utils/permission'
@@ -67,18 +67,14 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     creatorIDs.length > 0 ||
     published !== null
 
-  const appListQuery = useMemo<AppListQuery>(
-    () =>
-      buildAppListQueryInput({
-        category,
-        creatorIDs,
-        keywords: debouncedKeywords,
-        published,
-        sort_by: sortBy,
-        tagIDs,
-      }),
-    [category, creatorIDs, debouncedKeywords, published, sortBy, tagIDs],
-  )
+  const appListQuery: AppListQuery = buildAppListQueryInput({
+    category,
+    creatorIDs,
+    keywords: debouncedKeywords,
+    published,
+    sort_by: sortBy,
+    tagIDs,
+  })
 
   const resetCatalogScroll = () => {
     scrollViewportRef.current?.scrollTo({ top: 0 })
@@ -111,25 +107,16 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     void setUrlQuery({ published: unpublishedOnly ? 'unpublished' : null })
   }
 
-  const openCreationDialog = useCallback(
-    async (create: 'blank' | 'template') => {
-      if (!canCreateApp) return
-      const switching = creationQuery.create !== null
-      const pushed = !switching || isPushedCreationEntry()
-      await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
-      if (pushed) markPushedCreationEntry()
-    },
-    [canCreateApp, creationQuery.create, setCreationQuery],
-  )
-  const openCreateBlankModal = useCallback(
-    () => void openCreationDialog('blank'),
-    [openCreationDialog],
-  )
-  const openCreateTemplateDialog = useCallback(
-    () => void openCreationDialog('template'),
-    [openCreationDialog],
-  )
-  const closeCreationDialog = useCallback(() => {
+  const openCreationDialog = async (create: 'blank' | 'template') => {
+    if (!canCreateApp) return
+    const switching = creationQuery.create !== null
+    const pushed = !switching || isPushedCreationEntry()
+    await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
+    if (pushed) markPushedCreationEntry()
+  }
+  const openCreateBlankModal = () => void openCreationDialog('blank')
+  const openCreateTemplateDialog = () => void openCreationDialog('template')
+  const closeCreationDialog = () => {
     if (dslImport) {
       setDSLImport(null)
     } else if (isPushedCreationEntry()) {
@@ -138,11 +125,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       // Opened from a link or a reload: clear the query without leaving the page.
       void setCreationQuery(null, { history: 'replace' })
     }
-  }, [dslImport, setCreationQuery])
-  const openCreateFromDSLModal = useCallback(() => {
+  }
+  const openCreateFromDSLModal = () => {
     if (canCreateApp) setDSLImport({})
-  }, [canCreateApp])
-  const openTagManagement = useCallback(() => setShowTagManagementDialog(true), [])
+  }
+  const openTagManagement = () => setShowTagManagementDialog(true)
 
   return (
     <StudioListNavigation

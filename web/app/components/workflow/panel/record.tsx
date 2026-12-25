@@ -1,6 +1,6 @@
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { editorAppIdAtom, editorResourceAtom } from '../editor-resource/state'
 import { useWorkflowUpdate } from '../hooks/use-workflow-update'
 import Run from '../run'
@@ -14,17 +14,14 @@ const Record = () => {
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
   const editorResource = useAtomValue(editorResourceAtom)
 
-  const handleResultCallback = useCallback(
-    (res: WorkflowRunDetailResponse) => {
-      const graph = res.graph
-      handleUpdateWorkflowCanvas({
-        nodes: graph.nodes,
-        edges: graph.edges,
-        viewport: graph.viewport || { x: 0, y: 0, zoom: 1 },
-      })
-    },
-    [handleUpdateWorkflowCanvas],
-  )
+  const handleResultCallback = (res: WorkflowRunDetailResponse) => {
+    const graph = res.graph
+    handleUpdateWorkflowCanvas({
+      nodes: graph.nodes,
+      edges: graph.edges,
+      viewport: graph.viewport || { x: 0, y: 0, zoom: 1 },
+    })
+  }
 
   return (
     <div className="flex h-full w-100 flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl">

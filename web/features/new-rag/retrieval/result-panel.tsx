@@ -1,7 +1,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { knowledgeFsTaskRecoveryPath } from '../knowledge-fs-task-error'
@@ -104,19 +104,16 @@ function RetrievalResultSession() {
     }))
   }
 
-  const jumpToResearchCitation = useCallback(
-    (citationIndex: number) => {
-      if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
-        return
-      setShowAll(true)
-      setSelectedCitation((current) => ({
-        citationIndex,
-        requestId: (current?.requestId ?? 0) + 1,
-        taskId: selectedResearchTaskId,
-      }))
-    },
-    [currentEvidence.length, selectedResearchTaskId],
-  )
+  const jumpToResearchCitation = (citationIndex: number) => {
+    if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
+      return
+    setShowAll(true)
+    setSelectedCitation((current) => ({
+      citationIndex,
+      requestId: (current?.requestId ?? 0) + 1,
+      taskId: selectedResearchTaskId,
+    }))
+  }
 
   useEffect(() => {
     if (selectedCitationIndex === undefined || !selectedCitation) return

@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
@@ -38,10 +38,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const { dataset: datasetDetail } = useDatasetDetailContext()
   const dataset = datasetDetail as DatasetDetailWithPartialMembersResponse
   const permissionContext = useAtomValue(permissionContextAtom)
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(dataset, permissionContext),
-    [dataset, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canShowOperations =
     datasetACLCapabilities.canEdit ||
     datasetACLCapabilities.canImportExportDSL ||
@@ -49,14 +46,14 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     datasetACLCapabilities.canDelete
 
   const queryClient = useQueryClient()
-  const refreshDataset = useCallback(() => {
+  const refreshDataset = () => {
     void invalidateQueryKeys(queryClient, [
       consoleQuery.datasets.get.key(),
       consoleQuery.datasets.byDatasetId.get.queryKey({
         input: { params: { dataset_id: dataset.id } },
       }),
     ])
-  }, [dataset.id, queryClient])
+  }
 
   const { mutateAsync: exportPipelineConfig } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
@@ -64,23 +61,20 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     }),
   )
 
-  const handleExportPipeline = useCallback(
-    async (include = false) => {
-      const { pipeline_id, name } = dataset
-      if (!pipeline_id) return
-      try {
-        const { data } = await exportPipelineConfig({
-          params: { pipeline_id },
-          query: { include_secret: String(include) },
-        })
-        const file = new Blob([data], { type: 'application/yaml' })
-        downloadBlob({ data: file, fileName: `${name}.pipeline` })
-      } catch (error) {
-        toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed, { ns: 'app' }))
-      }
-    },
-    [dataset, exportPipelineConfig, t],
-  )
+  const handleExportPipeline = async (include = false) => {
+    const { pipeline_id, name } = dataset
+    if (!pipeline_id) return
+    try {
+      const { data } = await exportPipelineConfig({
+        params: { pipeline_id },
+        query: { include_secret: String(include) },
+      })
+      const file = new Blob([data], { type: 'application/yaml' })
+      downloadBlob({ data: file, fileName: `${name}.pipeline` })
+    } catch (error) {
+      toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed, { ns: 'app' }))
+    }
+  }
 
   const openAccessConfig = useCallback(() => {
     void navigate(`/datasets/${dataset.id}/access-config`)

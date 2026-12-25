@@ -346,27 +346,24 @@ const Debug = ({
   )
   const hasActiveProvider =
     isPreview || !!textGenerationModelList?.some((provider) => provider.status === 'active')
-  const handleChangeToSingleModel = useCallback(
-    (item: ModelAndParameter) => {
-      const currentProvider = textGenerationModelList?.find(
-        (modelItem) => modelItem.provider === item.provider,
-      )
-      const currentModel = currentProvider?.models.find((model) => model.model === item.model)
+  const handleChangeToSingleModel = (item: ModelAndParameter) => {
+    const currentProvider = textGenerationModelList?.find(
+      (modelItem) => modelItem.provider === item.provider,
+    )
+    const currentModel = currentProvider?.models.find((model) => model.model === item.model)
 
-      modelParameterParams.setModel({
-        modelId: item.model,
-        provider: item.provider,
-        mode:
-          typeof currentModel?.model_properties.mode === 'string'
-            ? currentModel.model_properties.mode
-            : undefined,
-        features: currentModel?.features ?? undefined,
-      })
-      modelParameterParams.onCompletionParamsChange(item.parameters)
-      onMultipleModelConfigsChange(false, [])
-    },
-    [modelParameterParams, onMultipleModelConfigsChange, textGenerationModelList],
-  )
+    modelParameterParams.setModel({
+      modelId: item.model,
+      provider: item.provider,
+      mode:
+        typeof currentModel?.model_properties.mode === 'string'
+          ? currentModel.model_properties.mode
+          : undefined,
+      features: currentModel?.features ?? undefined,
+    })
+    modelParameterParams.onCompletionParamsChange(item.parameters)
+    onMultipleModelConfigsChange(false, [])
+  }
 
   const handleVisionConfigInMultipleModel = useCallback(() => {
     if (debugWithMultipleModel && mode) {
@@ -401,17 +398,12 @@ const Debug = ({
   const ref = useRef<HTMLDivElement>(null)
   const singleChatContainerRef = useRef<HTMLDivElement>(null)
 
-  const handleOpenLog = useCallback(
-    (item: IChatItem) => {
-      const container =
-        debugWithMultipleModel || mode === 'completion'
-          ? ref.current
-          : singleChatContainerRef.current
-      if (container) setLogModalWidth(document.body.clientWidth - (container.clientWidth + 16) - 8)
-      setSelectedLogItem(item)
-    },
-    [debugWithMultipleModel, mode],
-  )
+  const handleOpenLog = (item: IChatItem) => {
+    const container =
+      debugWithMultipleModel || mode === 'completion' ? ref.current : singleChatContainerRef.current
+    if (container) setLogModalWidth(document.body.clientWidth - (container.clientWidth + 16) - 8)
+    setSelectedLogItem(item)
+  }
 
   useEffect(() => {
     if (!selectedLogItem) return

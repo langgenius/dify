@@ -472,9 +472,9 @@ const CreateAppModal = ({
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
   const creatingRef = useRef(false)
-  const handleCreatingChange = useCallback((creating: boolean) => {
+  const handleCreatingChange = (creating: boolean) => {
     creatingRef.current = creating
-  }, [])
+  }
 
   return (
     <CreateAppDialogShell

@@ -2,7 +2,7 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 
 type CurrSegmentType = {
   segInfo?: SegmentResponse
@@ -46,51 +46,51 @@ export const useModalState = (options: UseModalStateOptions): UseModalStateRetur
   const [showNewChildSegmentModal, setShowNewChildSegmentModal] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(true)
 
-  const onClickCard = useCallback((detail: SegmentResponse, isEditMode = false) => {
+  const onClickCard = (detail: SegmentResponse, isEditMode = false) => {
     setCurrChildChunk((prev) => (prev.showModal ? { ...prev, showModal: false } : prev))
     setCurrSegment({ segInfo: detail, showModal: true, isEditMode })
-  }, [])
+  }
 
-  const onCloseSegmentDetail = useCallback(() => {
+  const onCloseSegmentDetail = () => {
     setCurrSegment((prev) => ({ ...prev, showModal: false }))
-  }, [])
+  }
 
-  const onSegmentDetailOpenChangeComplete = useCallback((open: boolean) => {
+  const onSegmentDetailOpenChangeComplete = (open: boolean) => {
     if (open) return
     setCurrSegment((prev) => (prev.showModal ? prev : { showModal: false }))
-  }, [])
+  }
 
-  const onClickSlice = useCallback((detail: ChildChunkResponse) => {
+  const onClickSlice = (detail: ChildChunkResponse) => {
     setCurrSegment((prev) => (prev.showModal ? { ...prev, showModal: false } : prev))
     setCurrChildChunk({ childChunkInfo: detail, showModal: true })
     setCurrChunkId(detail.segment_id)
-  }, [])
+  }
 
-  const onCloseChildSegmentDetail = useCallback(() => {
+  const onCloseChildSegmentDetail = () => {
     setCurrChildChunk((prev) => ({ ...prev, showModal: false }))
-  }, [])
+  }
 
-  const onChildSegmentDetailOpenChangeComplete = useCallback((open: boolean) => {
+  const onChildSegmentDetailOpenChangeComplete = (open: boolean) => {
     if (open) return
     setCurrChildChunk((prev) => (prev.showModal ? prev : { showModal: false }))
-  }, [])
+  }
 
-  const onCloseNewSegmentModal = useCallback(() => {
+  const onCloseNewSegmentModal = () => {
     onNewSegmentModalChange(false)
-  }, [onNewSegmentModalChange])
+  }
 
-  const handleAddNewChildChunk = useCallback((parentChunkId: string) => {
+  const handleAddNewChildChunk = (parentChunkId: string) => {
     setShowNewChildSegmentModal(true)
     setCurrChunkId(parentChunkId)
-  }, [])
+  }
 
-  const onCloseNewChildChunkModal = useCallback(() => {
+  const onCloseNewChildChunkModal = () => {
     setShowNewChildSegmentModal(false)
-  }, [])
+  }
 
-  const toggleCollapsed = useCallback(() => {
+  const toggleCollapsed = () => {
     setIsCollapsed((prev) => !prev)
-  }, [])
+  }
 
   return {
     currSegment,

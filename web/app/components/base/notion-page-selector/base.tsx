@@ -84,26 +84,21 @@ const NotionPageSelector = ({
     [queryClient],
   )
 
-  const notionCredentials = useMemo((): NotionCredential[] => {
-    return credentialList.map((item) => {
-      return {
-        credentialId: item.id,
-        credentialName: item.name,
-        workspaceIcon: getStringField(item.credential, 'workspace_icon'),
-        workspaceName: getStringField(item.credential, 'workspace_name'),
-      }
-    })
-  }, [credentialList])
+  const notionCredentials: NotionCredential[] = credentialList.map((item) => {
+    return {
+      credentialId: item.id,
+      credentialName: item.name,
+      workspaceIcon: getStringField(item.credential, 'workspace_icon'),
+      workspaceName: getStringField(item.credential, 'workspace_name'),
+    }
+  })
   const [selectedCredentialId, setSelectedCredentialId] = useState(
     () => notionCredentials[0]?.credentialId ?? '',
   )
-  const currentCredential = useMemo(() => {
-    return (
-      notionCredentials.find((item) => item.credentialId === selectedCredentialId) ??
-      notionCredentials[0] ??
-      null
-    )
-  }, [notionCredentials, selectedCredentialId])
+  const currentCredential =
+    notionCredentials.find((item) => item.credentialId === selectedCredentialId) ??
+    notionCredentials[0] ??
+    null
   const currentCredentialId = currentCredential?.credentialId ?? ''
 
   useEffect(() => {
@@ -179,45 +174,36 @@ const NotionPageSelector = ({
   const defaultSelectedPagesId = useMemo(() => {
     return [...Array.from(pagesMapAndSelectedPagesId[1]), ...(value || [])]
   }, [pagesMapAndSelectedPagesId, value])
-  const selectedPagesId = useMemo(() => new Set(defaultSelectedPagesId), [defaultSelectedPagesId])
+  const selectedPagesId = new Set(defaultSelectedPagesId)
 
-  const handleSearchValueChange = useCallback((value: string) => {
+  const handleSearchValueChange = (value: string) => {
     setSearchValue(value)
-  }, [])
+  }
 
-  const handleSelectCredential = useCallback(
-    (credentialId: string) => {
-      if (credentialId === currentCredentialId) return
+  const handleSelectCredential = (credentialId: string) => {
+    if (credentialId === currentCredentialId) return
 
-      invalidPreImportNotionPages({ datasetId, credentialId })
-      setSelectedCredentialId(credentialId)
-      onSelect([]) // Clear selected pages when changing credential
-    },
-    [currentCredentialId, datasetId, invalidPreImportNotionPages, onSelect],
-  )
+    invalidPreImportNotionPages({ datasetId, credentialId })
+    setSelectedCredentialId(credentialId)
+    onSelect([]) // Clear selected pages when changing credential
+  }
 
-  const handleSelectPages = useCallback(
-    (newSelectedPagesId: Set<string>) => {
-      // A refresh may have removed a page that is still selected.
-      const selectedPages = Array.from(newSelectedPagesId).flatMap(
-        (pageId) => pagesMapAndSelectedPagesId[0][pageId] ?? [],
-      )
+  const handleSelectPages = (newSelectedPagesId: Set<string>) => {
+    // A refresh may have removed a page that is still selected.
+    const selectedPages = Array.from(newSelectedPagesId).flatMap(
+      (pageId) => pagesMapAndSelectedPagesId[0][pageId] ?? [],
+    )
 
-      onSelect(selectedPages)
-    },
-    [pagesMapAndSelectedPagesId, onSelect],
-  )
+    onSelect(selectedPages)
+  }
 
-  const handlePreviewPage = useCallback(
-    (previewPageId: string) => {
-      if (onPreview) onPreview(pagesMapAndSelectedPagesId[0][previewPageId]!)
-    },
-    [pagesMapAndSelectedPagesId, onPreview],
-  )
+  const handlePreviewPage = (previewPageId: string) => {
+    if (onPreview) onPreview(pagesMapAndSelectedPagesId[0][previewPageId]!)
+  }
 
-  const handleConfigureNotion = useCallback(() => {
+  const handleConfigureNotion = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
   if (!currentCredentialId) {
     return <NotionConnector onSetting={handleConfigureNotion} />

@@ -2,7 +2,7 @@ import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { resetToolSettingFieldValue } from '@/app/components/tools/utils/to-form-schema'
 import { ToolFormItem } from './item'
@@ -35,12 +35,9 @@ const ToolForm = ({
   onManageInputField,
   extraParams,
 }: Props) => {
-  const visibleSchemas = useMemo(
-    () => schema.filter((s) => isToolSettingShowOnSatisfied(s.show_on, value)),
-    [schema, value],
-  )
+  const visibleSchemas = schema.filter((s) => isToolSettingShowOnSatisfied(s.show_on, value))
 
-  const schemaVarsKey = useMemo(() => schema.map((s) => s.variable).join('\0'), [schema])
+  const schemaVarsKey = schema.map((s) => s.variable).join('\0')
   const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
 
   useEffect(() => {

@@ -566,9 +566,9 @@ export function AgentPromptEditor({
     }
   }, [files, retrievals, skills, tools])
 
-  const handleCopyPrompt = useCallback(() => {
+  const handleCopyPrompt = () => {
     void copy(value)
-  }, [copy, value])
+  }
 
   const closeSlashMenu = useCallback(() => {
     setIsSlashMenuOpen(false)
@@ -582,13 +582,10 @@ export function AgentPromptEditor({
     handledEditorMenuKeyRef.current = false
   }, [])
 
-  const handleAgentPickerOpenChange = useCallback(
-    (open: boolean) => {
-      setIsAgentPickerOpen(open)
-      if (open) closeSlashMenu()
-    },
-    [closeSlashMenu],
-  )
+  const handleAgentPickerOpenChange = (open: boolean) => {
+    setIsAgentPickerOpen(open)
+    if (open) closeSlashMenu()
+  }
 
   const updateSlashMenuPosition = useCallback(() => {
     const rootElement = positioningRootRef.current
@@ -627,7 +624,7 @@ export function AgentPromptEditor({
     }
   }, [closeSlashMenu, openSlashMenu, readOnly, updateSlashMenuPosition, value])
 
-  const scheduleSlashMenuSync = useCallback(() => {
+  const scheduleSlashMenuSync = () => {
     const ownerWindow = promptEditorHostRef.current?.ownerDocument.defaultView ?? window
     if (slashMenuSyncFrameIdRef.current !== null)
       (slashMenuSyncOwnerWindowRef.current ?? ownerWindow).cancelAnimationFrame(
@@ -640,7 +637,7 @@ export function AgentPromptEditor({
       slashMenuSyncOwnerWindowRef.current = null
       syncSlashMenuWithSelection()
     })
-  }, [syncSlashMenuWithSelection])
+  }
 
   useEffect(() => {
     return () => {
@@ -651,9 +648,9 @@ export function AgentPromptEditor({
     }
   }, [])
 
-  const handleSlashRangeChange = useCallback((range: TextRange | null) => {
+  const handleSlashRangeChange = (range: TextRange | null) => {
     if (range) pendingSlashInsertRangeRef.current = range
-  }, [])
+  }
 
   const focusPromptEditor = useCallback(() => {
     const editable = promptEditorHostRef.current?.querySelector<HTMLElement>(
@@ -862,91 +859,81 @@ export function AgentPromptEditor({
     openSlashMenu({ autoFocus: true })
   }
 
-  const renderRosterReferenceIcon = useCallback(
-    (token: RosterReferenceToken) => {
-      if (token.kind === 'agent') {
-        const candidate = callAgentCandidates?.find(
-          ({ agent_id }) => agent_id.toLowerCase() === token.id,
-        )
-        return candidate && <AgentPromptCallAgentIcon candidate={candidate} name={token.label} />
-      }
-
-      if (!ENABLE_AGENT_CLI_TOOLS && token.kind === 'cli_tool') return null
-
-      if (token.kind !== 'tool' && token.kind !== 'tool-all' && token.kind !== 'cli_tool')
-        return null
-
-      if (
-        (token.kind === 'tool' || token.kind === 'tool-all') &&
-        !getProviderToolFromToken(token, tools)
+  const renderRosterReferenceIcon = (token: RosterReferenceToken) => {
+    if (token.kind === 'agent') {
+      const candidate = callAgentCandidates?.find(
+        ({ agent_id }) => agent_id.toLowerCase() === token.id,
       )
-        return null
+      return candidate && <AgentPromptCallAgentIcon candidate={candidate} name={token.label} />
+    }
 
-      return (
-        <AgentPromptRosterReferenceIcon
-          token={token}
-          tools={tools}
-          getConfiguredToolIcons={getConfiguredToolIcons}
-        />
+    if (!ENABLE_AGENT_CLI_TOOLS && token.kind === 'cli_tool') return null
+
+    if (token.kind !== 'tool' && token.kind !== 'tool-all' && token.kind !== 'cli_tool') return null
+
+    if (
+      (token.kind === 'tool' || token.kind === 'tool-all') &&
+      !getProviderToolFromToken(token, tools)
+    )
+      return null
+
+    return (
+      <AgentPromptRosterReferenceIcon
+        token={token}
+        tools={tools}
+        getConfiguredToolIcons={getConfiguredToolIcons}
+      />
+    )
+  }
+
+  const getRosterReferenceLabel = (token: RosterReferenceToken) => {
+    if (token.kind !== 'skill') return undefined
+
+    return skills.find((skill) =>
+      [skill.id, skill.skillMdKey].some(
+        (id) => id !== undefined && (id === token.id || encodeURIComponent(id) === token.id),
+      ),
+    )?.name
+  }
+
+  const getRosterReferenceWarning = (token: RosterReferenceToken) => {
+    if (token.kind === 'agent') {
+      if (!callAgentCandidates) return undefined
+      const candidate = callAgentCandidates.find(
+        ({ agent_id }) => agent_id.toLowerCase() === token.id,
       )
-    },
-    [callAgentCandidates, getConfiguredToolIcons, tools],
-  )
+      if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
+      const reference = references?.items.find(
+        ({ target }) => target.kind === candidate.kind && target.id.toLowerCase() === token.id,
+      )
+      if (reference?.state === 'disabled')
+        return t(($) => $['agentDetail.configure.prompt.agentDisabled'])
+      if (reference && reference.state !== 'available')
+        return t(($) => $['agentDetail.access.status.unavailable'])
+      return undefined
+    }
 
-  const getRosterReferenceLabel = useCallback(
-    (token: RosterReferenceToken) => {
-      if (token.kind !== 'skill') return undefined
+    const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
+      name: token.label,
+    })
 
-      return skills.find((skill) =>
-        [skill.id, skill.skillMdKey].some(
-          (id) => id !== undefined && (id === token.id || encodeURIComponent(id) === token.id),
-        ),
-      )?.name
-    },
-    [skills],
-  )
+    if (token.kind === 'skill')
+      return configuredReferenceIds.skills.has(token.id) ? undefined : warning
 
-  const getRosterReferenceWarning = useCallback(
-    (token: RosterReferenceToken) => {
-      if (token.kind === 'agent') {
-        if (!callAgentCandidates) return undefined
-        const candidate = callAgentCandidates.find(
-          ({ agent_id }) => agent_id.toLowerCase() === token.id,
-        )
-        if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
-        const reference = references?.items.find(
-          ({ target }) => target.kind === candidate.kind && target.id.toLowerCase() === token.id,
-        )
-        if (reference?.state === 'disabled')
-          return t(($) => $['agentDetail.configure.prompt.agentDisabled'])
-        if (reference && reference.state !== 'available')
-          return t(($) => $['agentDetail.access.status.unavailable'])
-        return undefined
-      }
+    if (token.kind === 'file')
+      return configuredReferenceIds.files.has(token.id) ? undefined : warning
 
-      const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
-        name: token.label,
-      })
+    if (token.kind === 'knowledge')
+      return configuredReferenceIds.knowledge.has(token.id) ? undefined : warning
 
-      if (token.kind === 'skill')
-        return configuredReferenceIds.skills.has(token.id) ? undefined : warning
+    if (token.kind === 'cli_tool')
+      return ENABLE_AGENT_CLI_TOOLS && configuredReferenceIds.cliTools.has(token.id)
+        ? undefined
+        : warning
 
-      if (token.kind === 'file')
-        return configuredReferenceIds.files.has(token.id) ? undefined : warning
-
-      if (token.kind === 'knowledge')
-        return configuredReferenceIds.knowledge.has(token.id) ? undefined : warning
-
-      if (token.kind === 'cli_tool')
-        return ENABLE_AGENT_CLI_TOOLS && configuredReferenceIds.cliTools.has(token.id)
-          ? undefined
-          : warning
-
-      if (token.kind === 'tool' || token.kind === 'tool-all')
-        return getProviderToolFromToken(token, tools) ? undefined : warning
-    },
-    [callAgentCandidates, configuredReferenceIds, references, t, tools],
-  )
+    if (token.kind === 'tool' || token.kind === 'tool-all')
+      return getProviderToolFromToken(token, tools) ? undefined : warning
+  }
 
   useLayoutEffect(() => {
     if (!isSlashMenuOpen) return

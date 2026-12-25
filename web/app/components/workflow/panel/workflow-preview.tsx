@@ -126,10 +126,10 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
 
   const [isResizing, setIsResizing] = useState(false)
 
-  const startResizing = useCallback((e: React.MouseEvent) => {
+  const startResizing = (e: React.MouseEvent) => {
     e.preventDefault()
     setIsResizing(true)
-  }, [])
+  }
 
   const stopResizing = useCallback(() => {
     setIsResizing(false)
@@ -154,23 +154,23 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
     }
   }, [resize, stopResizing])
 
-  const handleSubmitHumanInputForm = useCallback(
-    async (formToken: string, formData: HumanInputFormSubmitData) => {
-      const form = humanInputFormDataList?.find((item) => item.form_token === formToken)
-      try {
-        await submitHumanInputForm(formToken, formData, form?.form_version)
-      } catch (error) {
-        // HITL IM forms leave request failures unreported, as before.
-        if (!ENABLE_HITL_IM) reportRequestError(error)
-        throw error
-      }
-    },
-    [humanInputFormDataList],
-  )
+  const handleSubmitHumanInputForm = async (
+    formToken: string,
+    formData: HumanInputFormSubmitData,
+  ) => {
+    const form = humanInputFormDataList?.find((item) => item.form_token === formToken)
+    try {
+      await submitHumanInputForm(formToken, formData, form?.form_version)
+    } catch (error) {
+      // HITL IM forms leave request failures unreported, as before.
+      if (!ENABLE_HITL_IM) reportRequestError(error)
+      throw error
+    }
+  }
 
-  const handleOpenTracingTab = useCallback(() => {
+  const handleOpenTracingTab = () => {
     setCurrentTab('TRACING')
-  }, [])
+  }
 
   return (
     <div

@@ -79,7 +79,7 @@ const ChatRecord = () => {
       refetchOnWindowFocus: false,
     }),
   )
-  const chatItems = useMemo(() => getFormattedChatList(data?.data ?? []), [data])
+  const chatItems = getFormattedChatList(data?.data ?? [])
   const chatItemTree = useMemo(() => buildChatItemTree(chatItems), [chatItems])
   const selectedMessageId =
     selectedMessage?.appId === appId && selectedMessage.conversationId === currentConversationID

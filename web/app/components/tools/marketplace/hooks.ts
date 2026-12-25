@@ -1,6 +1,6 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { SCROLL_BOTTOM_THRESHOLD } from '@/app/components/plugins/marketplace/constants'
 import {
   MARKETPLACE_PANEL_CACHE_OPTIONS,
@@ -64,19 +64,16 @@ export const useToolMarketplace = (
     filterPluginTagsRef.current = filterPluginTags
   }, [searchPluginText, filterPluginTags])
 
-  const handleScroll = useCallback(
-    (e: Event) => {
-      const target = e.target as HTMLDivElement
-      const { scrollTop, scrollHeight, clientHeight } = target
-      if (scrollTop + clientHeight >= scrollHeight - SCROLL_BOTTOM_THRESHOLD && scrollTop > 0) {
-        const searchPluginText = searchPluginTextRef.current
-        const filterPluginTags = filterPluginTagsRef.current
-        if (enabled && hasNextPage && (!!searchPluginText || !!filterPluginTags.length))
-          void fetchNextPage()
-      }
-    },
-    [enabled, fetchNextPage, hasNextPage],
-  )
+  const handleScroll = (e: Event) => {
+    const target = e.target as HTMLDivElement
+    const { scrollTop, scrollHeight, clientHeight } = target
+    if (scrollTop + clientHeight >= scrollHeight - SCROLL_BOTTOM_THRESHOLD && scrollTop > 0) {
+      const searchPluginText = searchPluginTextRef.current
+      const filterPluginTags = filterPluginTagsRef.current
+      if (enabled && hasNextPage && (!!searchPluginText || !!filterPluginTags.length))
+        void fetchNextPage()
+    }
+  }
 
   return {
     isLoading: enabled && (installedPluginIdsQuery.isLoading || catalogQuery.isLoading),

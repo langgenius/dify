@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import type { HttpNodeType } from './types'
 import type { InputVar, Variable } from '@/app/components/workflow/types'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 
 type Params = {
@@ -40,12 +40,9 @@ const useSingleRunFormParams = ({
       : inputs.body.data?.map((item) => item.value).join(''),
     fileVarInputs,
   ])
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, unknown>) => {
-      setRunInputData(newPayload)
-    },
-    [setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, unknown>) => {
+    setRunInputData(newPayload)
+  }
   const inputVarValues = (() => {
     const vars: Record<string, unknown> = {}
     Object.keys(runInputData).forEach((key) => {
@@ -54,15 +51,13 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const forms = useMemo(() => {
-    return [
-      {
-        inputs: varInputs,
-        values: inputVarValues,
-        onChange: setInputVarValues,
-      },
-    ]
-  }, [inputVarValues, setInputVarValues, varInputs])
+  const forms = [
+    {
+      inputs: varInputs,
+      values: inputVarValues,
+      onChange: setInputVarValues,
+    },
+  ]
 
   const getDependentVars = () => {
     return varInputs
