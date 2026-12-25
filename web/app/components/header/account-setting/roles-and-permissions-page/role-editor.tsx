@@ -12,6 +12,10 @@ import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import {
+  filterVisibleCatalogGroups,
+  useOptionalWorkspacePermissionVisibility,
+} from '../workspace-permission-visibility'
 import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { EditorForm } from './editor-form'
 import { FillPermissionsMenu } from './fill-permissions-menu'
@@ -43,6 +47,10 @@ export function RoleEditor({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: members } = useQuery(memberListOptions(language))
   const { data: catalog } = useQuery(roleCatalogOptions())
+  const visibility = useOptionalWorkspacePermissionVisibility()
+  const visibleGroups = visibility
+    ? filterVisibleCatalogGroups(catalog?.groups, visibility)
+    : undefined
   const setLists = useQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
   })
@@ -70,7 +78,7 @@ export function RoleEditor({
         members &&
         t(($) => $['changes.affectedMembers'], { count: getRoleMembers(members, role.id).length })
       }
-      requirementScope={{ groups: catalog?.groups, defaultKeys, needsPreview: true }}
+      requirementScope={{ groups: visibleGroups, defaultKeys, needsPreview: true }}
       error={createRole.error ?? updateRole.error}
       isSaving={createRole.isPending || updateRole.isPending}
       onSave={(body) => {

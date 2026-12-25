@@ -77,3 +77,23 @@ it('collects what a role holds through its default permission sets', () => {
     'run',
   ])
 })
+
+it('omits hidden permissions from level definitions so visible grants still reach full control', () => {
+  const hiddenMatrix = [
+    builtinSet('app.full_access', ['app.acl.preview', 'app.acl.edit', 'app.acl.access_config']),
+    builtinSet('app.can_edit', ['app.acl.edit']),
+    builtinSet('app.can_preview', ['app.acl.preview']),
+  ]
+  const visibleLevels = getAccessLevels(
+    'app',
+    hiddenMatrix,
+    (key) => key !== 'app.acl.access_config',
+  )
+  expect(
+    getResourceAccess(
+      visibleLevels,
+      ['app.acl.preview', 'app.acl.edit'],
+      new Set(['app.acl.preview', 'app.acl.edit']),
+    ),
+  ).toEqual({ level: 'full', extraKeys: [] })
+})

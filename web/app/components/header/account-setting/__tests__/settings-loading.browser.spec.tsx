@@ -141,7 +141,12 @@ const fake = setupFakeApi(() => ({
                       name: 'Admin',
                       type: 'workspace',
                       is_builtin: true,
-                      permission_keys: ['app.create', 'ip_policy.view', 'ip_policy.manage'],
+                      permission_keys: [
+                        'app.create',
+                        'app.acl.deploy',
+                        'ip_policy.view',
+                        'ip_policy.manage',
+                      ],
                     },
                   ],
                 }),
@@ -269,6 +274,7 @@ describe('Settings content loading', () => {
     await expect.element(page.getByText('Loading settings')).not.toBeInTheDocument()
     finishLoading()
     await expect.element(page.getByText('app.create', { exact: true })).toBeVisible()
+    await expect.element(page.getByText(/app\.acl\.deploy/)).not.toBeInTheDocument()
     await expect.element(page.getByText(/ip_policy\./)).not.toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await expect.element(page.getByText('app.create', { exact: true })).not.toBeInTheDocument()

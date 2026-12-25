@@ -38,7 +38,9 @@ it('names what a role can do beyond its access level, starting with deleting', a
       permission_keys: ['app.acl.preview', 'app.acl.edit', 'app.acl.monitor', 'app.acl.delete'],
     },
   ]
-  const { screen } = await renderPage()
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'ENTERPRISE', enable_app_deploy: true },
+  })
   const access = support(screen).getByRole('cell').nth(0)
   await expect.element(access).toMatchTextContent('permission.level.edit')
   await expect.element(access).toMatchTextContent(/level\.extras.*app\.acl\.delete.*"total":2/)
@@ -59,7 +61,9 @@ it('names the only permission beyond an access level', async () => {
     'app.acl.delete',
     'app.acl.deploy',
   ]
-  const { screen } = await renderPage()
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'ENTERPRISE', enable_app_deploy: true },
+  })
   await expect
     .element(support(screen).getByRole('cell').nth(0))
     .toMatchTextContent(/level\.extra:.*app\.acl\.delete/)
@@ -70,7 +74,9 @@ it('shows the same level in the sheet when a set grants more than the catalog li
   data.sets.app[0]!.roles = [
     { binding_id: customRole.id, role_id: customRole.id, role_name: customRole.name },
   ]
-  const { screen } = await renderPage()
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'ENTERPRISE', enable_app_deploy: true },
+  })
   await expect
     .element(support(screen).getByRole('cell').nth(0))
     .toMatchTextContent('permission.level.full')
@@ -78,6 +84,116 @@ it('shows the same level in the sheet when a set grants more than the catalog li
   await expect
     .element(screen.getByRole('dialog').getByRole('button', { name: /^permission.group.app/ }))
     .toMatchTextContent('permission.level.full')
+})
+
+it('reaches full control on Cloud without hidden resource access-config permissions', async () => {
+  data.sets.app[0]!.policy.permission_keys!.push('app.acl.access_config')
+  data.roles = [
+    {
+      ...customRole,
+      permission_keys: ['app.acl.preview', 'app.acl.edit', 'app.acl.delete'],
+    },
+  ]
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true, enable_app_deploy: false },
+  })
+  await expect
+    .element(support(screen).getByRole('cell').nth(0))
+    .toHaveTextContent('permission.level.full')
+  await screen.getByRole('button', { name: 'Support', exact: true }).click()
+  await expect
+    .element(screen.getByRole('dialog').getByRole('button', { name: /^permission.group.app/ }))
+    .toMatchTextContent('permission.level.full')
+})
+
+it('hides disabled feature permissions on Cloud while keeping App Library and saved hidden grants', async () => {
+  const baseCatalog = await workspaceApi(() => data).rbac.rolePermissions.catalog.get()
+  fake.console.workspaces.current.rbac.rolePermissions.catalog.get.mockResolvedValue({
+    groups: [
+      ...baseCatalog.groups.map((group) => {
+        if (group.group_key === 'workspace') {
+          return {
+            ...group,
+            permissions: [
+              ...group.permissions,
+              { key: 'channel.manage', name: 'channel.manage', description: '' },
+            ],
+          }
+        }
+        if (group.group_key === 'app') {
+          return {
+            ...group,
+            permissions: [
+              ...group.permissions,
+              { key: 'app.acl.deploy', name: 'app.acl.deploy', description: '' },
+              { key: 'app.acl.access_config', name: 'app.acl.access_config', description: '' },
+              { key: 'app_library.access', name: 'app_library.access', description: '' },
+            ],
+          }
+        }
+        return group
+      }),
+      {
+        group_key: 'skill',
+        group_name: 'Skill',
+        permissions: [{ key: 'skill.view', name: 'skill.view', description: '' }],
+      },
+    ],
+  })
+  data.roles = [
+    {
+      ...customRole,
+      permission_keys: [
+        'workspace.member.manage',
+        'skill.view',
+        'channel.manage',
+        'app.acl.access_config',
+      ],
+    },
+  ]
+
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true, enable_app_deploy: false },
+    features: {
+      billing: { subscription: { plan: 'professional' } },
+      enable_skill: false,
+      im_centrally_managed: true,
+    },
+  })
+  await screen.getByRole('button', { name: 'Support', exact: true }).click()
+  const sheet = screen.getByRole('dialog', { name: 'Support' })
+  await expect
+    .element(sheet.getByRole('button', { name: /^permission.group.skill/ }))
+    .not.toBeInTheDocument()
+
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app_library.access/ }))
+    .toBeVisible()
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.deploy/ }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.access_config/ }))
+    .not.toBeInTheDocument()
+
+  await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.channel.manage/ }))
+    .not.toBeInTheDocument()
+  await sheet.getByRole('checkbox', { name: /^permissionKeys.workspace.member.manage/ }).click()
+  await sheet.getByRole('button', { name: 'common.operation.save' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(fake.console.workspaces.current.rbac.roles.byRoleId.put).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      params: { role_id: customRole.id },
+      body: {
+        name: 'Support',
+        description: 'Answers customers',
+        permission_keys: ['skill.view', 'channel.manage', 'app.acl.access_config'],
+      },
+    }),
+  )
 })
 
 it('says who can manage members and roles, and leaves other areas to the sheet', async () => {
