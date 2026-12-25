@@ -193,29 +193,6 @@ function PickerRoot({
   const formValue = useStableCallback(() => serializedValue)
   useRegisterFieldControl(triggerRef, triggerId, value, formValue, eligible, props.name)
 
-  // Read the native form owner after ancestor refs attach, including the contextual Form's ref.
-  React.useEffect(() => {
-    const input = inputRef.current
-    if (!input) return
-    function updateEligibility() {
-      const form = formElementRef.current
-      setEligible(
-        Boolean(
-          input &&
-          !disabled &&
-          !input.matches(':disabled') &&
-          (!form || input.form === form || (!input.form && props.form == null)),
-        ),
-      )
-    }
-    updateEligibility()
-    const observer = new (ownerWindow(input).MutationObserver)(updateEligibility)
-    for (let ancestor: Element | null = input; ancestor; ancestor = ancestor.parentElement)
-      observer.observe(ancestor, { attributes: true, attributeFilter: ['disabled', 'form', 'id'] })
-    if (formElementRef.current)
-      observer.observe(formElementRef.current, { attributes: true, attributeFilter: ['id'] })
-    return () => observer.disconnect()
-  }, [disabled, props.form, formElementRef])
   const { registerInput: registerFieldInput } = field.validation
   const { setFilled } = field
   const registerInput = React.useCallback(
@@ -289,9 +266,29 @@ function PickerRoot({
       if (field.validationMode === 'onBlur') void field.validation.commit(value)
     })
   })
-  React.useLayoutEffect(() => {
-    if (disabled || (!eligible && inputRef.current?.matches(':disabled'))) releaseFocus()
-  }, [disabled, eligible, releaseFocus])
+
+  // The DOM owns the effective disabled state and form owner: a fieldset or a form id can change
+  // either without rendering the picker. Read them after ancestor refs attach, including Form's.
+  React.useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    const syncNativeState = () => {
+      const form = formElementRef.current
+      const nativelyDisabled = input.matches(':disabled')
+      setEligible(
+        !nativelyDisabled &&
+          (!form || input.form === form || (!input.form && !input.hasAttribute('form'))),
+      )
+      if (nativelyDisabled) releaseFocus()
+    }
+    syncNativeState()
+    const observer = new (ownerWindow(input).MutationObserver)(syncNativeState)
+    for (let ancestor: Element | null = input; ancestor; ancestor = ancestor.parentElement)
+      observer.observe(ancestor, { attributes: true, attributeFilter: ['disabled', 'form', 'id'] })
+    if (formElementRef.current)
+      observer.observe(formElementRef.current, { attributes: true, attributeFilter: ['id'] })
+    return () => observer.disconnect()
+  }, [formElementRef, releaseFocus])
 
   const resetTimeout = useTimeout()
   const resetPicker = useStableCallback((event: Event) => {

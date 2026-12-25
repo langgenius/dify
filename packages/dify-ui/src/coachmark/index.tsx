@@ -3,6 +3,7 @@
 import type { BaseUIChangeEventDetails } from '@base-ui/react/types'
 import type { CoachmarkTarget, Geometry, GeometryStore, ShownStep } from './step'
 import { useAnimationsFinished } from '@base-ui/react/internals/useAnimationsFinished'
+import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
@@ -902,13 +903,10 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
   const { stepKey } = useCoachmarkContext()
   const descriptionRef = React.useRef<HTMLParagraphElement>(null)
   const mergedRef = useMergedRefs(descriptionRef, ref)
-  const scrolledStepKeyRef = React.useRef(stepKey)
 
-  React.useEffect(() => {
-    if (scrolledStepKeyRef.current === stepKey) return
-    scrolledStepKeyRef.current = stepKey
+  useValueChanged(stepKey, () => {
     if (descriptionRef.current) descriptionRef.current.scrollTop = 0
-  }, [stepKey])
+  })
 
   return (
     <BasePopover.Description
