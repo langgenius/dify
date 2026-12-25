@@ -8,7 +8,7 @@
   "analysis.avgUserInteractions.explanation": "Kullanıcıların günlük kullanım sıklığını yansıtır. Bu metrik, kullanıcı bağlılığını yansıtır.",
   "analysis.avgUserInteractions.title": "Ort. Kullanıcı Etkileşimleri",
   "analysis.ms": "ms",
-  "analysis.tokenPS": "Token/s",
+  "analysis.tokenPS": "Belirteç/sn",
   "analysis.tokenUsage.consumed": "Tüketilen",
   "analysis.tokenUsage.explanation": "Uygulama için dil modelinin günlük token kullanımını yansıtır, maliyet kontrolü amacıyla faydalıdır.",
   "analysis.tokenUsage.title": "Token Kullanımı",

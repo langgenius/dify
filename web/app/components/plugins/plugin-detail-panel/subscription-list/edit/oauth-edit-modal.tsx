@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
@@ -22,14 +21,12 @@ import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
 import { updateTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 
 type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
+  pluginDetail: PluginDetail
 }
 
 const normalizeFormType = (type: string): FormTypeEnum => {
@@ -62,7 +59,7 @@ export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetai
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <OAuthEditModalContent
           onClose={onClose}
           subscription={subscription}
@@ -75,24 +72,21 @@ export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetai
 
 function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const { refetch } = useSubscriptionList()
+  const { trigger } = pluginDetail.declaration
 
   const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
     updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
   )
 
   const parametersSchema = useMemo<ParametersSchema[]>(
-    () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],
-    [detail?.declaration?.trigger?.subscription_constructor?.parameters],
+    () => trigger?.subscription_constructor?.parameters || [],
+    [trigger?.subscription_constructor?.parameters],
   )
 
   const formRef = useRef<FormRefObject>(null)
 
   const handleConfirm = () => {
-    const formValues = formRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    })
+    const formValues = formRef.current?.getFormValues({})
     if (!formValues?.isCheckValidated) return
 
     const name = formValues.values.subscription_name as string
@@ -114,7 +108,6 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
       },
       {
         onSuccess: () => {
-          refetch?.()
           onClose()
         },
         onError: (error: unknown) => {
@@ -160,8 +153,8 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
           dynamicSelectParams:
             normalizedType === FormTypeEnum.dynamicSelect
               ? {
-                  plugin_id: detail?.plugin_id || '',
-                  provider: detail?.provider || '',
+                  plugin_id: pluginDetail.plugin_id,
+                  provider: subscription.provider,
                   action: 'provider',
                   parameter: schema.name,
                   credential_id: subscription.id,
@@ -180,8 +173,8 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
       subscription.parameters,
       subscription.id,
       parametersSchema,
-      detail?.plugin_id,
-      detail?.provider,
+      pluginDetail.plugin_id,
+      subscription.provider,
     ],
   )
 
@@ -197,7 +190,7 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody>
-        {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+        <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />
         <BaseForm
           formSchemas={formSchemas}
           ref={formRef}

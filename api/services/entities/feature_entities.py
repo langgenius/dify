@@ -160,6 +160,7 @@ class FeatureModel(FeatureResponseModel):
     )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
+    workflow_point_and_talk_enabled: bool = True
     # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.
     evaluation_enabled: bool = False
     evaluation_upgrade_available: bool = False
@@ -172,7 +173,6 @@ class FeatureModel(FeatureResponseModel):
     can_replace_logo: bool = False
     model_load_balancing_enabled: bool = False
     webapp_copyright_enabled: bool = False
-    dify_builder_enabled: bool = False
     workspace_members: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
     is_allow_transfer_workspace: bool = True
     trigger_event: Quota = Quota(usage=0, limit=3000, reset_date=0)
@@ -239,3 +239,29 @@ class SystemFeatureModel(FeatureResponseModel):
     enable_learn_app: bool = True
     enable_step_by_step_tour: bool = False
     rbac_enabled: bool = False
+
+
+class ConsoleFeatures(FeatureModel):
+    """Workspace features with the authenticated Console gates and execution limit."""
+
+    end_user_auth_enabled: bool = Field(
+        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
+        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
+    )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
+    )
+
+
+class ConsoleSystemFeatures(SystemFeatureModel):
+    """Public deployment features with the Console-only WebApp base address."""
+
+    webapp_url: str = Field(
+        description=(
+            "WebApp frontend base URL, preserving its deployment base path. "
+            "Falls back to the Console frontend URL; an empty string means the same-origin root."
+        ),
+    )

@@ -8,7 +8,7 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { permissionState, routeState, server, sourceResponses } from './source-server'
 
 const clients = new Set<ReturnType<typeof createConsoleQueryWrapper>['queryClient']>()
@@ -45,7 +45,7 @@ export async function renderSources(
   const withProviders = (content: ReactElement) => (
     <NavigationProvider>
       <QueryClientTestProvider queryClient={queryClient}>
-        <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
+        <NuqsTestingAdapter hasMemory searchParams={query} onUrlUpdate={onUrlUpdate}>
           <KnowledgeSpaceTestProvider
             space={createKnowledgeSpaceFixture({
               permission_keys: permissionState.knowledgeSpacePermissionKeys,

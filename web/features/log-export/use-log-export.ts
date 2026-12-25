@@ -1,8 +1,8 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { MutationKey, QueryKey } from '@tanstack/react-query'
 import type { RefObject } from 'react'
 import type { ZodType } from 'zod'
-import type { LogExportDownloadErrorCode } from './download-error'
 import type {
   LogExportCancellation,
   LogExportCancelProcedure,
@@ -16,59 +16,21 @@ import type {
 import type { ConsoleClientContext } from '@/service/console'
 import { useIsMutating, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { parseAsString, useQueryState } from 'nuqs'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isTransientHttpError } from '@/service/http-error'
-import { isLogExportDownloadErrorCode, LOG_EXPORT_DOWNLOAD_ERROR_PARAM } from './download-error'
 import {
   logExportSubmissionStorageKey,
   readLogExportSubmissionBody,
   writeLogExportSubmission,
 } from './submission-storage'
-import { isLogExportActive, logExportDownloadHref } from './utils'
+import { isLogExportActive } from './utils'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
-
-const downloadErrorTranslationKey: Record<
-  LogExportDownloadErrorCode,
-  | 'export.downloadExpired'
-  | 'export.downloadNotReady'
-  | 'export.downloadForbidden'
-  | 'export.downloadFailed'
-> = {
-  expired: 'export.downloadExpired',
-  not_ready: 'export.downloadNotReady',
-  forbidden: 'export.downloadForbidden',
-  failed: 'export.downloadFailed',
-}
-
-export function useLogExportDownloadErrorNotice() {
-  const { t } = useTranslation(['appLog'])
-  const [code, setCode] = useQueryState(
-    LOG_EXPORT_DOWNLOAD_ERROR_PARAM,
-    parseAsString.withOptions({ history: 'replace' }),
-  )
-  const handledCodeRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!code) {
-      handledCodeRef.current = null
-      return
-    }
-    if (handledCodeRef.current === code) return
-    handledCodeRef.current = code
-    const key = isLogExportDownloadErrorCode(code)
-      ? downloadErrorTranslationKey[code]
-      : downloadErrorTranslationKey.failed
-    toast.error(t(($) => $[key], { ns: 'appLog' }))
-    void setCode(null)
-  }, [code, setCode, t])
-}
 
 export const retryLogExportTransientOnce = (failureCount: number, error: unknown) =>
   isTransientHttpError(error) && failureCount < 1
@@ -97,20 +59,19 @@ export function useLogExportOpen(createMutationKey: MutationKey) {
   const [open, setOpen] = useState(false)
   const isCreating = useIsMutating({ mutationKey: createMutationKey }) > 0
 
+  const onOpenChange: NonNullable<DialogProps['onOpenChange']> = (next, details) => {
+    if (!next && isCreating) {
+      details.cancel()
+      return
+    }
+    setOpen(next)
+  }
+
   return {
     open,
-    onOpenChange: (next: boolean) => {
-      if (!next && isCreating) return
-      setOpen(next)
-    },
+    onOpenChange,
     close: () => setOpen(false),
   }
-}
-
-export function useLogExportFileUrl(kind: LogExportKind, appId: string) {
-  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
-  return (taskId: string) =>
-    logExportDownloadHref({ workspaceId: workspaceId || undefined, kind, appId, taskId })
 }
 
 type LogExportCreateInput<TParams, TBody> = { params: TParams; body: TBody }

@@ -7,7 +7,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
@@ -38,6 +37,7 @@ const Question = ({
   const { content, message_files } = item
 
   const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
+  const canEdit = enableEdit && Boolean(onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
@@ -110,16 +110,12 @@ const Question = ({
     [switchSibling, item.prevSibling, item.nextSibling],
   )
 
-  const getContentWidth = () => {
-    /* v8 ignore next 2 -- @preserve */
-    if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
-  }
-
   useEffect(() => {
     /* v8 ignore next 2 -- @preserve */
     if (!contentRef.current) return
     const resizeObserver = new ResizeObserver(() => {
-      getContentWidth()
+      /* v8 ignore next 2 -- @preserve */
+      if (contentRef.current) setContentWidth(contentRef.current.clientWidth)
     })
     resizeObserver.observe(contentRef.current)
     return () => {
@@ -142,7 +138,7 @@ const Question = ({
             style={{ right: contentWidth + 8 }}
           >
             <CopyFeedback content={content} />
-            {enableEdit && (
+            {canEdit && (
               <IconButton aria-label={editLabel} onClick={handleEdit}>
                 <div className="i-ri-edit-line size-4" aria-hidden="true" />
               </IconButton>
@@ -177,13 +173,11 @@ const Question = ({
             <Markdown content={content} />
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
-                <Textarea
+              <div className="max-h-39.5 min-w-0 overflow-x-hidden overflow-y-auto pe-1">
+                <textarea
                   ref={editInputRef}
-                  className={cn(
-                    'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
-                  )}
-                  minRows={1}
+                  rows={2}
+                  className="block field-sizing-content min-h-7 w-full min-w-0 resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden"
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
                   onKeyDown={handleEditInputKeyDown}

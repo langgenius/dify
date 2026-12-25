@@ -2,14 +2,21 @@ import type { Task } from '../types'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { AppSourceType } from '@/service/share'
 import { captureDownloads } from '@/test/download'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import TextGenerationResultPanel from '../text-generation-result-panel'
 import { TaskStatus } from '../types'
+
+const navigation = createTestNavigation({
+  url: '/completion/app-123',
+  params: { token: 'app-123' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 type CompletionHandlers = Parameters<typeof import('@/service/share').sendCompletionMessage>[1]
 
@@ -19,10 +26,6 @@ const sendCompletion = vi.hoisted(() =>
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   sendCompletionMessage: sendCompletion,
-}))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'app-123' }),
-  usePathname: () => '/completion/app-123',
 }))
 
 const promptConfig: PromptConfig = {

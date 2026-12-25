@@ -52,7 +52,7 @@ const Empty = ({ onClearFilter }: IEmptyProps) => {
   return (
     <div className="relative z-0 flex h-full items-center justify-center">
       <div className="flex flex-col items-center">
-        <div className="relative z-10 flex size-14 items-center justify-center rounded-xl border border-divider-subtle bg-components-card-bg shadow-lg shadow-shadow-shadow-5">
+        <div className="relative flex size-14 items-center justify-center rounded-xl border border-divider-subtle bg-components-card-bg shadow-lg shadow-shadow-shadow-5">
           <span aria-hidden="true" className="i-ri-file-list-2-line size-6 text-text-secondary" />
           <Line className="absolute -inset-e-px top-1/2 -translate-y-1/2" />
           <Line className="absolute -inset-s-px top-1/2 -translate-y-1/2" />

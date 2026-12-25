@@ -1,6 +1,7 @@
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import PoweredByBrand from './powered-by-brand'
+import TextPlaceholder from './text-placeholder'
 
 type ChatPreviewCardProps = {
   webappBrandRemoved?: boolean
@@ -45,13 +46,13 @@ const ChatPreviewCard = ({
         </div>
         <div className="grow px-3 pt-5">
           <div className="flex h-8 items-center px-3 py-1">
-            <div className="h-2 w-14 rounded-xs bg-text-quaternary opacity-20"></div>
+            <TextPlaceholder className="w-14" />
           </div>
           <div className="flex h-8 items-center px-3 py-1">
-            <div className="h-2 w-42 rounded-xs bg-text-quaternary opacity-20"></div>
+            <TextPlaceholder className="w-42" />
           </div>
           <div className="flex h-8 items-center px-3 py-1">
-            <div className="h-2 w-32 rounded-xs bg-text-quaternary opacity-20"></div>
+            <TextPlaceholder className="w-32" />
           </div>
         </div>
         <div className="flex shrink-0 items-center justify-between p-3">
@@ -75,7 +76,7 @@ const ChatPreviewCard = ({
               Hello! How can I assist you today?
             </div>
             <div aria-hidden="true" className={buttonVariants({ size: 'sm' })}>
-              <div className="h-2 w-36 rounded-xs bg-text-quaternary opacity-20"></div>
+              <TextPlaceholder className="w-36" />
             </div>
           </div>
           <div className="flex h-13 w-144.5 items-center rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur ps-3.5 body-lg-regular text-text-placeholder shadow-md backdrop-blur-xs">

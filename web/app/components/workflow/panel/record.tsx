@@ -35,6 +35,11 @@ const Record = () => {
         <Run
           appId={appId}
           runOwner={editorResource}
+          subagentCalls={
+            editorResource.kind === 'app' && editorResource.mode === 'workflow'
+              ? 'draft'
+              : undefined
+          }
           runId={historyWorkflowData?.id}
           getResultCallback={handleResultCallback}
         />

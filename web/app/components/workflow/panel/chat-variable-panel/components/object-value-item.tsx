@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
@@ -114,7 +113,7 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
           value={list[index].type}
           list={typeList}
           onSelect={handleTypeChange(index)}
-          popupClassName="w-[120px]"
+          popupClassName="w-30"
         />
       </div>
       {/* Value */}
@@ -129,7 +128,7 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
           type={list[index].type === ChatVarType.Number ? 'number' : 'text'}
         />
         {list.length > 1 && !isFocus && (
-          <div className="absolute inset-e-1 top-0.5 z-10">
+          <div className="absolute inset-e-1 top-0.5">
             <IconButton
               aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
               size="md"

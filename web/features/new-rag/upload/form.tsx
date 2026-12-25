@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { KnowledgeFsUploadPhase } from './knowledge-fs-upload'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'

@@ -1,9 +1,11 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { DocumentToRename } from '../../../rename-document-form'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useQueryStates } from 'nuqs'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -11,22 +13,31 @@ import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceType } from '@/models/datasets'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { documentListParsers } from '../../../../route-query'
 import DocumentTableRow from '../document-table-row'
 
 let search = ''
 let navigation: TestNavigation
 
-const createWrapper = () => {
+const createWrapper = (Navigation?: ComponentType<{ children: ReactNode }>) => {
   const { wrapper: QueryClientWrapper } = createConsoleQueryWrapper({
     currentWorkspace: { id: 'workspace-1' },
     workspacePermissionKeys: [],
   })
   navigation = createTestNavigation({ url: `/datasets/dataset-1/documents?${search}` })
-  const { NavigationProvider } = navigation
+  const { NavigationProvider: RecordedNavigation } = navigation
+  const NavigationProvider =
+    Navigation ??
+    (({ children }) => (
+      <RecordedNavigation>
+        <NuqsTestingAdapter searchParams={search}>{children}</NuqsTestingAdapter>
+      </RecordedNavigation>
+    ))
   return function Wrapper({ children }: { children: ReactNode }) {
     const [selected, setSelected] = useState<string[]>([])
     return (
@@ -121,6 +132,43 @@ describe('DocumentTableRow', () => {
       expect(navigation.router.push).toHaveBeenCalledWith(
         '/datasets/dataset-1/documents/doc-1?page=2&status=error',
       )
+    })
+
+    it('links to the document with a filter chosen after the list opened', async () => {
+      function FailedFilter() {
+        const [query, setQuery] = useQueryStates(documentListParsers)
+        return (
+          <tr>
+            <td>
+              <button
+                type="button"
+                aria-pressed={query.status === 'error'}
+                onClick={() => void setQuery({ status: 'error' })}
+              >
+                Failed only
+              </button>
+            </td>
+          </tr>
+        )
+      }
+      const { wrapper } = createBrowserRouterWrapper('/datasets/dataset-1/documents?page=2')
+      await render(
+        <>
+          <FailedFilter />
+          <DocumentTableRow {...defaultProps} />
+        </>,
+        { wrapper: createWrapper(wrapper) },
+      )
+      const link = page.getByRole('link', { name: 'test-document.txt' })
+      await expect
+        .element(link)
+        .toHaveAttribute('href', '/datasets/dataset-1/documents/doc-1?page=2')
+
+      await page.getByRole('button', { name: 'Failed only' }).click()
+
+      await expect
+        .element(link)
+        .toHaveAttribute('href', '/datasets/dataset-1/documents/doc-1?page=2&status=error')
     })
   })
 

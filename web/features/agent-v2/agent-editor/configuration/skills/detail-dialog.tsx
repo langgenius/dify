@@ -1,14 +1,8 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogClose, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { FileTreeFile } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -20,8 +14,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useCallback, useId, useMemo } from 'react'
+import { lazy, Suspense, useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getFileExtension, hasFileDataPreview } from '@/utils/file-icon'
@@ -72,9 +65,8 @@ export type AgentSkillDetail = {
 
 const keepSkillFoldersClosed = () => false
 
-const AgentFilePdfPreview = dynamic(
-  () => import('./pdf-preview').then((module) => module.AgentFilePdfPreview),
-  { ssr: false, loading: () => <AgentFilePreviewLoading /> },
+const AgentFilePdfPreview = lazy(() =>
+  import('./pdf-preview').then((module) => ({ default: module.AgentFilePdfPreview })),
 )
 
 function AgentSkillFileList({
@@ -314,18 +306,20 @@ function AgentFilePreviewContent({
 
   if (fileType === 'pdf' && (fileData || downloadUrl)) {
     return (
-      <AgentFilePdfPreview
-        data={fileData}
-        url={downloadUrl}
-        loading={<AgentFilePreviewLoading />}
-        failure={
-          <AgentFilePreviewFallback
-            downloadActionLoadingTarget={downloadActionLoadingTarget}
-            message={t(($) => $['agentDetail.configure.files.preview.failed'])}
-            onDownloadFile={onDownloadFile}
-          />
-        }
-      />
+      <Suspense fallback={<AgentFilePreviewLoading />}>
+        <AgentFilePdfPreview
+          data={fileData}
+          url={downloadUrl}
+          loading={<AgentFilePreviewLoading />}
+          failure={
+            <AgentFilePreviewFallback
+              downloadActionLoadingTarget={downloadActionLoadingTarget}
+              message={t(($) => $['agentDetail.configure.files.preview.failed'])}
+              onDownloadFile={onDownloadFile}
+            />
+          }
+        />
+      </Suspense>
     )
   }
 
@@ -425,7 +419,7 @@ function AgentFileTextPreview({ content, fileName }: { content: string; fileName
                     // oxlint-disable-next-line react/no-array-index-key -- Tokens are positional within their line.
                     key={tokenIndex}
                     style={token.htmlStyle}
-                    className="[font-weight:var(--hls-light-font-weight)] text-(--hls-light) [font-style:var(--hls-light-font-style)] in-data-[theme=dark]:[font-weight:var(--hls-dark-font-weight)] in-data-[theme=dark]:text-(--hls-dark) in-data-[theme=dark]:[font-style:var(--hls-dark-font-style)]"
+                    className="font-(--hls-light-font-weight) text-(--hls-light) [font-style:var(--hls-light-font-style)] in-data-[theme=dark]:font-(--hls-dark-font-weight) in-data-[theme=dark]:text-(--hls-dark) in-data-[theme=dark]:[font-style:var(--hls-dark-font-style)]"
                   >
                     {token.content}
                   </span>
@@ -435,23 +429,6 @@ function AgentFileTextPreview({ content, fileName }: { content: string; fileName
         </div>
       ))}
     </div>
-  )
-}
-
-export function AgentSkillDetailDialog({
-  skillName,
-  detail,
-}: {
-  skillName: string
-  detail: AgentSkillDetail
-}) {
-  return (
-    <DialogContent
-      backdropProps={{ forceRender: true, className: 'fixed' }}
-      className="h-180 w-240 overflow-hidden"
-    >
-      <AgentSkillDetailBody skillName={skillName} detail={detail} />
-    </DialogContent>
   )
 }
 

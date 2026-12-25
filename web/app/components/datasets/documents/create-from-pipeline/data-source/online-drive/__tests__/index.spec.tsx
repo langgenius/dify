@@ -67,6 +67,7 @@ function setup({
   single = false,
   draft = false,
   strictMode = false,
+  connected = false,
 } = {}) {
   const store = createDataSourceStore()
   store.setState({
@@ -83,7 +84,20 @@ function setup({
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: 'plugin-123/drive' } },
     }).queryKey,
-    { result: [] },
+    {
+      result: connected
+        ? [
+            {
+              id: 'credential-1',
+              name: 'Drive',
+              avatar_url: '',
+              type: 'oauth2',
+              is_default: true,
+              credential: {},
+            },
+          ]
+        : [],
+    },
   )
   const content = (
     <DataSourceContext value={store}>
@@ -102,6 +116,7 @@ function setup({
 function callbacks(): {
   onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => void
   onDataSourceNodeError: (data: DataSourceNodeErrorResponse) => void
+  onError: (message: string) => void
 } {
   return streamEvents.mock.lastCall![1] as ReturnType<typeof callbacks>
 }
@@ -160,6 +175,21 @@ it.each([true, false])(
 it('does not request files without a credential', () => {
   setup({ cached: false, credential: '' })
   expect(streamEvents).not.toHaveBeenCalled()
+  expect(screen.getByText('datasetPipeline.onlineDrive.emptyFolder')).toBeInTheDocument()
+})
+
+it('loads instead of showing an empty folder until the first credential is selected', () => {
+  setup({ cached: false, credential: '', connected: true })
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  expect(screen.queryByText('datasetPipeline.onlineDrive.emptyFolder')).not.toBeInTheDocument()
+})
+
+it('stops loading when the request itself fails', async () => {
+  setup({ cached: false })
+  await waitFor(() => expect(streamEvents).toHaveBeenCalledOnce())
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  act(() => callbacks().onError('Server Error'))
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 })
 
 it('uses cached files, selects them independently and clears selection when opening a folder', async () => {

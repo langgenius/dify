@@ -52,7 +52,7 @@
   "nodes.humanInput.deliveryMethod.types.teams.description": "Trimiteți cererea de input prin Teams",
   "nodes.humanInput.deliveryMethod.types.teams.title": "Teams",
   "nodes.humanInput.deliveryMethod.types.webapp.description": "Afișați utilizatorului final în webapp",
-  "nodes.humanInput.deliveryMethod.types.webapp.title": "Webapp",
+  "nodes.humanInput.deliveryMethod.types.webapp.title": "Aplicație web",
   "nodes.humanInput.deliveryMethod.upgradeTip": "Deblocați livrarea prin Email pentru Input Uman",
   "nodes.humanInput.deliveryMethod.upgradeTipContent": "Trimiteți cereri de confirmare prin email înainte ca agenții să acționeze — util pentru fluxuri de publicare și aprobare.",
   "nodes.humanInput.deliveryMethod.upgradeTipHide": "Respingeți",

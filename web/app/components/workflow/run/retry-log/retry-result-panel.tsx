@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeTracing } from '@/types/workflow'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'

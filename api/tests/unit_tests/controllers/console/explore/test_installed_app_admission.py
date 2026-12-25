@@ -41,7 +41,7 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.app_task_service import AppTaskControlService
-from services.installed_app_access_service import InstalledAppAccessService, InstalledAppRef
+from services.installed_app_access_service import InstalledAppAccessService, InstalledAppRef, WebAppUserAccessCheck
 from services.saved_message_service import SavedMessageActor, SavedMessagePage, SavedMessageRecord, SavedMessageService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
@@ -53,6 +53,7 @@ class _AdmissionState:
     allowed: bool = True
     permission_error: Exception | None = None
     permission_action: Callable[[], None] | None = None
+    policy: WebAppUserAccessCheck | None = None
     events: list[str] = field(default_factory=list)
     permission_calls: list[tuple[str, str]] = field(default_factory=list)
 
@@ -75,6 +76,7 @@ class _Harness:
     installed_app: InstalledApp
     target_app: App
     state: _AdmissionState
+    is_user_allowed: WebAppUserAccessCheck
 
     def url(self, *, installed_app_id: str | None = None) -> str:
         return f"/reference/{installed_app_id or self.installed_app.id}/11111111-1111-4111-8111-111111111111"
@@ -133,6 +135,8 @@ def harness(
             raise state.permission_error
         if state.permission_action is not None:
             state.permission_action()
+        if state.policy is not None:
+            return state.policy(user_id=user_id, app_id=app_id)
         return state.allowed
 
     def unexpected_access_modes(*, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:
@@ -203,7 +207,7 @@ def harness(
             )
 
     api.add_resource(ReferenceApi, "/reference/<uuid:installed_app_id>/<uuid:message_id>")
-    return _Harness(app, api, account, installed_app, target_app, state)
+    return _Harness(app, api, account, installed_app, target_app, state, permission_check)
 
 
 def _assert_json_response(response: TestResponse, *, status: int, body: dict[str, object]) -> None:
@@ -337,11 +341,11 @@ def test_account_admission_precedes_installed_app_lookup(
         assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
 
 
-def test_permission_dependency_failure_preserves_cause_without_leaking_details(
+def test_permission_dependency_failure_protects_response_and_logs(
     harness: _Harness,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Given a failed permission dependency, retain its cause and exclude internal details from the response."""
+    """Given a failed permission dependency, keep internal details out of responses and logs."""
     failure = WebAppAccessUnavailableError("private upstream response containing credentials")
     harness.state.permission_error = failure
     exceptions: list[Exception] = []
@@ -364,11 +368,11 @@ def test_permission_dependency_failure_preserves_cause_without_leaking_details(
     )
     assert "private upstream" not in response.get_data(as_text=True)
     assert len(exceptions) == 1
-    assert exceptions[0].__cause__ is failure
+    assert exceptions[0].__cause__ is None
+    assert "private upstream" not in caplog.text
     records = [record for record in caplog.records if record.name == admission_module.__name__]
     assert len(records) == 1
-    assert isinstance(records[0].exc_info, tuple)
-    assert records[0].exc_info[1] is failure
+    assert records[0].exc_info is None
     assert harness.installed_app.id in records[0].getMessage()
     assert harness.installed_app.tenant_id in records[0].getMessage()
     assert harness.account.id in records[0].getMessage()

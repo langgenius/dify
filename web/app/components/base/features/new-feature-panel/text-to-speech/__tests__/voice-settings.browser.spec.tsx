@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createWavFixture } from '@/test/browser-media'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { TtsAutoPlay } from '@/types/app'
 import { renderFeature } from '../../__tests__/feature-browser-test-env'
 import VoiceSettings from '../voice-settings'
@@ -30,7 +30,9 @@ beforeEach(async () => {
 })
 
 function routeTo(params: { appId?: string; agentId?: string }) {
-  const { NavigationProvider } = createTestNavigation({ url: '/configuration', params })
+  const resourceId = params.appId ?? params.agentId
+  const url = resourceId ? `/resources/${resourceId}/configuration` : '/configuration'
+  const { NavigationProvider } = createTestNavigation({ url, params })
   return NavigationProvider
 }
 
@@ -134,14 +136,14 @@ it('auditions the displayed fallback voice with the real language catalog and na
     .element(screen.getByRole('combobox', { name: 'Voice', exact: true }))
     .toHaveTextContent('Alloy')
   await screen.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.element(screen.getByRole('button', { name: 'Playing', exact: true })).toBeEnabled()
+  await expect.element(screen.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled()
   await expect
     .poll(() => fake.console.agent.byAgentId.textToAudio.post)
     .toHaveBeenCalledExactlyOnceWith({
       params: { agent_id: agentId },
       body: { streaming: true, voice: 'alloy', text: 'Hello, Dify!' },
     })
-  await screen.getByRole('button', { name: 'Playing', exact: true }).click()
+  await screen.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect.element(screen.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
 })
 

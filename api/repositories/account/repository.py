@@ -130,6 +130,16 @@ class SQLAlchemyAccountRepository(
                 self._to_snapshot(account), has_owned_tenant=has_owned_tenant, has_tenant=has_tenant
             )
 
+    def names_and_emails(self, account_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """The name and email of each account that exists, by id."""
+        if not account_ids:
+            return {}
+        with self._session_factory() as session:
+            rows = session.execute(
+                select(Account.id, Account.name, Account.email).where(Account.id.in_(account_ids))
+            ).tuples()
+            return {account_id: (name, email) for account_id, name, email in rows}
+
     def find_identity(self, email: str, *, case_fallback: bool = False) -> Account | None:
         """Prefer an exact email match, then the oldest normalized match when requested.
 
@@ -278,6 +288,23 @@ class SQLAlchemyAccountRepository(
             account.initialized_at = initialized_at
 
     @override
+    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None:
+        """Transition an uninitialized account to active under a row lock.
+
+        Preconditions: ``initialized_at`` is a naive UTC timestamp.
+        Concurrency: locks the ``Account`` row with ``SELECT ... FOR UPDATE``.
+        Postconditions: if ``account_id`` exists with status ``UNINITIALIZED``, its
+        status becomes ``ACTIVE`` and ``initialized_at`` is set; missing accounts
+        and all other statuses remain unchanged.
+        """
+        with self._session_factory.begin() as session:
+            account = session.get(Account, account_id, with_for_update=True)
+            if account is None or account.status != AccountStatus.UNINITIALIZED:
+                return
+            account.status = AccountStatus.ACTIVE
+            account.initialized_at = initialized_at
+
+    @override
     def get_credentials(self, account_id: str) -> AccountCredentials | None:
         with self._session_factory() as session:
             account = session.get(Account, account_id)
@@ -337,14 +364,25 @@ class SQLAlchemyAccountRepository(
 
     @override
     def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool:
+        """Record login metadata and optionally activate pending or uninitialized accounts.
+
+        Concurrency: locks the ``Account`` row with ``SELECT ... FOR UPDATE`` so
+        conditional status transitions cannot race with concurrent account updates.
+        Postconditions: returns ``False`` if the account does not exist; otherwise
+        updates ``last_login_at`` and ``last_login_ip`` and applies only the
+        requested status transitions matching the account's current status.
+        """
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = session.get(Account, account_id, with_for_update=True)
             if account is None:
                 return False
             account.last_login_at = preparation.logged_in_at
             account.last_login_ip = preparation.ip_address
             if preparation.activate_pending_account and account.status == AccountStatus.PENDING:
                 account.status = AccountStatus.ACTIVE
+            if preparation.activate_uninitialized_account and account.status == AccountStatus.UNINITIALIZED:
+                account.status = AccountStatus.ACTIVE
+                account.initialized_at = preparation.logged_in_at
             session.flush()
             return True
 

@@ -21,11 +21,11 @@ import time from '@/i18n/locales/en-US/time.json'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { LOG_EXPORT_RESULTS_CHANGED } from '../result-state'
 import { ConsolePage } from './result-notifications-test-page'
-import { logExportAccountId } from './test-helpers'
+import { logExportAccountId, mockLogExportDownloadUrlResponse } from './test-helpers'
 
 export const retryId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e41'
 export const createResult = (
@@ -129,12 +129,36 @@ export function createResultNotificationFixture() {
             },
             byTaskId: {
               get: ({ params }) => ({ task_id: params.task_id, status, estimated_rows: 2 }),
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('conversation', params.app_id, params.task_id),
+              },
               cancel: {
                 post: ({ params }) => {
                   status = 'canceled'
                   hasActive = false
                   return { task_id: params.task_id, status }
                 },
+              },
+            },
+          },
+          workflowLogExports: {
+            byTaskId: {
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('workflow', params.app_id, params.task_id),
+              },
+            },
+          },
+        },
+      },
+      agent: {
+        byAgentId: {
+          logExports: {
+            byTaskId: {
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('agent', params.agent_id, params.task_id),
               },
             },
           },

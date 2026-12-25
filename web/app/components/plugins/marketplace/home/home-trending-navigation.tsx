@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -209,13 +207,13 @@ function TrendingNavigation({
       aria-label={t(($) => $['marketplace.home.trendingPaginationLabel'])}
       className={cn(
         styles.navigation,
-        'absolute inset-e-0 z-10 flex h-[22px] items-center gap-2 px-5 py-2',
+        'absolute inset-e-0 z-10 flex h-5.5 items-center gap-2 px-5 py-2',
       )}
     >
       <div className="relative h-1.5 shrink-0" style={{ width: paginationWidth }}>
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-s-0 top-0 z-1 flex h-1.5 w-10 items-center overflow-hidden rounded-full bg-state-base-handle transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-s-0 top-0 flex h-1.5 w-10 items-center overflow-hidden rounded-full bg-state-base-handle transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none"
           style={{
             transform: `translate3d(calc(var(--pagination-direction) * ${selectedIndex * PAGINATION_STEP}px), 0, 0)`,
           }}
@@ -246,7 +244,7 @@ function TrendingNavigation({
                 clearImplicitPauseReasons()
               }}
               className={cn(
-                'absolute inset-s-0 top-0 z-2 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none',
+                'absolute inset-s-0 top-0 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none',
                 isCurrent ? 'bg-transparent' : 'bg-state-base-handle',
               )}
               style={{

@@ -9,10 +9,10 @@ import type { SegmentImportStatus } from '@/types/dataset'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { ChunkingMode } from '@/models/datasets'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -75,7 +75,7 @@ export const useSegmentListData = (
     clearSelection,
   } = options
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const { eventEmitter } = useEventEmitterContextContext()
   const queryClient = useQueryClient()
   const datasetId = useDocumentContext((s) => s.datasetId) || ''

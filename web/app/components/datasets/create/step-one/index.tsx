@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
@@ -12,6 +10,7 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
 import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
@@ -106,7 +105,7 @@ const StepOne = ({
   onCrawlOptionsChange,
   authedDataSourceList,
 }: IStepOneProps) => {
-  const { t } = useTranslation(['datasetCreation'])
+  const { t } = useTranslation(['datasetCreation', 'billing'])
   const sourceLabelId = useId()
   const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -133,7 +132,6 @@ const StepOne = ({
   const emptyDatasetDialogActionsRef = useRef<DialogActions>(null)
   const isCreatingEmptyDatasetRef = useRef(false)
 
-  // Plan upgrade modal state
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Computed values
@@ -242,7 +240,7 @@ const StepOne = ({
                   <FileUploader
                     fileList={files}
                     titleClassName={
-                      !shouldShowDataSourceTypeList ? 'mt-[30px] mb-[44px]! text-lg!' : undefined
+                      !shouldShowDataSourceTypeList ? 'mt-7.5 mb-11! text-lg!' : undefined
                     }
                     prepareFileList={updateFileList}
                     onFileListUpdate={updateFileList}
@@ -406,13 +404,17 @@ const StepOne = ({
           currentNotionPage={currentNotionPage}
           currentWebsite={currentWebsite}
           notionCredentialId={notionCredentialId}
-          isShowPlanUpgradeModal={isShowPlanUpgradeModal}
           hideFilePreview={() => hideFilePreview(true)}
           hideNotionPagePreview={hideNotionPagePreview}
           hideWebsitePreview={hideWebsitePreview}
-          hidePlanUpgradeModal={() => setIsShowPlanUpgradeModal(false)}
         />
       </div>
+      <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
+        <PlanUpgradeDialogContent
+          title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
+        />
+      </Dialog>
     </div>
   )
 }

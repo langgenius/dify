@@ -1,4 +1,3 @@
-'use client'
 import type { Memory } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -42,7 +41,7 @@ const RoleItem = ({ readonly, title, value, onChange }: RoleItemProps) => {
           readOnly={readonly}
           value={value}
           onValueChange={onChange}
-          className="h-8 w-50"
+          className="w-50"
           type="text"
         />
       </div>
@@ -188,7 +187,7 @@ const MemoryConfig = ({
                   disabled={readonly || !payload.window?.enabled}
                 >
                   <NumberFieldGroup>
-                    <NumberFieldInput className="pe-0" />
+                    <NumberFieldInput />
                   </NumberFieldGroup>
                 </NumberField>
               </Fieldset>

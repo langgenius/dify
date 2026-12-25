@@ -1,11 +1,11 @@
-'use client'
-
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SubmitEvent } from 'react'
 import type { DialogState, ResourceCandidate } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -29,10 +29,8 @@ export default function ResourceAccessTokenDialog({
   state,
   onOpenChange,
   onSaved,
-}: {
-  open: boolean
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   state: DialogState
-  onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
   const { t } = useTranslation(['common', 'accountSettings'])
@@ -119,7 +117,7 @@ export default function ResourceAccessTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-168 overflow-hidden">
+      <DialogContent className="w-2xl overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEdit
@@ -153,9 +151,9 @@ export default function ResourceAccessTokenDialog({
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)}>
+              <DialogClose render={<Button />}>
                 {t(($) => $['resourceAccessToken.done'], { ns: 'accountSettings' })}
-              </Button>
+              </DialogClose>
             </DialogFooter>
           </>
         ) : (
@@ -184,9 +182,9 @@ export default function ResourceAccessTokenDialog({
             </DialogBody>
 
             <DialogFooter>
-              <Button type="button" onClick={() => onOpenChange(false)}>
+              <DialogClose render={<Button type="button" />}>
                 {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
+              </DialogClose>
               <Button
                 type="submit"
                 variant="primary"

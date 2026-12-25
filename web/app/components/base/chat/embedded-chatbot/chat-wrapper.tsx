@@ -66,7 +66,6 @@ const ChatWrapper = () => {
 
   // Read sendOnEnter from URL params (e.g., ?sendOnEnter=false)
   const sendOnEnter = useMemo(() => {
-    if (typeof window === 'undefined') return true
     const urlParams = new URLSearchParams(window.location.search)
     const param = urlParams.get('sendOnEnter')
     return param !== 'false'
@@ -232,6 +231,7 @@ const ChatWrapper = () => {
     if (!currentConversationId) setHasSent(false)
   }
 
+  const appMode = appData?.mode
   const doSend: OnSend = useCallback(
     (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
       const connectionFields = getChatRunConnectionFields(
@@ -255,8 +255,8 @@ const ChatWrapper = () => {
         onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
         isPublicAPI: appSourceType === AppSourceType.webApp,
       })
-      if (appSourceType === AppSourceType.webApp && appData?.mode)
-        trackWebAppEvent('webapp_run', { app_mode: appData.mode })
+      if (appSourceType === AppSourceType.webApp && appMode)
+        trackWebAppEvent('webapp_run', { app_mode: appMode })
       return accepted
     },
     [
@@ -270,7 +270,7 @@ const ChatWrapper = () => {
       appSourceType,
       appId,
       handleNewConversationCompleted,
-      appData?.mode,
+      appMode,
     ],
   )
 

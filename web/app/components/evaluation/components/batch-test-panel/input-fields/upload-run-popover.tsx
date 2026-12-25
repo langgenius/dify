@@ -1,15 +1,14 @@
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { InputField } from './input-fields-utils'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getExampleValue } from './input-fields-utils'
 
-type UploadRunPopoverProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type UploadRunPopoverProps = Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   triggerDisabled: boolean
   triggerLabel?: string
   inputFields: InputField[]
@@ -69,7 +68,7 @@ function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUplo
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
             <FileDropTrigger
               aria-describedby={describedBy}
-              className="rounded-sm text-text-accent hover:underline"
+              className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
             >
               {t(($) => $['batch.uploadDropzoneUploadButton'])}
             </FileDropTrigger>
@@ -121,7 +120,7 @@ const UploadRunPopover = ({
         side="bottom"
         align="end"
         sideOffset={8}
-        className="flex max-h-(--available-height) w-[402px] flex-col overflow-hidden rounded-lg border border-components-panel-border p-0 shadow-[0px_20px_24px_-4px_rgba(9,9,11,0.08),0px_8px_8px_-4px_rgba(9,9,11,0.03)]"
+        className="flex max-h-(--available-height) w-100.5 flex-col overflow-hidden rounded-lg border border-components-panel-border p-0 shadow-[0px_20px_24px_-4px_rgba(9,9,11,0.08),0px_8px_8px_-4px_rgba(9,9,11,0.03)]"
       >
         {/* The body scrolls on short viewports so the run actions stay visible. */}
         <div className="flex min-h-0 flex-1 flex-col bg-components-panel-bg">
@@ -205,9 +204,9 @@ const UploadRunPopover = ({
             )}
           </div>
           <div className="flex shrink-0 items-end justify-end gap-2 border-t border-components-panel-border px-4 py-4">
-            <Button variant="secondary" className="rounded-lg" onClick={() => onOpenChange(false)}>
+            <PopoverClose render={<Button variant="secondary" className="rounded-lg" />}>
               {tCommon(($) => $['operation.cancel'])}
-            </Button>
+            </PopoverClose>
             <Button
               className="flex-1 justify-center rounded-lg"
               variant="primary"

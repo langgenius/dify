@@ -14,7 +14,20 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
+
+const createAlertDialogHandle = BaseAlertDialog.createHandle
+
+type AlertDialogActions = BaseAlertDialog.Root.Actions
+type AlertDialogChangeEventReason = BaseAlertDialog.Root.ChangeEventReason
+type AlertDialogChangeEventDetails = BaseAlertDialog.Root.ChangeEventDetails
+
+type AlertDialogProps<Payload = unknown> = BaseAlertDialog.Root.Props<Payload>
 
 /**
  * Groups all parts of a confirmation dialog that requires an explicit user response.
@@ -25,14 +38,13 @@ import { resolveClassName } from '../internal/resolve-class-name'
  *
  * Upstream: [Base UI Alert Dialog](https://base-ui.com/react/components/alert-dialog)
  */
-const AlertDialog = BaseAlertDialog.Root
-const createAlertDialogHandle = BaseAlertDialog.createHandle
-
-type AlertDialogActions = BaseAlertDialog.Root.Actions
-type AlertDialogChangeEventReason = BaseAlertDialog.Root.ChangeEventReason
-type AlertDialogChangeEventDetails = BaseAlertDialog.Root.ChangeEventDetails
-
-type AlertDialogProps<Payload = unknown> = BaseAlertDialog.Root.Props<Payload>
+function AlertDialog<Payload = unknown>(props: AlertDialogProps<Payload>) {
+  return (
+    <OverlayModalityProvider modal>
+      <BaseAlertDialog.Root {...props} />
+    </OverlayModalityProvider>
+  )
+}
 type AlertDialogHandle<Payload = unknown> = BaseAlertDialog.Handle<Payload>
 type AlertDialogTriggerProps<Payload = unknown> = BaseAlertDialog.Trigger.Props<Payload>
 
@@ -47,45 +59,28 @@ function AlertDialogTrigger<Payload = unknown>({
     />
   )
 }
-type AlertDialogBackdropProps = BaseAlertDialog.Backdrop.Props
-
-function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) {
-  return (
-    <BaseAlertDialog.Backdrop
-      {...props}
-      className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
-    />
-  )
-}
 
 type AlertDialogContentProps = Omit<BaseAlertDialog.Popup.Props, 'children'> & {
   /**
    * The dialog content, rendered inside the popup.
    */
   children: React.ReactNode
-  /**
-   * Props for the backdrop rendered behind the popup.
-   */
-  backdropProps?: AlertDialogBackdropProps
 }
 
 /**
  * A centered modal alert dialog surface bundled with a portal and backdrop.
  * Renders a `<div>` element.
  */
-function AlertDialogContent({
-  children,
-  className,
-  backdropProps,
-  ...props
-}: AlertDialogContentProps) {
+function AlertDialogContent({ children, className, ...props }: AlertDialogContentProps) {
+  const { needsBackdrop } = useOverlayModality()
+
   return (
     <BaseAlertDialog.Portal>
-      <AlertDialogBackdrop {...backdropProps} />
+      <BaseAlertDialog.Backdrop forceRender={needsBackdrop} className={modalBackdropClassName} />
       <BaseAlertDialog.Popup
         className={(state) =>
           cn(
-            'fixed top-1/2 left-1/2 flex max-h-[calc(100dvh-2rem)] w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto overscroll-none',
+            'fixed top-1/2 left-1/2 flex max-h-[calc(100dvh-2rem)] w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto overscroll-none outline-hidden',
             modalSurfaceClassName,
             modalStackClassName,
             modalPopupAnimationClassName,
@@ -94,7 +89,7 @@ function AlertDialogContent({
         }
         {...props}
       >
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </BaseAlertDialog.Popup>
     </BaseAlertDialog.Portal>
   )

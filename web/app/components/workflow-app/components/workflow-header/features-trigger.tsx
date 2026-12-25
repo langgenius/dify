@@ -28,6 +28,7 @@ import {
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useCallAgentChecklist } from '@/app/components/workflow/hooks/use-call-agent-checklist'
 import {
   useChecklist,
   useChecklistBeforePublish,
@@ -39,8 +40,10 @@ import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/aut
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum, InputVarType, isTriggerNode } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { workflowVersionHistoryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 
 type PublishWorkflowError = ErrorFromErrorMap<
   InferContractRouterErrorMap<typeof contract.apps.byAppId.workflows.publish.post>
@@ -50,7 +53,7 @@ const isTriggerNodeLimitError = (error: PublishWorkflowError | null) =>
   isDefinedError(error) && error.code === 'trigger_node_limit_exceeded'
 
 const FeaturesTrigger = () => {
-  const { t } = useTranslation(['common', 'workflow'])
+  const { t } = useTranslation(['common', 'workflow', 'workflowAgent'])
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowStore = useWorkflowStore()
   const setPublisherOpen = useSetAtom(appPublisherOpenAtom)
@@ -149,19 +152,22 @@ const FeaturesTrigger = () => {
   )
   const triggerNodeLimitExceeded = isTriggerNodeLimitError(publishError)
   const { mutateAsync: publishEvaluationWorkflow } = useMutation(
-    consoleQuery.apps.byAppId.workflows.publish.evaluation.post.mutationOptions(),
+    consoleQuery.apps.byAppId.workflows.publish.evaluation.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { isPending: workflowKindChangePending, mutateAsync: convertWorkflowKind } = useMutation(
     consoleQuery.apps.byAppId.workflows.convertType.post.mutationOptions(),
   )
   const { needWarningNodes } = useChecklist(nodes, connections)
-  const openDepthChecklist = useCallback(() => {
+  const { status, findings, recheck, acceptPublishError } = useCallAgentChecklist(nodes)
+  const openChecklist = useCallback(() => {
     setPublisherOpen(false)
     workflowStore.getState().setChecklistOpen(true)
   }, [setPublisherOpen, workflowStore])
   const { handleCheckBeforePublish } = useChecklistBeforePublish({
     hasUnresolvedItems: needWarningNodes.length > 0,
-    onCloudDepthLimitExceeded: openDepthChecklist,
+    onCloudDepthLimitExceeded: openChecklist,
   })
 
   const publishByKind = useCallback(
@@ -170,11 +176,20 @@ const FeaturesTrigger = () => {
       params?: AppPublisherPublishParams,
       options?: AppPublisherPublishOptions,
     ) => {
+      if (status !== 'valid') {
+        openChecklist()
+        throw new Error('Agent checklist failed')
+      }
       const publishParams = params && 'title' in params ? params : undefined
       if (await handleCheckBeforePublish()) {
         const draftSyncResult = await handleSyncWorkflowDraft(true)
         if (!draftSyncResult) throw new Error('Workflow draft sync failed')
 
+        // Check the synced draft, not the snapshot read when the publisher opened.
+        if (!(await recheck())) {
+          openChecklist()
+          throw new Error('Agent checklist failed')
+        }
         const input = {
           params: { app_id: appID },
           body: {
@@ -182,13 +197,16 @@ const FeaturesTrigger = () => {
             marked_comment: publishParams?.releaseNotes || '',
           },
         }
-        const res =
-          publishKind === 'evaluation'
-            ? await publishEvaluationWorkflow(input)
-            : await publishWorkflow(input).catch((error: PublishWorkflowError) => {
-                if (!isTriggerNodeLimitError(error)) toast.error(error.message)
-                throw error
-              })
+        const publish = publishKind === 'evaluation' ? publishEvaluationWorkflow : publishWorkflow
+        const res = await publish(input).catch(async (error: PublishWorkflowError) => {
+          if (await acceptPublishError(error)) {
+            openChecklist()
+            throw new Error('Agent checklist failed')
+          }
+          if (publishKind === 'evaluation') reportRequestError(error)
+          else if (!isTriggerNodeLimitError(error)) toast.error(getErrorMessage(error))
+          throw error
+        })
         if (res) {
           // One toast per publish: a warning from the server replaces the success message.
           if (res.warning) toast.warning(res.warning)
@@ -204,6 +222,10 @@ const FeaturesTrigger = () => {
       }
     },
     [
+      status,
+      recheck,
+      acceptPublishError,
+      openChecklist,
       handleCheckBeforePublish,
       handleSyncWorkflowDraft,
       publishWorkflow,
@@ -279,7 +301,8 @@ const FeaturesTrigger = () => {
           outputs: endVariables,
           onRefreshData: handleToolConfigureUpdate,
           onPublish,
-          onPublishEvaluation: evaluationEnabled ? onPublishEvaluation : undefined,
+          onPublishEvaluation:
+            evaluationEnabled && status === 'valid' ? onPublishEvaluation : undefined,
           onConvertWorkflowKind: evaluationEnabled ? onConvertWorkflowKind : undefined,
           onToggle: onPublisherToggle,
           workflowKindChangePending,
@@ -289,7 +312,21 @@ const FeaturesTrigger = () => {
           missingStartNode: !startNode,
           hasTriggerNode,
           startNodeLimitExceeded: triggerNodeLimitExceeded,
-          publishDisabled: !canPublishWorkflow,
+          publishDisabled: !canPublishWorkflow || status !== 'valid',
+          publishNotice: status !== 'valid' && (
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-text-secondary">
+              <span role="status" className="min-w-0 wrap-anywhere whitespace-pre-line">
+                {status === 'checking'
+                  ? t(($) => $.loading, { ns: 'common' })
+                  : status === 'incomplete'
+                    ? t(($) => $['nodes.agent.checklist.incomplete'], { ns: 'workflowAgent' })
+                    : findings.map((finding) => finding.message).join('\n')}
+              </span>
+              <Button size="sm" onClick={openChecklist}>
+                {t(($) => $['panel.checklist'], { ns: 'workflow' })}
+              </Button>
+            </div>
+          ),
         }}
       />
     </>

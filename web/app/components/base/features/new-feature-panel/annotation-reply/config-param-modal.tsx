@@ -1,4 +1,3 @@
-'use client'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import {
