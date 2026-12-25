@@ -3,12 +3,12 @@ import { Tabs } from '@langgenius/dify-ui/tabs'
 import { act, render, screen } from '@testing-library/react'
 import { ScopeProvider } from 'jotai-scope'
 import { Suspense } from 'react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { RetrievalModeSegmentedControl } from '@/features/new-rag/components/retrieval-mode-segmented-control'
 import { QualityTabList } from '@/features/new-rag/quality/quality-tab-list'
 import { SourceRow } from '@/features/new-rag/sources/source-list-item'
 import { sourcesKnowledgeSpaceIdAtom } from '@/features/new-rag/sources/state'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { changeLanguage } from '../client'
 import errors from '../locales/en-US/knowledge-errors.json'
@@ -18,6 +18,7 @@ import chineseErrors from '../locales/zh-Hans/knowledge-errors.json'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.load }))
 
 beforeEach(async () => {

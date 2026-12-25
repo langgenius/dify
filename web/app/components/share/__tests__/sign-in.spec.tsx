@@ -1,11 +1,15 @@
 import { webcrypto } from 'node:crypto'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SignIn from '../sign-in'
 import { getWebAppEntryState, WebAppEntryContext } from '../webapp-entry'
 import WebAppSignInHandoff from '../webapp-sign-in-handoff'
+
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 const anonymousEntry = getWebAppEntryState({
   parameters: {
@@ -22,7 +26,6 @@ const anonymousEntry = getWebAppEntryState({
   hasError: false,
 })
 
-const navigation = vi.hoisted(() => ({ pathname: '/workflow/demo', query: '' }))
 const deployment = vi.hoisted(() => ({ basePath: '' }))
 
 vi.mock('@/utils/var', async (importOriginal) => ({
@@ -32,16 +35,10 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => navigation.pathname,
-  useSearchParams: () => new URLSearchParams(navigation.query),
-}))
-
 function navigate(pathname: string, query = '', fragment = '') {
-  navigation.pathname = pathname
-  navigation.query = query
-  window.history.replaceState({}, '', `${pathname}${query ? `?${query}` : ''}${fragment}`)
+  const url = `${pathname}${query ? `?${query}` : ''}${fragment}`
+  window.history.replaceState({}, '', url)
+  act(() => testNavigation.navigate(url))
 }
 
 describe('Web app SignIn', () => {

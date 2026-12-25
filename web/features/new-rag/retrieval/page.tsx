@@ -1,5 +1,3 @@
-'use client'
-
 import { useAtomValueRawSync } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { KnowledgeModelReadinessBanner } from '../components/knowledge-model-readiness-banner'

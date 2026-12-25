@@ -12,10 +12,17 @@ from typing import cast
 from uuid import uuid4
 
 import httpx
-from flask import Flask, current_app
+from flask import Flask, current_app, has_app_context
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_files import AgentCallFiles
+from adapters.agent_call_launch import AgentCallLaunchGateway
+from adapters.agent_call_material_access import RuntimeCallMaterialAccess
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
+from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
+from adapters.agent_call_tracing import AgentCallTracing
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.db.session_factory import get_session_maker
@@ -77,6 +84,7 @@ from extensions.application_services.knowledge_agent import (
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
+from extensions.application_services.native_agent_calls import build_native_agent_calls
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
@@ -106,6 +114,14 @@ from repositories.account_activation_repository import SQLAlchemyAccountActivati
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.files import AgentCallFileRepository
+from repositories.agent_calls.log_sources import AgentCallLogSources
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
+from repositories.agent_calls.tracing import AgentCallTraceRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -127,6 +143,7 @@ from repositories.end_user_connection_repository import EndUserConnectionReposit
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
@@ -183,12 +200,23 @@ from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
+from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
+from services.agent_calls.contracts import DispatchInput, TargetKind
+from services.agent_calls.external_contracts import ExternalCallSnapshot
+from services.agent_calls.external_execution import ExternalAgentCallWorker
+from services.agent_calls.logs import AgentCallLogs
+from services.agent_calls.native_execution import NativeAgentCallWorker
+from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
+from services.agent_calls.scheduling import LOCAL_TARGETS, DispatchLimits
+from services.agent_calls.service import AgentCallService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
 from services.annotation_reply_service import AnnotationReplyService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
+from services.api_moderation_adapters import request_inputs, request_outputs
+from services.api_moderation_service import APIModerationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
@@ -219,6 +247,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -293,6 +322,7 @@ from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_catalog_gateway import (
     BuiltinRecommendedAppCatalogGateway,
     RecommendedAppCatalogRouter,
@@ -306,7 +336,11 @@ from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_command import LogExportCommandService
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
+from services.retention.log_export_storage import (
+    issue_log_export_download_url,
+    open_log_export_csv_stream,
+    store_console_log_export_csv,
+)
 from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
@@ -431,6 +465,7 @@ class AppScopedEndUserServices:
 class ApplicationServices:
     consumer: ConsumerService
     moderation: ModerationService
+    api_moderation: APIModerationService
     annotation_commands: AnnotationCommandService
     annotation_imports: AnnotationImportService
     annotation_queries: AnnotationQuery
@@ -452,6 +487,17 @@ class ApplicationServices:
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
+    call_target_catalog: CallTargetCatalog
+    agent_calls: AgentCallService
+    agent_call_parents: AgentCallParentRuntime
+    agent_call_launch: AgentCallLaunchGateway
+    agent_call_files: AgentCallFiles
+    agent_call_logs: AgentCallLogs
+    agent_call_trace_repository: AgentCallTraceRepository
+    agent_call_log_sources: AgentCallLogSources
+    native_agent_calls: NativeAgentCallWorker | None
+    external_agent_calls: ExternalAgentCallWorker | None
+    native_call_work: AgentCallRuntimeRegistration
     agent_versions: AgentVersionService
     agent_difyctl_pat: AgentDifyctlPatService
     agent_invite_options: AgentInviteOptionsService
@@ -712,6 +758,7 @@ def build_application_services(
     workspace_repository = WorkspaceRepository(session_factory=database_client)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
+        database_client=database_client,
         workspaces=workspace_repository,
         accounts=accounts,
         invitation_tokens=invitation_tokens,
@@ -807,6 +854,91 @@ def build_application_services(
     app_scoped_end_users = AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
+    )
+    call_target_store = SQLAlchemyAgentCallTargetStore(session_factory=database_client)
+    runnable_kinds = (
+        LOCAL_TARGETS | frozenset({TargetKind.EXTERNAL}) if dify_config.EXTERNAL_AGENTS_ENABLED else LOCAL_TARGETS
+    )
+    call_repository = SqlAlchemyAgentCallRepository(
+        session_factory=database_client,
+        dispatch_limits=lambda tenant_id: DispatchLimits(
+            FeatureService.get_agent_call_concurrent_limit(tenant_id), runnable_kinds
+        ),
+        call_timeout=timedelta(seconds=dify_config.AGENT_CALL_EXECUTION_TIMEOUT_SECONDS),
+        submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+        retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+    )
+    call_access = RuntimeAgentCallAccess(
+        parents=call_repository,
+        apps=console_apps,
+        workspaces=workspace_repository,
+        end_users=app_scoped_end_user_repository,
+        webapp_access=webapp_access,
+        resources=rbac.queries,
+        rbac_enabled=dify_config.RBAC_ENABLED,
+        external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+    )
+    call_targets = RuntimeTargetResolver(store=call_target_store, access=call_access)
+    call_policy = RuntimeAgentCallPolicy(
+        parents=call_repository,
+        access=call_access,
+        targets=call_targets,
+        materials=RuntimeCallMaterialAccess(session_factory=database_client),
+    )
+    from tasks.external_agent_call_task import enqueue_external_call
+    from tasks.native_agent_call_task import enqueue_native_call
+
+    native_backend = None if dify_config.AGENT_BACKEND_USE_FAKE else dify_config.AGENT_BACKEND_BASE_URL
+
+    def enqueue_agent_call(kind: TargetKind, call_id: str) -> None:
+        if kind == TargetKind.EXTERNAL:
+            enqueue_external_call(call_id)
+        elif native_backend:
+            enqueue_native_call(kind, call_id)
+
+    agent_calls = AgentCallService(
+        call_repository,
+        call_policy,
+        on_admitted=enqueue_agent_call,
+    )
+    call_parents = AgentCallParentRuntime(agent_calls)
+    call_registrations = AgentCallRuntimeRegistration(database_client)
+    call_logs = AgentCallLogs(SQLAlchemyAgentCallLogs(database_client))
+    call_trace_repository = AgentCallTraceRepository(database_client)
+    call_tracing = AgentCallTracing(repository=call_trace_repository, traces=tracing.agent_traces)
+    call_launch = AgentCallLaunchGateway(
+        calls=agent_calls,
+        parents=call_parents,
+        configurations=call_repository,
+        registrations=call_registrations,
+        targets=call_targets,
+        secret=dify_config.SECRET_KEY,
+        app_timeout=60 * 60,
+        workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
+        logs=call_logs,
+        tracing=call_tracing,
+    )
+    call_files = AgentCallFiles(
+        repository=AgentCallFileRepository(database_client),
+        registrations=call_registrations,
+        launch=call_launch,
+        access=call_access,
+        secret=dify_config.SECRET_KEY,
+        link_seconds=dify_config.FILES_ACCESS_TIMEOUT,
+    )
+    native_agent_calls = (
+        build_native_agent_calls(
+            database_client=database_client,
+            calls=agent_calls,
+            registrations=call_registrations,
+            launches=call_launch,
+            policy=call_policy,
+            backend_url=native_backend,
+            prepare_native_trace=call_tracing.prepare_native,
+            record_native_usage=call_tracing.record_native_usage,
+        )
+        if native_backend
+        else None
     )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
@@ -943,7 +1075,7 @@ def build_application_services(
         ),
     )
     agent_observability, agent_log_commands, agent_statistics = build_agent_observability(
-        database_client=database_client
+        database_client=database_client, rbac_members=rbac.members
     )
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     personal_access_tokens = build_personal_access_token_service(
@@ -953,6 +1085,7 @@ def build_application_services(
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
     conversation_log_exports = LogExportTaskService(
         task_type=ConversationLogExportTask,
+        export_kind=LogExportKind.CONVERSATION,
         tasks=RedisLogExportTasks(
             redis=redis, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
         ),
@@ -960,12 +1093,50 @@ def build_application_services(
         storage_prefix="conversation-log-exports",
         store_csv=store_console_log_export_csv,
         write_csv=conversation_log_csv.write_csv,
-        open_csv=open_log_export_csv,
+        issue_download_url=issue_log_export_download_url,
+        open_csv=open_log_export_csv_stream,
     )
 
     external_agents = build_external_agent_services(
-        sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
+        sessions=database_client,
+        workspaces=workspace_repository,
+        rbac=rbac,
+        tracing=tracing,
+        files=file_service,
+        call_files=call_files,
     )
+
+    def retain_external_trace(attempt: DispatchInput, snapshot: ExternalCallSnapshot) -> None:
+        """Attach normalized facts to the frozen root without affecting the business terminal."""
+        try:
+            facts = external_agents.call_facts.call_execution_facts(
+                attempt.scope, attempt.permit.call_id, now=datetime.now(UTC)
+            )
+            if facts is not None:
+                call_tracing.finish_external(attempt, snapshot, facts)
+        except Exception:
+            logger.warning("Could not read External trace facts for Call %s", attempt.permit.call_id)
+
+    external_agent_calls = (
+        ExternalAgentCallWorker(
+            calls=agent_calls,
+            work=call_registrations,
+            transport=external_agents.call_transport,
+            trace_start=call_tracing.prepare_native,
+            trace_terminal=retain_external_trace,
+            scheduling=SqlAlchemyNativeCallScheduling(
+                database_client,
+                submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+                retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+                target_kinds=frozenset({TargetKind.EXTERNAL}),
+                observation_lease=timedelta(seconds=2 * external_agents.settings.io_timeout_seconds + 10),
+                poll_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+            ),
+        )
+        if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED
+        else None
+    )
+
     workflow_composer_store, workflow_composer = build_workflow_composer(
         database_client=database_client, retirement=workflow_agent_retirement
     )
@@ -980,6 +1151,12 @@ def build_application_services(
             tokens=web_passport_tokens,
         ),
         moderation=build_moderation_service(database_client=database_client),
+        api_moderation=APIModerationService(
+            find_extension=APIBasedExtensionRepository(session_factory=database_client).find_extension,
+            decrypt_key=WorkspaceTokenCipher().decrypt,
+            request_inputs=request_inputs,
+            request_outputs=request_outputs,
+        ),
         annotation_commands=AnnotationCommandService(
             annotations=annotations,
             add_index=add_annotation_to_index_task.delay,
@@ -1064,6 +1241,25 @@ def build_application_services(
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
+        call_target_catalog=CallTargetCatalog(
+            store=call_target_store,
+            access=ConsoleAgentCallTargetAccess(
+                workspaces=workspace_repository,
+                visibility=AgentListVisibilityGateway(members=rbac.members),
+                queries=rbac.queries,
+                external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+            ),
+        ),
+        agent_calls=agent_calls,
+        agent_call_parents=call_parents,
+        agent_call_launch=call_launch,
+        agent_call_files=call_files,
+        agent_call_logs=call_logs,
+        agent_call_trace_repository=call_trace_repository,
+        agent_call_log_sources=AgentCallLogSources(database_client),
+        native_agent_calls=native_agent_calls,
+        external_agent_calls=external_agent_calls,
+        native_call_work=call_registrations,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
@@ -1106,12 +1302,14 @@ def build_application_services(
         agent_statistics=agent_statistics,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
+            export_kind=LogExportKind.AGENT,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="agent-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=agent_log_csv.write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
         advanced_prompt_templates=AdvancedPromptTemplateService(),
         app_definitions=app_definitions,
@@ -1213,6 +1411,7 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,
@@ -1231,6 +1430,7 @@ def build_application_services(
         message_queries=MessageQueryService(
             messages=messages,
             files=message_files,
+            reply_files=call_files,
             extra_contents=ExecutionExtraContentReader(
                 repository=SQLAlchemyExecutionExtraContentRepository(session_maker=database_client),
                 session_factory=database_client,
@@ -1255,7 +1455,9 @@ def build_application_services(
             owners=SQLAlchemyPluginFileUploadOwnerRepository(session_factory=database_client),
             files=ToolFilePluginUploadGateway(tool_files=ToolFileManager()),
         ),
-        tool_file_downloads=ToolFileDownloadService(tool_files=ToolFileManager()),
+        tool_file_downloads=ToolFileDownloadService(
+            tool_files=ToolFileManager(), videos=ToolFileRepository(session_factory=database_client)
+        ),
         upload_file_delivery=UploadFileDeliveryService(
             files=UploadFileDeliveryQueryRepository(session_factory=database_client),
             storage=storage,
@@ -1328,12 +1530,14 @@ def build_application_services(
         workflow_app_logs=workflow_app_logs,
         workflow_log_exports=LogExportTaskService(
             task_type=WorkflowLogExportTask,
+            export_kind=LogExportKind.WORKFLOW,
             tasks=RedisLogExportTasks(redis=redis, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="workflow-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=workflow_log_csv.write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,
@@ -1404,6 +1608,7 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
+    app.extensions["api_moderation"] = services.api_moderation
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation
     bind_tracing(app, scopes=StoredPolicyTraceScopes(services.tracing.scopes), hooks=services.tracing.hooks)
@@ -1414,3 +1619,11 @@ def init_app(app: Flask) -> None:
 def application_services() -> ApplicationServices:
     """Return the application services bound to the current Flask app."""
     return cast(ApplicationServices, current_app.extensions[_EXTENSION_KEY])
+
+
+def application_agent_call_launch() -> AgentCallLaunchGateway | None:
+    """Resolve the actual runtime wiring without requiring an app in standalone builders."""
+    if not has_app_context() or dify_config.AGENT_BACKEND_USE_FAKE:
+        return None
+    services = current_app.extensions.get(_EXTENSION_KEY)
+    return services.agent_call_launch if isinstance(services, ApplicationServices) else None

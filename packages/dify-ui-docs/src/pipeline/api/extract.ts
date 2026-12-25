@@ -1,12 +1,6 @@
 import type { DocEntry, GenerateOptions, Project } from 'fumadocs-typescript'
-import type { Node, ParameterDeclaration } from 'typescript/ast'
-import type {
-  Checker,
-  Signature,
-  Project as TsProject,
-  Symbol as TsSymbol,
-  Type,
-} from 'typescript/sync'
+import type { Node, ParameterDeclaration } from 'tsrs/ast'
+import type { Checker, Signature, Project as TsProject, Symbol as TsSymbol, Type } from 'tsrs/sync'
 import type {
   ApiAttribute,
   ApiFunction,
@@ -27,8 +21,8 @@ import {
   createProject,
   generateHash,
 } from 'fumadocs-typescript'
-import { ModifierFlags, SyntaxKind } from 'typescript/ast'
-import { SignatureKind, SymbolFlags, TypeFlags, TypeFormatFlags } from 'typescript/sync'
+import { ModifierFlags, SyntaxKind } from 'tsrs/ast'
+import { SignatureKind, SymbolFlags, TypeFlags, TypeFormatFlags } from 'tsrs/sync'
 import { parseRichText } from '../rich-text'
 import {
   baseUiPartLabel,

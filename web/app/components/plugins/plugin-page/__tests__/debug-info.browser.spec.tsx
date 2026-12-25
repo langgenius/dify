@@ -22,11 +22,6 @@ async function setup(
         current: {
           plugin: {
             debuggingKey: { get: () => debugKey },
-            permission: {
-              fetch: {
-                get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
-              },
-            },
           },
         },
       },
@@ -116,12 +111,16 @@ it('hides debugging outside Cloud when the system switch denies access', async (
   expect(getDebugKey).not.toHaveBeenCalled()
 })
 
-it('disables debugging when credentials cannot be loaded', async () => {
+it('requests the key once the popover opens and offers a retry when it fails', async () => {
   const pending = createDeferred<DebugKey>()
   const { screen, getDebugKey } = await setup(pending.promise)
   const trigger = screen.getByRole('button', { name: 'plugin.debugInfo.title' })
-  await expect.element(screen.getByRole('button', { name: 'After debug info' })).toBeVisible()
-  await expect.element(trigger).not.toBeInTheDocument()
+  await expect.element(trigger).toBeEnabled()
+  expect(getDebugKey).not.toHaveBeenCalled()
+
+  await trigger.click()
+  const popup = screen.getByRole('dialog')
+  await expect.element(popup.getByRole('status', { name: 'common.loading' })).toBeVisible()
   await expect.poll(() => getDebugKey).toHaveBeenCalledOnce()
   pending.reject(
     apiError({
@@ -130,7 +129,13 @@ it('disables debugging when credentials cannot be loaded', async () => {
       message: 'Debug credentials unavailable',
     }),
   )
-  await expect.element(trigger).toBeDisabled()
+  await expect.element(popup.getByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+
+  getDebugKey.mockResolvedValue(debugKey)
+  await popup.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect
+    .element(popup.getByRole('group', { name: 'Port' }))
+    .toMatchTextContent('127.0.0.1:5001')
 })
 
 it('opens masked debug metadata from the keyboard and returns focus after dismissal', async () => {

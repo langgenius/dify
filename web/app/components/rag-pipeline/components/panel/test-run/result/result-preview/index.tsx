@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RAG_PIPELINE_PREVIEW_CHUNK_NUM } from '@/config'
 import { ChunkCardList } from '../../../../chunk-card-list'
@@ -15,9 +15,7 @@ type ResultTextProps = {
 const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTextProps) => {
   const { t } = useTranslation(['pipeline'])
 
-  const previewChunks = useMemo(() => {
-    return formatPreviewChunks(outputs)
-  }, [outputs])
+  const previewChunks = formatPreviewChunks(outputs)
 
   return (
     <>

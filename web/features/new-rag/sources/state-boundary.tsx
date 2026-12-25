@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { SourceFilter } from './source-list-query-state'
 import type { SourceSort } from './state'

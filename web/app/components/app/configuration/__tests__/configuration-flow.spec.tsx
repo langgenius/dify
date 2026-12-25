@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
-import ConsoleError from '@/app/(console)/error'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
@@ -15,6 +14,7 @@ import { PermissionType } from '@/app/components/plugins/types'
 import { useStore as usePluginDependenciesStore } from '@/app/components/workflow/plugin-dependency/store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { ConsoleError } from '@/app/routes/console/console-error'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -26,7 +26,7 @@ import {
 } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedAppDetail,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
@@ -34,11 +34,21 @@ import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { AppACLPermission } from '@/utils/permission'
 import Configuration from '../index'
 import { toast as configurationToast } from '../toast'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const flags = vi.hoisted(() => ({ agentV2: false }))
 vi.mock('@/env', async (importOriginal) => {
@@ -131,11 +141,6 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: api.marketplace })
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const createApp = (overrides: Parameters<typeof createAppDetailFixture>[0] = {}) =>
   createAppDetailFixture({

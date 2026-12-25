@@ -9,6 +9,15 @@ from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig
 
+_DEFAULT_FILE_UPLOAD = {
+    "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
+    "allowed_file_types": ["document", "image", "audio", "video"],
+    "allowed_file_upload_methods": ["local_file", "remote_url"],
+    "enabled": True,
+    "image": {"enabled": True},
+    "number_limits": 3,
+}
+
 
 def _soul() -> AgentSoulConfig:
     return AgentSoulConfig.model_validate(
@@ -44,6 +53,9 @@ def test_model_and_prompt_come_from_soul() -> None:
         "completion_params": {"temperature": 0.2},
     }
     assert d["pre_prompt"] == "You are Iris."
+    # PromptTemplateConfigManager.convert requires prompt_type; an Agent App with
+    # no legacy app_model_config must still get the "simple" slot synthesized.
+    assert d["prompt_type"] == "simple"
     assert d["user_input_form"] == [
         {"text-input": {"label": "topic", "variable": "topic", "required": True}},
         {"number": {"label": "count", "variable": "count", "required": False, "default": 3}},
@@ -75,14 +87,7 @@ def test_missing_soul_model_leaves_no_model_key() -> None:
     d = AgentAppConfigManager._synthesize_config_dict(AgentSoulConfig(), None, annotation_reply=None)
     assert "model" not in d
     assert d["pre_prompt"] == ""
-    assert d["file_upload"] == {
-        "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
-        "allowed_file_types": ["document", "image", "audio", "video"],
-        "allowed_file_upload_methods": ["local_file", "remote_url"],
-        "enabled": True,
-        "image": {"enabled": True},
-        "number_limits": 3,
-    }
+    assert d["file_upload"] == _DEFAULT_FILE_UPLOAD
 
 
 def test_soul_file_upload_overrides_legacy_app_model_config() -> None:
@@ -99,21 +104,7 @@ def test_soul_file_upload_overrides_legacy_app_model_config() -> None:
         annotation_reply={"enabled": False},  # type: ignore[arg-type]
     )
 
-    assert d["file_upload"] == {
-        "allowed_file_extensions": ["JPG", "JPEG", "PNG", "GIF", "WEBP", "SVG"],
-        "allowed_file_types": ["document", "image", "audio", "video"],
-        "allowed_file_upload_methods": ["local_file", "remote_url"],
-        "enabled": True,
-        "image": {"enabled": True},
-        "number_limits": 3,
-    }
-
-
-def test_prompt_type_defaults_to_simple() -> None:
-    # PromptTemplateConfigManager.convert requires prompt_type; an Agent App with
-    # no legacy app_model_config must still get the "simple" slot synthesized.
-    d = AgentAppConfigManager._synthesize_config_dict(_soul(), None, annotation_reply=None)
-    assert d["prompt_type"] == "simple"
+    assert d["file_upload"] == _DEFAULT_FILE_UPLOAD
 
 
 def test_get_app_config_has_null_model_config_id_without_legacy_row() -> None:

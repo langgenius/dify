@@ -1,4 +1,5 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
@@ -17,7 +18,7 @@ describe('Item Component', () => {
     api_endpoint: 'https://api.example.com',
     api_key: 'test-api-key',
   }
-  const mockOnEdit = vi.fn()
+  const dialogHandle = createDialogHandle<ApiBasedExtensionResponse | undefined>()
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -28,10 +29,11 @@ describe('Item Component', () => {
     it('should distinguish the edit and delete buttons for each extension by name', () => {
       render(
         <>
-          <Item apiBasedExtension={mockData} onEdit={mockOnEdit} />
+          <Item apiBasedExtension={mockData} canManage dialogHandle={dialogHandle} />
           <Item
             apiBasedExtension={{ ...mockData, id: '2', name: 'Another Extension' }}
-            onEdit={mockOnEdit}
+            canManage
+            dialogHandle={dialogHandle}
           />
         </>,
       )
@@ -51,35 +53,10 @@ describe('Item Component', () => {
     })
   })
 
-  describe('Modal Interactions', () => {
-    it('should request editing with the current extension when clicking edit button', async () => {
-      const user = userEvent.setup()
-      render(<Item apiBasedExtension={mockData} onEdit={mockOnEdit} />)
-      await user.click(screen.getByText('common.operation.edit'))
-
-      expect(mockOnEdit).toHaveBeenCalledWith(mockData)
-    })
-
-    it('should not open edit or delete flows when management is not allowed', async () => {
-      const user = userEvent.setup()
-      render(<Item apiBasedExtension={mockData} onEdit={mockOnEdit} canManage={false} />)
-      await user.click(screen.getByText('common.operation.edit'))
-      await user.click(screen.getByText('common.operation.delete'))
-
-      expect(
-        screen.getByRole('button', { name: /common\.operation\.edit.*Test Extension/i }),
-      ).toBeDisabled()
-      expect(mockOnEdit).not.toHaveBeenCalled()
-      expect(
-        screen.queryByText(/common\.operation\.delete.*Test Extension.*\?/i),
-      ).not.toBeInTheDocument()
-    })
-  })
-
   describe('Deletion', () => {
     it('should call delete mutation when confirming deletion', async () => {
       const user = userEvent.setup()
-      render(<Item apiBasedExtension={mockData} onEdit={mockOnEdit} />)
+      render(<Item apiBasedExtension={mockData} canManage dialogHandle={dialogHandle} />)
 
       await user.click(screen.getByText('common.operation.delete'))
       const dialog = screen.getByRole('alertdialog', {
@@ -99,7 +76,7 @@ describe('Item Component', () => {
 
     it('should close delete confirmation when clicking cancel button', async () => {
       const user = userEvent.setup()
-      render(<Item apiBasedExtension={mockData} onEdit={mockOnEdit} />)
+      render(<Item apiBasedExtension={mockData} canManage dialogHandle={dialogHandle} />)
       await user.click(screen.getByText('common.operation.delete'))
       await user.click(screen.getByText('common.operation.cancel'))
       expect(request).not.toHaveBeenCalled()

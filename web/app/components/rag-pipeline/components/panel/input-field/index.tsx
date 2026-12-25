@@ -19,8 +19,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import dynamic from 'next/dynamic'
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStore as useReactFlowStore } from 'reactflow'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -33,12 +32,8 @@ import FooterTip from './footer-tip'
 import Datasource from './label-right-content/datasource'
 import GlobalInputs from './label-right-content/global-inputs'
 
-const InputFieldEditorPanel = dynamic(() => import('./editor'), {
-  ssr: false,
-})
-const PreviewPanel = dynamic(() => import('./preview'), {
-  ssr: false,
-})
+const InputFieldEditorPanel = lazy(() => import('./editor'))
+const PreviewPanel = lazy(() => import('./preview'))
 
 const OVERLAY_COLLISION_AVOIDANCE = {
   side: 'flip',
@@ -77,7 +72,9 @@ const InputFieldPanel = () => {
     })
     return inputFieldsMap
   }
-  const inputFieldsMapRef = useRef(getInputFieldsMap())
+  const [inputFieldsMap, setInputFieldsMap] = useState(getInputFieldsMap)
+  // Consecutive updates build on the latest map before the next render.
+  const inputFieldsMapRef = useRef(inputFieldsMap)
 
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
 
@@ -93,72 +90,62 @@ const InputFieldPanel = () => {
     return datasourceNodeDataMap
   }, [nodes])
 
-  const updateInputFields = useCallback(
-    async (key: string, value: InputVar[]) => {
-      if (shouldIgnoreInputFieldChange) return
+  const updateInputFields = async (key: string, value: InputVar[]) => {
+    if (shouldIgnoreInputFieldChange) return
 
-      inputFieldsMapRef.current[key] = value
-      const datasourceNodeInputFields: RAGPipelineVariables = []
-      const globalInputFields: RAGPipelineVariables = []
-      Object.keys(inputFieldsMapRef.current).forEach((key) => {
-        const inputFields = inputFieldsMapRef.current[key]
-        inputFields!.forEach((inputField) => {
-          if (key === 'shared') {
-            globalInputFields.push({
-              ...inputField,
-              belong_to_node_id: key,
-            })
-          } else {
-            datasourceNodeInputFields.push({
-              ...inputField,
-              belong_to_node_id: key,
-            })
-          }
-        })
+    const nextInputFieldsMap = { ...inputFieldsMapRef.current, [key]: value }
+    inputFieldsMapRef.current = nextInputFieldsMap
+    setInputFieldsMap(nextInputFieldsMap)
+    const datasourceNodeInputFields: RAGPipelineVariables = []
+    const globalInputFields: RAGPipelineVariables = []
+    Object.keys(nextInputFieldsMap).forEach((key) => {
+      const inputFields = nextInputFieldsMap[key]
+      inputFields!.forEach((inputField) => {
+        if (key === 'shared') {
+          globalInputFields.push({
+            ...inputField,
+            belong_to_node_id: key,
+          })
+        } else {
+          datasourceNodeInputFields.push({
+            ...inputField,
+            belong_to_node_id: key,
+          })
+        }
       })
-      // Datasource node input fields come first, then global input fields
-      const newRagPipelineVariables = [...datasourceNodeInputFields, ...globalInputFields]
-      setRagPipelineVariables?.(newRagPipelineVariables)
-      handleSyncWorkflowDraft()
-    },
-    [shouldIgnoreInputFieldChange, setRagPipelineVariables, handleSyncWorkflowDraft],
-  )
+    })
+    // Datasource node input fields come first, then global input fields
+    const newRagPipelineVariables = [...datasourceNodeInputFields, ...globalInputFields]
+    setRagPipelineVariables?.(newRagPipelineVariables)
+    handleSyncWorkflowDraft()
+  }
 
-  const handlePreviewOpenChange = useCallback(
-    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
-      if (
-        !nextOpen &&
-        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
-      ) {
-        eventDetails.cancel()
-        return
-      }
-      setShowInputFieldPreviewPanel?.(nextOpen)
-    },
-    [setShowInputFieldPreviewPanel],
-  )
+  const handlePreviewOpenChange = (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+    if (
+      !nextOpen &&
+      (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+    ) {
+      eventDetails.cancel()
+      return
+    }
+    setShowInputFieldPreviewPanel?.(nextOpen)
+  }
 
-  const handleEditorOpenChange = useCallback(
-    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
-      if (
-        !nextOpen &&
-        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
-      ) {
-        eventDetails.cancel()
-        return
-      }
-      if (!nextOpen) inputFieldEditPanelProps?.onClose()
-    },
-    [inputFieldEditPanelProps],
-  )
+  const handleEditorOpenChange = (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+    if (
+      !nextOpen &&
+      (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+    ) {
+      eventDetails.cancel()
+      return
+    }
+    if (!nextOpen) inputFieldEditPanelProps?.onClose()
+  }
 
-  const handleEditorOpenChangeComplete = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen || isEditing) return
-      setShownEditorProps(null)
-    },
-    [isEditing],
-  )
+  const handleEditorOpenChangeComplete = (nextOpen: boolean) => {
+    if (nextOpen || isEditing) return
+    setShownEditorProps(null)
+  }
 
   const startCollisionPadding = 56
   const endCollisionPadding = 4
@@ -175,9 +162,7 @@ const InputFieldPanel = () => {
     collisionAvoidance: OVERLAY_COLLISION_AVOIDANCE,
   } as const satisfies PopoverPositionerProps
 
-  const allVariableNames = useMemo(() => {
-    return ragPipelineVariables?.map((variable) => variable.variable) || []
-  }, [ragPipelineVariables])
+  const allVariableNames = ragPipelineVariables?.map((variable) => variable.variable) || []
 
   return (
     <section
@@ -231,7 +216,9 @@ const InputFieldPanel = () => {
                     }
                   />
                 </div>
-                <PreviewPanel />
+                <Suspense fallback={null}>
+                  <PreviewPanel />
+                </Suspense>
               </PopoverPopup>
             </PopoverPositioner>
           </PopoverPortal>
@@ -276,7 +263,9 @@ const InputFieldPanel = () => {
                       }
                     />
                   </div>
-                  <InputFieldEditorPanel {...shownEditorProps} />
+                  <Suspense fallback={null}>
+                    <InputFieldEditorPanel {...shownEditorProps} />
+                  </Suspense>
                 </>
               ) : null}
             </PopoverPopup>
@@ -304,7 +293,7 @@ const InputFieldPanel = () => {
         </div>
         <div className="flex flex-col gap-y-1 py-1">
           {Object.keys(datasourceNodeDataMap).map((key) => {
-            const inputFields = inputFieldsMapRef.current[key] || []
+            const inputFields = inputFieldsMap[key] || []
             return (
               <FieldList
                 key={key}
@@ -323,7 +312,7 @@ const InputFieldPanel = () => {
         <FieldList
           nodeId="shared"
           LabelRightContent={<GlobalInputs />}
-          inputFields={inputFieldsMapRef.current.shared || []}
+          inputFields={inputFieldsMap.shared || []}
           readonly={isReadonly}
           labelClassName="pt-2 pb-1"
           handleInputFieldsChange={updateInputFields}

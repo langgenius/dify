@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginDetail } from '../../../types'
 import type { ModalStates, VersionTarget } from '../hooks/use-detail-header-state'
 import {

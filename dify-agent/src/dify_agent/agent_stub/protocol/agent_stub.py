@@ -127,8 +127,9 @@ def is_canonical_dify_file_reference(reference: str) -> bool:
         return False
     encoded_payload = reference.removeprefix(prefix)
     try:
-        payload = json.loads(base64.urlsafe_b64decode(encoded_payload.encode()))
-    except (ValueError, json.JSONDecodeError):
+        decoded_payload = base64.b64decode(encoded_payload.encode(), altchars=b"-_", validate=True)
+        payload = json.loads(decoded_payload)
+    except ValueError:
         return False
     if not isinstance(payload, dict):
         return False

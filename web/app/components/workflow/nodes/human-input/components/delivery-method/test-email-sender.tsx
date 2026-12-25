@@ -459,7 +459,10 @@ const EmailSenderContent = ({
                 {!collapsed && (
                   <div className="mt-3 space-y-4">
                     {generatedInputs.map((variable, index) => (
-                      <div key={variable.variable} className="mb-4 last-of-type:mb-0">
+                      <div
+                        key={`${variable.variable}:${variable.type}`}
+                        className="mb-4 last-of-type:mb-0"
+                      >
                         <FormItem
                           focusOnMount={index === 0}
                           payload={variable}

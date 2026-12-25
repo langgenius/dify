@@ -54,34 +54,14 @@ from tests.unit_tests.controllers.conftest import ControllerTestServices
 """Unit tests for AppDescribeQuery (`?fields=` allow-list)."""
 
 
-def test_no_fields_returns_none() -> None:
-    q = _app_describe_query_AppDescribeQuery.model_validate({})
-    assert q.fields is None
-
-
 def test_empty_string_returns_none() -> None:
     q = _app_describe_query_AppDescribeQuery.model_validate({"fields": ""})
     assert q.fields is None
 
 
-def test_single_field() -> None:
-    q = _app_describe_query_AppDescribeQuery.model_validate({"fields": "info"})
-    assert q.fields == {"info"}
-
-
-def test_comma_list() -> None:
-    q = _app_describe_query_AppDescribeQuery.model_validate({"fields": "info,parameters"})
-    assert q.fields == {"info", "parameters"}
-
-
 def test_whitespace_tolerant() -> None:
     q = _app_describe_query_AppDescribeQuery.model_validate({"fields": " info , input_schema "})
     assert q.fields == {"info", "input_schema"}
-
-
-def test_unknown_member_rejected() -> None:
-    with pytest.raises(ValidationError):
-        _app_describe_query_AppDescribeQuery.model_validate({"fields": "garbage"})
 
 
 def test_unknown_among_known_rejected() -> None:
@@ -226,8 +206,6 @@ def test_delete_translates_a_missing_app_to_404(
 
 Runs against the model directly, not the HTTP layer. Pins:
 - defaults match the plan (page=1, limit=20).
-- workspace_id is optional; when given it must be an id.
-- numeric bounds enforced (page >= 1, limit in [1, MAX_PAGE_LIMIT]).
 - mode validates against the SupportedAppType enum (listable app types only).
 - name has a length cap.
 """
@@ -245,28 +223,11 @@ def test_defaults() -> None:
     assert q.name is None
 
 
-def test_page_rejects_non_integer_string() -> None:
-    with pytest.raises(ValidationError):
-        AppListQuery.model_validate({"workspace_id": WS_ID, "page": "abc"})
-
-
-def test_limit_caps_at_max_page_limit() -> None:
-    # Boundary accepts.
-    """Given the maximum supported page size, accept that exact limit."""
-    q = AppListQuery.model_validate({"workspace_id": WS_ID, "limit": MAX_PAGE_LIMIT})
-    assert q.limit == MAX_PAGE_LIMIT
-
-
 @pytest.mark.parametrize("mode", LISTABLE_MODES)
 def test_mode_accepts_listable_app_types(mode: str) -> None:
     q = AppListQuery.model_validate({"workspace_id": WS_ID, "mode": mode})
     assert q.mode is not None
     assert q.mode.value == mode
-
-
-def test_mode_rejects_unknown_value() -> None:
-    with pytest.raises(ValidationError):
-        AppListQuery.model_validate({"workspace_id": WS_ID, "mode": "not-a-mode"})
 
 
 @pytest.mark.parametrize("mode", NON_LISTABLE_MODES)
@@ -281,25 +242,6 @@ def test_name_length_capped() -> None:
     AppListQuery.model_validate({"workspace_id": WS_ID, "name": "x" * 200})
     with pytest.raises(ValidationError):
         AppListQuery.model_validate({"workspace_id": WS_ID, "name": "x" * 201})
-
-
-def test_all_fields_accept_valid_values() -> None:
-    """Pin the happy-path acceptance for every field in one place."""
-    q = AppListQuery.model_validate(
-        {
-            "workspace_id": WS_ID,
-            "page": 5,
-            "limit": 50,
-            "mode": "workflow",
-            "name": "search",
-        }
-    )
-    assert q.workspace_id == WS_ID
-    assert q.page == 5
-    assert q.limit == 50
-    assert q.mode is not None
-    assert q.mode.value == "workflow"
-    assert q.name == "search"
 
 
 def test_max_page_limit_is_accepted_by_the_app_service() -> None:

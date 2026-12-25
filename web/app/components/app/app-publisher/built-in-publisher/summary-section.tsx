@@ -26,6 +26,7 @@ type PublisherSummarySectionProps = Pick<
   | 'draftUpdatedAt'
   | 'multipleModelConfigs'
   | 'publishDisabled'
+  | 'publishNotice'
   | 'publishedAt'
   | 'startNodeLimitExceeded'
 > & {
@@ -57,6 +58,7 @@ export function PublisherSummarySection({
   multipleModelConfigs = [],
   onEditVersion,
   publishDisabled = false,
+  publishNotice,
   published,
   publishedAt,
   startNodeLimitExceeded = false,
@@ -221,6 +223,7 @@ export function PublisherSummarySection({
                 </span>
               )}
             </Button>
+            {publishNotice}
             {startNodeLimitExceeded && (
               <div className="mt-3 flex flex-col items-stretch">
                 <p

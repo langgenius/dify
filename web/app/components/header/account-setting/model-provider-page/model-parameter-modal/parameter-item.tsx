@@ -173,7 +173,7 @@ function ParameterItem({
         typeof renderValue === 'number' || typeof renderValue === 'string'
           ? String(renderValue)
           : ''
-  }, [value, parameterRule.type, renderValue])
+  }, [parameterRule.type, renderValue])
 
   const renderInput = () => {
     const numberInputWithSlide =

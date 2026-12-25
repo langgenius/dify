@@ -159,12 +159,9 @@ class TestCreateProxyContext:
         ttl = call_args[0][1]
         stored_data = json.loads(call_args[0][2])
 
-        assert key.startswith("oauth_proxy_context:")
+        assert key == f"oauth_proxy_context:{context_id}"
         assert ttl == 5 * 60
-        assert stored_data["user_id"] == "u1"
-        assert stored_data["tenant_id"] == "t1"
-        assert stored_data["plugin_id"] == "p1"
-        assert stored_data["provider"] == "github"
+        assert stored_data == {"user_id": "u1", "tenant_id": "t1", "plugin_id": "p1", "provider": "github"}
 
     def test_includes_credential_id_when_provided(self) -> None:
         OAuthProxyService.create_proxy_context(
@@ -175,14 +172,6 @@ class TestCreateProxyContext:
 
         stored_data = json.loads(redis_client.setex.call_args[0][2])
         assert stored_data["credential_id"] == "cred-1"
-
-    def test_excludes_credential_id_when_none(self) -> None:
-        OAuthProxyService.create_proxy_context(user_id="u1", tenant_id="t1", plugin_id="p1", provider="github")
-
-        redis_client = _redis_mock()
-
-        stored_data = json.loads(redis_client.setex.call_args[0][2])
-        assert "credential_id" not in stored_data
 
     def test_includes_extra_data(self) -> None:
         OAuthProxyService.create_proxy_context(
@@ -208,30 +197,16 @@ class TestUseProxyContext:
         with pytest.raises(ValueError, match="context_id is invalid"):
             OAuthProxyService.use_proxy_context("nonexistent-id")
 
-    def test_returns_data_and_deletes_key(self) -> None:
+    @pytest.mark.parametrize(
+        ("context_id", "credential"), [("valid-id", {}), ("ctx-with-cred", {"credential_id": "cred-42"})]
+    )
+    def test_returns_data_and_deletes_key(self, context_id: str, credential: dict[str, str]) -> None:
         redis_client = _redis_mock()
 
-        stored = {"user_id": "u1", "tenant_id": "t1", "plugin_id": "p1", "provider": "github"}
+        stored = {"user_id": "u1", "tenant_id": "t1", "plugin_id": "p1", "provider": "github", **credential}
         redis_client.getdel.return_value = json.dumps(stored).encode()
 
-        result = OAuthProxyService.use_proxy_context("valid-id")
+        result = OAuthProxyService.use_proxy_context(context_id)
 
         assert result == stored
-        redis_client.getdel.assert_called_once_with("oauth_proxy_context:valid-id")
-
-    def test_returns_context_with_credential_id(self) -> None:
-        redis_client = _redis_mock()
-
-        stored = {
-            "user_id": "u1",
-            "tenant_id": "t1",
-            "plugin_id": "p1",
-            "provider": "github",
-            "credential_id": "cred-42",
-        }
-        redis_client.getdel.return_value = json.dumps(stored).encode()
-
-        result = OAuthProxyService.use_proxy_context("ctx-with-cred")
-
-        assert result["credential_id"] == "cred-42"
-        assert result["tenant_id"] == "t1"
+        redis_client.getdel.assert_called_once_with(f"oauth_proxy_context:{context_id}")

@@ -28,7 +28,7 @@ async function openActions(name: string) {
     .click()
 }
 
-it('tabs from the active roster tab to filters and reaches More actions last on each card', async () => {
+it('tabs from the active roster tab to filters and reaches More actions right after each card link', async () => {
   server.assets[0] = {
     ...server.assets[0]!,
     reference_count: 2,
@@ -45,11 +45,11 @@ it('tabs from the active roster tab to filters and reaches More actions last on 
   await expect.element(link).toBeVisible()
   link.element().focus()
   await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /More actions/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
   await expect.element(vendor.getByRole('button', { name: /Research/ })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
   await expect.element(vendor.getByRole('button', { name: /Apps using/ })).toHaveFocus()
-  await userEvent.keyboard('{Tab}')
-  await expect.element(vendor.getByRole('button', { name: /More actions/ })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
   await expect.element(page.getByRole('link', { name: 'Contract Review Agent' })).toHaveFocus()
 })

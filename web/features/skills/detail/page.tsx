@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   AlertDialog,
@@ -12,12 +10,12 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useSkillPermissions } from '../permissions'
@@ -28,7 +26,7 @@ import { isDirectory } from './files/file-format'
 import { SkillFileTree } from './files/tree'
 import { findFileByPath, getFirstTextFile } from './files/tree-model'
 import { createSkillDraftMutationCoordinator } from './mutations'
-import { SkillDetailSkeleton } from './skeleton'
+import { SkillBuilderSkeleton, SkillEditorSkeleton } from './skeleton'
 import { SkillVersionPanel } from './versions/panel'
 
 type SaveConflictPayload = {
@@ -210,9 +208,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
 
   useDocumentTitle(detail?.display_name ?? t(($) => $['skillManagement.title']))
 
-  const handleDraftDetailChange = useCallback((nextDetail: SkillDetailResponse) => {
+  const handleDraftDetailChange = (nextDetail: SkillDetailResponse) => {
     setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail))
-  }, [])
+  }
 
   const handleOpenFile = (
     path: string,
@@ -309,9 +307,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     setPreviewFilePath(undefined)
   }
 
-  if (detailQuery.isPending) return <SkillDetailSkeleton />
-
-  if (detailQuery.isError || !detail) {
+  if (detailQuery.isError) {
     return (
       <div className="flex h-0 min-w-0 grow items-center justify-center bg-background-body p-6">
         <div className="flex flex-col items-center gap-3">
@@ -319,7 +315,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.loadFailed'])}
           </p>
-          <TextLink render={<Link href="/skills" />} className="system-sm-medium">
+          <TextLink render={<Link to="/skills" />} className="system-sm-medium">
             {t(($) => $['skillManagement.detail.back'])}
           </TextLink>
         </div>
@@ -343,37 +339,43 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           selectedPath={activeSelectedPath}
           skillId={skillId}
         />
-        <SkillFileEditor
-          canPublish={canPublish}
-          key={skillId}
-          detail={detail}
-          file={selectedFile}
-          draftMutationCoordinator={draftMutationCoordinator}
-          hasLocalUnpublishedChanges={hasLocalUnpublishedChanges}
-          onCloseFile={handleCloseFile}
-          onDraftDetailChange={handleDraftDetailChange}
-          onSaveConflictConfirm={(onConfirm) => {
-            saveConflictHandle.openWithPayload({ onConfirm })
-          }}
-          onLocalUnpublishedChangesChange={setHasLocalUnpublishedChanges}
-          onPromoteFile={handlePromoteFile}
-          onOpenBuilder={
-            canEdit && rightPanelMode === 'hidden' ? () => setRightPanelMode('builder') : undefined
-          }
-          onOpenVersions={handleOpenVersions}
-          onPublish={handlePublish}
-          onVersionRestored={handleVersionRestored}
-          onExitVersion={handleExitVersion}
-          onSelectFile={handleOpenFile}
-          openFiles={openFiles}
-          previewFilePath={previewFilePath}
-          publishing={publishMutation.isPending}
-          readonly={!!activeVersionId || !canEdit}
-          selectedPath={activeSelectedPath}
-          selectedVersion={selectedVersion}
-          selectedVersionId={activeVersionId}
-          skillId={skillId}
-        />
+        {detail ? (
+          <SkillFileEditor
+            canPublish={canPublish}
+            key={skillId}
+            detail={detail}
+            file={selectedFile}
+            draftMutationCoordinator={draftMutationCoordinator}
+            hasLocalUnpublishedChanges={hasLocalUnpublishedChanges}
+            onCloseFile={handleCloseFile}
+            onDraftDetailChange={handleDraftDetailChange}
+            onSaveConflictConfirm={(onConfirm) => {
+              saveConflictHandle.openWithPayload({ onConfirm })
+            }}
+            onLocalUnpublishedChangesChange={setHasLocalUnpublishedChanges}
+            onPromoteFile={handlePromoteFile}
+            onOpenBuilder={
+              canEdit && rightPanelMode === 'hidden'
+                ? () => setRightPanelMode('builder')
+                : undefined
+            }
+            onOpenVersions={handleOpenVersions}
+            onPublish={handlePublish}
+            onVersionRestored={handleVersionRestored}
+            onExitVersion={handleExitVersion}
+            onSelectFile={handleOpenFile}
+            openFiles={openFiles}
+            previewFilePath={previewFilePath}
+            publishing={publishMutation.isPending}
+            readonly={!!activeVersionId || !canEdit}
+            selectedPath={activeSelectedPath}
+            selectedVersion={selectedVersion}
+            selectedVersionId={activeVersionId}
+            skillId={skillId}
+          />
+        ) : (
+          <SkillEditorSkeleton canEdit={canEdit} />
+        )}
         <AlertDialog
           handle={saveConflictHandle}
           onOpenChange={(open, details) => {
@@ -391,15 +393,19 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
             </AlertDialogContent>
           )}
         </AlertDialog>
-        {canEdit && rightPanelMode === 'builder' && (
-          <SkillBuilderPanel
-            detail={detail}
-            selectedFile={selectedFile}
-            skillId={skillId}
-            onDraftDetailChange={handleDraftDetailChange}
-            onClose={() => setRightPanelMode('hidden')}
-          />
-        )}
+        {canEdit &&
+          rightPanelMode === 'builder' &&
+          (detail ? (
+            <SkillBuilderPanel
+              detail={detail}
+              selectedFile={selectedFile}
+              skillId={skillId}
+              onDraftDetailChange={handleDraftDetailChange}
+              onClose={() => setRightPanelMode('hidden')}
+            />
+          ) : (
+            <SkillBuilderSkeleton />
+          ))}
         {rightPanelMode === 'versions' && (
           <SkillVersionPanel
             skillId={skillId}

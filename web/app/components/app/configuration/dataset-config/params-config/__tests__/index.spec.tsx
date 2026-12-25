@@ -6,7 +6,6 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { RerankingModeEnum } from '@/models/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -66,11 +65,7 @@ const renderParamsConfig = ({
       },
     })
 
-    return (
-      <ContextSelectorProvider context={ConfigContext} value={contextValue}>
-        {children}
-      </ContextSelectorProvider>
-    )
+    return <ConfigContext value={contextValue}>{children}</ConfigContext>
   }
 
   return render(

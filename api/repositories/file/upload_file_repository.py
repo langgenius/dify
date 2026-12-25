@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from uuid import UUID
 
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -12,7 +15,12 @@ from models.model import UploadFile
 from models.tools import ToolFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, added_trusted_upload_file_ids
+from services.file_reference_parser import (
+    TextFileReferenceId,
+    TextLinkedUploadFileId,
+    added_trusted_upload_file_ids,
+    trusted_upload_file_ids,
+)
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -54,6 +62,57 @@ def lock_added_upload_file_references(
             tenant_id=tenant_id,
             upload_file_ids=tuple(file_ids),
         )
+
+
+def _previous_snapshot(snapshot: str | None) -> SessionSnapshot | None:
+    """Only resumable state may exempt unchanged upload references from validation."""
+    if snapshot is None:
+        return None
+    try:
+        return SessionSnapshot.model_validate_json(snapshot)
+    except (ValidationError, TypeError):
+        # Corrupt legacy slots must not grant exemptions to the replacement snapshot.
+        return None
+
+
+def _snapshot_id(value: str) -> bool:
+    """Accept only UUID-shaped candidates for a database lookup."""
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def lock_added_snapshot_upload_references(
+    session: Session, *, tenant_id: str, previous: str | None, current: str
+) -> None:
+    """Lock new UploadFiles while classifying inert tool locators in execution history.
+
+    Structured upload fields require the actual UploadFile even when their ID
+    was previously present as an opaque locator. An opaque locator in shell or
+    tool output can also name a known ToolFile in this tenant. Classification
+    does not grant permission to open that file.
+    """
+    stored = _previous_snapshot(previous)
+    previous_payload = stored.layers if stored is not None else None
+    current_payload = SessionSnapshot.model_validate_json(current).layers
+    newly_typed = trusted_upload_file_ids(current_payload, include_opaque_references=False) - trusted_upload_file_ids(
+        previous_payload, include_opaque_references=False
+    )
+    candidates = added_trusted_upload_file_ids(previous=previous_payload, current=current_payload) | newly_typed
+    ambiguous_ids = {
+        file_id
+        for file_id in candidates - newly_typed
+        if not isinstance(file_id, TextLinkedUploadFileId) and _snapshot_id(file_id)
+    }
+    if ambiguous_ids:
+        known_tools = set(
+            session.scalars(select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(ambiguous_ids)))
+        )
+        candidates.difference_update(known_tools)
+    if candidates:
+        lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=tuple(candidates))
 
 
 def lock_and_validate_owned_upload_files_in_session(

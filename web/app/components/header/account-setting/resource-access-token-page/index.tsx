@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { DeleteTokenParams, DialogState } from './types'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
@@ -62,9 +60,6 @@ export default function ResourceAccessTokenPage() {
   const deletion = useMutation(
     deleteToken.mutationOptions({
       meta: { errorToast: false },
-      onError: (error) => {
-        if (!deleteDialogActionsRef.current) toast.error(deleteErrorMessage(error))
-      },
     }),
   )
   const canDelete = (params: DeleteTokenParams) =>
@@ -83,8 +78,9 @@ export default function ResourceAccessTokenPage() {
       if (!deleteDialogActionsRef.current) return
       if (deleteFocusRef.current) deleteFocusRef.current.succeeded = true
       deleteDialogActionsRef.current.close()
-    } catch {
-      // The mutation reports failure in the dialog or through its fallback toast.
+    } catch (error) {
+      // The open dialog shows the failure; a closed one falls back to a toast.
+      if (!deleteDialogActionsRef.current) toast.error(deleteErrorMessage(error))
     } finally {
       deleteInFlightRef.current = false
     }
@@ -200,7 +196,7 @@ export default function ResourceAccessTokenPage() {
       </AlertDialog>
 
       {!hasLoadError && !isEmptyList && (
-        <div className="flex items-center gap-4 system-xs-regular text-text-tertiary">
+        <div className="flex min-h-8 items-center gap-4 system-xs-regular text-text-tertiary">
           <span className="shrink-0">
             {t(($) => $['resourceAccessToken.total'], { ns: 'accountSettings', total })}
           </span>

@@ -11,9 +11,9 @@ const VariableName = ({ variables, className, notShowFullPath }: VariableNamePro
   const varName = useVarName(variables, notShowFullPath)
 
   return (
-    <div className={cn('truncate system-xs-medium', className)} title={varName}>
+    <span className={cn('truncate system-xs-medium', className)} title={varName}>
       {varName}
-    </div>
+    </span>
   )
 }
 

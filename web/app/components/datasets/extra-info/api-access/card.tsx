@@ -1,15 +1,14 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { Link } from 'react-router'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
@@ -19,40 +18,24 @@ type CardProps = {
 
 const Card = ({ apiEnabled }: CardProps) => {
   const { t } = useTranslation(['appOverview', 'common', 'dataset'])
-  const datasetId = useDatasetDetailContextWithSelector((state) => state.dataset?.id)
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset, mutateDatasetRes } = useDatasetDetailContext()
+  const datasetId = dataset?.id
+  const permissionContext = useAtomValue(permissionContextAtom)
   const { mutateAsync: updateDatasetServiceApiStatus } = useMutation(
     consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),
   )
 
-  const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canManageApiAccess = datasetACLCapabilities.canEdit
 
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
-  const onToggle = useCallback(
-    async (state: boolean) => {
-      const { result } = await updateDatasetServiceApiStatus({
-        params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
-      })
-      if (result === 'success') mutateDatasetRes?.()
-    },
-    [datasetId, updateDatasetServiceApiStatus, mutateDatasetRes],
-  )
+  const onToggle = async (state: boolean) => {
+    const { result } = await updateDatasetServiceApiStatus({
+      params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
+    })
+    if (result === 'success') mutateDatasetRes?.()
+  }
 
   return (
     <div className="w-52 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">
@@ -86,7 +69,7 @@ const Card = ({ apiEnabled }: CardProps) => {
       <div className="h-px bg-divider-subtle"></div>
       <div className="p-1">
         <Link
-          href={apiReferenceUrl}
+          to={apiReferenceUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="flex h-8 items-center space-x-1.75 rounded-lg px-2 text-text-tertiary hover:bg-state-base-hover"

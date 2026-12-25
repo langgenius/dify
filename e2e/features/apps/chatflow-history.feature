@@ -12,3 +12,10 @@ Feature: Published Chatflow conversation history
     When I refresh the current page
     Then the published Chatflow should answer "Echo: first-history-marker"
     And the published Chatflow should answer "Echo: second-history-marker"
+
+  Scenario: The first answer does not send the conversation back to loading
+    Given a model-free echo Chatflow has been published via API
+    When I open the shared app URL while watching for hidden content
+    And I send "first-answer-marker" to the published Chatflow
+    Then the published Chatflow should answer "Echo: first-answer-marker"
+    And no shown content should have been hidden

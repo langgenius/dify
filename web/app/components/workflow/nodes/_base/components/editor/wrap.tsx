@@ -1,4 +1,3 @@
-'use client'
 import type { CSSProperties, ReactNode } from 'react'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -77,7 +76,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [isExpand, panelWidth])
+  }, [isExpand])
 
   const activeAreaRect = isExpand ? areaRect : null
   const wrapStyle: CSSProperties = (() => {

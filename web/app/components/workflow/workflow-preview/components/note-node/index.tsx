@@ -1,7 +1,7 @@
 import type { NodeProps } from 'reactflow'
 import type { NoteNodeType } from '@/app/components/workflow/note-node/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useRef } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { THEME_MAP } from '@/app/components/workflow/note-node/constants'
 import { NoteEditorContextProvider } from '@/app/components/workflow/note-node/note-editor/context'
@@ -9,7 +9,7 @@ import NoteEditor from '@/app/components/workflow/note-node/note-editor/editor'
 
 const NoteNode = ({ data }: NodeProps<NoteNodeType>) => {
   const { t } = useTranslation(['workflow'])
-  const ref = useRef<HTMLDivElement | null>(null)
+  const [nodeElement, setNodeElement] = useState<HTMLDivElement | null>(null)
   const theme = data.theme
 
   return (
@@ -23,7 +23,7 @@ const NoteNode = ({ data }: NodeProps<NoteNodeType>) => {
         width: data.width,
         height: data.height,
       }}
-      ref={ref}
+      ref={setNodeElement}
     >
       <NoteEditorContextProvider value={data.text} editable={false}>
         <>
@@ -33,7 +33,7 @@ const NoteNode = ({ data }: NodeProps<NoteNodeType>) => {
           <div className="grow overflow-y-auto px-3 py-2.5">
             <div className={cn(data.selected && 'nodrag nopan nowheel cursor-text')}>
               <NoteEditor
-                containerElement={ref.current}
+                containerElement={nodeElement}
                 placeholder={t(($) => $['nodes.note.editor.placeholder'], { ns: 'workflow' })}
               />
             </div>

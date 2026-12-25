@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
@@ -13,6 +11,10 @@ import { documentPermissionBoundaryFactsAtom, documentReadRecoveryFactsAtom } fr
 const TITLE_SELECTOR = '#new-knowledge-documents-title'
 const ALERT_SELECTOR = '[data-document-permission-recovery-alert]'
 const BULK_REGION_SELECTOR = '[data-document-permission-recovery-bulk]'
+
+function focusWithin(root: HTMLElement | null, selector: string) {
+  root?.querySelector<HTMLElement>(selector)?.focus()
+}
 
 export function DocumentPermissionRecoveryBoundary({ children }: { children: ReactNode }) {
   const {
@@ -39,10 +41,6 @@ export function DocumentPermissionRecoveryBoundary({ children }: { children: Rea
   const previousWriteStatusRef = useRef(writeStatus)
   const previousBulkActionsVisibleRef = useRef(bulkActionsVisible)
 
-  const focus = (selector: string) => {
-    rootRef.current?.querySelector<HTMLElement>(selector)?.focus()
-  }
-
   useLayoutEffect(() => {
     const wasReadable = previousCanReadRef.current
     previousCanReadRef.current = canRead
@@ -50,12 +48,13 @@ export function DocumentPermissionRecoveryBoundary({ children }: { children: Rea
       const shouldRestoreFocus =
         readSurfaceOpen || surfaceHadFocusRef.current || bulkActionsHadFocusRef.current
       closeReadSurfaces()
-      if (shouldRestoreFocus) focus(ALERT_SELECTOR)
+      if (shouldRestoreFocus) focusWithin(rootRef.current, ALERT_SELECTOR)
       bulkActionsHadFocusRef.current = false
       return
     }
     if (!wasReadable && canRead) {
-      if (surfaceHadFocusRef.current || bulkActionsHadFocusRef.current) focus(TITLE_SELECTOR)
+      if (surfaceHadFocusRef.current || bulkActionsHadFocusRef.current)
+        focusWithin(rootRef.current, TITLE_SELECTOR)
       bulkActionsHadFocusRef.current = false
     }
   }, [canRead, closeReadSurfaces, readSurfaceOpen])
@@ -64,7 +63,7 @@ export function DocumentPermissionRecoveryBoundary({ children }: { children: Rea
     const previousStatus = previousWriteStatusRef.current
     previousWriteStatusRef.current = writeStatus
     if (previousStatus === 'writable' && writeStatus !== 'writable') {
-      if (surfaceHadFocusRef.current) focus(TITLE_SELECTOR)
+      if (surfaceHadFocusRef.current) focusWithin(rootRef.current, TITLE_SELECTOR)
     }
   }, [writeStatus])
 
@@ -74,14 +73,14 @@ export function DocumentPermissionRecoveryBoundary({ children }: { children: Rea
     if (!wasVisible || bulkActionsVisible || !bulkActionsHadFocusRef.current) return
     if (!canRead) return
     bulkActionsHadFocusRef.current = false
-    focus(TITLE_SELECTOR)
+    focusWithin(rootRef.current, TITLE_SELECTOR)
   }, [bulkActionsVisible, canRead])
 
   useLayoutEffect(() => {
     const requestedForIdentity = pendingReadRecoveryFocus
     if (!requestedForIdentity || requestedForIdentity === denialIdentity) return
     setPendingReadRecoveryFocus(undefined)
-    focus(canRead ? TITLE_SELECTOR : ALERT_SELECTOR)
+    focusWithin(rootRef.current, canRead ? TITLE_SELECTOR : ALERT_SELECTOR)
   }, [canRead, denialIdentity, pendingReadRecoveryFocus, setPendingReadRecoveryFocus])
 
   return (

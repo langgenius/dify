@@ -1,4 +1,3 @@
-'use client'
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'
 import {
   Dialog,

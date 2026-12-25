@@ -12,6 +12,7 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { AgentV2Panel } from '../panel'
 
@@ -60,28 +61,36 @@ export function createPanelEnvironment({
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
       />
     ) : null
   }
+  const { NavigationProvider } = createTestNavigation({
+    url: '/app/app-1/workflow',
+    params: { appId: 'app-1' },
+  })
   const render = createNuqsTestRenderer((ui) =>
-    renderWorkflowFlowComponent(<EventEmitterContextProvider>{ui}</EventEmitterContextProvider>, {
-      queryClient,
-      resource,
-      nodes: [
-        createNode({
-          id: 'source',
-          data: { title: 'Source', outputs: { question: { type: 'string' } } },
-        }),
-        createNode({ id: 'agent-node', data }),
-      ],
-      edges: [createEdge({ source: 'source', target: 'agent-node' })],
-      hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
-      initialStoreState: { canvasReadOnly: readonly },
-    }),
+    renderWorkflowFlowComponent(
+      <NavigationProvider>
+        <EventEmitterContextProvider>{ui}</EventEmitterContextProvider>
+      </NavigationProvider>,
+      {
+        queryClient,
+        resource,
+        nodes: [
+          createNode({
+            id: 'source',
+            data: { title: 'Source', outputs: { question: { type: 'string' } } },
+          }),
+          createNode({ id: 'agent-node', data }),
+        ],
+        edges: [createEdge({ source: 'source', target: 'agent-node' })],
+        hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
+        initialStoreState: { canvasReadOnly: readonly },
+      },
+    ),
   )
   return {
     queryClient,

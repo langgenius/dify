@@ -41,16 +41,20 @@ const HistoryBlockComponent = ({
   onEditRole,
 }: HistoryBlockComponentProps) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND, {
-    notifyOnRangeDelete: true,
-  })
+  const [ref, isSelected] = useSelectOrDelete<HTMLSpanElement>(
+    nodeKey,
+    DELETE_HISTORY_BLOCK_COMMAND,
+    {
+      notifyOnRangeDelete: true,
+    },
+  )
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localRoleName, setLocalRoleName] = useState<RoleName>(roleName)
 
   return (
-    <div
-      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent ps-1 pe-0.5 text-util-colors-pink-pink-700 hover:bg-util-colors-pink-pink-100 ${open ? 'bg-util-colors-pink-pink-100' : 'bg-util-colors-pink-pink-50'} ${isSelected && 'border-util-colors-pink-pink-400!'} `}
+    <span
+      className={`group inline-flex h-5 items-center rounded-[5px] border border-transparent ps-1 pe-0.5 text-util-colors-pink-pink-700 hover:bg-util-colors-pink-pink-100 ${open ? 'bg-util-colors-pink-pink-100' : 'bg-util-colors-pink-pink-50'} ${isSelected && 'border-util-colors-pink-pink-400!'} `}
       ref={ref}
     >
       {eventEmitter && <HistoryUpdates eventEmitter={eventEmitter} onUpdate={setLocalRoleName} />}
@@ -58,16 +62,16 @@ const HistoryBlockComponent = ({
         aria-hidden
         className="me-1 i-custom-vender-solid-general-message-clock-circle h-3.5 w-3.5"
       />
-      <div className="me-1 text-xs font-medium">
+      <span className="me-1 text-xs font-medium">
         {t(($) => $['promptEditor.history.item.title'], { ns: 'common' })}
-      </div>
+      </span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
             <button
               type="button"
               aria-label={t(($) => $['operation.more'], { ns: 'common' })}
-              className={`flex h-4.5 w-4.5 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
+              className={`flex size-4 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
               ref={triggerRef}
               onClick={(e) => e.preventDefault()}
             >
@@ -106,7 +110,7 @@ const HistoryBlockComponent = ({
           </div>
         </PopoverContent>
       </Popover>
-    </div>
+    </span>
   )
 }
 

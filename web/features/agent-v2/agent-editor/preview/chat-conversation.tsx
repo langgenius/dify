@@ -1,7 +1,9 @@
-'use client'
-
-import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
-import type { Ref } from 'react'
+import type {
+  AgentSoulConfig,
+  CallTargetIdentity,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/agent/types.gen'
+import type { ComponentProps, Ref } from 'react'
 import type { AgentPreviewChatConfig } from './chat-config'
 import type { AnswerActionPosition } from '@/app/components/base/chat/chat/answer/operation'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
@@ -12,9 +14,10 @@ import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form
 import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
+import { skipToken, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -23,6 +26,7 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentCallActivity } from '@/app/components/base/chat/chat/answer/agent-call-activity'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -32,10 +36,11 @@ import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
+import { useCallAgentPresentation } from '../configuration/call-agents/use-agent-presentation'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import styles from './chat-layout.module.css'
 
-const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
+const Chat = lazy(() => import('@/app/components/base/chat/chat'))
 
 const stopAgentChatMessageResponding = (agentId: string, taskId: string) => {
   return consoleClient.agent.byAgentId.chatMessages.byTaskId.stop.post({
@@ -79,12 +84,58 @@ export type AgentPreviewChatController = {
   stop: () => void
 }
 
+function PreviewRosterCallActivity({
+  agentId,
+  target,
+  messageSource,
+  calls,
+  responding,
+}: {
+  agentId: string
+  target: CallTargetIdentity
+  messageSource: ComponentProps<typeof AgentCallActivity>['messageSource']
+  calls: ConsoleCallLogDetail[]
+  responding?: boolean
+}) {
+  const latest = calls.at(-1)
+  const needsReference =
+    latest?.status === 'not_executed'
+      ? latest.status_details.reason !== 'forbidden'
+      : target.kind === 'external'
+  const reference = useQuery(
+    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
+      input: needsReference ? { params: { agent_id: agentId } } : skipToken,
+      select: ({ items }) =>
+        items.find(
+          (item) =>
+            item.target.id === target.id &&
+            item.target.kind === target.kind &&
+            item.state !== 'forbidden',
+        )?.name,
+      meta: { errorToast: false },
+    }),
+  )
+  const name = needsReference && reference.isSuccess ? reference.data : undefined
+  const { icon } = useCallAgentPresentation(target, target.kind === 'external' ? name : undefined)
+
+  return (
+    <AgentCallActivity
+      calls={calls}
+      messageSource={messageSource}
+      name={name ?? undefined}
+      icon={name ? icon : undefined}
+      responding={responding}
+    />
+  )
+}
+
 export function AgentPreviewChatConversation({
   ref,
   agentId,
   answerActionPosition,
   agentSoulConfig,
   chatContentClassName,
+  canReadCallAgentReferences,
   clearChatList,
   config,
   conversationId,
@@ -110,6 +161,7 @@ export function AgentPreviewChatConversation({
   answerActionPosition?: AnswerActionPosition
   agentSoulConfig?: AgentSoulConfig
   chatContentClassName: string
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   config: AgentPreviewChatConfig
   conversationId?: string | null
@@ -322,6 +374,39 @@ export function AgentPreviewChatConversation({
   )
   const isEmptyChat = chatList.length === 0
   const sendButtonLoading = isEmptyChat && !!sendButtonLabel && (isSendPending || isResponding)
+  const renderAgentContent = useCallback(
+    (props: ComponentProps<typeof AgentRosterResponseContent>) => (
+      <AgentRosterResponseContent
+        {...props}
+        renderAgentCall={(calls, responding) => {
+          const { target_id: id, target_kind: kind } = calls[0]
+          const messageSource = props.item.conversationId
+            ? {
+                agent_id: agentId,
+                conversation_id: props.item.conversationId,
+                message_id: props.item.id,
+              }
+            : undefined
+          return kind === 'temporary' || !canReadCallAgentReferences ? (
+            <AgentCallActivity
+              calls={calls}
+              messageSource={messageSource}
+              responding={responding}
+            />
+          ) : (
+            <PreviewRosterCallActivity
+              agentId={agentId}
+              target={{ id, kind }}
+              messageSource={messageSource}
+              calls={calls}
+              responding={responding}
+            />
+          )
+        }}
+      />
+    ),
+    [agentId, canReadCallAgentReferences],
+  )
   useImperativeHandle(ref, () => ({ send: doSend, stop: doStopResponding }), [
     doSend,
     doStopResponding,
@@ -335,45 +420,47 @@ export function AgentPreviewChatConversation({
   }, [isEmptyChat, isResponding, isSendPending, onRuntimeStateChange])
 
   return (
-    <Chat
-      answerActionPosition={answerActionPosition}
-      config={config}
-      speechToTextTarget={speechToTextTarget}
-      onBeforeSpeechToText={onBeforeSpeechToText}
-      chatList={chatList}
-      isResponding={isResponding}
-      sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
-      sendButtonLoading={sendButtonLoading}
-      chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
-      chatContainerInnerClassName={cn(
-        'mx-auto',
-        chatContentClassName,
-        isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
-      )}
-      chatFooterClassName={
-        isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
-      }
-      chatFooterInnerClassName="max-w-full"
-      suggestedQuestions={suggestedQuestions}
-      onSend={doSend}
-      inputs={inputs}
-      inputsForm={inputsForm}
-      onRegenerate={doRegenerate}
-      switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
-      onStopResponding={doStopResponding}
-      noChatInput
-      showRegenerate
-      questionIcon={
-        <Avatar size="xl" role="img" aria-label={userProfile.name}>
-          <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-          <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-        </Avatar>
-      }
-      onAnnotationEdited={handleAnnotationEdited}
-      onAnnotationAdded={handleAnnotationAdded}
-      onAnnotationRemoved={handleAnnotationRemoved}
-      renderAgentContent={AgentRosterResponseContent}
-      noSpacing
-    />
+    <Suspense fallback={null}>
+      <Chat
+        answerActionPosition={answerActionPosition}
+        config={config}
+        speechToTextTarget={speechToTextTarget}
+        onBeforeSpeechToText={onBeforeSpeechToText}
+        chatList={chatList}
+        isResponding={isResponding}
+        sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
+        sendButtonLoading={sendButtonLoading}
+        chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
+        chatContainerInnerClassName={cn(
+          'mx-auto',
+          chatContentClassName,
+          isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
+        )}
+        chatFooterClassName={
+          isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
+        }
+        chatFooterInnerClassName="max-w-full"
+        suggestedQuestions={suggestedQuestions}
+        onSend={doSend}
+        inputs={inputs}
+        inputsForm={inputsForm}
+        onRegenerate={doRegenerate}
+        switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
+        onStopResponding={doStopResponding}
+        noChatInput
+        showRegenerate
+        questionIcon={
+          <Avatar size="xl" role="img" aria-label={userProfile.name}>
+            <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
+            <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
+          </Avatar>
+        }
+        onAnnotationEdited={handleAnnotationEdited}
+        onAnnotationAdded={handleAnnotationAdded}
+        onAnnotationRemoved={handleAnnotationRemoved}
+        renderAgentContent={renderAgentContent}
+        noSpacing
+      />
+    </Suspense>
   )
 }

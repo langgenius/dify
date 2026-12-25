@@ -6,6 +6,15 @@ Define how a sandbox uses Agent Stub to access Dify-managed files and Agent conf
 
 ## Requirements
 
+### Requirement: Verify downloaded configuration images
+
+The sandbox SHALL fail a configuration image download when the response cannot represent the requested image.
+
+#### Scenario: Reject an invalid configuration file download
+
+- **WHEN** a configuration image download returns a login page as a successful response
+- **THEN** the operation reports failure and does not install the page as an image
+
 ### Requirement: Derive Scope From Signed Execution Context
 
 Agent Stub SHALL authenticate a sandbox request before delegating the operation. It SHALL use the signed execution context, not caller-supplied tenant, user, Agent or configuration-version identifiers, to determine its scope. Invalid, expired or missing authorization SHALL NOT grant access to Dify resources.

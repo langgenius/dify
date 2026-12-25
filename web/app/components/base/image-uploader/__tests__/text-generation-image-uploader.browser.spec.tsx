@@ -6,7 +6,7 @@ import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import TextGenerationImageUploader from '../text-generation-image-uploader'
 import { brokenImageUrl, imageFile, imageUrl } from './image-fixtures'
@@ -100,7 +100,7 @@ it('publishes actual local bytes as a completed, decoded preview', async () => {
       ]),
     )
   await screen.getByRole('button', { name: /imageGallery.previewImage/ }).click()
-  const image = page.getByRole('dialog').getByRole('presentation')
+  const image = page.getByRole('dialog').getByRole('img')
   await expect.element(image).toBeVisible()
   await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(1)
 })

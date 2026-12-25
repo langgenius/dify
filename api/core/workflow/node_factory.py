@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
 from configs import dify_config
@@ -23,7 +24,11 @@ from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
-from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
+from core.workflow.human_input_adapter import (
+    adapt_node_config_for_graph,
+    adapt_node_data_for_graph,
+    parse_human_input_delivery_methods,
+)
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -42,6 +47,7 @@ from core.workflow.node_runtime import (
     build_dify_llm_file_saver,
     build_knowledge_fs_node_dependencies,
 )
+from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
 from core.workflow.nodes.agent.plugin_strategy_adapter import (
     PluginAgentStrategyPresentationProvider,
@@ -52,6 +58,7 @@ from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
@@ -88,9 +95,11 @@ from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter impo
 from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
 
 if TYPE_CHECKING:
+    from adapters.agent_call_launch import AgentCallLaunchGateway
     from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
+    from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
     from graphon.runtime import InitParams, RuntimeState
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
@@ -335,6 +344,14 @@ class _NodeClassResolver(Protocol):
     def __call__(self, *, node_type: NodeType, node_version: str, node_data: BaseNodeData) -> type[Node]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class _AgentCallPorts:
+    """Only the admitted graph's native delegation ports may cross frame boundaries."""
+
+    launch: "AgentCallLaunchGateway | None" = None
+    output_files: "WorkflowOutputFileAuthority | None" = None
+
+
 @final
 class DifyNodeFactory(NodeFactory):
     """
@@ -374,6 +391,7 @@ class DifyNodeFactory(NodeFactory):
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
         external_agent_dependencies: "ExternalAgentNodeDependencies | None" = None,
+        agent_call_ports: _AgentCallPorts | None = None,
         root_runtime_state: "RuntimeState | None" = None,
         root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
@@ -381,7 +399,7 @@ class DifyNodeFactory(NodeFactory):
 
         Pre: init params and runtime state belong to the same run; External
         graphs require an admitted application context or already captured ports.
-        Post: children retain root lineage and External ports without resolving
+        Post: children retain root lineage and Agent ports without resolving
         Flask-local state; graphs without External nodes stay context-free.
 
         """
@@ -408,6 +426,7 @@ class DifyNodeFactory(NodeFactory):
             if external_agent_dependencies is not None
             else self._capture_external_agent_dependencies()
         )
+        self._agent_call_ports = agent_call_ports if agent_call_ports is not None else self._capture_agent_call_ports()
         self._code_executor: CodeExecutorProtocol = DefaultWorkflowCodeExecutor()
         self._code_limits = CodeNodeLimits(
             max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
@@ -475,6 +494,29 @@ class DifyNodeFactory(NodeFactory):
         self._agent_runtime_support = AgentRuntimeSupport()
         self._agent_message_transformer = AgentMessageTransformer(session_factory.create_session)
 
+    def _has_agent_node(self, kind: str) -> bool:
+        """Check explicit v2 profiles in the complete graph before binding runtime services."""
+        nodes = self.init_params.graph_config.get("nodes", [])
+        return isinstance(nodes, list | tuple) and any(
+            isinstance(node, Mapping)
+            and isinstance(node.get("data"), Mapping | BaseNodeData)
+            and node["data"].get("type") == BuiltinNodeTypes.AGENT
+            and str(node["data"].get("version")) == "2"
+            and node["data"].get("agent_node_kind") == kind
+            for node in nodes
+        )
+
+    def _capture_agent_call_ports(self) -> _AgentCallPorts:
+        """Capture even an absent launch once. Loop workers may have no Flask context."""
+        if not self._has_agent_node("dify_agent"):
+            return _AgentCallPorts()
+        from extensions.ext_application_services import application_agent_call_launch, application_services
+
+        launch = application_agent_call_launch()
+        if launch is None:
+            return _AgentCallPorts()
+        return _AgentCallPorts(launch, application_services().agent_call_files.workflow_output_tool_ids)
+
     def _capture_external_agent_dependencies(self) -> "ExternalAgentNodeDependencies | None":
         """Capture narrow ports while the root graph still owns its app context.
 
@@ -482,16 +524,7 @@ class DifyNodeFactory(NodeFactory):
         lookup. Unsupported cross-App tool delegation fails before resolving
         services. Graphs without that External profile perform no Flask lookup.
         """
-        nodes = self.init_params.graph_config.get("nodes", [])
-        has_external = isinstance(nodes, list | tuple) and any(
-            isinstance(node, Mapping)
-            and isinstance(node.get("data"), Mapping | BaseNodeData)
-            and node["data"].get("type") == BuiltinNodeTypes.AGENT
-            and str(node["data"].get("version")) == "2"
-            and node["data"].get("agent_node_kind") == "external_a2a"
-            for node in nodes
-        )
-        if not has_external:
+        if not self._has_agent_node("external_a2a"):
             return None
 
         from adapters.external_agents.workflow_node import (
@@ -530,6 +563,7 @@ class DifyNodeFactory(NodeFactory):
             workflow_tools=self.workflow_tools,
             execution_driver=self._execution_driver,
             external_agent_dependencies=self._external_agent_dependencies,
+            agent_call_ports=self._agent_call_ports,
             root_runtime_state=self._root_runtime_state,
             root_graph_config=self._root_graph_config,
         )
@@ -579,7 +613,9 @@ class DifyNodeFactory(NodeFactory):
             (including pydantic ValidationError, which subclasses ValueError),
             if node type is unknown, or if no implementation exists for the resolved version
         """
-        adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(node_config)
+        adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_runtime_node_config(
+            node_config
+        )
         node_id = typed_node_config["id"]
         node_data = typed_node_config["data"]
         if node_data.get("agent_node_kind") == "external_a2a":
@@ -604,7 +640,10 @@ class DifyNodeFactory(NodeFactory):
 
                 external_data = node_data.model_dump(exclude_unset=True)
                 external_data["default_value"] = raw_data.get("default_value")
-                node_data = ExternalAgentNodeData.model_validate(external_data)
+                try:
+                    node_data = ExternalAgentNodeData.model_validate(external_data)
+                except ValidationError as exc:
+                    raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                 typed_node_config["data"] = node_data
         node_type = node_data.type
         if node_type == BuiltinNodeTypes.LLM:
@@ -634,7 +673,8 @@ class DifyNodeFactory(NodeFactory):
             },
             BuiltinNodeTypes.HUMAN_INPUT: lambda: (
                 {
-                    "human_input_runtime": WorkflowHumanInputRuntime(self._dify_context),
+                    # Approvals belong to the persisted caller run, including in Workflow Tools.
+                    "human_input_runtime": WorkflowHumanInputRuntime(self._human_input_run_context),
                 }
                 if node_class is HumanInputV2Node
                 else {
@@ -712,11 +752,56 @@ class DifyNodeFactory(NodeFactory):
 
     @override
     def validate_node(self, node_config: NodeConfigDict) -> NodeExecutionType:
-        adapted_node_config, typed_node_config, node_class, _ = self._validate_node_config(node_config)
-        if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
-            node_data = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
-            parse_human_input_delivery_methods(node_data)
+        _, _, node_class, _ = self._validate_runtime_node_config(node_config)
         return node_class.execution_type
+
+    @staticmethod
+    def _extract_error_context(node_config: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]]:
+        raw_node_id = str(node_config.get("id", ""))
+        raw_data = node_config.get("data")
+        if isinstance(raw_data, BaseModel):
+            return raw_node_id, raw_data.model_dump(mode="python")
+        if isinstance(raw_data, Mapping):
+            return raw_node_id, raw_data
+        return raw_node_id, {}
+
+    def _validate_runtime_node_config(
+        self,
+        node_config: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], NodeConfigDict, type[Node], BaseNodeData]:
+        raw_node_id, raw_data = self._extract_error_context(node_config)
+        adapted_data: Mapping[str, Any] | None = None
+        try:
+            adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(
+                node_config
+            )
+            adapted_candidate = adapted_node_config.get("data")
+            adapted_data = adapted_candidate if isinstance(adapted_candidate, Mapping) else None
+            if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
+                dify_human_input = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
+                try:
+                    parse_human_input_delivery_methods(dify_human_input)
+                except ValidationError as exc:
+                    raise format_node_validation_error(
+                        node_id=raw_node_id,
+                        raw_data=raw_data,
+                        adapted_data=adapted_data,
+                        error=exc,
+                        loc_prefix=("delivery_methods",),
+                    ) from exc
+            return adapted_node_config, typed_node_config, node_class, resolved_node_data
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
+            if adapted_data is None and raw_data:
+                try:
+                    adapted_data = adapt_node_data_for_graph(raw_data)
+                except Exception:
+                    adapted_data = None
+            raise format_node_validation_error(
+                node_id=raw_node_id,
+                raw_data=raw_data,
+                adapted_data=adapted_data,
+                error=exc,
+            ) from exc
 
     def _validate_node_config(
         self,
@@ -819,12 +904,14 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 
+            file_validator = AgentOutputFileTenantValidator(get_session_maker())
             return {
                 "root_runtime_state": self._root_runtime_state,
                 "root_graph_config": self._root_graph_config,
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
+                    call_launch=self._agent_call_ports.launch,
                 ),
                 "agent_backend_client": create_agent_backend_run_client(
                     base_url=dify_config.AGENT_BACKEND_BASE_URL,
@@ -840,7 +927,9 @@ class DifyNodeFactory(NodeFactory):
                 "output_adapter": WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
                 # Stage 4 §5/§7: per-output validation + failure orchestration. The
                 # tenant validator resolves ToolFile (canonical) + UploadFile refs.
-                "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
+                "type_checker": PerOutputTypeChecker(file_validator=file_validator),
+                "legacy_output_grants": file_validator.legacy_output_grants,
+                "output_file_authority": self._agent_call_ports.output_files,
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),
             }

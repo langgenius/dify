@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -16,8 +15,9 @@ import {
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -26,7 +26,6 @@ import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useKnowledge } from '@/hooks/use-knowledge'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 
@@ -69,11 +68,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     )
   }, [data])
   const datasetMap = useMemo(() => new Map(datasets.map((item) => [item.id, item])), [datasets])
-  const selected = useMemo(() => {
-    return selectedIdsInModal.map(
-      (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
-    )
-  }, [datasetMap, selectedIdsInModal])
+  const selected = selectedIdsInModal.map(
+    (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
+  )
   const hasLoadableNextPage = hasNextPage && !isFetchNextPageError
   const hasNoData = !isLoading && datasets.length === 0 && !hasLoadableNextPage
 
@@ -92,17 +89,14 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     onSelect(selected)
   }
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     setSelectedIdsInModal(selectedIds)
     onClose()
-  }, [onClose, selectedIds])
+  }
 
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) handleClose()
-    },
-    [handleClose],
-  )
+  const handleOpenChange = (open: boolean) => {
+    if (!open) handleClose()
+  }
 
   return (
     <Dialog modal={modal} open={isShow} onOpenChange={handleOpenChange}>
@@ -126,7 +120,7 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                 {t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
               </span>
               {canCreateDataset && (
-                <TextLink render={<Link href="/datasets/create" />} className="font-normal">
+                <TextLink render={<Link to="/datasets/create" />} className="font-normal">
                   {t(($) => $['feature.dataSet.toCreate'], { ns: 'appDebug' })}
                 </TextLink>
               )}

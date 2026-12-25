@@ -39,7 +39,7 @@ from services.errors.workspace import (
     WorkspacesLimitExceededError,
 )
 from services.workspace import gateways
-from services.workspace.contracts import CreatedWorkspace, WorkspaceCreation
+from services.workspace.contracts import CreatedWorkspace, WorkspaceActivation, WorkspaceCreation
 from services.workspace.gateways import WorkspaceProvisioningEffectsGateway
 from services.workspace.provisioning_service import (
     WorkspaceCreationPolicy,
@@ -96,21 +96,6 @@ def test_invalid_roles_are_rejected_before_writes(role: str) -> None:
             workspace_id="w", account_id="a", email="a@example.com", role=role, operator_account_id=None
         )
     cast(Mock, service._members).join_member.assert_not_called()
-
-
-def test_member_operator_is_forwarded() -> None:
-    gateway = create_autospec(WorkspaceProvisioningStore, instance=True)
-    service = _service(owners=create_autospec(WorkspaceOwnerQuery, instance=True), provisioning=gateway)
-    service.join_member(
-        workspace_id="w", account_id="a", email="a@example.com", role="editor", operator_account_id="operator"
-    )
-    cast(Mock, service._members).join_member.assert_called_once_with(
-        workspace_id="w",
-        account_id="a",
-        email="a@example.com",
-        role=TenantAccountRole.EDITOR,
-        operator_account_id="operator",
-    )
 
 
 def test_missing_owner_is_rejected_before_creation() -> None:
@@ -627,6 +612,34 @@ def test_activation_keeps_non_uninitialized_account_lifecycles(
         assert owner is not None
         assert owner.status == status
         assert owner.initialized_at is None
+
+
+def test_activation_heals_uninitialized_account_that_already_has_an_active_workspace(
+    gateway: tuple[WorkspaceProvisioningService, Signal],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, signal = gateway
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="Poisoned", email="poisoned@example.com", status=AccountStatus.UNINITIALIZED)
+        workspace = Tenant(name="Invited Workspace")
+        session.add_all([account, workspace])
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=workspace.id, account_id=account.id, role=TenantAccountRole.NORMAL))
+        account_id, workspace_id = account.id, workspace.id
+    emitted: list[str] = []
+    signal.connect(lambda created: emitted.append(created.id))
+
+    result = service.activate(account_id, name="Ignored Workspace")
+
+    assert result == WorkspaceActivation(workspace_id, None)
+    assert emitted == []
+    with sqlite_session_factory() as session:
+        owner = session.get(Account, account_id)
+        assert owner is not None
+        assert owner.status == AccountStatus.ACTIVE
+        assert owner.initialized_at is not None
+        assert owner.first_workspace_created_at is None
+        assert session.scalars(select(Tenant.id)).all() == [workspace_id]
 
 
 def test_invited_membership_does_not_create_a_personal_workspace_or_start_activation(

@@ -10,9 +10,8 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileListInChatInput } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
@@ -124,22 +123,19 @@ const ChatInputArea = ({
   const queryRef = useRef('')
   const voiceInputReturnFocusRef = useRef<HTMLElement | null>(null)
   const voiceInputCompletedRef = useRef(false)
-  const handleQueryChange = useCallback(
-    (value: string) => {
-      queryRef.current = value
-      setQuery(value)
-      textareaResizeTimeout.start(0, handleTextareaResize)
-    },
-    [handleTextareaResize, textareaResizeTimeout],
-  )
-  const resetAcceptedMessage = useCallback(
-    (acceptedQuery: string, acceptedFiles: ReturnType<typeof filesStore.getState>['files']) => {
-      const { files, setFiles } = filesStore.getState()
-      if (queryRef.current === acceptedQuery) handleQueryChange('')
-      if (files === acceptedFiles) setFiles([])
-    },
-    [filesStore, handleQueryChange],
-  )
+  const handleQueryChange = (value: string) => {
+    queryRef.current = value
+    setQuery(value)
+    textareaResizeTimeout.start(0, handleTextareaResize)
+  }
+  const resetAcceptedMessage = (
+    acceptedQuery: string,
+    acceptedFiles: ReturnType<typeof filesStore.getState>['files'],
+  ) => {
+    const { files, setFiles } = filesStore.getState()
+    if (queryRef.current === acceptedQuery) handleQueryChange('')
+    if (files === acceptedFiles) setFiles([])
+  }
   const handleSend = () => {
     if (!canSend) return
 
@@ -215,7 +211,7 @@ const ChatInputArea = ({
       }
     }
   }
-  const handleShowVoiceInput = useCallback(() => {
+  const handleShowVoiceInput = () => {
     if (disabled || readonly) return
     const textareaElement = textareaRef.current
     if (textareaElement) {
@@ -227,33 +223,26 @@ const ChatInputArea = ({
     }
     voiceInputCompletedRef.current = false
     setShowVoiceInput(true)
-  }, [disabled, readonly, textareaRef])
-  const handleVoiceInputStartError = useCallback(
-    (error: unknown) => {
-      toast.error(
-        t(
-          ($) =>
-            $[isMicrophonePermissionDenied(error) ? 'voiceInput.notAllow' : 'api.actionFailed'],
-          { ns: 'common' },
-        ),
-      )
-    },
-    [t],
-  )
-  const handleVoiceInputError = useCallback(
-    (error?: unknown) => {
-      toast.error(
-        describeRequestError(
-          error,
-          t(($) => $['api.actionFailed'], { ns: 'common' }),
-        ),
-      )
-    },
-    [t, describeRequestError],
-  )
-  const handleHideVoiceInput = useCallback(() => {
+  }
+  const handleVoiceInputStartError = (error: unknown) => {
+    toast.error(
+      t(
+        ($) => $[isMicrophonePermissionDenied(error) ? 'voiceInput.notAllow' : 'api.actionFailed'],
+        { ns: 'common' },
+      ),
+    )
+  }
+  const handleVoiceInputError = (error?: unknown) => {
+    toast.error(
+      describeRequestError(
+        error,
+        t(($) => $['api.actionFailed'], { ns: 'common' }),
+      ),
+    )
+  }
+  const handleHideVoiceInput = () => {
     setShowVoiceInput(false)
-  }, [])
+  }
   const shouldAutoFocusRef = useRef(Boolean(autoFocus && !disabled))
   useLayoutEffect(() => {
     if (shouldAutoFocusRef.current) textareaRef.current?.focus()
@@ -328,7 +317,7 @@ const ChatInputArea = ({
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">
-            <div className="relative flex w-full grow items-center">
+            <div className="relative flex w-full min-w-0 grow items-center">
               <div
                 ref={textValueRef}
                 className="pointer-events-none invisible absolute size-auto p-1 body-lg-regular leading-6 whitespace-pre"
@@ -340,15 +329,14 @@ const ChatInputArea = ({
                   {inputLabel}
                 </label>
               )}
-              <Textarea
+              <textarea
                 id={textareaId}
                 ref={(ref) => {
                   textareaRef.current = ref ?? undefined
                   if (inputRef) inputRef.current = ref
                 }}
-                className={cn(
-                  'w-full resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden',
-                )}
+                rows={2}
+                className="block field-sizing-content min-h-8 w-full min-w-0 resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden"
                 placeholder={
                   !readonly && customPlaceholder?.trim()
                     ? customPlaceholder
@@ -360,7 +348,6 @@ const ChatInputArea = ({
                         ),
                       )
                 }
-                minRows={1}
                 value={query}
                 onChange={(e) => {
                   if (!disabled) handleQueryChange(e.target.value)
