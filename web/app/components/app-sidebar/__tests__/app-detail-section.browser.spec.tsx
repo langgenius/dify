@@ -228,46 +228,28 @@ describe('AppDetailSection', () => {
       .not.toBeInTheDocument()
   })
 
-  it('links to evaluation for a published workflow with layout view permission', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'enabled',
-      publishedWorkflow: true,
-    })
+  it.each([
+    { evaluation: 'enabled', publishedWorkflow: true },
+    { evaluation: 'enabled', publishedWorkflow: false },
+    { evaluation: 'upgrade', publishedWorkflow: true },
+  ] as const)(
+    'links to evaluation with $evaluation access and published=$publishedWorkflow',
+    async ({ evaluation, publishedWorkflow }) => {
+      const screen = await renderSection({
+        mode: 'workflow',
+        permissions: [AppACLPermission.ViewLayout],
+        evaluation,
+        publishedWorkflow,
+      })
 
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-  })
-
-  it('links to evaluation before the workflow is published so it can preview the page', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'enabled',
-    })
-
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-    await expect
-      .element(screen.getByRole('button', { name: 'evaluation.title' }))
-      .not.toBeInTheDocument()
-  })
-
-  it('links evaluation when the workspace can upgrade into it so it can preview the page', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'upgrade',
-      publishedWorkflow: true,
-    })
-
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-  })
+      await expect
+        .element(screen.getByRole('link', { name: 'evaluation.title' }))
+        .toHaveAttribute('href', '/app/app-1/evaluation')
+      await expect
+        .element(screen.getByRole('button', { name: 'evaluation.title' }))
+        .not.toBeInTheDocument()
+    },
+  )
 
   it('omits evaluation for non-workflow apps', async () => {
     const screen = await renderSection({
