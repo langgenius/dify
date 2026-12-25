@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Нажмите, чтобы просмотреть схему параметров",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> содержит {{original}} симв. и превышает лимит в {{limit}} симв. на переменную. Агент получил только первые {{sent}} симв.",
   "nodes.agent.installPlugin.cancel": "Отмена",
   "nodes.agent.installPlugin.changelog": "Журнал изменений",
   "nodes.agent.installPlugin.desc": "Будет установлена следующая интеграция",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Встроенная настройка",
   "nodes.agent.roster.inlineSetup.type": "Только в этом узле",
   "nodes.agent.roster.makeCopy": "Сделать копию",
-  "nodes.agent.roster.more": "Больше действий с агентом",
   "nodes.agent.roster.openPanel": "Открыть подробности {{name}}",
   "nodes.agent.roster.panelLabel": "Подробности {{name}}",
   "nodes.agent.sessionContinuity.description": "Если включено, агент сохраняет историю в рамках этого чата. Если выключено, для каждого сообщения пользователя начинается новый сеанс.",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "Подробнее",
   "nodes.agent.task.mention": "Упомянуть",
   "nodes.agent.task.placeholder": "Опишите, что должен делать этот агент…",
+  "nodes.agent.task.textVariableCharacterLimit": "Агент получает не более {{limit}} первых символов каждой текстовой переменной, на которую есть ссылка. Текст, введённый или вставленный здесь, отправляется отдельно как инструкции к задаче.",
   "nodes.agent.task.tooltip": "Что агент должен сделать на этом шаге.",
   "nodes.agent.toolbox": "ящик для инструментов",
   "nodes.agent.unsupportedStrategy": "Неподдерживаемая стратегия"

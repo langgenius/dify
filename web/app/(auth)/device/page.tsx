@@ -1,16 +1,14 @@
-'use client'
-
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { deviceLookup } from '@/service/device-flow'
 import AuthorizeAccount from './_components/authorize-account'
@@ -54,9 +52,9 @@ function resolveUrlView({
 
 export default function DevicePage() {
   const { t } = useTranslation(['deviceFlow'])
-  const searchParams = useSearchParams()
-  const router = useRouter()
-  const pathname = usePathname()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const urlUserCode = (searchParams.get('user_code') || '').trim().toUpperCase()
   const ssoVerified = searchParams.get('sso_verified') === '1'
   const ssoError = searchParams.get('sso_error') || ''
@@ -132,8 +130,8 @@ export default function DevicePage() {
   // Scrub consumed query params from the URL so they don't leak via
   // history / Referer / server logs (RFC 8628 §5.4).
   useEffect(() => {
-    if (hasConsumableUrlParams) router.replace(pathname)
-  }, [hasConsumableUrlParams, pathname, router])
+    if (hasConsumableUrlParams) void navigate(pathname, { replace: true })
+  }, [hasConsumableUrlParams, pathname, navigate])
 
   const advanceFromCode = async (code: string) => {
     try {
@@ -161,17 +159,17 @@ export default function DevicePage() {
   return (
     <>
       {view.kind === 'code_entry' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['codeEntry.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">{t(($) => $['codeEntry.subtitle'])}</p>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['codeEntry.title'])} />
+            <p className="body-md-regular text-text-secondary">
+              {t(($) => $['codeEntry.subtitle'])}
+            </p>
           </div>
           <CodeInput value={typed} onChange={setTyped} />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={onContinue}
             disabled={!isValidUserCode(typed)}
@@ -182,12 +180,10 @@ export default function DevicePage() {
       )}
 
       {view.kind === 'chooser' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['chooser.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['chooser.title'])} />
+            <p className="body-md-regular text-text-secondary">
               <Trans
                 i18nKey={($) => $['chooser.subtitle']}
                 ns="deviceFlow"
@@ -234,7 +230,7 @@ export default function DevicePage() {
           </h1>
           <p className="text-sm text-text-secondary">{t(($) => $['success.subtitle'])}</p>
           <Separator decorative className="my-3 h-[0.5px]" />
-          <Link href="/" className={cn(buttonVariants({ variant: 'ghost' }), 'w-full')}>
+          <Link to="/" className={cn(buttonVariants({ variant: 'ghost' }), 'w-full')}>
             {t(($) => $['success.goToConsole'])}
           </Link>
         </div>
@@ -332,7 +328,7 @@ export default function DevicePage() {
           <Separator decorative className="my-3 h-[0.5px]" />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={() => {
               setErrMsg(null)

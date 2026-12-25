@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
@@ -39,7 +37,7 @@ const CustomMetricCard = ({ resourceType, resourceId, metric }: CustomMetricCard
             <Badge tone="warning">{t(($) => $['metrics.custom.warningBadge'])}</Badge>
           )}
           <Button
-            size="small"
+            size="sm"
             variant="ghost"
             aria-label={t(($) => $['metrics.remove'])}
             className="h-6 w-6 shrink-0 rounded-md p-0 text-text-quaternary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-secondary focus-visible:opacity-100 pointer-coarse:opacity-100"

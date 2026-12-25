@@ -4,6 +4,7 @@ import type { AppUserAuthDraft } from './draft'
 import type { CredentialPermission } from '@/models/permission'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -15,12 +16,12 @@ import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import OAuthClientSettings from '../authorize/oauth-client-settings'
+import { OAuthClientSettingsDialogContent } from '../authorize/oauth-client-settings'
 import OAuthVisibilityDialog from '../authorize/oauth-visibility-dialog'
+import { useIsSavingOAuthClient } from '../hooks/use-credential-saving'
 import { useOAuthClient } from '../hooks/use-oauth-client'
-import { CredentialTypeEnum } from '../types'
 import WorkspaceConnectionSelector from '../workspace-auth/workspace-connection-selector'
-import { createAppUserAuthDraft, validateAppUserAuth } from './draft'
+import { createAppUserAuthDraft, isTestCredentialMethodEnabled, validateAppUserAuth } from './draft'
 
 type AppUserAuthProps = {
   pluginPayload: PluginPayload
@@ -87,11 +88,10 @@ const AppUserAuth = ({
   useEffect(() => {
     updateDraftRef.current = updateDraft
   })
-  const [clientDialogSession, setClientDialogSession] = useState(0)
   const [clientDialogOpen, setClientDialogOpen] = useState(false)
+  const isSavingOAuthClient = useIsSavingOAuthClient(pluginPayload)
   const openClientDialog = () => {
     if (oauthDisabled) return
-    setClientDialogSession((session) => session + 1)
     setClientDialogOpen(true)
   }
   const [visibilityOpen, setVisibilityOpen] = useState(false)
@@ -121,7 +121,7 @@ const AppUserAuth = ({
     updateDraft({ client: type ? { type } : undefined })
   }
   const testCredentials = authorization.credentials.filter((credential) =>
-    credential.credential_type === CredentialTypeEnum.OAUTH2 ? oauthEnabled : apiKeyEnabled,
+    isTestCredentialMethodEnabled(credential, { oauthEnabled, apiKeyEnabled }),
   )
   const selectedTestCredential = testCredentials.find(
     (credential) => credential.id === draft.testCredentialId,
@@ -184,7 +184,7 @@ const AppUserAuth = ({
           </h4>
           {oauthClientControl}
           <p className="py-0.5 body-xs-regular text-text-tertiary">
-            {t(($) => $['auth.appUser.oauthClientDescription'], { ns: 'plugin' })}
+            {t(($) => $['auth.appUser.oauthDescription'], { ns: 'plugin' })}
           </p>
         </section>
       ) : apiKeyOnly ? (
@@ -364,17 +364,22 @@ const AppUserAuth = ({
           {t(($) => $['auth.appUser.enterDescription'], { ns: 'plugin' })}
         </FieldError>
       </Field>
-      {clientDialogSession > 0 && (
-        <OAuthClientSettings
-          key={clientDialogSession}
+      <Dialog
+        open={clientDialogOpen && !readOnly}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingOAuthClient) details.cancel()
+          else setClientDialogOpen(open)
+        }}
+      >
+        <OAuthClientSettingsDialogContent
           pluginPayload={pluginPayload}
           schemas={oauthClient.schemas}
           editValues={{ ...oauthClient.editValues, __oauth_client__: client?.type ?? 'custom' }}
           redirectUri={oauthClient.redirectUri}
           hasOriginalClientParams={oauthClient.hasOriginalClientParams}
           disabled={oauthDisabled}
-          open={clientDialogOpen && !readOnly}
-          onOpenChange={setClientDialogOpen}
+          onClose={() => setClientDialogOpen(false)}
           onUpdate={() => {
             authorization.invalidPluginCredentialInfo()
             oauthClient.query.refetch().catch(() => {})
@@ -385,7 +390,7 @@ const AppUserAuth = ({
             setVisibilityOpen(true)
           }}
         />
-      )}
+      </Dialog>
       <OAuthVisibilityDialog
         open={visibilityOpen && !readOnly}
         onOpenChange={setVisibilityOpen}

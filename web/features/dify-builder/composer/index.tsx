@@ -222,6 +222,7 @@ const DifyBuilderComposerContent = ({
   const showAction = !attachmentsOnly || files.length > 0
   const material = useAtomValue(difyBuilderMaterialControlAtom)
   const runtime = useAtomValue(difyBuilderRuntimeAtom)
+  const fileUploadConfig = runtime?.fileUploadConfig
   const fileConfig = useMemo<FileUpload>(
     () => ({
       enabled: true,
@@ -229,16 +230,16 @@ const DifyBuilderComposerContent = ({
       allowed_file_extensions: ['.txt', '.md', '.markdown', '.csv', '.pdf', '.xlsx'],
       allowed_file_upload_methods: [TransferMethod.local_file],
       number_limits: 5,
-      ...(runtime?.fileUploadConfig
+      ...(fileUploadConfig
         ? {
             fileUploadConfig: {
-              ...runtime.fileUploadConfig,
-              file_size_limit: Math.min(10, runtime.fileUploadConfig.file_size_limit),
+              ...fileUploadConfig,
+              file_size_limit: Math.min(10, fileUploadConfig.file_size_limit),
             },
           }
         : {}),
     }),
-    [runtime?.fileUploadConfig],
+    [fileUploadConfig],
   )
   const filesReady =
     files.length <= 5 &&

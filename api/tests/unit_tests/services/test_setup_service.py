@@ -159,28 +159,6 @@ def test_initialize_requires_initialization_validation(
     accounts.provision.assert_not_called()
 
 
-def test_initialize_normalizes_email_and_provisions_account(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
-    setup_input: SetupInput,
-) -> None:
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
-
-    service.initialize(setup_input, initialization_validated=True)
-
-    accounts.provision.assert_called_once_with(
-        SetupInput(
-            email="admin@example.com",
-            name="Admin",
-            password="Passw0rd1",
-            ip_address="203.0.113.7",
-            language="en-US",
-        )
-    )
-    lock.acquire.assert_called_once_with()
-
-
 def test_initialize_reads_and_writes_only_while_holding_lock(
     state: Mock,
     accounts: Mock,

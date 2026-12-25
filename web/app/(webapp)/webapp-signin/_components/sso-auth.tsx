@@ -1,13 +1,12 @@
-'use client'
 import type { SsoProtocol } from '@dify/contracts/api/console/system-features/types.gen'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { resolveWebAppLoginRedirect } from '@/app/(webapp)/webapp-signin/login-redirect'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import {
   fetchMembersOAuth2SSOUrl,
   fetchMembersOIDCSSOUrl,
@@ -22,9 +21,9 @@ type SSOAuthProps = {
 }
 
 function SSOAuth({ protocol }: SSOAuthProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
 
   const redirectUrl = searchParams.get('redirect_url')
 
@@ -32,20 +31,20 @@ function SSOAuth({ protocol }: SSOAuthProps) {
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
-  }, [redirectUrl, router])
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
 
   const handleSSOLogin = () => {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
     setIsLoading(true)
     if (protocol === zSsoProtocol.enum.saml) {
       fetchMembersSAMLSSOUrl(loginRedirect.appCode, loginRedirect.target.href)
         .then((res) => {
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(reportRequestError)
         .finally(() => {
@@ -54,7 +53,7 @@ function SSOAuth({ protocol }: SSOAuthProps) {
     } else if (protocol === zSsoProtocol.enum.oidc) {
       fetchMembersOIDCSSOUrl(loginRedirect.appCode, loginRedirect.target.href)
         .then((res) => {
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(reportRequestError)
         .finally(() => {
@@ -63,7 +62,7 @@ function SSOAuth({ protocol }: SSOAuthProps) {
     } else if (protocol === zSsoProtocol.enum.oauth2) {
       fetchMembersOAuth2SSOUrl(loginRedirect.appCode, loginRedirect.target.href)
         .then((res) => {
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(reportRequestError)
         .finally(() => {

@@ -12,6 +12,15 @@ See [Agent V2 Composer](../agent-v2-composer/spec.md) for draft editing and bind
 
 ## Requirements
 
+### Requirement: Check the effective Agent tools before publishing a Workflow
+
+Workflow publication SHALL check enabled tools against the configuration selected for each Agent node. It SHALL stop when the selection changes during validation or an operation cannot be configured. Model-supplied arguments SHALL remain available to the model without requiring draft values.
+
+#### Scenario: Publish an Agent node with unavailable tool settings
+
+- **WHEN** the Agent selected for publication requires a tool setting with no usable value
+- **THEN** the Workflow cannot publish and its previous published version is unchanged
+
 ### Requirement: Agent V2 Node Identity and Availability
 
 The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version `2`. In both Workflow and Chatflow, the editor SHALL offer New Agent when the global New Agent setting is enabled and Classic Agent when it is disabled.
@@ -149,6 +158,43 @@ In Workflow and Chatflow, the built-in Agent task picker SHALL offer only upstre
 
 - **WHEN** the task references an upstream output and an enabled route references a system variable
 - **THEN** the task passes variable validation and single-node debugging includes the route dependency
+
+### Requirement: Limit and Explain Agent Task Text Inputs
+
+The built-in Agent SHALL retain up to the first 4,000 Unicode code points of each upstream text variable referenced in the Agent Task. It SHALL mark truncated values and count retained characters before that marker. The editor SHALL describe the available limit in the Agent Task field. After an accepted Builder test request, the node's Input details in Last Run and Tracing SHALL show each truncated variable's identity, original character count, applicable limit, and retained character count.
+
+#### Scenario: Show the Agent Task text limit
+
+- **WHEN** a Builder configures the task for a built-in Agent and the text variable limit is available
+- **THEN** the editor describes the limit for each text variable referenced in the Agent Task
+
+#### Scenario: Omit a task limit when unavailable
+
+- **WHEN** an editor opens an External Agent or the built-in Agent's text variable limit is unavailable
+- **THEN** the Agent Task field omits the limit description
+
+#### Scenario: Apply the text limit independently to each variable
+
+- **GIVEN** an Agent Task references text variables of 4,000, 4,001, and 500 Unicode code points
+- **WHEN** the Agent node runs
+- **THEN** the Agent receives the full 4,000 and 500 character values and a marked 4,000 character prefix for the 4,001 character value
+
+#### Scenario: Record truncation after request acceptance
+
+- **GIVEN** a referenced upstream text variable exceeds the limit
+- **WHEN** the Agent accepts a Builder test request and the run later fails
+- **THEN** the resulting node execution still records the variable's identity, original character count, limit, and retained character count
+- **AND** a request rejected before acceptance or a published Web App run omits the Builder diagnostic
+
+#### Scenario: Last Run shows truncated task input
+
+- **WHEN** a Builder runs the Agent node alone and an upstream text variable is truncated
+- **THEN** Last Run displays the notice next to the node's Input, including while saved Last Run data is waiting to catch up with the result
+
+#### Scenario: Tracing shows truncated task input
+
+- **WHEN** a Builder opens the Agent node Input in Workflow Test Run Tracing after an upstream text variable is truncated
+- **THEN** Tracing displays the notice using the recorded upstream node title when available and the variable selector as a fallback
 
 ### Requirement: Persist Agent Node Output Declarations and References
 

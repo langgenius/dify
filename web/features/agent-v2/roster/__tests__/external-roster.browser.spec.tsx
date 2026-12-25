@@ -156,6 +156,16 @@ it('clears external filters while preserving sorting and Dify parameters and res
   expect(cleared?.has('external_connected_by_me')).toBe(false)
 })
 
+it('describes a disabled agent link with its status before its description', async () => {
+  await setup()
+  await expect
+    .element(card('Vendor Screening Agent').getByRole('link'))
+    .toHaveAccessibleDescription('Disabled Reviews contracts for risky terms.')
+  await expect
+    .element(card('Contract Review Agent').getByRole('link'))
+    .toHaveAccessibleDescription('Reviews contracts for risky terms.')
+})
+
 it('offers list retry without presenting a failed request as empty results', async () => {
   const pending = hold(requests.list)
   await setup()
@@ -267,6 +277,7 @@ it('appends actual server pages in returned order and resets pagination on a new
 
 it('loads only the active roster and removes outgoing filters from the URL on tab changes', async () => {
   const { onUrlUpdate } = await setup({
+    deploymentEdition: 'ENTERPRISE',
     locale: 'ja-JP',
     pageOwner: true,
     searchParams:
@@ -281,7 +292,7 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
     .element(page.getByRole('link', { name: 'Learn more about external agents' }))
     .toHaveAttribute(
       'href',
-      'https://docs.dify.ai/ja/self-host/use-dify/build/new-agent/external-agents#before-you-connect',
+      'https://enterprise-docs.dify.ai/ja/use/build/new-agent/external-agents#before-you-connect',
     )
 
   await page.getByRole('tab', { name: 'Dify agents', exact: true }).click()
@@ -294,7 +305,7 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
   })
   await expect
     .element(page.getByRole('link', { name: 'Learn more about Agent' }))
-    .toHaveAttribute('href', expect.stringMatching(/\/use-dify\/build\/new-agent\/overview$/))
+    .toHaveAttribute('href', 'https://enterprise-docs.dify.ai/ja/use/build/new-agent/overview')
   await expect.poll(() => requests.difyList.mock.calls).toHaveLength(1)
   expect(requests.difyList).toHaveBeenCalledWith({
     query: {

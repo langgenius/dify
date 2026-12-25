@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import type { AgentConfigurePublishResult } from '../use-agent-configure-sync'

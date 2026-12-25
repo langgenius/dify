@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'

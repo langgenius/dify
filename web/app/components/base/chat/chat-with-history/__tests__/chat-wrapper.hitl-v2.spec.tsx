@@ -10,15 +10,25 @@ import { UserActionButtonType } from '@/app/components/workflow/nodes/human-inpu
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { submitHumanInputForm as submitWebAppHumanInputForm } from '@/service/share'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
+
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { sseGet, ssePost } = vi.hoisted(() => ({
   sseGet: vi.fn<RecordedStreamCall>(),
@@ -30,12 +40,6 @@ const workflowEvents = sseGet
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
-}))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: 'test-token' }),
 }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')

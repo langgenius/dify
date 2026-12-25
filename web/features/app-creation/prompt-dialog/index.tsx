@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Hotkey } from '@tanstack/react-hotkeys'
@@ -151,7 +149,7 @@ function StarterContent({
                 <PromptModelGuide {...modelState}>
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost-accent"
                     className="gap-px px-1.5 leading-4"
                     disabled={

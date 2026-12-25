@@ -43,9 +43,6 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     webAppAuth: {
-      getWebAppWhitelistSubjects: {
-        queryOptions: { staleTime: 0, gcTime: 0 },
-      },
       searchForWhilteListCandidates: {
         infiniteOptions: { gcTime: 0, staleTime: 0 },
       },
@@ -56,6 +53,11 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   apps: {
     byAppId: {
+      webappAccess: {
+        subjects: {
+          get: { queryOptions: { staleTime: 0, gcTime: 0 } },
+        },
+      },
       workflows: {
         draft: {
           environmentVariables: {
@@ -244,6 +246,8 @@ export const freshnessPolicies: ConsolePolicies = {
         },
       },
       toolProvider: {
+        // Fills the custom tool editor.
+        api: { get: { get: { queryOptions: { staleTime: 0, gcTime: 0 } } } },
         builtin: {
           byProvider: {
             credential: {

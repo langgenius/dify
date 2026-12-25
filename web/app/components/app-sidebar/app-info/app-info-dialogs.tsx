@@ -7,9 +7,11 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { ExportSecretsSession } from '@/app/components/app/export-secrets-dialog'
@@ -18,10 +20,10 @@ import { useSwitchAppMutation } from '@/app/components/app/switch-app-dialog/use
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import UpdateDSLModal from '@/app/components/workflow/update-dsl-modal'
 import { toast } from '@/app/notifications'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 import { ExportAppWarning } from './export-app-warning'
 
 type AppInfoDialogsProps = {
@@ -32,12 +34,11 @@ type AppInfoDialogsProps = {
 export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const editNameRef = useRef<HTMLInputElement>(null)
   const duplicateNameRef = useRef<HTMLInputElement>(null)
+  const editPreparingRef = useRef(false)
+  const duplicatePreparingRef = useRef(false)
   const { t } = useTranslation(['app'])
-  const { replace } = useRouter()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const navigate = useNavigate()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const edit = useMutation(
     consoleQuery.apps.byAppId.put.mutationOptions({
       meta: { errorToast: false },
@@ -59,7 +60,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const exportSession =
     (dialog: AlertDialogHandle<ExportPayload>) =>
     ({ payload }: { payload: ExportPayload | undefined }) => (
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         {payload ? (
           <ExportSecretsSession
             envList={payload}
@@ -94,7 +95,12 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
         handle={handles.edit}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (!open && edit.isPending && details.reason !== 'imperative-action') details.cancel()
+          if (
+            !open &&
+            (edit.isPending || editPreparingRef.current) &&
+            details.reason !== 'imperative-action'
+          )
+            details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) edit.reset()
@@ -106,7 +112,10 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             operation="edit"
             nameInputRef={editNameRef}
             isPending={edit.isPending}
-            error={edit.error?.message}
+            onPreparingChange={(preparing) => {
+              editPreparingRef.current = preparing
+            }}
+            error={getErrorMessage(edit.error)}
             onSubmit={(body) => {
               if (edit.isPending) return
               edit.mutate(
@@ -133,7 +142,12 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
       <Dialog
         handle={handles.duplicate}
         onOpenChange={(open, details) => {
-          if (!open && copy.isPending && details.reason !== 'imperative-action') details.cancel()
+          if (
+            !open &&
+            (copy.isPending || duplicatePreparingRef.current) &&
+            details.reason !== 'imperative-action'
+          )
+            details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) copy.reset()
@@ -145,7 +159,10 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             operation="duplicate"
             nameInputRef={duplicateNameRef}
             isPending={copy.isPending}
-            error={copy.error?.message}
+            onPreparingChange={(preparing) => {
+              duplicatePreparingRef.current = preparing
+            }}
+            error={getErrorMessage(copy.error)}
             onSubmit={({ name, icon_type, icon, icon_background }) => {
               if (copy.isPending) return
               copy.mutate(
@@ -160,7 +177,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                       return
                     }
                     handles.duplicate.close()
-                    getRedirection(app, replace, { isRbacEnabled })
+                    void navigate(getRedirectionPath(app, permissionContext), { replace: true })
                   },
                 },
               )
@@ -207,7 +224,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             isPending={deletion.isPending}
             error={
               deletion.isError
-                ? `${t(($) => $.appDeleteFailed)}: ${deletion.error.message}`
+                ? `${t(($) => $.appDeleteFailed)}: ${getErrorMessage(deletion.error) ?? ''}`
                 : undefined
             }
             onSubmit={() => {
@@ -218,7 +235,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                   onSuccess: () => {
                     handles.delete.close()
                     toast.success(t(($) => $.appDeleted))
-                    replace('/apps')
+                    void navigate('/apps', { replace: true })
                   },
                 },
               )

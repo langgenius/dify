@@ -1,5 +1,3 @@
-'use client'
-
 import type { RequiredConnectionService } from './required-services'
 import {
   Dialog,
@@ -10,16 +8,15 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import AppIcon from '@/app/components/base/app-icon'
 import { ReadmePanelView } from '@/app/components/plugins/readme-panel/view'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { getModelLanguage } from '@/i18n/metadata'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
 import { resolveWebAppAddress } from '@/service/webapp-address'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 
 function ConnectionReadmeContent({
   service,
@@ -32,11 +29,7 @@ function ConnectionReadmeContent({
   const locale = useLocale()
   const theme = useResolvedTheme()
   const address = resolveWebAppAddress()
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const input = address
     ? {
         query: {
@@ -103,10 +96,7 @@ export default function ConnectionReadme({ service }: { service: RequiredConnect
         <span aria-hidden="true" className="i-ri-book-open-line size-4 shrink-0" />
         {t(($) => $['readmeInfo.needHelpCheckReadme'], { ns: 'plugin' })}
       </DialogTrigger>
-      <DialogContent
-        className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden"
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden">
         <ConnectionReadmeContent
           service={service}
           pluginUniqueIdentifier={service.pluginUniqueIdentifier}

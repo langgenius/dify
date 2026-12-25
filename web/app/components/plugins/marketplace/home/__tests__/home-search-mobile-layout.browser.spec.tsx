@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { render } from '@/test/render-with-router'
 import { MARKETPLACE_CONTAINER_ID } from '../../constants'
 import HomeHeader from '../home-header'
 import HomeSearch from '../home-search'

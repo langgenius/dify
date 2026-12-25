@@ -2801,20 +2801,6 @@ export type WebAppAuthGetWebAppAccessModeResponses = {
 export type WebAppAuthGetWebAppAccessModeResponse =
   WebAppAuthGetWebAppAccessModeResponses[keyof WebAppAuthGetWebAppAccessModeResponses]
 
-export type WebAppAuthUpdateWebAppWhitelistSubjectsData = {
-  body: UpdateWebAppWhitelistSubjectsReq
-  path?: never
-  query?: never
-  url: '/enterprise/webapp/app/access-mode'
-}
-
-export type WebAppAuthUpdateWebAppWhitelistSubjectsResponses = {
-  200: UpdateWebAppWhitelistSubjectsRes
-}
-
-export type WebAppAuthUpdateWebAppWhitelistSubjectsResponse =
-  WebAppAuthUpdateWebAppWhitelistSubjectsResponses[keyof WebAppAuthUpdateWebAppWhitelistSubjectsResponses]
-
 export type WebAppAuthSearchForWhilteListCandidatesData = {
   body?: never
   path?: never
@@ -2833,22 +2819,6 @@ export type WebAppAuthSearchForWhilteListCandidatesResponses = {
 
 export type WebAppAuthSearchForWhilteListCandidatesResponse =
   WebAppAuthSearchForWhilteListCandidatesResponses[keyof WebAppAuthSearchForWhilteListCandidatesResponses]
-
-export type WebAppAuthGetWebAppWhitelistSubjectsData = {
-  body?: never
-  path?: never
-  query?: {
-    appId?: string
-  }
-  url: '/enterprise/webapp/app/subjects'
-}
-
-export type WebAppAuthGetWebAppWhitelistSubjectsResponses = {
-  200: GetWebAppWhitelistSubjectsRes
-}
-
-export type WebAppAuthGetWebAppWhitelistSubjectsResponse =
-  WebAppAuthGetWebAppWhitelistSubjectsResponses[keyof WebAppAuthGetWebAppWhitelistSubjectsResponses]
 
 export type WebAppAuthGetGroupSubjectsData = {
   body?: never

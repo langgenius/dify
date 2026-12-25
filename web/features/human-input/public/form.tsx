@@ -1,4 +1,3 @@
-'use client'
 import type { HumanInputV2ErrorCategory, HumanInputV2FormTransport } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMemo, useState } from 'react'
@@ -131,7 +130,7 @@ const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInp
             errorCopy(state.error)
           ) : state.phase === 'form-error' || retryingForm ? (
             <Button
-              size="small"
+              size="sm"
               loading={retryingForm}
               onClick={() => {
                 setRetryError(state.error)

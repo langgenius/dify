@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite, Import } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
@@ -326,7 +324,7 @@ function ImportForm({
             {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
           </AlertTitle>
           <AlertActions>
-            <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
+            <Button type="button" size="sm" disabled={isImporting} onClick={onBackup}>
               <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
               {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
             </Button>

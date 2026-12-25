@@ -199,6 +199,22 @@ describe('Status', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
+  it.each([
+    { name: 'fails', respond: () => Promise.reject(new Error('Unavailable')) },
+    { name: 'has no reason', respond: () => Promise.resolve(createPausedDetails()) },
+  ])('stops loading a paused run when its pause detail $name', async ({ respond }) => {
+    mockPauseDetails.mockImplementation(respond)
+    const { container } = render(
+      <Status status="paused" time={1.5} tokens={8} workflowRunId="run-3" />,
+    )
+    expect(container.querySelectorAll('[data-dify-skeleton]')).toHaveLength(1)
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument(),
+    )
+    expect(screen.getAllByText('-')).toHaveLength(3)
+  })
+
   it('renders paused human-input reasons and backstage URLs', async () => {
     mockPauseDetails.mockResolvedValue(
       createPausedDetails({

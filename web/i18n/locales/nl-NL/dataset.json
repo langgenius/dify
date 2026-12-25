@@ -1,7 +1,7 @@
 {
   "allExternalTip": "When using external knowledge only, the user can choose whether to enable the Rerank model. If not enabled, retrieved chunks will be sorted based on scores. When the retrieval strategies of different knowledge bases are inconsistent, it will be inaccurate.",
   "allKnowledge": "All Knowledge",
-  "allKnowledgeDescription": "Select to display all knowledge in this workspace. Only the Workspace Owner can manage all knowledge.",
+  "allKnowledgeDescription": "Selecteer deze optie om alle kennisbanken in deze werkruimte weer te geven. Welke beheeracties je kunt uitvoeren, hangt af van je toegang tot elke kennisbank.",
   "appCount": " linked apps",
   "batchAction.archive": "Archive",
   "batchAction.cancel": "Cancel",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "Een gebruiksklare kennisbank maken",
-  "firstEmpty.noCreatePermission": "Er zijn geen toegankelijke kennisbanken.\nNeem contact op met de beheerder van de resource of de eigenaar van de workspace om toegang aan te vragen.",
+  "firstEmpty.noCreatePermission": "Er zijn geen kennisbanken voor je beschikbaar.\nVraag toegang aan bij de persoon die de gewenste kennisbank beheert.",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "Definieer je eigen flow voor chunking, opschoning en indexering voor gespecialiseerde data.",
   "firstEmpty.pipelineTitle": "Een aangepaste kennisbank bouwen",

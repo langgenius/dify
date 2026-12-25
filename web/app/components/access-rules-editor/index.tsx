@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AccessPolicy,
   ResourceUserAccessPolicies,
@@ -211,7 +209,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <Badge>{totalCount ?? 0}</Badge>
+          {totalCount !== undefined && <Badge>{totalCount}</Badge>}
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu
@@ -221,7 +219,7 @@ function AccessRulesEditor({
             onAddAccessSubject={onAddAccessSubject}
           />
         ) : (
-          <Button variant="primary" size="medium" disabled>
+          <Button variant="primary" size="md" disabled>
             <span className="i-ri-add-line size-3.5" aria-hidden />
             <span>{t(($) => $['operation.add'], { ns: 'common' })}</span>
           </Button>

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderAgentMessageEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderStreamingTurn } from '../types'
 import type { ScheduledFrame } from './streaming-text'
@@ -176,7 +174,7 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
         const revealImmediately =
           finishWaiterRef.current !== null ||
           pendingLengthRef.current > STREAM_MAX_PENDING_CHARACTERS ||
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+          document.visibilityState === 'hidden'
         let delta = ''
         if (revealImmediately) {
           const pending = pendingChunksRef.current
@@ -285,7 +283,7 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
       if (
         cooldownTimeout.isStarted() &&
         (pendingLengthRef.current > STREAM_MAX_PENDING_CHARACTERS ||
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden'))
+          document.visibilityState === 'hidden')
       )
         cooldownTimeout.clear()
       if (!scheduledFrameRef.current && !cooldownTimeout.isStarted())
@@ -317,7 +315,7 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
 
       return new Promise((resolve) => {
         finishWaiterRef.current = { turn: completedTurn, resolve }
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (document.visibilityState === 'hidden') {
           cancelPendingFrame()
           completeTurn(completedTurn)
           return

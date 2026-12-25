@@ -31,7 +31,7 @@ describe('Browser spec policy', () => {
     expect(isOwnedMockSpecifier(specifier)).toBe(true)
   })
 
-  it.each(['next/navigation', '@/service/base', 'echarts', 'date-fns'])(
+  it.each(['react-router', '@/service/base', 'echarts', 'date-fns'])(
     'leaves %s outside the owned-path guard',
     (specifier) => {
       expect(isOwnedMockSpecifier(specifier)).toBe(false)
@@ -120,11 +120,7 @@ describe('Browser spec policy', () => {
   })
 
   it('rejects navigation mocks unless the spec is allowlisted', () => {
-    const source = [
-      "vi.mock('@/next/navigation', () => ({}))",
-      "vi.mock('next/navigation', () => ({}))",
-      "vi.mock('../../next/navigation', () => ({}))",
-    ].join('\n')
+    const source = "vi.mock('react-router', () => ({}))"
     const rejected = analyzeBrowserSpec('app/x/example.browser.spec.tsx', source)
     const allowed = analyzeBrowserSpec('app/x/example.browser.spec.tsx', source, {
       navigationMockAllowlist: [{ path: 'app/x/example.browser.spec.tsx', reason: 'SSR flush' }],
@@ -132,8 +128,6 @@ describe('Browser spec policy', () => {
 
     expect(rejected.violations.map(({ kind, line }) => [kind, line])).toEqual([
       ['navigation-mock', 1],
-      ['navigation-mock', 2],
-      ['navigation-mock', 3],
     ])
     expect(allowed.violations).toEqual([])
     expect(allowed.observedNavigationAllowance).toBe(true)

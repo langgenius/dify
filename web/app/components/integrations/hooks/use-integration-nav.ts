@@ -69,7 +69,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-tools',
         iconClassName: 'h-[14px] w-[12.5px]',
-        className: 'pl-8',
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginNav,
       },
     ]
@@ -80,7 +79,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: 'MCP',
         icon: 'i-custom-vender-integrations-mcp',
         iconClassName: 'h-[14.5px] w-[13.5px]',
-        className: 'pl-8',
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationMcpNav,
       },
       {
@@ -88,14 +86,12 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: t(($) => $['common.workflowAsTool'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-workflow-as-tool',
         iconClassName: 'size-4',
-        className: 'pl-8',
       },
       {
         section: 'custom-tool',
         label: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-custom-tool',
         iconClassName: 'h-[14.5px] w-[12.5px]',
-        className: 'pl-8',
       },
     )
 
@@ -125,14 +121,15 @@ export function useIntegrationNav(section: IntegrationSection) {
     ],
     [t],
   )
-  const activeItem = [
-    providerItem,
+  const remainingItems = [
     dataSourceItem,
-    ...toolItems,
     ...secondaryItems,
     customEndpointItem,
     ...(fileScanItem ? [fileScanItem] : []),
-  ].find((item) => item.section === section)
+  ]
+  const activeItem = [providerItem, ...toolItems, ...remainingItems].find(
+    (item) => item.section === section,
+  )
   const integrationHeader = useMemo<IntegrationHeader | null>(() => {
     switch (section) {
       case 'builtin':
@@ -197,6 +194,7 @@ export function useIntegrationNav(section: IntegrationSection) {
     fileScanItem,
     integrationHeader,
     providerItem,
+    remainingItems,
     secondaryItems,
     toolItems,
   }

@@ -1,18 +1,32 @@
-import type { ComponentProps } from 'react'
-import type { PluginPageTab } from '../../context'
-import type { FilterState } from '../../filter-management'
+import type { UpdatePluginPayload } from '../../../types'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useMemo, useState } from 'react'
-import { ContextSelectorProvider } from '@/context/selector-provider'
+import { useState } from 'react'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
-import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { PluginPageContext } from '../../context'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import Empty from '../index'
 
-const requests = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn() }))
+function EmptyWithInstallers({ isFiltering }: { isFiltering: boolean }) {
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
+  return (
+    <>
+      <Empty
+        githubDialog={githubDialog}
+        isFiltering={isFiltering}
+        localPackageDialog={localPackageDialog}
+      />
+      <GitHubInstallDialog handle={githubDialog} />
+      <LocalPackageInstallDialog handle={localPackageDialog} />
+    </>
+  )
+}
+
+const requests = vi.hoisted(() => ({ upload: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -20,7 +34,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.get': requests.list,
       'workspaces.current.plugin.list.installations.ids.post': () => ({ plugins: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
@@ -38,66 +51,34 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 function renderEmpty({
-  filters = {},
-  marketplace = true,
   cloudSandbox = false,
+  isFiltering = false,
+  permissionKeys = ['plugin.install'],
   restricted = false,
-  customNavigation = false,
-  ...props
-}: Partial<ComponentProps<typeof Empty>> & {
-  filters?: Partial<FilterState>
-  marketplace?: boolean
+}: {
   cloudSandbox?: boolean
+  isFiltering?: boolean
+  permissionKeys?: string[]
   restricted?: boolean
-  customNavigation?: boolean
 } = {}) {
-  const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '', ...filters }
-  function Caller() {
-    const [activeTab, setActiveTab] = useState<PluginPageTab>('plugins')
-    const [customOpen, setCustomOpen] = useState(false)
-    const value = useMemo(
-      () => ({
-        selectedItem: undefined,
-        setSelectedItem: () => {},
-        filters: initialFilters,
-        setFilters: () => {},
-        activeTab,
-        setActiveTab,
-        options: [],
-      }),
-      [activeTab],
-    )
-    return (
-      <ContextSelectorProvider context={PluginPageContext} value={value}>
-        {activeTab === 'discover' && <section aria-label="Discover marketplace" />}
-        {customOpen && <section aria-label="Caller marketplace" />}
-        <Empty
-          {...props}
-          onSwitchToMarketplace={
-            customNavigation ? () => setCustomOpen(true) : props.onSwitchToMarketplace
-          }
-        />
-      </ContextSelectorProvider>
-    )
-  }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
-  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
-    <UrlProvider>
-      <Caller />
-    </UrlProvider>,
+    <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
+      <EmptyWithInstallers isFiltering={isFiltering} />
+    </QueryTestingAdapter>,
     {
       features: {
         plugin_github_install_enabled: !cloudSandbox,
         plugin_local_package_install_enabled: !cloudSandbox,
       },
       queryClient,
-      workspacePermissionKeys: ['plugin.install'],
+      workspacePermissionKeys: permissionKeys,
       systemFeatures: {
         deployment_edition: cloudSandbox ? 'CLOUD' : 'COMMUNITY',
         rbac_enabled: true,
-        enable_marketplace: marketplace,
+        enable_marketplace: false,
         plugin_installation_permission: {
           plugin_installation_scope: 'all',
           restrict_to_marketplace_only: restricted,
@@ -113,67 +94,35 @@ const createFile = (name: string) =>
   new File(['package'], name, { type: 'application/octet-stream' })
 
 beforeEach(() => {
-  requests.list.mockReset().mockResolvedValue({ plugins: [], total: 0 })
   // These existing scenarios cancel before uploading finishes. Keep the transport
   // pending so the real upload view and its close action own the interaction.
   requests.upload.mockReset().mockReturnValue(new Promise(() => {}))
 })
 
-it('shows the no-installed message even when filters are active', async () => {
-  renderEmpty({ filters: { categories: ['model'], searchQuery: 'test' } })
-  expect(await screen.findByText('plugin.list.noInstalled')).toBeInTheDocument()
-  expect(screen.queryByText('plugin.list.notFound')).not.toBeInTheDocument()
+it.each([
+  { isFiltering: false, text: 'plugin.list.noInstalled' },
+  { isFiltering: true, text: 'plugin.list.notFound' },
+])('says $text when filtering is $isFiltering', ({ isFiltering, text }) => {
+  renderEmpty({ isFiltering })
+  expect(screen.getByText(text)).toBeInTheDocument()
 })
 
-it.each([{ categories: ['model'] }, { tags: ['tag1'] }, { searchQuery: 'test query' }])(
-  'shows no results for an installed list filtered by %o',
-  async (filters) => {
-    requests.list.mockResolvedValue({ plugins: [createInstalledPluginFixture()], total: 1 })
-    renderEmpty({ filters })
-    expect(await screen.findByText('plugin.list.notFound')).toBeInTheDocument()
-    expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
-  },
-)
-
 it.each([
-  { marketplace: true, restricted: false, methods: ['marketplace', 'github', 'local'] },
-  { marketplace: true, restricted: true, methods: ['marketplace'] },
-  { marketplace: false, restricted: false, methods: ['github', 'local'] },
-  { marketplace: false, restricted: true, methods: [] },
-])(
-  'offers $methods with marketplace=$marketplace and restricted=$restricted',
-  ({ marketplace, restricted, methods }) => {
-    renderEmpty({ marketplace, restricted })
-    for (const method of methods)
-      expect(screen.getByRole('button', { name: `plugin.source.${method}` })).toBeInTheDocument()
-    for (const method of ['marketplace', 'github', 'local'].filter((m) => !methods.includes(m)))
-      expect(
-        screen.queryByRole('button', { name: `plugin.source.${method}` }),
-      ).not.toBeInTheDocument()
-  },
-)
+  { restricted: false, methods: ['github', 'local'] },
+  { restricted: true, methods: [] },
+])('offers $methods with restricted=$restricted', ({ restricted, methods }) => {
+  renderEmpty({ restricted })
+  expect(screen.queryAllByRole('button').map((button) => button.textContent)).toEqual(
+    methods.map((method) => `plugin.source.${method}`),
+  )
+})
 
 it('hides installation actions and ignores file changes without install permission', () => {
-  renderEmpty({ canInstall: false })
+  renderEmpty({ permissionKeys: [] })
   expect(screen.queryAllByRole('button')).toHaveLength(0)
   fireEvent.change(getFileInput(), { target: { files: [createFile('blocked.difypkg')] } })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(requests.upload).not.toHaveBeenCalled()
-})
-
-it('opens the discovery tab from the marketplace action', async () => {
-  const user = userEvent.setup()
-  renderEmpty()
-  await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
-  expect(screen.getByRole('region', { name: 'Discover marketplace' })).toBeInTheDocument()
-})
-
-it('uses the supplied marketplace navigation instead of switching tabs', async () => {
-  const user = userEvent.setup()
-  renderEmpty({ customNavigation: true })
-  await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
-  expect(screen.getByRole('region', { name: 'Caller marketplace' })).toBeInTheDocument()
-  expect(screen.queryByRole('region', { name: 'Discover marketplace' })).not.toBeInTheDocument()
 })
 
 it('opens pricing from the Cloud upgrade button without activating the GitHub dialog trigger', async () => {

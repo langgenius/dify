@@ -1,25 +1,19 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { PluginDetail } from '../../../types'
 import type { ModalStates } from './use-detail-header-state'
 import type { UpdatePluginPayload } from '@/app/components/plugins/types'
-import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { usePluginAccess } from '../../../plugin-access'
 import { PluginSource } from '../../../types'
-import {
-  beginGitHubPluginIntent,
-  checkGitHubPluginUpdate,
-} from '../../../update-plugin/check-github-update'
+import { beginGitHubPluginIntent } from '../../../update-plugin/check-github-update'
+import { useGitHubPluginUpdate } from '../../../update-plugin/use-github-plugin-update'
 
 type UsePluginOperationsParams = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
   detail: PluginDetail
   modalStates: ModalStates
   onUpdate?: (isDelete?: boolean) => void | Promise<void>
@@ -29,19 +23,22 @@ type UsePluginOperationsReturn = {
   handleUpdate: () => Promise<void>
   handleUpdatedFromMarketplace: () => Promise<void>
   handleDelete: () => void
-  githubDialog: DialogHandle<UpdatePluginPayload>
+  githubDialog: DialogHandle<UpdatePluginPayload> | null
+  showCheckVersion: boolean
+  requiresUpgrade: boolean
   deleting: boolean
 }
 
 export const usePluginOperations = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
   detail,
   modalStates,
   onUpdate,
 }: UsePluginOperationsParams): UsePluginOperationsReturn => {
   const queryClient = useQueryClient()
-  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
+  const { canDelete, canUpdate } = usePluginAccess()
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate(
+    detail.source === PluginSource.github,
+  )
   const { refreshPluginList } = useRefreshPluginList()
 
   const isFromMarketplace = detail.source === PluginSource.marketplace
@@ -57,18 +54,15 @@ export const usePluginOperations = ({
     [onUpdate, queryClient],
   )
 
-  const handleUpdate = useCallback(async () => {
-    if (!canUpdatePlugin) return
-
-    const isCurrent = beginGitHubPluginIntent(queryClient)
+  const handleUpdate = async () => {
     if (isFromMarketplace) {
+      if (!canUpdate) return
+      beginGitHubPluginIntent(queryClient)
       modalStates.showUpdateModal()
       return
     }
-
-    const update = await checkGitHubPluginUpdate(detail, isCurrent)
-    if (update) githubDialog.openWithPayload(update)
-  }, [canUpdatePlugin, isFromMarketplace, detail, modalStates, githubDialog, queryClient])
+    if (detail.source === PluginSource.github) await checkUpdate(detail)
+  }
 
   const remove = useMutation(
     consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions({
@@ -82,7 +76,7 @@ export const usePluginOperations = ({
     }),
   )
   const handleDelete = () => {
-    if (!canDeletePlugin) return
+    if (!canDelete) return
     remove.mutate({ body: { plugin_installation_id: id, preserve_credentials: false } })
   }
 
@@ -91,6 +85,8 @@ export const usePluginOperations = ({
     handleUpdatedFromMarketplace: handlePluginUpdated,
     handleDelete,
     githubDialog,
+    showCheckVersion,
+    requiresUpgrade,
     deleting: remove.isPending,
   }
 }

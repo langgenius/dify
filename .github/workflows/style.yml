@@ -22,6 +22,10 @@ on:
         description: Run Web style checks for the changed files.
         required: true
         type: boolean
+      run-web-build:
+        description: Build and measure the production Web bundle for the changed files.
+        required: true
+        type: boolean
       run-ts-common-style:
         description: Run shared TypeScript style checks for the changed files.
         required: true
@@ -77,6 +81,30 @@ jobs:
         if: inputs.run-python-style
         run: uv run --directory api --dev lint-imports
 
+      - name: Run Deptry Dependency Check
+        if: inputs.run-python-style
+        run: |
+          uv run --directory api --dev deptry .
+          uv run --directory api --dev deptry . \
+            --exclude '^\.venv' \
+            --exclude '^providers/' \
+            --exclude '^migrations/versions/' \
+            --exclude '^tests/e2e_tests/external_agents/official_sdk_(server|gateway_smoke)\.py$' \
+            --ignore DEP002,DEP004 \
+            --per-rule-ignores 'DEP003=elasticsearch|elastic_transport|qdrant_client|weaviate'
+
+      # Every other job installs the default groups. This loads the API and its workers from
+      # [project].dependencies alone, in an environment of its own.
+      - name: Check Minimal Install Loads
+        if: inputs.run-python-style
+        working-directory: api
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/minimal-venv
+        run: |
+          uv sync --locked --no-default-groups --no-dev
+          uv run --no-sync python -m dev.check_minimal_install celery_entrypoint
+          uv run --no-sync python -m dev.check_minimal_install external_agent_celery_entrypoint
+
       - name: Run Response Contract Linter
         if: inputs.run-python-style
         run: uv run --project api --dev python api/dev/lint_response_contracts.py --fail-on-mismatch
@@ -96,6 +124,10 @@ jobs:
       - name: Run No New Session Mock Guard
         if: inputs.run-python-style
         run: uv run --project api python scripts/check_no_new_session_mock.py --base-rev "${{ inputs.base-rev }}"
+
+      - name: Run No New Global DB Session Guard
+        if: inputs.run-python-style
+        run: uv run --project api python scripts/check_no_new_global_db_session.py --base-rev "${{ inputs.base-rev }}"
 
       - name: Run No Spec Mock Guard
         if: inputs.run-python-style
@@ -131,6 +163,12 @@ jobs:
           GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
         run: uv run --project api python scripts/check_no_new_multi_string_literal.py --base-rev "$GUARD_BASE_REV"
 
+      - name: Run No New In-Function TypeAdapter Guard
+        if: inputs.run-python-style
+        env:
+          GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
+        run: uv run --project api python scripts/check_no_new_in_function_type_adapter.py --base-rev "$GUARD_BASE_REV"
+
       - name: Run No New Test Doubles Guard
         if: inputs.run-python-style || inputs.run-dify-agent-style
         # A PR event can retain an older base SHA after its target branch advances.
@@ -159,7 +197,7 @@ jobs:
 
   web-build:
     name: Web Build and Bundle Analysis
-    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style }}
+    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style && inputs.run-web-build }}
     permissions:
       contents: read
       pull-requests: write
@@ -252,10 +290,15 @@ jobs:
     steps:
       - name: Verify web checks
         env:
+          BUILD_REQUIRED: ${{ inputs.run-web-build }}
           BUILD_RESULT: ${{ needs.web-build.result }}
           STYLE_RESULT: ${{ needs.web-style-checks.result }}
         run: |
-          if [[ "$BUILD_RESULT" != 'success' || "$STYLE_RESULT" != 'success' ]]; then
+          expected_build='skipped'
+          if [[ "$BUILD_REQUIRED" == 'true' ]]; then
+            expected_build='success'
+          fi
+          if [[ "$BUILD_RESULT" != "$expected_build" || "$STYLE_RESULT" != 'success' ]]; then
             echo "Web checks failed: build=$BUILD_RESULT, static checks=$STYLE_RESULT" >&2
             exit 1
           fi

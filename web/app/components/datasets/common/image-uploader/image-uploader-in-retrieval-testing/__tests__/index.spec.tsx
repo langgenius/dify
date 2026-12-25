@@ -2,7 +2,6 @@ import type { FileEntity } from '../../types'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import ImageUploader from '../index'
 
 const upload = vi.hoisted(() => vi.fn())
@@ -75,6 +74,25 @@ it('hides image controls for text-only retrieval while leaving the query and act
   ).not.toBeInTheDocument()
 })
 
+it('uses visible text to name the empty upload button and switches to tooltip aria-label when icon-only', () => {
+  const props = {
+    onChange: vi.fn(),
+    textArea: <textarea aria-label="Query" />,
+    actionButton: <button type="button">Search</button>,
+  }
+  const { unmount } = render(<ImageUploader {...props} value={[]} />)
+
+  const emptyTrigger = screen.getByRole('button', { name: /datasetHitTesting\.imageUploader\.tip/ })
+  expect(emptyTrigger).not.toHaveAttribute('aria-label')
+  expect(emptyTrigger.querySelector('div')).toBeNull()
+
+  unmount()
+  render(<ImageUploader {...props} value={files} />)
+  expect(
+    screen.getByRole('button', { name: /datasetHitTesting\.imageUploader\.tooltip/ }),
+  ).toBeInTheDocument()
+})
+
 it('ignores images dropped during text-only retrieval', async () => {
   const onChange = vi.fn<(files: FileEntity[]) => void>()
   const props = {
@@ -104,5 +122,4 @@ it('ignores images dropped during text-only retrieval', async () => {
 
 beforeEach(() => {
   upload.mockReset()
-  mockFixtureImageFetch()
 })

@@ -1,5 +1,3 @@
-'use client'
-
 import type { LoroDoc, LoroList, LoroMap, UndoManager, Value } from 'loro-crdt'
 import type { Socket } from 'socket.io-client'
 import type { CommonNodeType, Edge, Node } from '../../types'
@@ -122,7 +120,7 @@ type SetNodesAnomalyLogEntry = {
   newStartNodeIds: string[]
   oldNodeIds: string[]
   newNodeIds: string[]
-  visibilityState: DocumentVisibilityState | 'unknown'
+  visibilityState: DocumentVisibilityState
   meta: {
     leaderId: string | null
     isLeader: boolean
@@ -261,6 +259,7 @@ export class CollaborationManager {
     if (message === 'connected') {
       this.joinPending = false
       this.joinFailure = null
+      this.provider?.flushRejectedUpdates()
       this.eventEmitter.emit('joinFailure', null)
       this.emitGraphReadyState()
       return
@@ -1117,7 +1116,7 @@ export class CollaborationManager {
   }
 
   private attachVisibilityListener(): void {
-    if (this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (this.visibilityListenerAttached) return
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = true
@@ -1125,7 +1124,7 @@ export class CollaborationManager {
   }
 
   private detachVisibilityListener(): void {
-    if (!this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (!this.visibilityListenerAttached) return
 
     document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = false
@@ -1751,7 +1750,7 @@ export class CollaborationManager {
       newStartNodeIds,
       oldNodeIds,
       newNodeIds,
-      visibilityState: typeof document === 'undefined' ? 'unknown' : document.visibilityState,
+      visibilityState: document.visibilityState,
       meta: {
         leaderId: this.leaderId,
         isLeader: this.isLeader,

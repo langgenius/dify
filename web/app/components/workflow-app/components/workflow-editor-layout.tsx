@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useLayoutEffect, useRef } from 'react'
+import { Suspense, useLayoutEffect, useRef } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
 const MIN_DOCKED_EDITOR_WIDTH = 680
@@ -33,7 +33,11 @@ export function WorkflowEditorLayout({
       >
         {children}
       </div>
-      {BuilderPanel && <BuilderPanel minimumEditorWidth={minimumEditorWidth} />}
+      {BuilderPanel && (
+        <Suspense fallback={null}>
+          <BuilderPanel minimumEditorWidth={minimumEditorWidth} />
+        </Suspense>
+      )}
     </div>
   )
 }

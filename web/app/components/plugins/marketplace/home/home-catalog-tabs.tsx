@@ -1,6 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 
 export type HomeCatalogTab = 'plugins' | 'templates'
 export type HomeCatalogTabLabels = Record<HomeCatalogTab, string>
@@ -45,7 +45,7 @@ const HomeCatalogTabs = ({
       className={cn('flex h-8 items-center gap-1', className)}
     >
       <Link
-        href={pluginsHref}
+        to={pluginsHref}
         aria-label={pluginsLabel}
         aria-current={isPluginsActive ? 'page' : undefined}
         className={cn(
@@ -59,7 +59,7 @@ const HomeCatalogTabs = ({
         {pluginsLabel}
       </Link>
       <Link
-        href={templatesHref}
+        to={templatesHref}
         aria-label={templatesLabel}
         aria-current={isTemplatesActive ? 'page' : undefined}
         className={cn(

@@ -1,23 +1,16 @@
 import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
+import { isEndUserSignIn } from '@/app/(auth)/signin/_utils/end-user-login'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   ATTRIBUTION_KEYS,
-  hasSentOAuthRegistrationGA,
-  markOAuthRegistrationGASent,
+  clearOAuthRegistrationSignal,
+  readOAuthRegistrationSignal,
 } from './base/amplitude/registration-session-state'
 import {
   normalizeRegistrationAttribution,
   rememberRegistrationSuccess,
 } from './base/amplitude/registration-tracking'
-
-export const OAUTH_NEW_USER_PARAM = 'oauth_new_user'
-
-export const removeOAuthNewUserParam = () => {
-  const url = new URL(window.location.href)
-  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-}
 
 type SearchParamReader = {
   get: (name: string) => string | null
@@ -47,7 +40,7 @@ const parseCookieUtmInfo = (raw: string | undefined) => {
   }
 }
 
-export const readOAuthRegistrationAttribution = ({
+const readOAuthRegistrationAttribution = ({
   cookieValue,
   searchParams,
 }: {
@@ -61,25 +54,28 @@ export const readOAuthRegistrationAttribution = ({
   return normalizeRegistrationAttribution(Object.keys(merged).length ? merged : null)
 }
 
-export const reportOAuthRegistrationIfNewUser = (
-  searchParams: SearchParamReader,
-  entryMode: RegistrationEntryMode = 'console',
-) => {
-  if (searchParams.get(OAUTH_NEW_USER_PARAM) !== 'true') return false
+/**
+ * Reports the account that an OAuth sign-in of this kind has just created, if it created one.
+ * Returns whether the registration was stored for Amplitude, which waits for consent and an
+ * identity.
+ */
+export const reportOAuthRegistration = (entryMode: RegistrationEntryMode) => {
+  const landingQuery = readOAuthRegistrationSignal()
+  if (landingQuery === null) return false
+  const searchParams = new URLSearchParams(landingQuery)
+  if (isEndUserSignIn(searchParams) !== (entryMode === 'end_user')) return false
+  clearOAuthRegistrationSignal()
 
   const utmInfo = readOAuthRegistrationAttribution({
     cookieValue: Cookies.get('utm_info'),
     searchParams,
   })
-  const eventName = utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success'
-  if (!hasSentOAuthRegistrationGA()) {
-    sendGAEvent(eventName, {
-      method: 'oauth',
-      ...utmInfo,
-      entry_mode: entryMode,
-    })
-    markOAuthRegistrationGASent()
-  }
+  Cookies.remove('utm_info')
+  sendGAEvent(utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success', {
+    method: 'oauth',
+    ...utmInfo,
+    entry_mode: entryMode,
+  })
   return rememberRegistrationSuccess({
     method: 'oauth',
     utmInfo,

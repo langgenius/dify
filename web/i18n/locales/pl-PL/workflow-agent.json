@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Kliknij, aby zobaczyć schemat parametrów",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> zawiera {{original}} znaków i przekracza limit {{limit}} znaków na zmienną. Agent otrzymał tylko pierwsze {{sent}} znaków.",
   "nodes.agent.installPlugin.cancel": "Anuluj",
   "nodes.agent.installPlugin.changelog": "Dziennik zmian",
   "nodes.agent.installPlugin.desc": "Za chwilę zostanie zainstalowana następująca integracja",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Konfiguracja inline",
   "nodes.agent.roster.inlineSetup.type": "Tylko w tym węźle",
   "nodes.agent.roster.makeCopy": "Utwórz kopię",
-  "nodes.agent.roster.more": "Więcej akcji agenta",
   "nodes.agent.roster.openPanel": "Otwórz szczegóły {{name}}",
   "nodes.agent.roster.panelLabel": "Szczegóły {{name}}",
   "nodes.agent.sessionContinuity.description": "Gdy włączone, agent zachowuje historię w ramach tego czatu. Gdy wyłączone, rozpoczyna nową sesję dla każdej wiadomości użytkownika.",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "Dowiedz się więcej",
   "nodes.agent.task.mention": "Wzmianka",
   "nodes.agent.task.placeholder": "Opisz, co ma robić ten agent…",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent otrzymuje maksymalnie {{limit}} początkowych znaków każdej zmiennej tekstowej, do której się odwołano. Tekst wpisany lub wklejony tutaj jest wysyłany osobno jako instrukcje zadania.",
   "nodes.agent.task.tooltip": "Co agent powinien zrobić na tym etapie.",
   "nodes.agent.toolbox": "skrzynka z narzędziami",
   "nodes.agent.unsupportedStrategy": "Nieobsługiwana strategia"

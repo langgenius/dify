@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from core.dify_builder.contract import RecoveryClass
+import pytest
+
 from core.dify_builder.models import (
     Action,
     Actor,
@@ -9,11 +10,13 @@ from core.dify_builder.models import (
     Diagnosis,
     DifyBuilderContext,
     EntryMode,
+    MutationIntent,
     Run,
     Session,
     Turn,
 )
 from core.dify_builder.state import PcState, is_waiting, is_working
+from services.dify_builder.application import recovery
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.handlers_fix import fix_registry
 from services.dify_builder.application.runner import Env, Runner
@@ -22,8 +25,6 @@ from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepos
 
 
 def _actor() -> Actor:
-    from core.dify_builder.models import Actor
-
     return Actor(account_id="a", tenant_id="t")
 
 
@@ -45,7 +46,6 @@ def test_entry_state_for_all_modes() -> None:
     a fresh session would start somewhere entry_state_for doesn't expect,
     which is exactly the drift this test guards against.
     """
-    from services.dify_builder.application import recovery
 
     assert recovery.entry_state_for(EntryMode.FIX) == PcState.FIX_DIAGNOSE
     assert recovery.entry_state_for(EntryMode.FIX_CHECKLIST) == PcState.CHECKLIST_DIAGNOSE
@@ -57,8 +57,6 @@ def test_entry_state_for_all_modes() -> None:
 
 
 def test_target_node_ids_per_mode() -> None:
-    from services.dify_builder.application import recovery
-
     build_fc = DifyBuilderContext(built_node_ids=["n1", "n2"])
     assert recovery.target_node_ids(build_fc, EntryMode.BUILD) == ["n1", "n2"]
 
@@ -77,55 +75,12 @@ def test_target_node_ids_per_mode() -> None:
 
 
 def test_target_node_ids_fix_guard_branches() -> None:
-    from services.dify_builder.application import recovery
-
     # no diagnosis yet (e.g. recovery checked before diagnose ever ran).
     assert recovery.target_node_ids(DifyBuilderContext(), EntryMode.FIX) == []
 
     # a diagnosis with no resolved culprit node.
     fc = DifyBuilderContext(diagnosis=Diagnosis(culprit_node_id=""))
     assert recovery.target_node_ids(fc, EntryMode.FIX) == []
-
-
-# ---- classify --------------------------------------------------------------
-
-
-def test_classify_unchanged() -> None:
-    from services.dify_builder.application import recovery
-
-    fc = DifyBuilderContext(last_snapshot_hash="h1", last_structure_fingerprint="fp1")
-    assert recovery.classify("h1", "fp-anything", [], fc, EntryMode.BUILD) == RecoveryClass.UNCHANGED
-
-
-def test_classify_config_only() -> None:
-    from services.dify_builder.application import recovery
-
-    fc = DifyBuilderContext(last_snapshot_hash="h1", last_structure_fingerprint="fp1")
-    assert recovery.classify("h2", "fp1", [], fc, EntryMode.BUILD) == RecoveryClass.CONFIG_ONLY
-
-
-def test_classify_structural_compatible() -> None:
-    from services.dify_builder.application import recovery
-
-    fc = DifyBuilderContext(
-        last_snapshot_hash="h1",
-        last_structure_fingerprint="fp1",
-        built_node_ids=["n1"],
-    )
-    # hash + fingerprint changed, but target n1 still present.
-    assert recovery.classify("h2", "fp2", ["n1", "n2"], fc, EntryMode.BUILD) == RecoveryClass.STRUCTURAL_COMPATIBLE
-
-
-def test_classify_structural_invalidating() -> None:
-    from services.dify_builder.application import recovery
-
-    fc = DifyBuilderContext(
-        last_snapshot_hash="h1",
-        last_structure_fingerprint="fp1",
-        built_node_ids=["n1"],
-    )
-    # target n1 gone from the current graph.
-    assert recovery.classify("h2", "fp2", ["n2"], fc, EntryMode.BUILD) == RecoveryClass.STRUCTURAL_INVALIDATING
 
 
 # ---- apply_recovery_action via the runner ----------------------------------
@@ -162,34 +117,21 @@ def test_check_recovery_sets_class_without_appending_notice() -> None:
     assert fc2.next_seq == 1
 
 
-def test_check_recovery_classifies_unchanged_via_runner() -> None:
-    """The remaining classify() classes, exercised end-to-end through the
-    runner's check_recovery path (test_check_recovery_sets_class_without_appending_notice
-    above already covers CONFIG_ONLY)."""
-    dify = FakeDifyPort()  # graph {"nodes": []}, hash "h0" (untouched)
-    repo = InMemoryRepository()
-    # last-known hash matches the current one -> unchanged, regardless of fingerprint.
-    fc = DifyBuilderContext(last_snapshot_hash=dify.hash, last_structure_fingerprint="stale-fp", next_seq=1)
-    s = _seed(repo, EntryMode.BUILD, PcState.BUILD_REVIEW, fc)
-    runner = Runner(Env(dify=dify, agent=StubAgent(), repo=repo, now=lambda: datetime.min), {})
-
-    runner.advance(s.id, Turn(action=Action(kind="check_recovery", base_version=1), actor=_actor()))
-
-    _s, fc2 = repo.get_session(s.id)
-    assert fc2.recovery_class == "unchanged"
-
-
-def test_check_recovery_classifies_structural_compatible_via_runner() -> None:
+@pytest.mark.parametrize(
+    ("current_hash", "node_ids", "expected"),
+    [
+        ("h-old", [], "unchanged"),  # a matching hash wins, regardless of the fingerprint
+        ("h-new", ["n1", "n2"], "structural_compatible"),  # the build target n1 is still present
+        ("h-new", ["n2"], "structural_invalidating"),  # the build target n1 is gone
+    ],
+)
+def test_check_recovery_classifies_remaining_drift(current_hash: str, node_ids: list[str], expected: str) -> None:
     dify = FakeDifyPort()
-    dify.graph = {"nodes": [{"id": "n1", "data": {"type": "llm"}}, {"id": "n2", "data": {"type": "llm"}}], "edges": []}
-    dify.hash = "h-new"
+    dify.graph = {"nodes": [{"id": node_id, "data": {"type": "llm"}} for node_id in node_ids], "edges": []}
+    dify.hash = current_hash
     repo = InMemoryRepository()
-    # hash + fingerprint both changed, but the build target n1 is still present.
     fc = DifyBuilderContext(
-        last_snapshot_hash="h-old",
-        last_structure_fingerprint="stale-fp",
-        built_node_ids=["n1"],
-        next_seq=1,
+        last_snapshot_hash="h-old", last_structure_fingerprint="stale-fp", built_node_ids=["n1"], next_seq=1
     )
     s = _seed(repo, EntryMode.BUILD, PcState.BUILD_REVIEW, fc)
     runner = Runner(Env(dify=dify, agent=StubAgent(), repo=repo, now=lambda: datetime.min), {})
@@ -197,28 +139,7 @@ def test_check_recovery_classifies_structural_compatible_via_runner() -> None:
     runner.advance(s.id, Turn(action=Action(kind="check_recovery", base_version=1), actor=_actor()))
 
     _s, fc2 = repo.get_session(s.id)
-    assert fc2.recovery_class == "structural_compatible"
-
-
-def test_check_recovery_classifies_structural_invalidating_via_runner() -> None:
-    dify = FakeDifyPort()
-    dify.graph = {"nodes": [{"id": "n2", "data": {"type": "llm"}}], "edges": []}
-    dify.hash = "h-new"
-    repo = InMemoryRepository()
-    # hash + fingerprint both changed, and the build target n1 is gone from the graph.
-    fc = DifyBuilderContext(
-        last_snapshot_hash="h-old",
-        last_structure_fingerprint="stale-fp",
-        built_node_ids=["n1"],
-        next_seq=1,
-    )
-    s = _seed(repo, EntryMode.BUILD, PcState.BUILD_REVIEW, fc)
-    runner = Runner(Env(dify=dify, agent=StubAgent(), repo=repo, now=lambda: datetime.min), {})
-
-    runner.advance(s.id, Turn(action=Action(kind="check_recovery", base_version=1), actor=_actor()))
-
-    _s, fc2 = repo.get_session(s.id)
-    assert fc2.recovery_class == "structural_invalidating"
+    assert fc2.recovery_class == expected
 
 
 def test_recovery_continue_clears_class() -> None:
@@ -247,6 +168,7 @@ def test_recovery_restart_resets_to_entry_state_and_preserves_conversation() -> 
         built_node_ids=["n1"],
         plan_items=["step"],
         checkpoint_id="cp1",
+        staged_repair=[MutationIntent(op="set_node_config")],
         goal_text="build me a thing",
         next_seq=1,
     )
@@ -264,6 +186,7 @@ def test_recovery_restart_resets_to_entry_state_and_preserves_conversation() -> 
     assert fc2.built_node_ids == []
     assert fc2.plan_items == []
     assert fc2.checkpoint_id == ""
+    assert fc2.staged_repair == []
     assert fc2.goal_text == "build me a thing"  # preserved
     assert len(repo.list_conversation(s.id)) >= 1  # conversation preserved
     assert not any(item.kind == "notice" for item in repo.list_conversation(s.id))
