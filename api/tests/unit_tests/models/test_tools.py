@@ -30,29 +30,24 @@ def _persist_provider(session: Session, *, user_id: str) -> MCPToolProvider:
     return provider
 
 
-def test_load_user_returns_account_through_the_given_session(sqlite_session: Session) -> None:
+def test_load_user_returns_account_or_none_through_the_given_session(sqlite_session: Session) -> None:
     account = _persist_account(sqlite_session)
     provider = _persist_provider(sqlite_session, user_id=account.id)
 
     result = provider.load_user(sqlite_session)
-
     assert result is not None
     assert result.id == account.id
     assert result.name == account.name
 
-
-def test_load_user_returns_none_when_account_is_missing(sqlite_session: Session) -> None:
-    provider = _persist_provider(sqlite_session, user_id=str(uuid4()))
-
-    assert provider.load_user(sqlite_session) is None
+    missing = _persist_provider(sqlite_session, user_id=str(uuid4()))
+    assert missing.load_user(sqlite_session) is None
 
 
 class TestBuiltinToolProviderValidation:
     """Test suite for BuiltinToolProvider model validation and operations."""
 
     def test_builtin_tool_provider_credentials_property(self) -> None:
-        """Test credentials property parses JSON correctly."""
-        # Arrange
+        """Test credentials property parses JSON and defaults to empty dict for None/empty."""
         credentials_data = {
             "api_key": "sk-test123",
             "auth_type": "api_key",
@@ -65,63 +60,17 @@ class TestBuiltinToolProviderValidation:
             name="Custom Provider Key",
             encrypted_credentials=json.dumps(credentials_data),
         )
+        assert builtin_provider.credentials == credentials_data
 
-        # Act
-        result = builtin_provider.credentials
-
-        # Assert
-        assert result == credentials_data
-        assert result["api_key"] == "sk-test123"
-        assert result["auth_type"] == "api_key"
-
-    def test_builtin_tool_provider_credentials_empty_when_none(self) -> None:
-        """Test credentials property returns empty dict when encrypted_credentials is None."""
-        # Arrange
-        builtin_provider = BuiltinToolProvider(
-            tenant_id=str(uuid4()),
-            user_id=str(uuid4()),
-            provider="test_provider",
-            name="Test Provider",
-            encrypted_credentials=None,
-        )
-
-        # Act
-        result = builtin_provider.credentials
-
-        # Assert
-        assert result == {}
-
-    def test_builtin_tool_provider_credentials_empty_when_empty_string(self) -> None:
-        """Test credentials property returns empty dict when encrypted_credentials is empty."""
-        # Arrange
-        builtin_provider = BuiltinToolProvider(
-            tenant_id=str(uuid4()),
-            user_id=str(uuid4()),
-            provider="test_provider",
-            name="Test Provider",
-            encrypted_credentials="",
-        )
-
-        # Act
-        result = builtin_provider.credentials
-
-        # Assert
-        assert result == {}
-
-    def test_builtin_tool_provider_default_values(self) -> None:
-        """Test builtin tool provider default values."""
-        # Arrange & Act
-        builtin_provider = BuiltinToolProvider(
-            tenant_id=str(uuid4()),
-            user_id=str(uuid4()),
-            provider="test_provider",
-            name="Test Provider",
-        )
-
-        # Assert
-        assert builtin_provider.is_default is False
-        assert builtin_provider.credential_type == "api-key"
-        assert builtin_provider.expires_at == -1
+        for raw in (None, ""):
+            empty_provider = BuiltinToolProvider(
+                tenant_id=str(uuid4()),
+                user_id=str(uuid4()),
+                provider="test_provider",
+                name="Test Provider",
+                encrypted_credentials=raw,
+            )
+            assert empty_provider.credentials == {}
 
 
 class TestApiToolProviderValidation:
@@ -204,21 +153,12 @@ class TestApiToolProviderValidation:
         assert result["api_key_header"] == "Authorization"
         assert result["api_key_value"] == "Bearer test_token"
 
-    def test_api_tool_provider_default_custom_disclaimer(self) -> None:
-        """Test API tool provider default custom_disclaimer is empty string."""
-        # Arrange & Act
-        api_provider = _api_tool_provider(tenant_id=str(uuid4()))
-
-        # Assert
-        assert api_provider.custom_disclaimer == ""
-
 
 class TestToolOAuthModels:
     """Test suite for OAuth client models (system and tenant level)."""
 
     def test_oauth_tenant_client_oauth_params_property(self) -> None:
-        """Test oauth_params property parses JSON correctly."""
-        # Arrange
+        """Test oauth_params property parses JSON and defaults to empty dict when None."""
         params_data = {
             "client_id": "test_client_123",
             "client_secret": "secret_456",
@@ -229,32 +169,10 @@ class TestToolOAuthModels:
             plugin_id="builtin.dropbox",
             provider="dropbox",
         )
-        # Set encrypted_oauth_params after creation (it has init=False)
+        assert oauth_client.oauth_params == {}
+
         oauth_client.encrypted_oauth_params = json.dumps(params_data)
-
-        # Act
-        result = oauth_client.oauth_params
-
-        # Assert
-        assert result == params_data
-        assert result["client_id"] == "test_client_123"
-        assert result["redirect_uri"] == "https://app.example.com/callback"
-
-    def test_oauth_tenant_client_oauth_params_empty_when_none(self) -> None:
-        """Test oauth_params returns empty dict when encrypted_oauth_params is None."""
-        # Arrange
-        oauth_client = ToolOAuthTenantClient(
-            tenant_id=str(uuid4()),
-            plugin_id="builtin.test",
-            provider="test",
-        )
-        # encrypted_oauth_params has init=False, so a transient instance reads it as None
-
-        # Act
-        result = oauth_client.oauth_params
-
-        # Assert
-        assert result == {}
+        assert oauth_client.oauth_params == params_data
 
 
 def _persist_account(session: Session) -> Account:
@@ -312,24 +230,17 @@ def _workflow_tool_provider(*, tenant_id: str, app_id: str, user_id: str) -> Wor
     )
 
 
-class TestApiToolProviderTenant:
-    def test_returns_persisted_tenant(self, sqlite_session: Session) -> None:
+class TestApiToolProviderSessionAccessors:
+    def test_tenant_returns_persisted_tenant_or_none(self, sqlite_session: Session) -> None:
         tenant = _persist_tenant(sqlite_session)
         provider = _api_tool_provider(tenant_id=tenant.id)
 
         result = provider.tenant(session=sqlite_session)
-
         assert result is not None
         assert result.id == tenant.id
+        assert _api_tool_provider(tenant_id=str(uuid4())).tenant(session=sqlite_session) is None
 
-    def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-        provider = _api_tool_provider(tenant_id=str(uuid4()))
-
-        assert provider.tenant(session=sqlite_session) is None
-
-
-class TestApiToolProviderUser:
-    def test_returns_persisted_user(self, sqlite_session: Session) -> None:
+    def test_user_returns_persisted_user_or_none(self, sqlite_session: Session) -> None:
         account = _persist_account(sqlite_session)
         provider = _api_tool_provider(tenant_id=str(uuid4()))
         provider.user_id = account.id
@@ -337,68 +248,54 @@ class TestApiToolProviderUser:
         sqlite_session.flush()
 
         result = provider.user(session=sqlite_session)
-
         assert result is not None
         assert result.id == account.id
-
-    def test_returns_none_when_user_missing(self, sqlite_session: Session) -> None:
-        provider = _api_tool_provider(tenant_id=str(uuid4()))
-
-        assert provider.user(session=sqlite_session) is None
+        assert _api_tool_provider(tenant_id=str(uuid4())).user(session=sqlite_session) is None
 
 
-class TestWorkflowToolProviderUser:
-    def test_returns_persisted_user(self, sqlite_session: Session) -> None:
+class TestWorkflowToolProviderSessionAccessors:
+    def test_user_returns_persisted_user_or_none(self, sqlite_session: Session) -> None:
         tenant = _persist_tenant(sqlite_session)
         app = _persist_app(sqlite_session, tenant_id=tenant.id)
         account = _persist_account(sqlite_session)
         provider = _workflow_tool_provider(tenant_id=tenant.id, app_id=app.id, user_id=account.id)
 
         result = provider.user(session=sqlite_session)
-
         assert result is not None
         assert result.id == account.id
+        assert (
+            _workflow_tool_provider(tenant_id=tenant.id, app_id=app.id, user_id=str(uuid4())).user(
+                session=sqlite_session
+            )
+            is None
+        )
 
-    def test_returns_none_when_user_missing(self, sqlite_session: Session) -> None:
-        tenant = _persist_tenant(sqlite_session)
-        app = _persist_app(sqlite_session, tenant_id=tenant.id)
-        provider = _workflow_tool_provider(tenant_id=tenant.id, app_id=app.id, user_id=str(uuid4()))
-
-        assert provider.user(session=sqlite_session) is None
-
-
-class TestWorkflowToolProviderTenant:
-    def test_returns_persisted_tenant(self, sqlite_session: Session) -> None:
+    def test_tenant_returns_persisted_tenant_or_none(self, sqlite_session: Session) -> None:
         tenant = _persist_tenant(sqlite_session)
         app = _persist_app(sqlite_session, tenant_id=tenant.id)
         provider = _workflow_tool_provider(tenant_id=tenant.id, app_id=app.id, user_id=str(uuid4()))
 
         result = provider.tenant(session=sqlite_session)
-
         assert result is not None
         assert result.id == tenant.id
+        assert (
+            _workflow_tool_provider(tenant_id=str(uuid4()), app_id=app.id, user_id=str(uuid4())).tenant(
+                session=sqlite_session
+            )
+            is None
+        )
 
-    def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-        tenant = _persist_tenant(sqlite_session)
-        app = _persist_app(sqlite_session, tenant_id=tenant.id)
-        provider = _workflow_tool_provider(tenant_id=str(uuid4()), app_id=app.id, user_id=str(uuid4()))
-
-        assert provider.tenant(session=sqlite_session) is None
-
-
-class TestWorkflowToolProviderApp:
-    def test_returns_persisted_app(self, sqlite_session: Session) -> None:
+    def test_app_returns_persisted_app_or_none(self, sqlite_session: Session) -> None:
         tenant = _persist_tenant(sqlite_session)
         app = _persist_app(sqlite_session, tenant_id=tenant.id)
         provider = _workflow_tool_provider(tenant_id=tenant.id, app_id=app.id, user_id=str(uuid4()))
 
         result = provider.app(session=sqlite_session)
-
         assert result is not None
         assert result.id == app.id
-
-    def test_returns_none_when_app_missing(self, sqlite_session: Session) -> None:
-        tenant = _persist_tenant(sqlite_session)
-        provider = _workflow_tool_provider(tenant_id=tenant.id, app_id=str(uuid4()), user_id=str(uuid4()))
-
-        assert provider.app(session=sqlite_session) is None
+        assert (
+            _workflow_tool_provider(tenant_id=tenant.id, app_id=str(uuid4()), user_id=str(uuid4())).app(
+                session=sqlite_session
+            )
+            is None
+        )

@@ -2,6 +2,11 @@ name: Web Tests
 
 on:
   workflow_call:
+    inputs:
+      run-dify-ui:
+        description: Run the dify-ui package tests, visual tests, and package build.
+        required: true
+        type: boolean
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -225,6 +230,7 @@ jobs:
 
   dify-ui-test:
     name: dify-ui Tests
+    if: ${{ inputs.run-dify-ui }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     defaults:

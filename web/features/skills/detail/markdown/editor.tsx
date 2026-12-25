@@ -443,10 +443,8 @@ export function ReferenceFilesPicker({
   title: string
 }) {
   const safeAnchor = anchor ?? { x: 32, y: 64 }
-  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
-  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
-  const left = Math.min(safeAnchor.x, viewportWidth - 376)
-  const top = Math.min(safeAnchor.y, viewportHeight - 340)
+  const left = Math.min(safeAnchor.x, window.innerWidth - 376)
+  const top = Math.min(safeAnchor.y, window.innerHeight - 340)
 
   return (
     <div

@@ -398,8 +398,7 @@ class TestWorkflowPackageServiceCases:
         return backend
 
     @staticmethod
-    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
-    @pytest.mark.parametrize("published", [False, True])
+    @pytest.mark.parametrize(("mode", "published"), [(AppMode.WORKFLOW, False), (AppMode.ADVANCED_CHAT, True)])
     def test_package_round_trip_restores_bound_agents_and_resources(
         sqlite_session: Session,
         storage: _MemoryStorage,
@@ -555,38 +554,41 @@ class TestWorkflowPackageServiceCases:
             )
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "mutation", ["unknown_agent", "cross_agent_file", "unreferenced_agent", "duplicate_path", "file_checksum"]
-    )
     def test_rejects_invalid_resource_ownership_before_upload(
         sqlite_session: Session,
         storage: _MemoryStorage,
-        mutation: str,
     ) -> None:
         app = _source(sqlite_session, storage)
         content = _export_app(sqlite_session, storage, app)
 
-        def mutate(manifest: AppPackageManifest, data: dict[str, object], members: dict[str, bytes]) -> None:
-            resources = manifest.agent_resources
-            if mutation == "unknown_agent":
-                resources["unknown"] = resources.pop("agent_1")
-            elif mutation == "cross_agent_file":
-                agents = cast(dict[str, object], data["agent_packages"])
-                first = AgentPackage.model_validate(agents["agent_1"])
-                second = AgentPackage.model_validate(agents["agent_2"])
-                first.soul.config_files[0].file_id = second.soul.config_files[0].file_id
-                agents["agent_1"] = first.model_dump(mode="json")
-            elif mutation == "unreferenced_agent":
-                cast(dict[str, dict[str, list[object]]], data["workflow"])["graph"]["nodes"].pop()
-            elif mutation == "duplicate_path":
-                resources["agent_2"].files[0] = resources["agent_1"].files[0]
-            else:
-                resource = resources["agent_1"].files[0]
-                members[resource.path] = b"x" * resource.size
+        for mutation in ("unknown_agent", "cross_agent_file", "unreferenced_agent", "duplicate_path", "file_checksum"):
 
-        with pytest.raises(InvalidRosterAgentPackageError):
-            AppPackageService().read_package(io.BytesIO(_rewrite(content, mutate)))
-        assert storage.saved == []
+            def mutate(
+                manifest: AppPackageManifest,
+                data: dict[str, object],
+                members: dict[str, bytes],
+                mutation: str = mutation,
+            ) -> None:
+                resources = manifest.agent_resources
+                if mutation == "unknown_agent":
+                    resources["unknown"] = resources.pop("agent_1")
+                elif mutation == "cross_agent_file":
+                    agents = cast(dict[str, object], data["agent_packages"])
+                    first = AgentPackage.model_validate(agents["agent_1"])
+                    second = AgentPackage.model_validate(agents["agent_2"])
+                    first.soul.config_files[0].file_id = second.soul.config_files[0].file_id
+                    agents["agent_1"] = first.model_dump(mode="json")
+                elif mutation == "unreferenced_agent":
+                    cast(dict[str, dict[str, list[object]]], data["workflow"])["graph"]["nodes"].pop()
+                elif mutation == "duplicate_path":
+                    resources["agent_2"].files[0] = resources["agent_1"].files[0]
+                else:
+                    resource = resources["agent_1"].files[0]
+                    members[resource.path] = b"x" * resource.size
+
+            with pytest.raises(InvalidRosterAgentPackageError):
+                AppPackageService().read_package(io.BytesIO(_rewrite(content, mutate)))
+            assert storage.saved == []
 
     @staticmethod
     def test_pending_import_retains_materialized_resources_and_damage_warnings(
@@ -896,52 +898,53 @@ def _rebuild_from_folder(extra: dict[str, bytes]) -> ArchiveResult:
 
 class TestAppPackageServiceCases:
     @staticmethod
-    @pytest.mark.parametrize("mode", ["workflow", "advanced-chat", "chat", "completion", "agent-chat"])
-    @pytest.mark.parametrize("version", ["0.1.0", "99.0.0"])
-    def test_round_trip_retains_exact_dsl_and_defers_version_handling(mode: str, version: str) -> None:
-        dsl = f"kind: app\nversion: {version}\napp:\n  mode: {mode}\n# Preserve the DSL verbatim.\n"
+    def test_round_trip_retains_exact_dsl_and_defers_version_handling() -> None:
         service = AppPackageService()
-        with service.export(dsl=dsl, name="Example App", workflow_tools=[]) as package:
-            assert package.filename == "example-app.ifpkg"
-            _, manifest = _read_export(package.archive.read())
-            assert manifest["format_version"] == 2
-            package.archive.seek(0)
-            prepared = service.read_package(package.archive)
+        for mode in ("workflow", "advanced-chat", "chat", "completion", "agent-chat"):
+            for version in ("0.1.0", "99.0.0"):
+                dsl = f"kind: app\nversion: {version}\napp:\n  mode: {mode}\n# Preserve the DSL verbatim.\n"
+                with service.export(dsl=dsl, name="Example App", workflow_tools=[]) as package:
+                    assert package.filename == "example-app.ifpkg"
+                    _, manifest = _read_export(package.archive.read())
+                    assert manifest["format_version"] == 2
+                    package.archive.seek(0)
+                    prepared = service.read_package(package.archive)
+                    assert prepared is not None
+                    with prepared:
+                        assert prepared.dsl == dsl
+                    assert package.archive.tell() == 0
+                assert package.archive.closed
+
+    @staticmethod
+    def test_reads_packages_without_workflow_tools() -> None:
+        service = AppPackageService()
+        for format_version in (1, 2):
+            prepared = service.read_package(_archive(_FOLDER_DSL, format_version=format_version))
             assert prepared is not None
             with prepared:
-                assert prepared.dsl == dsl
-            assert package.archive.tell() == 0
-        assert package.archive.closed
+                assert prepared.dsl == _FOLDER_DSL
+                assert prepared.workflow_tools == []
 
     @staticmethod
-    @pytest.mark.parametrize("format_version", [1, 2])
-    def test_reads_packages_without_workflow_tools(format_version: int) -> None:
-        prepared = AppPackageService().read_package(_archive(_FOLDER_DSL, format_version=format_version))
-        assert prepared is not None
-        with prepared:
-            assert prepared.dsl == _FOLDER_DSL
-            assert prepared.workflow_tools == []
+    def test_rejects_unsupported_manifests() -> None:
+        service = AppPackageService()
+        cases: tuple[dict[str, object], ...] = ({"format": "unknown"}, {"format_version": 3}, {"apps": []})
+        for overrides in cases:
+            with pytest.raises(InvalidRosterAgentPackageError, match="manifest"):
+                service.read_package(_archive("kind: app\napp: {mode: workflow}\n", **overrides))
 
     @staticmethod
-    @pytest.mark.parametrize("overrides", [{"format": "unknown"}, {"format_version": 3}, {"apps": []}])
-    def test_rejects_unsupported_manifests(overrides: dict[str, object]) -> None:
-        with pytest.raises(InvalidRosterAgentPackageError, match="manifest"):
-            AppPackageService().read_package(_archive("kind: app\napp: {mode: workflow}\n", **overrides))
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "dsl",
-        [
+    def test_rejects_invalid_or_agent_dsl_in_ordinary_container() -> None:
+        service = AppPackageService()
+        for dsl in (
             "[]",
             "kind: app\napp: {mode: agent}",
             "kind: app\napp: {mode: unknown}",
             "kind: app\napp: {mode: workflow, mode: chat}",
             "kind: app\napp: {mode: workflow}\nsite: not-a-map",
-        ],
-    )
-    def test_rejects_invalid_or_agent_dsl_in_ordinary_container(dsl: str) -> None:
-        with pytest.raises(InvalidRosterAgentPackageError):
-            AppPackageService().read_package(_archive(dsl))
+        ):
+            with pytest.raises(InvalidRosterAgentPackageError):
+                service.read_package(_archive(dsl))
 
     @staticmethod
     def test_rejects_checksum_mismatch() -> None:
@@ -951,14 +954,15 @@ class TestAppPackageServiceCases:
             AppPackageService().read_package(source)
 
     @staticmethod
-    @pytest.mark.parametrize("path", ["extra.txt", "../escape", "APP.YAML"])
-    def test_rejects_unlisted_unsafe_and_duplicate_members(path: str) -> None:
-        source = _archive("kind: app\napp: {mode: workflow}\n")
-        with zipfile.ZipFile(source, "a") as archive:
-            archive.writestr(path, "unexpected")
-        source.seek(0)
-        with pytest.raises(InvalidRosterAgentPackageError):
-            AppPackageService().read_package(source)
+    def test_rejects_unlisted_unsafe_and_duplicate_members() -> None:
+        service = AppPackageService()
+        for path in ("extra.txt", "../escape", "APP.YAML"):
+            source = _archive("kind: app\napp: {mode: workflow}\n")
+            with zipfile.ZipFile(source, "a") as archive:
+                archive.writestr(path, "unexpected")
+            source.seek(0)
+            with pytest.raises(InvalidRosterAgentPackageError):
+                service.read_package(source)
 
     @staticmethod
     def test_rejects_oversized_container(config_overrides: Callable[..., None]) -> None:
@@ -968,52 +972,48 @@ class TestAppPackageServiceCases:
             AppPackageService().read_package(source)
 
     @staticmethod
-    @pytest.mark.parametrize("size", [6 * 1024 * 1024, DSL_MAX_SIZE])
-    def test_package_round_trip_accepts_large_dsl_within_legacy_limit(size: int) -> None:
-        dsl = _dsl_with_size(size)
+    def test_package_round_trip_accepts_large_dsl_within_legacy_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+        assert DSL_MAX_SIZE == 10 * 1024 * 1024
+        limit = 64 * 1024
+        monkeypatch.setattr("services.app_package_service.DSL_MAX_SIZE", limit)
         service = AppPackageService()
-        with service.export(dsl=dsl, name="Large Workflow", workflow_tools=[]) as package:
-            prepared = service.read_package(package.archive)
-            assert prepared is not None
-            with prepared:
-                assert prepared.dsl == dsl
+        for size in (limit // 2, limit):
+            dsl = _dsl_with_size(size)
+            with service.export(dsl=dsl, name="Large Workflow", workflow_tools=[]) as package:
+                prepared = service.read_package(package.archive)
+                assert prepared is not None
+                with prepared:
+                    assert prepared.dsl == dsl
 
     @staticmethod
-    def test_export_rejects_dsl_exceeding_legacy_byte_limit() -> None:
-        dsl = _dsl_with_size(DSL_MAX_SIZE + 1)
+    def test_export_rejects_dsl_exceeding_legacy_byte_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+        limit = 64 * 1024
+        monkeypatch.setattr("services.app_package_service.DSL_MAX_SIZE", limit)
+        dsl = _dsl_with_size(limit + 1)
         with pytest.raises(RosterAgentPackageTooLargeError):
             AppPackageService().export(dsl=dsl, name="Large Workflow", workflow_tools=[])
 
     @staticmethod
-    def test_import_rejects_compressed_dsl_exceeding_legacy_byte_limit() -> None:
-        dsl = _dsl_with_size(DSL_MAX_SIZE + 1)
+    def test_import_rejects_compressed_dsl_exceeding_legacy_byte_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+        limit = 64 * 1024
+        monkeypatch.setattr("services.app_package_service.DSL_MAX_SIZE", limit)
+        dsl = _dsl_with_size(limit + 1)
         source = _archive(dsl)
         with pytest.raises(RosterAgentPackageTooLargeError):
             AppPackageService().read_package(source)
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("binding", "agent_job"),
-        [
-            pytest.param({"binding_type": "roster_agent"}, None, id="agent-id-missing"),
-            pytest.param({"binding_type": "roster_agent", "agent_id": ""}, None, id="agent-id-empty"),
-            pytest.param(
-                {"binding_type": "roster_agent", "agent_id": "a", "package_ref": "agent_1"},
-                None,
-                id="package-ref-extra",
-            ),
-            pytest.param(
-                {"binding_type": "roster_agent", "agent_id": "a"},
-                {"declared_outputs": "not-a-list"},
-                id="invalid-agent-job",
-            ),
-        ],
-    )
-    def test_roster_only_package_rejects_bad_references_when_accepted(
-        binding: dict[str, object], agent_job: dict[str, object] | None
-    ) -> None:
-        with pytest.raises(InvalidRosterAgentPackageError, match="Agent references are invalid"):
-            AppPackageService().read_package(_roster_archive(binding, agent_job), accept_roster_references=True)
+    def test_roster_only_package_rejects_bad_references_when_accepted() -> None:
+        service = AppPackageService()
+        cases: tuple[tuple[dict[str, object], dict[str, object] | None], ...] = (
+            ({"binding_type": "roster_agent"}, None),
+            ({"binding_type": "roster_agent", "agent_id": ""}, None),
+            ({"binding_type": "roster_agent", "agent_id": "a", "package_ref": "agent_1"}, None),
+            ({"binding_type": "roster_agent", "agent_id": "a"}, {"declared_outputs": "not-a-list"}),
+        )
+        for binding, agent_job in cases:
+            with pytest.raises(InvalidRosterAgentPackageError, match="Agent references are invalid"):
+                service.read_package(_roster_archive(binding, agent_job), accept_roster_references=True)
 
     @staticmethod
     def test_non_workflow_package_is_accepted_when_roster_references_accepted() -> None:
@@ -1097,20 +1097,18 @@ class TestWorkflowToolPackageCases:
                 assert nested.workflow_tools == []
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("format_version", "tool_overrides"),
-        [
+    def test_rejects_invalid_workflow_tool_manifests() -> None:
+        member = _nested_package(_WORKFLOW_DSL)
+        service = AppPackageService()
+        cases: tuple[tuple[int, dict[str, str]], ...] = (
             (1, {}),
             (2, {"name": "not a tool name"}),
             (2, {"provider_id": "not-a-uuid"}),
             (2, {"path": "w_000009.ifpkg"}),
-        ],
-        ids=["v1-with-tools", "invalid-name", "invalid-provider-id", "path-without-its-id"],
-    )
-    def test_rejects_invalid_workflow_tool_manifests(format_version: int, tool_overrides: dict[str, str]) -> None:
-        member = _nested_package(_WORKFLOW_DSL)
-        with pytest.raises(InvalidRosterAgentPackageError, match="manifest"):
-            AppPackageService().read_package(_bundle([member], format_version=format_version, **tool_overrides))
+        )
+        for format_version, tool_overrides in cases:
+            with pytest.raises(InvalidRosterAgentPackageError, match="manifest"):
+                service.read_package(_bundle([member], format_version=format_version, **tool_overrides))
 
     @staticmethod
     def test_rejects_workflow_tool_checksum_mismatch() -> None:

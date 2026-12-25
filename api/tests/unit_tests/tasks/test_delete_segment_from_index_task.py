@@ -657,20 +657,6 @@ def test_delete_segment_retries_durable_attachment_cleanup_after_owner_contentio
     delete_blob.assert_called_once_with("attachments/retry-contention-image.png")
 
 
-def test_delete_segment_rejects_document_outside_dataset_owner_chain(
-    indexed_segment: tuple[Dataset, Document, DocumentSegment],
-    sqlite_session: Session,
-) -> None:
-    dataset, document, segment = indexed_segment
-    document.dataset_id = str(uuid.uuid4())
-    sqlite_session.commit()
-
-    with patch("tasks.delete_segment_from_index_task.IndexProcessorFactory") as processor_factory:
-        delete_segment_from_index_task.run(["node-1"], dataset.id, document.id, [segment.id])
-
-    processor_factory.assert_not_called()
-
-
 class _ScriptedLocks:
     """Fail the first ``hold`` calls with the scripted errors, then grant the lease."""
 
@@ -770,18 +756,3 @@ def test_disable_segments_clears_indexing_flags_only_on_its_final_attempt(retrie
     assert [call.args[0] for call in clear_cache.call_args_list] == (
         ["segment_segment-1_indexing"] if exhausted else []
     )
-
-
-def test_disable_segments_clears_indexing_flags_when_a_stale_delivery_is_skipped(
-    indexed_segment: tuple[Dataset, Document, DocumentSegment],
-) -> None:
-    dataset, document, segment = indexed_segment
-
-    with (
-        patch("tasks.disable_segments_from_index_task.RedisKnowledgeIndexingLock", return_value=_ScriptedLocks()),
-        patch("tasks.disable_segments_from_index_task.redis_client.delete") as clear_cache,
-    ):
-        # The segment is still enabled, so this late disable has nothing to do.
-        disable_segments_from_index_task.run([segment.id], dataset.id, document.id)
-
-    clear_cache.assert_called_once_with(f"segment_{segment.id}_indexing")

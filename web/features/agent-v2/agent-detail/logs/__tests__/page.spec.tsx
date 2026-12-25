@@ -4,7 +4,7 @@ import type {
   AgentLogSourceListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { consoleQuery } from '@/service/console'
@@ -13,8 +13,11 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   logsQueryFn: vi.fn(),

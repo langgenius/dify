@@ -39,13 +39,16 @@ const { uploadGitHub, updateFromGitHub } = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+    }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': uploadGitHub,
       'workspaces.current.plugin.upgrade.github.post': updateFromGitHub,
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
   }
 })
@@ -97,7 +100,9 @@ it('updates a GitHub plugin using the selected release and the existing installa
   updateFromGitHub.mockResolvedValueOnce({ all_installed: true, task_id: '' })
   const onSave = vi.fn()
   const onCancel = vi.fn()
-  render(<InstallFromGitHub updatePayload={github} onSuccess={onSave} onClose={onCancel} />)
+  render(<InstallFromGitHub updatePayload={github} onSuccess={onSave} onClose={onCancel} />, {
+    workspacePermissionKeys: ['plugin.install'],
+  })
 
   await user.click(screen.getByRole('combobox', { name: 'plugin.installFromGitHub.selectVersion' }))
   expect(await screen.findByRole('option', { name: /v1\.0\.0.*INSTALLED/ })).toBeInTheDocument()

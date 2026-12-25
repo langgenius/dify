@@ -21,12 +21,10 @@ import CopyIcon from '@/app/components/base/copy-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ErrorBoundary from '@/app/components/base/markdown/error-boundary'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import dynamic from '@/next/dynamic'
 import { highlightCode } from './code-highlight'
 
-const MermaidDiagram = dynamic(
-  () => import('./mermaid-diagram').then((module) => module.MermaidDiagram),
-  { ssr: false },
+const MermaidDiagram = lazy(() =>
+  import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
 )
 // React.lazy preserves the chart adapter's ref and loads each runtime only when rendered.
 const ReactEcharts = lazy(() => import('echarts-for-react'))
@@ -355,7 +353,11 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
     const content = String(children).replace(/\n$/, '')
     switch (language) {
       case 'mermaid':
-        return <MermaidDiagram source={content} />
+        return (
+          <Suspense fallback={null}>
+            <MermaidDiagram source={content} />
+          </Suspense>
+        )
       case 'echarts': {
         // Loading state: show loading indicator
         if (chart.status === 'loading') {

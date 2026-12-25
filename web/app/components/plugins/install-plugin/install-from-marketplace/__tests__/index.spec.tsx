@@ -119,7 +119,7 @@ const renderInstaller = (
     />,
     {
       accountProfileMeta: { currentVersion: '1.0.0' },
-      workspacePermissionKeys: ['plugin.install'],
+      workspacePermissionKeys: ['plugin.install', 'plugin.model_config'],
       systemFeatures: {
         enable_marketplace: true,
         rbac_enabled: true,
@@ -447,4 +447,16 @@ it('installs marketplace bundle dependencies through the real bundle flow', asyn
   await closeResult(user)
   expect(onClose).toHaveBeenCalledOnce()
   expect(onSuccess).not.toHaveBeenCalled()
+})
+
+it('does not install over an existing version for a member who may not update', async () => {
+  const existingPlugin = createPluginEntity({
+    plugin_id: 'test-plugin-id',
+    plugin_unique_identifier: 'installed-identifier',
+  })
+  existingPlugin.declaration.version = '0.9.0'
+  installedPlugins.mockResolvedValue({ plugins: [existingPlugin] })
+  renderInstaller({ manifest: createMockPlugin() }, { workspacePermissionKeys: ['plugin.install'] })
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(installButton()).toBeDisabled()
 })

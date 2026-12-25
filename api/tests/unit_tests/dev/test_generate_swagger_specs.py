@@ -193,10 +193,12 @@ def _schema_contract_errors(payload: dict[str, object]) -> list[str]:
     schemas = _mapping(_mapping(payload["components"])["schemas"])
     known_refs = {f"#/components/schemas/{name}" for name in schemas}
     roots = list(_iter_document_schemas(payload))
-    # check_schema recursively validates children. Batching roots also avoids
-    # constructing the meta-schema validator again for every property and ref.
+    # check_schema recursively validates children. Batching deduplicated roots
+    # avoids constructing the meta-schema validator repeatedly and skips
+    # re-validating identical parameter/response schemas across operations.
+    unique_roots = list({json.dumps(schema, sort_keys=True): schema for schema in roots}.values())
     try:
-        Draft202012Validator.check_schema({"$defs": {str(index): schema for index, schema in enumerate(roots)}})
+        Draft202012Validator.check_schema({"$defs": {str(index): schema for index, schema in enumerate(unique_roots)}})
     except SchemaError as exc:
         return [f"malformed schema: {exc}"]
     for schema in (child for root in roots for child in _iter_subschemas(root)):
@@ -306,7 +308,7 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     )
 
 
-def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
+def test_generate_specs_match_live_openapi_payloads(generated_specs: list[Path], tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
     app = module.create_spec_app()
     client = app.test_client()
@@ -333,8 +335,11 @@ def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
             _reset_schema_cache(api)
 
     assert {path.name for path in written_paths} == set(live_payloads)
-    for path in written_paths:
-        assert json.loads(path.read_text(encoding="utf-8")) == live_payloads[path.name]
+    assert [path.name for path in generated_specs] == [path.name for path in written_paths]
+    for first_path, path in zip(generated_specs, written_paths, strict=True):
+        written_text = path.read_text(encoding="utf-8")
+        assert json.loads(written_text) == live_payloads[path.name]
+        assert first_path.read_text(encoding="utf-8") == written_text
 
 
 @pytest.mark.timeout(75)  # Allow one cold, coverage-instrumented export with its own 60-second limit.
@@ -764,13 +769,9 @@ def test_schema_contract_rejects_invalid_nested_schemas(nested_schema: dict[str,
 
 
 @pytest.mark.timeout(60)  # Validate all five exports under coverage, including the large console schema.
-def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    written_paths = module.generate_specs(tmp_path)
-
-    assert len(written_paths) == 5
-    for path in written_paths:
+def test_generate_specs_produce_valid_openapi_contracts(generated_specs: list[Path]) -> None:
+    assert len(generated_specs) == 5
+    for path in generated_specs:
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert payload["openapi"].startswith("3."), path.name
         assert payload["paths"], path.name
@@ -778,11 +779,8 @@ def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path) -> None:
         assert _operation_contract_errors(payload) == [], path.name
 
 
-def test_generated_request_contracts_accept_and_reject_payloads(tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    written_paths = module.generate_specs(tmp_path)
-    service_path = next(path for path in written_paths if path.name == "service-openapi.json")
+def test_generated_request_contracts_accept_and_reject_payloads(generated_specs: list[Path]) -> None:
+    service_path = next(path for path in generated_specs if path.name == "service-openapi.json")
     payload = json.loads(service_path.read_text(encoding="utf-8"))
     schemas = payload["components"]["schemas"]
 
@@ -866,17 +864,6 @@ def test_standalone_inline_model_name_includes_list_constraints() -> None:
         second_inline_model = {"items": fields.List(fields.String, **second_kwargs)}
 
         assert module._inline_model_name(first_inline_model) != module._inline_model_name(second_inline_model)
-
-
-def test_generate_specs_is_idempotent(tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    first_paths = module.generate_specs(tmp_path / "first")
-    second_paths = module.generate_specs(tmp_path / "second")
-
-    assert [path.name for path in first_paths] == [path.name for path in second_paths]
-    for first_path, second_path in zip(first_paths, second_paths, strict=False):
-        assert first_path.read_text(encoding="utf-8") == second_path.read_text(encoding="utf-8")
 
 
 def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(generated_specs: list[Path]) -> None:

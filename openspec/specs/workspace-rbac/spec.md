@@ -40,6 +40,12 @@ Enterprise deployments SHALL provide localized (`en`, `ja`, `zh`) permission cat
 - **THEN** unauthorized operations are rejected as forbidden, while authorized operations succeed in the requested display language
 - **AND** copying a role copies its member assignments by default unless explicitly opted out
 
+#### Scenario: EE - Role review includes access granted through default permission sets
+
+- **GIVEN** an Enterprise workspace role that has its own permissions and is bound to default permission sets of an access-controlled resource type
+- **WHEN** an authorized member reviews that role
+- **THEN** the role's access to each resource type combines its own permissions with those of its default permission sets, and permissions that come from a default permission set are not offered for removal from the role
+
 #### Scenario: EE - Updating or deleting a role invalidates prior KnowledgeFS authorization
 
 - **GIVEN** an Enterprise workspace where KnowledgeFS access relies on an RBAC role

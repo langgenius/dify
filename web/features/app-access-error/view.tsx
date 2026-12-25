@@ -1,20 +1,20 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { Resource } from 'i18next'
 import type { Locale } from '@/i18n/locale'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
 import { Suspense, useEffect, useState } from 'react'
 import { I18nextProvider, Trans, useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { LoadingPlaceholder, StartupPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeSelector } from '@/features/theme/theme-selector'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
-import { usePathname, useSearchParams } from '@/next/navigation'
 import { getAvatarInitial } from '@/utils/avatar'
 import { registerActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
@@ -29,16 +29,12 @@ type AppNotAccessibleProps = {
   embedded?: boolean
   /** Only the standalone error document owns the document language. */
   syncDocument?: boolean
-  /** The document gate supplies browser-language resources before streaming. */
-  initialLocale?: Locale
-  initialResources?: Resource
 }
 
 function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   const { t, i18n } = useTranslation(['share', 'login'])
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const query = searchParams.toString()
+  const { pathname } = useLocation()
+  const query = useOptimisticSearchParams().toString()
   const returnTo = `${pathname}${query ? `?${query}` : ''}`
   const signInHref = `${basePath}/signin?${new URLSearchParams({ redirect_url: returnTo })}`
   const [copyrightYear] = useState(() => new Date().getFullYear())
@@ -175,10 +171,7 @@ export default function AppNotAccessible(props: AppNotAccessibleProps) {
     const instance = createInstance()
     void instance.use(resourcesToBackend(loadI18nResource)).init({
       ...getInitOptions(),
-      lng:
-        props.initialLocale ??
-        getBrowserLocale(typeof navigator === 'undefined' ? [] : navigator.languages),
-      resources: props.initialResources,
+      lng: getBrowserLocale(navigator.languages),
       ns: ['share', 'common', 'login'],
       defaultNS: 'share',
     })

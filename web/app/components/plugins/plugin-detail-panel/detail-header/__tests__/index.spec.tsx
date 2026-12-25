@@ -1,6 +1,7 @@
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { ComponentProps, ReactElement } from 'react'
 import type { consoleClient } from '@/service/console'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import {
   zPluginDecodeResponse,
   zPluginEntity,
@@ -47,12 +48,12 @@ vi.mock('@/service/console', async (importOriginal) => {
         debug_permission: 'everyone',
       }),
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': api.upload,
       'workspaces.current.plugin.upgrade.github.post': api.upgrade,
       'workspaces.current.plugin.upgrade.marketplace.post': api.marketplaceUpgrade,
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
   }
 })
@@ -107,25 +108,35 @@ const releases = [
   },
 ]
 let queryClient: ReturnType<typeof createConsoleQueryClient>
-const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: boolean = true) => {
-  queryClient = createConsoleQueryClient()
-  seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(ui, {
-    queryClient,
-    features: { plugin_github_install_enabled: true },
-    systemFeatures: { enable_marketplace: enableMarketplace },
-  })
-})
-function setup(props: Partial<ComponentProps<typeof DetailHeader>> = {}, enableMarketplace = true) {
+const allPluginKeys = ['plugin.install', 'plugin.model_config', 'plugin.delete']
+const render = createNuqsTestRenderer(
+  (ui: ReactElement, enableMarketplace: boolean = true, options: ConsoleQueryTestOptions = {}) => {
+    queryClient = createConsoleQueryClient()
+    seedModelProviderQueries(queryClient)
+    return renderWithConsoleQuery(ui, {
+      queryClient,
+      features: { plugin_github_install_enabled: true },
+      systemFeatures: { enable_marketplace: enableMarketplace },
+      workspacePermissionKeys: allPluginKeys,
+      ...options,
+    })
+  },
+)
+function setup(
+  props: Partial<ComponentProps<typeof DetailHeader>> = {},
+  enableMarketplace = true,
+  options: ConsoleQueryTestOptions = {},
+) {
   const onUpdate = vi.fn<() => void | Promise<void>>()
-  render(
+  const { unmount } = render(
     <>
       <DetailHeader detail={detail} onUpdate={onUpdate} {...props} />
       <AppToaster timeout={0} />
     </>,
     enableMarketplace,
+    options,
   )
-  return { user: userEvent.setup(), onUpdate }
+  return { user: userEvent.setup(), onUpdate, unmount }
 }
 beforeEach(() => {
   api.releases.mockReset().mockImplementation(async (url) => {
@@ -425,4 +436,47 @@ it('restores the removal confirmation after a failed request and permits retry',
   await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith(true))
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(api.uninstall).toHaveBeenCalledTimes(2)
+})
+
+const outdatedMarketplacePlugin = {
+  ...detail,
+  source: PluginSource.marketplace,
+  latest_version: '2.0.0',
+  latest_unique_identifier: 'langgenius/plugin-entity:2.0.0@test',
+}
+const updateButton = () =>
+  screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' })
+
+it.each([true, false])(
+  'offers updates only to members who may update, with the README view %s',
+  (isReadmeView) => {
+    const props = { detail: outdatedMarketplacePlugin, isReadmeView }
+    const adminsOnly = { install_permission: 'admins', debug_permission: 'everyone' } as const
+    const { unmount } = setup(props, true, {
+      currentWorkspace: { role: 'admin' },
+      pluginPolicy: adminsOnly,
+    })
+    expect(updateButton()).toBeInTheDocument()
+    unmount()
+
+    setup(props, true, { currentWorkspace: { role: 'editor' }, pluginPolicy: adminsOnly })
+    expect(updateButton()).not.toBeInTheDocument()
+  },
+)
+
+it.each([
+  { source: PluginSource.marketplace, keys: ['plugin.model_config'], offered: true },
+  { source: PluginSource.marketplace, keys: ['plugin.install'], offered: false },
+  { source: PluginSource.github, keys: ['plugin.model_config'], offered: false },
+  {
+    source: PluginSource.github,
+    keys: ['plugin.model_config', 'plugin.install'],
+    offered: true,
+  },
+])('with RBAC offers a $source update to $keys: $offered', ({ source, keys, offered }) => {
+  setup({ detail: { ...outdatedMarketplacePlugin, source } }, true, {
+    systemFeatures: { enable_marketplace: true, rbac_enabled: true },
+    workspacePermissionKeys: keys,
+  })
+  expect(updateButton() !== null).toBe(offered)
 })

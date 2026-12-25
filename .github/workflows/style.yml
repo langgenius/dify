@@ -22,6 +22,10 @@ on:
         description: Run Web style checks for the changed files.
         required: true
         type: boolean
+      run-web-build:
+        description: Build and measure the production Web bundle for the changed files.
+        required: true
+        type: boolean
       run-ts-common-style:
         description: Run shared TypeScript style checks for the changed files.
         required: true
@@ -193,7 +197,7 @@ jobs:
 
   web-build:
     name: Web Build and Bundle Analysis
-    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style }}
+    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style && inputs.run-web-build }}
     permissions:
       contents: read
       pull-requests: write
@@ -286,10 +290,15 @@ jobs:
     steps:
       - name: Verify web checks
         env:
+          BUILD_REQUIRED: ${{ inputs.run-web-build }}
           BUILD_RESULT: ${{ needs.web-build.result }}
           STYLE_RESULT: ${{ needs.web-style-checks.result }}
         run: |
-          if [[ "$BUILD_RESULT" != 'success' || "$STYLE_RESULT" != 'success' ]]; then
+          expected_build='skipped'
+          if [[ "$BUILD_REQUIRED" == 'true' ]]; then
+            expected_build='success'
+          fi
+          if [[ "$BUILD_RESULT" != "$expected_build" || "$STYLE_RESULT" != 'success' ]]; then
             echo "Web checks failed: build=$BUILD_RESULT, static checks=$STYLE_RESULT" >&2
             exit 1
           fi

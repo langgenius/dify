@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "ยกเลิกการเชื่อมต่อ {{name}} หรือไม่",
   "mcpServer.endsIfUnused": "หมดอายุหากไม่ใช้งาน",
   "mcpServer.noAgents": "ไม่มีเอเจนต์ที่เชื่อมต่อ",
-  "mcpServer.offDescription": "เอเจนต์จะเชื่อมต่อไม่ได้จนกว่าผู้ดูแลระบบจะเปิดใช้งาน ระหว่างที่ปิดอยู่ การเชื่อมต่อที่มีอยู่ก็จะหยุดทำงานด้วย",
+  "mcpServer.offDescription": "ระหว่างที่เซิร์ฟเวอร์ MCP ปิดอยู่ เอเจนต์จะเชื่อมต่อไม่ได้ และการเชื่อมต่อที่มีอยู่จะหยุดทำงาน",
   "mcpServer.offTitle": "เซิร์ฟเวอร์ MCP ถูกปิดในการติดตั้งนี้",
   "mcpServer.statusOff": "MCP: ปิด",
   "mcpServer.statusOn": "MCP: เปิด",

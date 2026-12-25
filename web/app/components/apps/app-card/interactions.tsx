@@ -23,6 +23,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
@@ -31,12 +32,10 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { AccessMode } from '@/models/access-control'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
 import {
@@ -191,7 +190,9 @@ function AppCardOperationsMenuItems({
       )}
       {shouldShowSwitchOption && (
         <ActionItem className="gap-2 px-3" onClick={(event) => handleMenuAction(event, onSwitch)}>
-          <span className="text-sm/5 text-text-secondary">{t(($) => $.switch, { ns: 'app' })}</span>
+          <span className="system-sm-regular text-text-secondary">
+            {t(($) => $.switch, { ns: 'app' })}
+          </span>
         </ActionItem>
       )}
       {shouldShowOpenInExploreOption && (
@@ -207,7 +208,7 @@ function AppCardOperationsMenuItems({
           className="gap-2 px-3"
           onClick={(event) => handleMenuAction(event, onAccessConfig)}
         >
-          <span className="text-sm/5 text-text-secondary">
+          <span className="system-sm-regular text-text-secondary">
             {t(($) => $['settings.resourceAccess'], { ns: 'navigation' })}
           </span>
         </ActionItem>
@@ -246,14 +247,8 @@ export function AppCardInteractions({
   stepByStepTourActionMenuHighlightPart,
 }: AppCardInteractionsProps) {
   const { t } = useTranslation(['app', 'common'])
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const { push } = useRouter()
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const navigate = useNavigate()
   const handleStarError = useCallback(
     (error: unknown) => {
       toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
@@ -268,17 +263,9 @@ export function AppCardInteractions({
     [queryClient, starSequenceKey],
   )
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
-  const latestStarSequence = useSyncExternalStore(
-    subscribeToStarSequence,
-    readLatestStarSequence,
-    readLatestStarSequence,
-  )
+  const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
-  const optimisticStarred = useSyncExternalStore(
-    subscribeToStarSequence,
-    readOptimisticStarred,
-    readOptimisticStarred,
-  )
+  const optimisticStarred = useSyncExternalStore(subscribeToStarSequence, readOptimisticStarred)
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
     appId: string
@@ -324,21 +311,14 @@ export function AppCardInteractions({
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
     : (optimisticStarred ?? Boolean(app.is_starred))
-  const resourceMaintainer = app.maintainer ?? undefined
-  const maintainerPermissionOptions = useMemo(
-    () => ({
-      currentUserId,
-      resourceMaintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    }),
-    [currentUserId, isRbacEnabled, resourceMaintainer, workspacePermissionKeys],
-  )
   const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(app.permission_keys, maintainerPermissionOptions),
-    [app.permission_keys, maintainerPermissionOptions],
+    () => getAppACLCapabilities(app, permissionContext),
+    [app, permissionContext],
   )
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
 
   const exportCheck = async () => {
     if (isExporting) return
@@ -401,7 +381,7 @@ export function AppCardInteractions({
     onExport: exportCheck,
     onSwitch: () => dialogs.switchApp.openWithPayload(app),
     onDelete,
-    onAccessConfig: () => push(`/app/${app.id}/access-config`),
+    onAccessConfig: () => void navigate(`/app/${app.id}/access-config`),
   }
 
   return (

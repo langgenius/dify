@@ -7,9 +7,10 @@ import { createStore, Provider } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
 import { useMemo } from 'react'
 import { useFileStore } from '@/app/components/base/file-uploader/store'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DifyBuilderComposer from '../composer'
 import { DifyBuilderAttachmentScope } from '../composer/attachment-scope'
 import { useDifyBuilderAttachmentDraft } from '../composer/use-attachment-draft'
@@ -24,6 +25,12 @@ import {
 } from '../session/__tests__/fixtures'
 import { useDifyBuilderSessionController } from '../session/use-session-controller'
 import { difyBuilderRuntimeAtom } from '../state'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   create: vi.fn(),
@@ -43,10 +50,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     },
   })
 })
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/app/app-1/workflow',
-}))
 vi.mock('../model/selector', () => ({
   default: () => <button type="button">Model selector</button>,
 }))

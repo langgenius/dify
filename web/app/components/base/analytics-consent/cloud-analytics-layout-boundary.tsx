@@ -1,6 +1,7 @@
+import type { RouteHandle } from '@/app/route-handle'
+import { useLocation, useMatches } from 'react-router'
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
-import { useSelectedLayoutSegments } from '@/next/navigation'
-import Script from '@/next/script'
+import { Script } from '@/app/components/base/script'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
@@ -20,7 +21,10 @@ export function CloudAnalyticsLayoutBoundary({
   webAppOnly = false,
   isEmbedded = false,
 }: CloudAnalyticsLayoutBoundaryProps) {
-  const [routeGroup, route, childRoute] = useSelectedLayoutSegments()
+  const routeGroup = useMatches()
+    .map(({ handle }) => (handle as RouteHandle | undefined)?.routeGroup)
+    .find((group) => group !== undefined)
+  const [route, childRoute] = useLocation().pathname.split('/').filter(Boolean)
   const isWebApp = routeGroup === '(webapp)'
   const isConsumer = isWebApp || routeGroup === '(end-user)'
   const isTrackedWebApp =
@@ -33,7 +37,6 @@ export function CloudAnalyticsLayoutBoundary({
   const cookieYesScript = (
     <Script
       id="cookieyes"
-      strategy={isConsumer ? 'afterInteractive' : 'beforeInteractive'}
       type="text/javascript"
       src={`https://cdn-cookieyes.com/client_data/${cookieYesSiteKey}/script.js`}
       nonce={nonce}

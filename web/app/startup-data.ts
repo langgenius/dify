@@ -102,8 +102,7 @@ export const consoleLoader = loadOnce(() => {
  * Requests a page's own data next to that of `consoleLoader`, instead of after the first render. The
  * page reads the same queries, and shows its own loading and error states.
  *
- * Navigation inside the app never waits for this data. With `waitAtStartup`, for a page that reads its
- * main content with Suspense, the startup screen stays until that content is ready, and following the
+ * Navigation inside the app never waits for this data. With `waitAtStartup`, the startup screen stays until that content is ready, and following the
  * link to the open page again retries content that failed to load.
  */
 export const pageDataLoader = (

@@ -3,7 +3,13 @@ import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/co
 import type { StepByStepTourSessionState, StepByStepTourTaskId } from '../types'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -14,10 +20,14 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { createDeferred } from '@/test/deferred'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import StepByStepTourMount from '../mount'
 import { stepByStepTourChecklistMinimizedAtom, stepByStepTourSessionAtom } from '../state'
 import { STEP_BY_STEP_TOUR_TARGETS } from '../target-registry'
+
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 let tourSession: StepByStepTourSessionState = {}
 let checklistMinimized = false
@@ -32,10 +42,11 @@ type StepByStepTourFixtureState = StepByStepTourSessionState & {
   updatedAt?: string | null
 }
 
-const mockRouterPush = vi.fn()
 const mockTrackEvent = vi.hoisted(() => vi.fn())
-const mockRouterReplace = vi.fn()
-const setPathname = (pathname: string) => window.history.replaceState(null, '', pathname)
+const setPathname = (pathname: string) => {
+  window.history.replaceState(null, '', pathname)
+  navigation.navigate(pathname)
+}
 const mockWorkspacePermissionKeys = vi.hoisted(() => ({
   value: [
     'app.create_and_management',
@@ -72,11 +83,6 @@ const setViewportSize = ({ height, width }: { height: number; width: number }) =
     value: width,
   })
 }
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useRouter: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
-}))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -550,7 +556,7 @@ describe('StepByStepTourMount', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Take a look' })[0]!)
 
-    expect(mockRouterPush).toHaveBeenCalledWith('/apps')
+    expect(navigation.router.push).toHaveBeenCalledWith('/apps')
     expect(mockStepByStepTour.patchState).not.toHaveBeenCalled()
   })
 
@@ -943,7 +949,7 @@ describe('StepByStepTourMount', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Take a look' }))
 
-    expect(mockRouterPush).toHaveBeenCalledWith('/integrations/model-provider')
+    expect(navigation.router.push).toHaveBeenCalledWith('/integrations/model-provider')
     expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', {
       action: 'task_started',
       permission_variant: 'full',
@@ -1021,7 +1027,7 @@ describe('StepByStepTourMount', () => {
       ).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Take a look' }))
 
-      expect(mockRouterPush).toHaveBeenCalledWith('/integrations/model-provider')
+      expect(navigation.router.push).toHaveBeenCalledWith('/integrations/model-provider')
       expect(
         await screen.findByRole('dialog', { name: guideDialogName('Model Provider') }),
       ).toBeInTheDocument()
@@ -1071,7 +1077,7 @@ describe('StepByStepTourMount', () => {
     await waitFor(() => {
       expect(dismissButton).toHaveFocus()
     })
-    expect(mockRouterPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('starts the home guide against the Learn Dify target', async () => {
@@ -1093,7 +1099,7 @@ describe('StepByStepTourMount', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Show me' }))
 
-      expect(mockRouterPush).toHaveBeenCalledWith('/')
+      expect(navigation.router.push).toHaveBeenCalledWith('/')
       expect(
         await screen.findByRole('dialog', {
           name: guideDialogName('Pick a lesson to see how it works.'),
@@ -1186,7 +1192,7 @@ describe('StepByStepTourMount', () => {
       ).toBeInTheDocument()
       await user.click(await screen.findByRole('button', { name: 'Show me' }))
 
-      expect(mockRouterPush).toHaveBeenCalledWith('/')
+      expect(navigation.router.push).toHaveBeenCalledWith('/')
       expect(
         await screen.findByRole('dialog', { name: guideDialogName('Browse Learn Dify') }),
       ).toBeInTheDocument()
@@ -1265,6 +1271,7 @@ describe('StepByStepTourMount', () => {
 
   it('walks through Integration guides and syncs the Integrations section route', async () => {
     setPathname('/integrations/model-provider')
+    navigation.router.replace.mockImplementation(setPathname)
     setStepByStepTourTestState({
       activeTaskId: 'integration',
       activeGuideIndex: 0,
@@ -1309,8 +1316,7 @@ describe('StepByStepTourMount', () => {
       ).toBeInTheDocument()
       expect(screen.getByText('2 of 6')).toBeInTheDocument()
       expect(window.location.pathname).toBe('/integrations/tools/built-in')
-      expect(mockRouterPush).not.toHaveBeenCalled()
-      expect(mockRouterReplace).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', {
         action: 'guide_completed',
         guide_id: 'integration.model_provider',

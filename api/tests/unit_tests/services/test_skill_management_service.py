@@ -13,7 +13,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, Table, delete, event, func, select, update
+from sqlalchemy import Engine, delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
@@ -120,26 +120,6 @@ class _FakeToolFileManager(ToolFileManager):
 
 @pytest.fixture(autouse=True)
 def _tables() -> Generator[None]:
-    engine = session_factory.get_session_maker().kw["bind"]
-    models = (
-        Account,
-        App,
-        Agent,
-        AgentConfigSnapshot,
-        AgentConfigDraft,
-        AgentConfigRevision,
-        ToolFile,
-        Tag,
-        TagBinding,
-        Skill,
-        SkillDraftFile,
-        SkillVersion,
-        AgentSkillBinding,
-        WorkflowAgentNodeBinding,
-    )
-    for model in models:
-        table = cast(Table, model.__table__)
-        table.create(bind=engine, checkfirst=True)
     _seed_agent()
     yield
     with session_factory.create_session() as session:
@@ -408,9 +388,8 @@ def test_normalize_skill_file_path_rejects_escape_paths() -> None:
             normalize_skill_file_path(bad)
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
+def test_skill_draft_tree_item_payload_rejects_inconsistent_file_storage() -> None:
+    cases: tuple[tuple[dict[str, object], str], ...] = (
         ({"path": "SKILL.md", "content": None}, "text file content is required"),
         (
             {"path": "SKILL.md", "storage": "text", "content": "Body", "tool_file_id": "tool-file-1"},
@@ -429,19 +408,14 @@ def test_normalize_skill_file_path_rejects_escape_paths() -> None:
             },
             "tool_file draft file must not include inline content",
         ),
-    ],
-)
-def test_skill_draft_tree_item_payload_rejects_inconsistent_file_storage(
-    payload: dict[str, object],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        SkillDraftTreeItemPayload.model_validate(payload)
+    )
+    for payload, message in cases:
+        with pytest.raises(ValueError, match=message):
+            SkillDraftTreeItemPayload.model_validate(payload)
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
+def test_skill_draft_file_operation_payload_rejects_invalid_operations() -> None:
+    cases: tuple[tuple[dict[str, object], str], ...] = (
         ({"operation": "upsert_text", "path": "SKILL.md"}, "content is required for upsert_text"),
         (
             {"operation": "upsert_tool_file", "path": "assets/logo.png"},
@@ -452,30 +426,21 @@ def test_skill_draft_tree_item_payload_rejects_inconsistent_file_storage(
             {"operation": "rename", "path": "a.md", "target_path": "a.md"},
             "target_path must be different from path",
         ),
-    ],
-)
-def test_skill_draft_file_operation_payload_rejects_invalid_operations(
-    payload: dict[str, object],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        SkillDraftFileOperationPayload.model_validate(payload)
+    )
+    for payload, message in cases:
+        with pytest.raises(ValueError, match=message):
+            SkillDraftFileOperationPayload.model_validate(payload)
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
+def test_skill_assist_draft_operation_payload_rejects_unsafe_operations() -> None:
+    cases: tuple[tuple[dict[str, object], str], ...] = (
         ({"operation": "upsert_text", "path": "notes.md", "content": "x"}, "outside the assistant writable area"),
         ({"operation": "upsert_text", "path": "references/policy.md"}, "content is required for upsert_text"),
         ({"operation": "delete", "path": "SKILL.md"}, "SKILL.md cannot be deleted by the assistant"),
-    ],
-)
-def test_skill_assist_draft_operation_payload_rejects_unsafe_operations(
-    payload: dict[str, object],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        SkillAssistDraftOperationPayload.model_validate(payload)
+    )
+    for payload, message in cases:
+        with pytest.raises(ValueError, match=message):
+            SkillAssistDraftOperationPayload.model_validate(payload)
 
 
 def test_skill_draft_file_operation_payload_normalizes_target_path() -> None:
@@ -549,33 +514,33 @@ def test_list_tags_returns_distinct_tags_with_counts(service: SkillManagementSer
     assert [item["name"] for item in filtered["data"]] == ["legal-sop", "finance-sop"]
 
 
-@pytest.mark.parametrize("field", ["display_name", "description"])
-@pytest.mark.parametrize(
-    ("keyword", "matching", "nonmatching"),
-    [
+def test_list_skills_keyword_matches_literal_substrings(service: SkillManagementService) -> None:
+    cases = (
         ("%", "Report % growth", "Report growth"),
         ("my_key", "prefix my_key suffix", "prefix my key suffix"),
         ("\\", r"path\file", "path/file"),
         (r"\%_", r"prefix \%_ suffix", "prefix %_ suffix"),
         ("  MY_KEY  ", "prefix my_key suffix", "prefix my key suffix"),
         ("  GROWTH  ", "Report growth figures", "Report figures"),
-    ],
-)
-def test_list_skills_keyword_matches_literal_substrings(
-    service: SkillManagementService, field: str, keyword: str, matching: str, nonmatching: str
-) -> None:
-    for name, value in [("matching-skill", matching), ("other-skill", nonmatching)]:
-        service.create_skill(
-            tenant_id=TENANT,
-            user_id=USER,
-            payload=SkillCreatePayload.model_validate({"name": name, field: value}),
-        )
+    )
+    for field in ("display_name", "description"):
+        for keyword, matching, nonmatching in cases:
+            with session_factory.create_session() as session:
+                session.execute(delete(SkillDraftFile))
+                session.execute(delete(Skill))
+                session.commit()
+            for name, value in (("matching-skill", matching), ("other-skill", nonmatching)):
+                service.create_skill(
+                    tenant_id=TENANT,
+                    user_id=USER,
+                    payload=SkillCreatePayload.model_validate({"name": name, field: value}),
+                )
 
-    result = service.list_skills(tenant_id=TENANT, keyword=keyword, limit=1)
+            result = service.list_skills(tenant_id=TENANT, keyword=keyword, limit=1)
 
-    assert [item["name"] for item in result["data"]] == ["matching-skill"]
-    assert result["total"] == 1
-    assert result["has_more"] is False
+            assert [item["name"] for item in result["data"]] == ["matching-skill"]
+            assert result["total"] == 1
+            assert result["has_more"] is False
 
 
 def test_list_skills_returns_pagination_metadata(service: SkillManagementService) -> None:
@@ -1044,9 +1009,10 @@ def test_list_agent_bindings_uses_latest_published_metadata_when_draft_changes(s
     assert binding["status"] == "draft"
 
 
-@pytest.mark.parametrize(
-    ("snapshot_has_skill", "draft_has_skill", "debug_has_skill", "expect_conflict"),
-    [
+def test_replace_agent_bindings_checks_editable_config(service: SkillManagementService) -> None:
+    skill_id = _new_skill(service, "finance-sop")
+    skill_refs = [_config_skill("finance-sop", "tool-file-1")]
+    cases: tuple[tuple[bool, bool | None, bool, bool], ...] = (
         (True, False, False, False),
         (True, False, True, False),
         (False, True, False, True),
@@ -1054,34 +1020,32 @@ def test_list_agent_bindings_uses_latest_published_metadata_when_draft_changes(s
         (False, None, True, False),
         (True, None, False, True),
         (True, None, True, True),
-    ],
-)
-def test_replace_agent_bindings_checks_editable_config(
-    service: SkillManagementService,
-    snapshot_has_skill: bool,
-    draft_has_skill: bool | None,
-    debug_has_skill: bool,
-    expect_conflict: bool,
-) -> None:
-    skill_id = _new_skill(service, "finance-sop")
-    skill_refs = [_config_skill("finance-sop", "tool-file-1")]
-    with session_factory.create_session() as session:
-        snapshot_id = _activate_snapshot(session, AGENT, *(skill_refs if snapshot_has_skill else []))
-        if draft_has_skill is not None:
-            session.add(_config_draft(snapshot_id, *(skill_refs if draft_has_skill else [])))
-        if debug_has_skill:
-            session.add(_config_draft(snapshot_id, *skill_refs, debug_account_id=USER))
-        session.commit()
+    )
+    for snapshot_has_skill, draft_has_skill, debug_has_skill, expect_conflict in cases:
+        with session_factory.create_session() as session:
+            session.execute(delete(AgentSkillBinding))
+            session.execute(delete(AgentConfigDraft))
+            session.execute(delete(AgentConfigSnapshot))
+            session.get_one(Agent, AGENT).active_config_snapshot_id = None
+            session.flush()
+            snapshot_id = _activate_snapshot(session, AGENT, *(skill_refs if snapshot_has_skill else []))
+            if draft_has_skill is not None:
+                session.add(_config_draft(snapshot_id, *(skill_refs if draft_has_skill else [])))
+            if debug_has_skill:
+                session.add(_config_draft(snapshot_id, *skill_refs, debug_account_id=USER))
+            session.commit()
 
-    if expect_conflict:
-        with pytest.raises(SkillManagementServiceError) as exc_info:
-            _bind_skill(service, skill_id)
-        assert exc_info.value.code == "agent_skill_name_conflict"
-        assert exc_info.value.details == {"names": ["finance-sop"]}
-    else:
-        result = service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[skill_id])
-        assert result["skill_ids"] == [skill_id]
-        assert service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]["id"] == skill_id
+        if expect_conflict:
+            with pytest.raises(SkillManagementServiceError) as exc_info:
+                _bind_skill(service, skill_id)
+            assert exc_info.value.code == "agent_skill_name_conflict"
+            assert exc_info.value.details == {"names": ["finance-sop"]}
+        else:
+            result = service.replace_agent_bindings(
+                tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[skill_id]
+            )
+            assert result["skill_ids"] == [skill_id]
+            assert service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]["id"] == skill_id
 
 
 def test_replace_agent_bindings_allows_existing_bound_workspace_skill_name_in_agent_config(
@@ -1368,39 +1332,33 @@ def _builder_skill_md(name: str, display_name: str, heading: str = "Heading") ->
     )
 
 
-@pytest.mark.parametrize(
-    ("name", "display_name", "heading", "expected_name", "expected_display_name"),
-    [
+def test_builder_skill_md_names_an_untitled_skill(service: SkillManagementService) -> None:
+    cases: tuple[tuple[str | None, str, str, str, str], ...] = (
         ("refund-approval", "Refund Approval", "Heading", "refund-approval", "Refund Approval"),
         # The untitled skill's own placeholder name, or another name, gives way to the display name.
         (None, "Issue Tiered Handling", "Heading", "issue-tiered-handling", "Issue Tiered Handling"),
         ("issue-triage", "Issue Tiered Handling", "Heading", "issue-tiered-handling", "Issue Tiered Handling"),
         # A placeholder display name gives way to the first heading.
         (None, "Untitled skill", "Issue Tiered Handling", "issue-tiered-handling", "Issue Tiered Handling"),
-    ],
-    ids=["matching-name", "placeholder-name", "other-name", "placeholder-display-name"],
-)
-def test_builder_skill_md_names_an_untitled_skill(
-    service: SkillManagementService,
-    name: str | None,
-    display_name: str,
-    heading: str,
-    expected_name: str,
-    expected_display_name: str,
-) -> None:
-    created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
-    written_name = name or created["name"]
+    )
+    for name, display_name, heading, expected_name, expected_display_name in cases:
+        with session_factory.create_session() as session:
+            session.execute(delete(SkillDraftFile))
+            session.execute(delete(Skill))
+            session.commit()
+        created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
+        written_name = name or created["name"]
 
-    _write_skill_md(service, created["id"], _builder_skill_md(written_name, display_name, heading))
+        _write_skill_md(service, created["id"], _builder_skill_md(written_name, display_name, heading))
 
-    updated = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
-    assert updated["name"] == expected_name
-    assert updated["display_name"] == expected_display_name
-    assert updated["description"] == f"Handle {written_name}."
-    assert updated["name_manually_edited"] is False
-    skill_md = _draft_skill_md(service, created["id"])
-    assert skill_md.startswith(f"---\nname: {expected_name}\n")
-    assert f"display-name: {expected_display_name}\n" in skill_md
+        updated = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+        assert updated["name"] == expected_name
+        assert updated["display_name"] == expected_display_name
+        assert updated["description"] == f"Handle {written_name}."
+        assert updated["name_manually_edited"] is False
+        skill_md = _draft_skill_md(service, created["id"])
+        assert skill_md.startswith(f"---\nname: {expected_name}\n")
+        assert f"display-name: {expected_display_name}\n" in skill_md
 
 
 def test_apply_draft_file_operation_keeps_auto_generated_name_in_sync_with_builder_display_name(
@@ -1474,9 +1432,8 @@ def test_publish_syncs_frontmatter_display_name_from_existing_draft(service: Ski
 _DEFAULT_DESCRIPTION = "Describe what this Skill does and when an Agent should use it."
 
 
-@pytest.mark.parametrize(
-    ("skill_md", "draft_description", "code", "field", "line"),
-    [
+def test_draft_accepts_incomplete_frontmatter_until_publish(service: SkillManagementService) -> None:
+    cases = (
         ("# Missing frontmatter", _DEFAULT_DESCRIPTION, "missing_skill_name", "name", 2),
         ("---\ndescription: x\nmetadata:\nname: bad_name\n---\n# Body", "x", "invalid_skill_name", "name", 4),
         (
@@ -1494,24 +1451,24 @@ _DEFAULT_DESCRIPTION = "Describe what this Skill does and when an Agent should u
             3,
         ),
         (_skill_md(description="x" * 1025), "x" * 1024, "invalid_skill_description", "description", 3),
-    ],
-    ids=["no-frontmatter", "invalid-name", "no-description", "blank-description", "long-description"],
-)
-def test_draft_accepts_incomplete_frontmatter_until_publish(
-    service: SkillManagementService, skill_md: str, draft_description: str, code: str, field: str, line: int
-) -> None:
-    skill_id = _new_skill(service, "finance-sop")
+    )
+    for skill_md, draft_description, code, field, line in cases:
+        with session_factory.create_session() as session:
+            session.execute(delete(SkillDraftFile))
+            session.execute(delete(Skill))
+            session.commit()
+        skill_id = _new_skill(service, "finance-sop")
 
-    _replace_draft(service, skill_id, {"SKILL.md": skill_md})
+        _replace_draft(service, skill_id, {"SKILL.md": skill_md})
 
-    draft = service.get_skill(tenant_id=TENANT, skill_id=skill_id)
-    assert (draft["name"], draft["description"]) == ("finance-sop", draft_description)
-    assert _draft_skill_md(service, skill_id) == skill_md
+        draft = service.get_skill(tenant_id=TENANT, skill_id=skill_id)
+        assert (draft["name"], draft["description"]) == ("finance-sop", draft_description)
+        assert _draft_skill_md(service, skill_id) == skill_md
 
-    with pytest.raises(SkillManagementServiceError) as exc_info:
-        _publish(service, skill_id)
-    assert exc_info.value.code == code
-    assert exc_info.value.details == {"path": "SKILL.md", "field": field, "line": line}
+        with pytest.raises(SkillManagementServiceError) as exc_info:
+            _publish(service, skill_id)
+        assert exc_info.value.code == code
+        assert exc_info.value.details == {"path": "SKILL.md", "field": field, "line": line}
 
 
 def test_apply_draft_file_operation_upserts_renames_and_deletes_files(service: SkillManagementService) -> None:
@@ -1878,59 +1835,48 @@ def test_build_assistant_attachment_context_includes_extractable_pdf_text() -> N
     assert body == "Wang Lei\nAlgorithm Engineer"
 
 
-@pytest.mark.parametrize(
-    ("body", "expected_text"),
-    [
-        pytest.param(
-            "<w:p><w:r><w:t>Escalate urgent tickets</w:t></w:r></w:p>",
-            "Escalate urgent tickets",
-            id="plain",
-        ),
-        pytest.param(
+def test_build_assistant_attachment_context_extracts_docx_text() -> None:
+    cases = (
+        ("<w:p><w:r><w:t>Escalate urgent tickets</w:t></w:r></w:p>", "Escalate urgent tickets"),
+        (
             '<w:p><w:r><w:t xml:space="preserve">Keep </w:t></w:r>'
             "<w:r><w:rPr><w:b/></w:rPr><w:t>customer_</w:t></w:r>"
             "<w:r><w:t>id unchanged.</w:t></w:r></w:p>"
             "<w:p><w:r><w:t>Next paragraph</w:t></w:r></w:p>",
             "Keep customer_id unchanged.\nNext paragraph",
-            id="formatted-runs",
         ),
-        pytest.param(
+        (
             '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
             "<w:r><w:t>left</w:t><w:tab/><w:t>middle</w:t><w:br/>"
             "<w:t>right</w:t><w:cr/><w:t>soft</w:t><w:softHyphen/>"
             "<w:t>hyphen</w:t><w:noBreakHyphen/><w:t>end</w:t></w:r></w:p>",
             "left\tmiddle\nright\nsoft\u00adhyphen\u2011end",
-            id="inline-controls",
         ),
-        pytest.param(
+        (
             '<w:p><w:r><w:t>Before</w:t><w:pict><v:shape id="box"><v:textbox><w:txbxContent>'
             '<w:p><w:r><w:t>Inside</w:t></w:r><w:r><w:t xml:space="preserve"> box</w:t></w:r></w:p>'
             "</w:txbxContent></v:textbox></v:shape></w:pict><w:t>After</w:t></w:r></w:p>",
             "Before\nInside box\nAfter",
-            id="nested-paragraphs",
         ),
-        pytest.param(
+        (
             "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>First</w:t></w:r>"
             '<w:r><w:t xml:space="preserve"> cell</w:t></w:r></w:p></w:tc>'
             "<w:tc><w:p><w:r><w:t>Second cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
             "First cell\nSecond cell",
-            id="table-paragraphs",
         ),
-    ],
-)
-def test_build_assistant_attachment_context_extracts_docx_text(body: str, expected_text: str) -> None:
-    payload = _zip_payload(
-        {
-            "word/document.xml": (
-                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-                'xmlns:v="urn:schemas-microsoft-com:vml">'
-                f"<w:body>{body}</w:body>"
-                "</w:document>"
-            )
-        }
     )
-
-    assert _attachment_context("guide.docx", f"{_OPENXML}.wordprocessingml.document", payload) == expected_text
+    for body, expected_text in cases:
+        payload = _zip_payload(
+            {
+                "word/document.xml": (
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                    'xmlns:v="urn:schemas-microsoft-com:vml">'
+                    f"<w:body>{body}</w:body>"
+                    "</w:document>"
+                )
+            }
+        )
+        assert _attachment_context("guide.docx", f"{_OPENXML}.wordprocessingml.document", payload) == expected_text
 
 
 def test_build_assistant_attachment_context_extracts_xlsx_text() -> None:
@@ -1974,62 +1920,53 @@ def test_build_assistant_attachment_context_extracts_pptx_text() -> None:
     assert "Binary attachment available" not in body
 
 
-@pytest.mark.parametrize(
-    ("slide_order", "max_chars", "strict"),
-    [
-        pytest.param([1, 2, 10], 1000, False, id="double-digit-slides"),
-        pytest.param([3, 1, 2], 1000, False, id="reordered-slides"),
-        pytest.param([2, 1, 3], 8, True, id="bounded-strict-presentation"),
-    ],
-)
-def test_build_assistant_attachment_context_preserves_pptx_slide_order(
-    slide_order: list[int], max_chars: int, strict: bool
-) -> None:
-    presentation_ns = (
-        "http://purl.oclc.org/ooxml/presentationml/main"
-        if strict
-        else "http://schemas.openxmlformats.org/presentationml/2006/main"
-    )
-    relationship_ns = (
-        "http://purl.oclc.org/ooxml/officeDocument/relationships"
-        if strict
-        else "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    )
-    drawing_ns = (
-        "http://purl.oclc.org/ooxml/drawingml/main"
-        if strict
-        else "http://schemas.openxmlformats.org/drawingml/2006/main"
-    )
-    slide_ids = "".join(f'<p:sldId id="{256 + number}" r:id="rId{500 + number}"/>' for number in slide_order)
-    relationships = "".join(
-        f'<Relationship Id="rId{500 + number}" Type="{relationship_ns}/slide" '
-        f'Target="{f"/ppt/slides/slide{number}.xml" if number % 2 else f"slides/./slide{number}.xml"}"/>'
-        for number in reversed(slide_order)
-    )
-    files = {
-        "ppt/presentation.xml": (
-            f'<p:presentation xmlns:p="{presentation_ns}" xmlns:r="{relationship_ns}">'
-            f"<p:sldIdLst>{slide_ids}</p:sldIdLst></p:presentation>"
-        ),
-        "ppt/_rels/presentation.xml.rels": (
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            f"{relationships}</Relationships>"
-        ),
-    }
-    for number in reversed(slide_order):
-        files[f"ppt/slides/slide{number}.xml"] = (
-            f'<p:sld xmlns:p="{presentation_ns}" '
-            f'xmlns:a="{drawing_ns}">'
-            f"<p:cSld><a:p><a:r><a:t>Step {number}</a:t></a:r></a:p></p:cSld></p:sld>"
+def test_build_assistant_attachment_context_preserves_pptx_slide_order() -> None:
+    for slide_order, max_chars, strict in (([1, 2, 10], 1000, False), ([3, 1, 2], 1000, False), ([2, 1, 3], 8, True)):
+        presentation_ns = (
+            "http://purl.oclc.org/ooxml/presentationml/main"
+            if strict
+            else "http://schemas.openxmlformats.org/presentationml/2006/main"
         )
-    payload = _zip_payload(files)
-    name, mime_type = "steps.pptx", f"{_OPENXML}.presentationml.presentation"
-    header = f"--- {name} ({mime_type}, {len(payload)} bytes) ---\n"
-    expected = "\n".join(f"Step {number}" for number in slide_order)
-    if len(expected) > max_chars:
-        expected = f"{expected[:max_chars]}\n[TRUNCATED]"
-    with patch("services.skill_management_service._MAX_ASSISTANT_ATTACHMENT_CHARS", len(header) + max_chars):
-        assert _attachment_context(name, mime_type, payload) == expected
+        relationship_ns = (
+            "http://purl.oclc.org/ooxml/officeDocument/relationships"
+            if strict
+            else "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        )
+        drawing_ns = (
+            "http://purl.oclc.org/ooxml/drawingml/main"
+            if strict
+            else "http://schemas.openxmlformats.org/drawingml/2006/main"
+        )
+        slide_ids = "".join(f'<p:sldId id="{256 + number}" r:id="rId{500 + number}"/>' for number in slide_order)
+        relationships = "".join(
+            f'<Relationship Id="rId{500 + number}" Type="{relationship_ns}/slide" '
+            f'Target="{f"/ppt/slides/slide{number}.xml" if number % 2 else f"slides/./slide{number}.xml"}"/>'
+            for number in reversed(slide_order)
+        )
+        files = {
+            "ppt/presentation.xml": (
+                f'<p:presentation xmlns:p="{presentation_ns}" xmlns:r="{relationship_ns}">'
+                f"<p:sldIdLst>{slide_ids}</p:sldIdLst></p:presentation>"
+            ),
+            "ppt/_rels/presentation.xml.rels": (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f"{relationships}</Relationships>"
+            ),
+        }
+        for number in reversed(slide_order):
+            files[f"ppt/slides/slide{number}.xml"] = (
+                f'<p:sld xmlns:p="{presentation_ns}" '
+                f'xmlns:a="{drawing_ns}">'
+                f"<p:cSld><a:p><a:r><a:t>Step {number}</a:t></a:r></a:p></p:cSld></p:sld>"
+            )
+        payload = _zip_payload(files)
+        name, mime_type = "steps.pptx", f"{_OPENXML}.presentationml.presentation"
+        header = f"--- {name} ({mime_type}, {len(payload)} bytes) ---\n"
+        expected = "\n".join(f"Step {number}" for number in slide_order)
+        if len(expected) > max_chars:
+            expected = f"{expected[:max_chars]}\n[TRUNCATED]"
+        with patch("services.skill_management_service._MAX_ASSISTANT_ATTACHMENT_CHARS", len(header) + max_chars):
+            assert _attachment_context(name, mime_type, payload) == expected
 
 
 def test_pptx_extraction_ignores_unreferenced_external_and_missing_slide_parts() -> None:
@@ -2063,40 +2000,36 @@ def test_pptx_extraction_ignores_unreferenced_external_and_missing_slide_parts()
     assert SkillManagementService._extract_pptx_text(payload, max_chars=1000) == "keep"
 
 
-@pytest.mark.parametrize(
-    ("payload", "expected"),
-    [
-        pytest.param(
-            rb"{\rtf1\ansi Skill Builder\par reads RTF notes.}", "Skill Builder\nreads RTF notes.", id="ascii"
-        ),
-        pytest.param(rb"{\rtf1\ansi \u945? followed}", "α followed", id="default-uc1"),
-        pytest.param(rb"{\rtf1\ansi\uc0\u20320\u22909!}", "你好!", id="uc0-adjacent-unicode"),
-        pytest.param(rb"{\rtf1\ansi\uc2\u945?? followed}", "α followed", id="uc2-plain-fallback"),
-        pytest.param(rb"{\rtf1\ansi\uc2\u945\'3f\'3f followed}", "α followed", id="uc2-hex-fallback"),
-        pytest.param(rb"{\rtf1\ansi\u945\{ followed}", "α followed", id="escaped-brace-fallback"),
-        pytest.param(rb"{\rtf1\ansi\u945\tab followed}", "αfollowed", id="control-word-fallback"),
-        pytest.param(rb"{\rtf1\ansi\uc2\u945??{\uc0\u946!}\u947?? end}", "αβ!γ end", id="group-scope"),
-        pytest.param(rb"{\rtf1\ansi\uc2{\u945?}\u946?? end}", "αβ end", id="group-ends-fallback"),
-        pytest.param(b"{\\rtf1\\ansi\\uc2\\u945?\r\n? followed}", "α followed", id="newline-in-fallback"),
-        pytest.param(rb"{\rtf1\ansi\uc0\u-255!}", "！!", id="signed-unicode"),
-        pytest.param(rb"{\rtf1\ansi\u945\bin3 abc followed}", "α followed", id="binary-fallback"),
-        pytest.param(rb"{\rtf1\ansi{\*\hidden\uc0 discarded}\u945? kept}", "α kept", id="ignored-group"),
-        pytest.param(b"{\\rtf1\\u945\\bin2 \xc3\xa9OK}", "αOK", id="utf8-binary-fallback"),
-        pytest.param(b"{\\rtf1\\u945\\bin2 \xc3\xa9OK{\\*\\hidden \xff}}", "αOK", id="latin1-binary-fallback"),
-        pytest.param(b"{\\rtf1\\u945\\bin4 \xf0\x9f\x98\x80OK}", "αOK", id="utf8-four-byte-binary-fallback"),
-        pytest.param(b"{\\rtf1\\u945\\bin6 \xc3\xa9\xf0\x9f\x98\x80OK}", "αOK", id="utf8-mixed-binary-fallback"),
-        pytest.param("{\\rtf1 Café 中文}".encode(), "Café 中文", id="utf8-literal-text"),
-        pytest.param(b"{\\rtf1 Caf\xe9}", "Café", id="latin1-literal-text"),
-        pytest.param(rb"{\rtf1\ansi caf\'e9}", "café", id="hex-literal-text"),
-        pytest.param(rb"{\rtf1\ansi \{notes\} \\ path}", r"{notes} \ path", id="escaped-literal-text"),
-        pytest.param(rb"{\rtf1\ansi \u-10179?\u-8704? followed}", "😀 followed", id="surrogate-pair-signed"),
-        pytest.param(rb"{\rtf1\ansi \u55357?\u56832? followed}", "😀 followed", id="surrogate-pair-unsigned"),
-        pytest.param(rb"{\rtf1\ansi \u-10179? alone}", "\ufffd alone", id="unmatched-high-surrogate"),
-        pytest.param(rb"{\rtf1\ansi \u-8704? alone}", "\ufffd alone", id="unmatched-low-surrogate"),
-    ],
-)
-def test_build_assistant_attachment_context_extracts_rtf_text(payload: bytes, expected: str) -> None:
-    assert _attachment_context("notes.rtf", "application/rtf", payload) == expected
+def test_build_assistant_attachment_context_extracts_rtf_text() -> None:
+    cases = (
+        (rb"{\rtf1\ansi Skill Builder\par reads RTF notes.}", "Skill Builder\nreads RTF notes."),
+        (rb"{\rtf1\ansi \u945? followed}", "α followed"),
+        (rb"{\rtf1\ansi\uc0\u20320\u22909!}", "你好!"),
+        (rb"{\rtf1\ansi\uc2\u945?? followed}", "α followed"),
+        (rb"{\rtf1\ansi\uc2\u945\'3f\'3f followed}", "α followed"),
+        (rb"{\rtf1\ansi\u945\{ followed}", "α followed"),
+        (rb"{\rtf1\ansi\u945\tab followed}", "αfollowed"),
+        (rb"{\rtf1\ansi\uc2\u945??{\uc0\u946!}\u947?? end}", "αβ!γ end"),
+        (rb"{\rtf1\ansi\uc2{\u945?}\u946?? end}", "αβ end"),
+        (b"{\\rtf1\\ansi\\uc2\\u945?\r\n? followed}", "α followed"),
+        (rb"{\rtf1\ansi\uc0\u-255!}", "！!"),
+        (rb"{\rtf1\ansi\u945\bin3 abc followed}", "α followed"),
+        (rb"{\rtf1\ansi{\*\hidden\uc0 discarded}\u945? kept}", "α kept"),
+        (b"{\\rtf1\\u945\\bin2 \xc3\xa9OK}", "αOK"),
+        (b"{\\rtf1\\u945\\bin2 \xc3\xa9OK{\\*\\hidden \xff}}", "αOK"),
+        (b"{\\rtf1\\u945\\bin4 \xf0\x9f\x98\x80OK}", "αOK"),
+        (b"{\\rtf1\\u945\\bin6 \xc3\xa9\xf0\x9f\x98\x80OK}", "αOK"),
+        ("{\\rtf1 Café 中文}".encode(), "Café 中文"),
+        (b"{\\rtf1 Caf\xe9}", "Café"),
+        (rb"{\rtf1\ansi caf\'e9}", "café"),
+        (rb"{\rtf1\ansi \{notes\} \\ path}", r"{notes} \ path"),
+        (rb"{\rtf1\ansi \u-10179?\u-8704? followed}", "😀 followed"),
+        (rb"{\rtf1\ansi \u55357?\u56832? followed}", "😀 followed"),
+        (rb"{\rtf1\ansi \u-10179? alone}", "\ufffd alone"),
+        (rb"{\rtf1\ansi \u-8704? alone}", "\ufffd alone"),
+    )
+    for payload, expected in cases:
+        assert _attachment_context("notes.rtf", "application/rtf", payload) == expected
 
 
 def test_extract_rtf_text_truncation_preserves_supplementary_characters() -> None:
@@ -2496,9 +2429,8 @@ def test_export_version_archive_serves_only_the_skills_own_version(
     assert other_workspace.code == SkillServiceErrorCode.SKILL_NOT_FOUND
 
 
-@pytest.mark.parametrize(
-    ("files", "paths"),
-    [
+def test_import_keeps_skill_files_without_wrapper_or_os_junk(service: SkillManagementService) -> None:
+    cases: tuple[tuple[dict[str, str | bytes], list[str]], ...] = (
         (
             {"SKILL.md": _EXPENSE_MD, ".DS_Store": "junk", "__MACOSX/._SKILL.md": "junk", "scripts/Thumbs.db": "junk"},
             ["SKILL.md"],
@@ -2517,14 +2449,14 @@ def test_export_version_archive_serves_only_the_skills_own_version(
             {"sop/SKILL.md": _EXPENSE_MD, "sop/references/policy.md": "Policy", "__MACOSX/sop/._SKILL.md": b"\x00"},
             ["SKILL.md", "references", "references/policy.md"],
         ),
-    ],
-    ids=["os-junk-dropped", "lookalike-names-kept", "wrapper-entry", "empty-directory-kept", "macos-metadata-folder"],
-)
-def test_import_keeps_skill_files_without_wrapper_or_os_junk(
-    service: SkillManagementService, files: dict[str, str | bytes], paths: list[str]
-) -> None:
-    skill_id = _import_package(service, _zip_payload(files))
-    assert [item["path"] for item in service.get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]] == paths
+    )
+    for files, paths in cases:
+        with session_factory.create_session() as session:
+            session.execute(delete(SkillDraftFile))
+            session.execute(delete(Skill))
+            session.commit()
+        skill_id = _import_package(service, _zip_payload(files))
+        assert [item["path"] for item in service.get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]] == paths
 
 
 def test_import_refused_for_a_taken_name_or_a_full_workspace_stores_no_files(
@@ -2620,9 +2552,13 @@ _BAD_NAME = "---\nname: Expense SOP\ndescription: Expenses\n---\n"
 _NO_DESCRIPTION = "---\nname: expense-sop\n---\n"
 
 
-@pytest.mark.parametrize(
-    ("send", "skill_md", "code", "details"),
-    [
+def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
+    service: SkillManagementService,
+    tool_files: _FakeToolFileManager,
+) -> None:
+    skill_id = _new_skill(service)
+    paths_before = _draft_paths(skill_id)
+    cases: tuple[tuple[Callable[[SkillManagementService, str, bytes], object], str, str, Mapping[str, object]], ...] = (
         (_import_into, _NO_NAME, SkillServiceErrorCode.MISSING_SKILL_NAME, _NAME_DETAILS),
         (_import_into, _BAD_NAME, SkillServiceErrorCode.INVALID_SKILL_NAME, _NAME_DETAILS),
         (_import_into, _NO_DESCRIPTION, SkillServiceErrorCode.MISSING_SKILL_DESCRIPTION, _DESCRIPTION_DETAILS),
@@ -2635,34 +2571,14 @@ _NO_DESCRIPTION = "---\nname: expense-sop\n---\n"
             SkillServiceErrorCode.SKILL_NAME_MISMATCH,
             {"expected": "expense-sop", "got": "other-sop"},
         ),
-    ],
-    ids=[
-        "import-no-name",
-        "import-bad-name",
-        "import-no-description",
-        "overwrite-no-name",
-        "overwrite-bad-name",
-        "overwrite-no-description",
-        "mismatch",
-    ],
-)
-def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
-    service: SkillManagementService,
-    tool_files: _FakeToolFileManager,
-    send: Callable[[SkillManagementService, str, bytes], object],
-    skill_md: str,
-    code: str,
-    details: dict[str, object],
-) -> None:
-    skill_id = _new_skill(service)
-    paths_before = _draft_paths(skill_id)
-
-    error = _service_error(lambda: send(service, skill_id, _zip_payload({"SKILL.md": skill_md, "x.png": _LOGO})))
-
-    assert (error.code, error.status_code, error.details) == (code, 400, details)
-    assert _draft_paths(skill_id) == paths_before
-    assert service.get_skill(tenant_id=TENANT, skill_id=skill_id)["name"] == "expense-sop"
-    assert (_tool_file_ids(), tool_files.stored) == (set(), {})
+    )
+    for send, skill_md, code, details in cases:
+        payload = _zip_payload({"SKILL.md": skill_md, "x.png": _LOGO})
+        error = _service_error(lambda fn=send, data=payload: fn(service, skill_id, data))
+        assert (error.code, error.status_code, error.details) == (code, 400, details)
+        assert _draft_paths(skill_id) == paths_before
+        assert service.get_skill(tenant_id=TENANT, skill_id=skill_id)["name"] == "expense-sop"
+        assert (_tool_file_ids(), tool_files.stored) == (set(), {})
 
 
 def test_overwrite_refuses_a_stale_draft_hash_an_unknown_skill_and_an_oversized_archive(
@@ -2758,33 +2674,34 @@ def _unreadable_logo(manager: _FakeToolFileManager) -> str:
     return tool_file.id
 
 
-@pytest.mark.parametrize(
-    "claimed_file",
-    [
-        pytest.param(lambda manager: _stored_tool_file(manager, _SAME_SIZE_AS_LOGO).id, id="bytes-differ"),
-        pytest.param(lambda _manager: str(uuid4()), id="file-missing"),
-        pytest.param(lambda manager: _stored_tool_file(manager, _LOGO, tenant_id=OTHER_TENANT).id, id="other-tenant"),
-        pytest.param(_unreadable_logo, id="object-unreadable"),
-    ],
-)
 def test_overwrite_reuses_only_a_file_whose_stored_bytes_match_the_draft_claim(
     service: SkillManagementService,
     tool_files: _FakeToolFileManager,
-    claimed_file: Callable[[_FakeToolFileManager], str],
 ) -> None:
     skill_id, logo_id = _skill_with_logo(service)
-    claimed_id = claimed_file(tool_files)
-    # The logo row keeps claiming the logo's hash and size, but now names the claimed file.
-    with session_factory.create_session() as session, session.begin():
-        session.execute(
-            update(SkillDraftFile).where(SkillDraftFile.tool_file_id == logo_id).values(tool_file_id=claimed_id)
-        )
-    ids_before, stored_before = _tool_file_ids(), dict(tool_files.stored)
+    claimed_files: tuple[Callable[[_FakeToolFileManager], str], ...] = (
+        lambda manager: _stored_tool_file(manager, _SAME_SIZE_AS_LOGO).id,
+        lambda _manager: str(uuid4()),
+        lambda manager: _stored_tool_file(manager, _LOGO, tenant_id=OTHER_TENANT).id,
+        _unreadable_logo,
+    )
+    current_logo_id = logo_id
+    for claimed_file in claimed_files:
+        claimed_id = claimed_file(tool_files)
+        # The logo row keeps claiming the logo's hash and size, but now names the claimed file.
+        with session_factory.create_session() as session, session.begin():
+            session.execute(
+                update(SkillDraftFile)
+                .where(SkillDraftFile.tool_file_id == current_logo_id)
+                .values(tool_file_id=claimed_id)
+            )
+        ids_before, stored_before = _tool_file_ids(), dict(tool_files.stored)
 
-    _overwrite_package(service, skill_id, _package({"assets/logo.png": _LOGO}))
+        _overwrite_package(service, skill_id, _package({"assets/logo.png": _LOGO}))
 
-    new_logo_id = _draft_tool_file_ids(skill_id)["assets/logo.png"]
-    assert new_logo_id not in {claimed_id, logo_id}
-    assert tool_files.stored[_tool_file_key(new_logo_id)] == _LOGO
-    assert ids_before <= _tool_file_ids()
-    assert stored_before.items() <= tool_files.stored.items()
+        new_logo_id = _draft_tool_file_ids(skill_id)["assets/logo.png"]
+        assert new_logo_id not in {claimed_id, current_logo_id}
+        assert tool_files.stored[_tool_file_key(new_logo_id)] == _LOGO
+        assert ids_before <= _tool_file_ids()
+        assert stored_before.items() <= tool_files.stored.items()
+        current_logo_id = new_logo_id

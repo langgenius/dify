@@ -55,7 +55,6 @@ export function AmplitudeIdentitySync() {
   const registrationSnapshot = useSyncExternalStore(
     subscribeRegistrationSuccess,
     getRegistrationSuccessSnapshot,
-    getRegistrationSuccessSnapshot,
   )
 
   useEffect(() => {

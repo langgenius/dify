@@ -1,8 +1,8 @@
 import type { DatasetCardItem } from './types'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import {
   ResourceCard,
   ResourceCardButton,
@@ -13,11 +13,9 @@ import {
 } from '@/app/components/base/resource-card'
 import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { TagSelector } from '@/features/tag-management/tag-selector'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import {
   getDatasetACLCapabilities,
@@ -53,11 +51,7 @@ const DatasetCard = ({
 }: DatasetCardProps) => {
   const itemRef = useRef<HTMLLIElement>(null)
   const { t } = useTranslation(['app', 'dataset'])
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   const [renameOpen, setRenameOpen] = useState(false)
   const { openAccessConfig, handleExportPipeline } = useDatasetCardActions({ dataset })
@@ -68,15 +62,13 @@ const DatasetCard = ({
   }, [dataset.runtime_mode, dataset.is_published])
   const isPreviewOnly = hasOnlyDatasetPreviewPermission(dataset.permission_keys)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset.maintainer ?? undefined,
-        workspacePermissionKeys,
-      }),
-    [dataset.maintainer, dataset.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
-  const canManageAppTags = hasPermission(workspacePermissionKeys, 'dataset.tag.manage')
+  const canManageAppTags = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'dataset.tag.manage',
+  )
   const canBindOrUnbindTags = !isPreviewOnly && (canManageAppTags || datasetACLCapabilities.canEdit)
 
   const showPreviewOnlyAccessWarning = () => {
@@ -139,7 +131,7 @@ const DatasetCard = ({
           {content}
         </ResourceCardButton>
       ) : (
-        <ResourceCardLink render={<Link href={href} />} {...intentHandlers}>
+        <ResourceCardLink render={<Link to={href} />} {...intentHandlers}>
           {content}
         </ResourceCardLink>
       )}

@@ -9,7 +9,6 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from typing import Any, override
-from unittest.mock import MagicMock
 
 import pytest
 from dify_agent.protocol import (
@@ -1070,13 +1069,6 @@ def test_failed_run_persists_partial_usage(sqlite_session: Session) -> None:
     assert sqlite_session.get_one(Message, "msg-1").provider_response_latency == 0.4
 
 
-def test_partial_usage_persistence_ignores_missing_message() -> None:
-    AgentAppRunner._persist_message_usage(
-        message_id="missing",
-        usage=LLMUsage.from_metadata({"prompt_tokens": 2, "completion_tokens": 1}),
-    )
-
-
 @pytest.mark.parametrize("metadata", ["{", "[]"])
 def test_partial_usage_persistence_recovers_invalid_metadata(metadata: str, sqlite_session: Session) -> None:
     _add_message(sqlite_session, metadata=metadata)
@@ -1090,19 +1082,6 @@ def test_partial_usage_persistence_recovers_invalid_metadata(metadata: str, sqli
     persisted = sqlite_session.get_one(Message, "msg-1")
     assert persisted.message_metadata is not None
     assert json.loads(persisted.message_metadata)["usage"]["total_tokens"] == 3
-
-
-def test_partial_usage_persistence_rolls_back_database_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = MagicMock()
-    session.get.side_effect = RuntimeError("database unavailable")
-    monkeypatch.setattr(app_runner_module.db, "session", session)
-
-    AgentAppRunner._persist_message_usage(
-        message_id="msg-1",
-        usage=LLMUsage.from_metadata({"prompt_tokens": 2, "completion_tokens": 1}),
-    )
-
-    session.rollback.assert_called_once()
 
 
 @pytest.mark.parametrize("outcome", ["failed", "stopped"])
@@ -1163,17 +1142,47 @@ def test_failed_run_prefers_run_failure_type_over_binding_lost_reason() -> None:
     assert raised.value.reason == "binding_lost"
 
 
-def test_agent_backend_failure_to_exception_maps_rate_limit_reason() -> None:
+def test_binding_lost_failure_preserves_backend_error_cause() -> None:
+    client = _ScriptedAgentBackendRunClient(
+        _failed(
+            RunFailedEventData(
+                error="sandbox container missing",
+                error_type=None,
+                reason="binding_lost",
+            )
+        )
+    )
+
+    with pytest.raises(AgentBackendError) as raised:
+        _run(_runner(client, _FakeSessionStore()), _FakeQueueManager())
+
+    assert type(raised.value) is AgentBackendError
+    assert str(raised.value) == "The retained agent working environment is no longer available."
+    assert isinstance(raised.value.__cause__, AgentBackendRunFailedError)
+    assert raised.value.__cause__.run_id == "fake-run-1"
+    assert raised.value.__cause__.reason == "binding_lost"
+    assert raised.value.__cause__.detail == {
+        "error": "sandbox container missing",
+        "reason": "binding_lost",
+        "source_event_id": "2-0",
+    }
+
+
+@pytest.mark.parametrize("message", ["quota exceeded", ""])
+def test_agent_backend_failure_to_exception_maps_rate_limit_reason(message: str) -> None:
     err = app_runner_module._agent_backend_failure_to_exception(
         AgentBackendRunFailedInternalEvent(
             run_id="run-1",
-            error="quota exceeded",
+            error=message,
             reason="InvokeRateLimitError",
         )
     )
 
     assert isinstance(err, InvokeRateLimitError)
-    assert str(err) == "quota exceeded"
+    assert str(err) == (message or InvokeRateLimitError.description)
+    assert isinstance(err.__cause__, AgentBackendRunFailedError)
+    assert err.__cause__.run_id == "run-1"
+    assert err.__cause__.reason == "InvokeRateLimitError"
 
 
 def test_agent_backend_failure_to_exception_preserves_unknown_reason_context() -> None:

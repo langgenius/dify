@@ -1,22 +1,17 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import DatasetDetailContext from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -81,19 +76,11 @@ const getDatasetRedirectionPath = (
 const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const { children, datasetId } = props
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation'])
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ rbac_enabled }) => rbac_enabled,
-  })
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   const {
     data: datasetRes,
@@ -107,20 +94,8 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   )
   const shouldRedirect = shouldRedirectToDatasetList(error)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(datasetRes?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: datasetRes?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      datasetRes?.maintainer,
-      datasetRes?.permission_keys,
-      isRbacEnabled,
-      currentUserId,
-      workspacePermissionKeys,
-    ],
+    () => getDatasetACLCapabilities(datasetRes, permissionContext),
+    [datasetRes, permissionContext],
   )
   const isAccessConfigPath = pathname.endsWith('/access-config')
   const isHitTestingPath = pathname.endsWith('/hitTesting')
@@ -129,7 +104,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const isCheckingRouteAccess =
     !!datasetRes &&
     isPermissionControlledPath &&
-    (isLoadingCurrentWorkspace || !!isLoadingWorkspacePermissionKeys)
+    (isLoadingCurrentWorkspace || isLoadingPermissionContext)
   const shouldRedirectUnauthorizedRoute =
     !!datasetRes &&
     !isCheckingRouteAccess &&
@@ -143,14 +118,14 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const documentTitle = `${pageTitle} · ${datasetRes?.name || t(($) => $['menus.datasets'], { ns: 'navigation' })}`
 
   useEffect(() => {
-    if (shouldRedirect) router.replace('/datasets')
-  }, [router, shouldRedirect])
+    if (shouldRedirect) void navigate('/datasets', { replace: true })
+  }, [navigate, shouldRedirect])
 
   useEffect(() => {
     if (!datasetRes || !shouldRedirectUnauthorizedRoute) return
 
-    router.replace(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities))
-  }, [datasetACLCapabilities, datasetRes, router, shouldRedirectUnauthorizedRoute])
+    void navigate(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities), { replace: true })
+  }, [datasetACLCapabilities, datasetRes, navigate, shouldRedirectUnauthorizedRoute])
 
   const isPipelinePage =
     pathname.endsWith('/pipeline') || pathname.includes('/create-from-pipeline')
