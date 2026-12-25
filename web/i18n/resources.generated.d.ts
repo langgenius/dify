@@ -1506,7 +1506,6 @@ export default interface Resources {
     never: 'Never'
     pause: 'Pause'
     play: 'Play'
-    playing: 'Playing'
   }
   appDebug: {
     'agent.agentMode': 'Agent Mode'
