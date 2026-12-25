@@ -12,7 +12,9 @@ from typing import NoReturn, get_args
 
 import pytest
 
-from core.dify_builder.models import Graph
+from typing import Any
+
+Graph = dict[str, Any]
 from graphon.nodes.list_operator.entities import FilterOperator
 from graphon.utils.condition.entities import SupportedComparisonOperator
 from services.workflow_generation.graph_normalizers import (

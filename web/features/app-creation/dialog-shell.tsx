@@ -13,7 +13,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
 
 type CreateAppDialogShellProps = Pick<
   DialogProps,
@@ -26,7 +25,7 @@ type CreateAppDialogShellProps = Pick<
 
 export function CreateAppDialogShell({ children, title, ...rootProps }: CreateAppDialogShellProps) {
   const { t } = useTranslation(['common'])
-  const legacyLayout = !useDifyBuilderEnabled()
+  const legacyLayout = true
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const closeIcon = (
     <span

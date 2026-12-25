@@ -77,7 +77,6 @@ import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
-import { useWorkflowViewport } from './hooks/use-workflow-viewport'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
@@ -160,7 +159,6 @@ export const Workflow = memo(
     useWorkflowControlScale(workflowContainerRef)
     const workflowStore = useWorkflowStore()
     const reactflow = useReactFlow()
-    const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
@@ -599,9 +597,7 @@ export const Workflow = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
-            onMoveStart={(event) => {
-              if (event) handleViewportUserInteraction()
-            }}
+            onMoveStart={undefined}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}

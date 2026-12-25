@@ -88,28 +88,30 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
-from services.dify_builder.api_tool_output_context import (
+from services.workflow_generation import graph_normalizers
+from services.workflow_generation.api_tool_output_context import (
     format_api_tool_code_system_rules,
     format_api_tool_output_context,
     format_plugin_tool_output_context,
 )
-from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
-from services.dify_builder.cognition_model_gateway import PolicyModelInstance
-from services.dify_builder.native_agent_output_contract import declares_native_agent_output, native_agent_config_errors
-from services.dify_builder.native_api_output_contract import (
+from services.workflow_generation.native_agent_output_contract import (
+    declares_native_agent_output,
+    native_agent_config_errors,
+)
+from services.workflow_generation.native_api_output_contract import (
     collect_native_api_selector_refs,
     declares_native_api_output,
     is_native_api_tool,
     native_api_output_error_hint,
 )
-from services.dify_builder.native_api_string_input_binding import normalize_native_api_string_bindings
-from services.dify_builder.native_constant_output_contract import (
+from services.workflow_generation.native_api_string_input_binding import normalize_native_api_string_bindings
+from services.workflow_generation.native_constant_output_contract import (
     ConstantPlanContext,
     format_native_constant_output_context,
     native_constant_output_system_rules,
     snapshot_native_constant_plan_context,
 )
-from services.dify_builder.native_http_output_contract import (
+from services.workflow_generation.native_http_output_contract import (
     HttpPlanContext,
     aliased_http_output,
     declares_http_output,
@@ -118,7 +120,6 @@ from services.dify_builder.native_http_output_contract import (
     native_http_variable_types,
     snapshot_http_plan_context,
 )
-from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
 from services.workflow_generator_response import parse_workflow_generator_response
 
@@ -935,8 +936,6 @@ class WorkflowGenerator:
         except (_StageJSONError, _StageSchemaError) as e:
             logger.warning("Workflow generator: %s", e)
             return None, _err(_stage_error_to_envelope_code(e), str(e))
-        except CognitionPolicyDeniedError:
-            raise
         except Exception as e:
             logger.exception("Workflow generator: %s step failed", stage.lower())
             return None, _err(WorkflowGenerateErrorCode.MODEL_ERROR, f"{failure_fallback_message}: {e}")
@@ -1022,8 +1021,6 @@ class WorkflowGenerator:
                 (time.monotonic() - started_at) * 1000,
             )
             return format_tool_catalogue(selection.entries, max_tools=None)
-        except CognitionPolicyDeniedError:
-            raise
         except Exception as e:
             fallback_selection = select_legacy_fallback_selection(
                 tool_catalogue_entries,
@@ -1052,22 +1049,18 @@ class WorkflowGenerator:
             instruction=instruction.strip(),
             ideal_output_section=format_ideal_output_section(ideal_output),
         )
-        owner_defaults = _clamp_for_tool_router({}) if isinstance(model_instance, PolicyModelInstance) else None
         response = cls._invoke_with_retry(
             model_instance=model_instance,
             prompt_messages=[
                 SystemPromptMessage(content=TOOL_ROUTER_SYSTEM_PROMPT),
                 UserPromptMessage(content=user_prompt),
             ],
-            model_parameters=owner_defaults if owner_defaults is not None else _clamp_for_tool_router(model_parameters),
+            model_parameters=_clamp_for_tool_router(model_parameters),
             stage="Tool Router",
-            **({"owner_defaults": owner_defaults} if owner_defaults is not None else {}),
         )
         response_text = response.message.get_text_content() or ""
         try:
             parsed = parse_workflow_generator_response(response_text)
-        except CognitionPolicyDeniedError:
-            raise
         except Exception as e:
             raise _StageJSONError("Tool Router", str(e)) from e
         if not isinstance(parsed, dict):
@@ -1129,11 +1122,6 @@ class WorkflowGenerator:
                     prompt_messages=prompt_messages,
                     model_parameters=model_parameters,
                     stream=False,
-                    **(
-                        {"owner_defaults": owner_defaults}
-                        if isinstance(model_instance, PolicyModelInstance) and owner_defaults is not None
-                        else {}
-                    ),
                 )
             except _TRANSIENT_INVOKE_ERRORS as e:
                 last_exc = e
@@ -1225,8 +1213,6 @@ class WorkflowGenerator:
             )
             try:
                 parsed = parse_workflow_generator_response(text)
-            except CognitionPolicyDeniedError:
-                raise
             except Exception as e:
                 # Parser exception messages can embed rejected response text.
                 last_error = _StageJSONError(stage, f"JSON parse failed: {type(e).__name__}")
@@ -1280,20 +1266,11 @@ class WorkflowGenerator:
             ),
             UserPromptMessage(content=user_prompt),
         ]
-        owner_defaults = (
-            _clamp_for_planner({}, model_instance=model_instance)
-            if isinstance(model_instance, PolicyModelInstance)
-            else None
+        clamped_parameters = _clamp_for_planner(
+            model_parameters,
+            model_instance=model_instance,
         )
-        clamped_parameters = (
-            owner_defaults
-            if owner_defaults is not None
-            else _clamp_for_planner(
-                model_parameters,
-                model_instance=model_instance,
-            )
-        )
-        owner_kwargs: _OwnerDefaultsKwargs = {"owner_defaults": owner_defaults} if owner_defaults is not None else {}
+        owner_kwargs: _OwnerDefaultsKwargs = {}
         parsed = cls._invoke_and_parse_json(
             model_instance=model_instance,
             messages=messages,
@@ -3688,8 +3665,6 @@ def _clamp_for_planner(params: dict[str, Any], *, model_instance: Any | None = N
                     if type(maximum) in (int, float) and 1 <= maximum < budget:
                         budget = int(maximum)
                     break
-            except CognitionPolicyDeniedError:
-                raise
             except Exception:
                 # Schema inspection is advisory; never expose provider details
                 # or turn metadata unavailability into a failed generation.

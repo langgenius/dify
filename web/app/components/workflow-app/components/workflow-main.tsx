@@ -38,10 +38,6 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { DifyBuilderProvider } from '@/features/dify-builder/editor'
-import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-decoration'
-import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
-import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -53,10 +49,7 @@ import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRunByCanEdit } from '../hooks/use-workflow-run'
 import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import WorkflowChildren from './workflow-children'
-import { WorkflowEditorLayout } from './workflow-editor-layout'
 import WorkflowPanel from './workflow-panel'
-
-const DifyBuilderPanel = lazy(() => import('@/features/dify-builder/panel'))
 
 type WorkflowMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 type WorkflowDataUpdatePayload = Pick<
@@ -78,17 +71,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const workflowStore = useWorkflowStore()
   const { appId } = useAtomValue(workflowAppIdentityAtom)
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
-  const builderEnabled = useWorkflowDifyBuilderEnabled()
-  const showBuilder =
-    useWorkflowAppSelector((state) => state.showDifyBuilderPanel) && builderEnabled
-  const onViewportInteraction = useDifyBuilderViewportInteraction()
-  const renderNodeDecoration = useCallback(
-    (nodeId: string) => <DifyBuilderNodeDecoration nodeId={nodeId} />,
-    [],
-  )
-  const onWorkflowHistoryOpen = useCallback(() => {
-    workflowStore.getState().setShowDifyBuilderPanel(false)
-  }, [workflowStore])
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
@@ -430,7 +412,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       const isCurrent = () => !disposed && collaborationManager.isGraphReloadCurrent(request)
       const refreshed = await handleRefreshWorkflowDraft(false, {
         shouldApply: isCurrent,
-        preserveViewport: builderEnabled && workflowStore.getState().builderViewportManuallyChanged,
       })
       if (!isCurrent()) return
 
@@ -454,7 +435,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       if (retryTimer) clearTimeout(retryTimer)
       unsubscribe()
     }
-  }, [appId, builderEnabled, handleRefreshWorkflowDraft, isCollaborationEnabled, workflowStore])
+  }, [appId, handleRefreshWorkflowDraft, isCollaborationEnabled, workflowStore])
   const {
     handleStartWorkflowRun,
     handleWorkflowStartRunInChatflow,
@@ -502,9 +483,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
   const hooksStore = useMemo(() => {
     return {
-      onViewportInteraction,
-      renderNodeDecoration,
-      onWorkflowHistoryOpen,
       syncWorkflowDraftWhenPageClose,
       doSyncWorkflowDraft,
       handleRefreshWorkflowDraft,
@@ -542,9 +520,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       fileSettings,
     }
   }, [
-    onViewportInteraction,
-    renderNodeDecoration,
-    onWorkflowHistoryOpen,
     syncWorkflowDraftWhenPageClose,
     doSyncWorkflowDraft,
     handleRefreshWorkflowDraft,
@@ -577,64 +552,9 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     fileSettings,
   ])
 
-  const getCanvasSnapshot = useCallback(
-    () => ({
-      nodes: reactFlow.getNodes(),
-      edges: reactFlow.getEdges(),
-      isChatflow: appDetail.mode === 'advanced-chat',
-    }),
-    [appDetail.mode, reactFlow],
-  )
-  const prepareBuilderDraft = useCallback(
-    async (saveDraft: boolean, signal: AbortSignal) => {
-      signal.throwIfAborted()
-      const state = workflowStore.getState()
-      state.debouncedSyncWorkflowDraft.cancel?.()
-      if (saveDraft) {
-        const saved = await doSyncWorkflowDraft(true, { onError: () => {} })
-        signal.throwIfAborted()
-        if (!saved) throw new Error(t(($) => $['common.draftSaveFailed']))
-      }
-      state.setWorkflowDraftSyncPhase('builder')
-    },
-    [doSyncWorkflowDraft, t, workflowStore],
-  )
-  const refreshBuilderCanvas = useCallback(
-    async (shouldApply: () => boolean) => {
-      const previousHash = workflowStore.getState().syncWorkflowDraftHash
-      const refreshed = await handleRefreshWorkflowDraft(false, {
-        shouldApply,
-        preserveViewport: true,
-      })
-      if (!shouldApply()) return 'superseded'
-      if (!refreshed) return 'failed'
-      const state = workflowStore.getState()
-      if (isCollaborationEnabled && state.syncWorkflowDraftHash !== previousHash)
-        collaborationManager.emitWorkflowUpdate(appId)
-      state.setWorkflowDraftSyncPhase('idle')
-      return 'refreshed'
-    },
-    [appId, handleRefreshWorkflowDraft, isCollaborationEnabled, workflowStore],
-  )
-
   return (
-    <DifyBuilderProvider
-      appId={appId}
-      canEdit={appACLCapabilities.canEdit}
-      creationReady={
-        isWorkflowDataLoaded &&
-        (!isCollaborationEnabled ||
-          (!isCollaborationGraphLoading && collaborationManager.canPersistLocalGraph()))
-      }
-      getCanvasSnapshot={getCanvasSnapshot}
-      onSyncDraft={prepareBuilderDraft}
-      onRefreshCanvas={refreshBuilderCanvas}
-      tenantId={currentWorkspaceId}
-      userId={currentUserId}
-    >
-      <WorkflowEditorLayout builderPanel={showBuilder ? DifyBuilderPanel : undefined}>
-        <HooksStoreContextProvider {...(hooksStore as unknown as Partial<HooksStoreShape>)}>
-          <HumanInputMigrationProvider canEdit={appACLCapabilities.canEdit}>
+    <HooksStoreContextProvider {...(hooksStore as unknown as Partial<HooksStoreShape>)}>
+      <HumanInputMigrationProvider canEdit={appACLCapabilities.canEdit}>
             <div
               ref={containerRef}
               className="relative size-full min-h-0 flex-1"
@@ -709,10 +629,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
                 </div>
               </div>
             )}
-          </HumanInputMigrationProvider>
-        </HooksStoreContextProvider>
-      </WorkflowEditorLayout>
-    </DifyBuilderProvider>
+      </HumanInputMigrationProvider>
+    </HooksStoreContextProvider>
   )
 }
 
