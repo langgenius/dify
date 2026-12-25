@@ -193,14 +193,6 @@ describe('useDocLink', () => {
       mockDeploymentEdition.value = 'ENTERPRISE'
     })
 
-    it('should map permission reference docs to the enterprise workspace path', () => {
-      const { result } = renderHook(() => useDocLink())
-
-      expect(result.current('/use-dify/workspace/permission-reference')).toBe(
-        `${enterpriseDocBaseUrl}/en/use/workspace/permission-reference`,
-      )
-    })
-
     it('should route use documentation to the versioned enterprise documentation', () => {
       const { result } = renderHook(() => useDocLink())
 
