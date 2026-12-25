@@ -776,3 +776,119 @@ class TestStates:
         assert collecting.awaits_terminal is True
         assert captured.awaits_terminal is False
         assert frozen(config=None).awaits_terminal is False
+
+
+def _delegated_invocation(run: TraceRunAgg, parent: TraceInvocation, label: str) -> TraceInvocation:
+    call_id = identifier(label)
+    return run.open_invocation(
+        agent_id=identifier(f"{label}-agent"),
+        node_execution_id=None,
+        attempt=0,
+        call_key=call_id,
+        parent_invocation_id=parent.id,
+        agent_call_id=call_id,
+    )
+
+
+def test_exported_trace_links_each_explicit_nested_call_to_its_verified_parent() -> None:
+    run = frozen()
+    parent = invocation(run)
+    child = _delegated_invocation(run, parent, "first-call")
+    grandchild = _delegated_invocation(run, child, "nested-call")
+    assert _delegated_invocation(run, child, "nested-call") == grandchild
+    with pytest.raises(TraceRunConflictError, match="tracing_invocation_conflict"):
+        _delegated_invocation(run, parent, "nested-call")
+    with pytest.raises(TraceRunConflictError, match="tracing_parent_invocation_unavailable"):
+        run.open_invocation(
+            agent_id=identifier("unowned-agent"),
+            node_execution_id=None,
+            attempt=0,
+            call_key="unowned-call",
+            parent_invocation_id=identifier("foreign-invocation"),
+            agent_call_id=identifier("unowned-call"),
+        )
+
+    report(run, grandchild, [agent_span(run, "c" * 16, grandchild.span_id, name="C runtime", status="ok")])
+    report(run, child, [agent_span(run, "b" * 16, child.span_id, name="B runtime", status="ok")])
+    report(run, parent, [agent_span(run, "a" * 16, parent.span_id, name="A runtime", status="ok")])
+    run.capture_terminal(business_terminal(run), now=NOW)
+    claimed(run)
+
+    trace = run.exported_trace(run.new_batches)
+    by_id = {span.span_id: span for span in trace.spans}
+    order = list(by_id)
+    assert len(trace.spans) == len(by_id)
+    assert trace.root.span_id == run.root_span_id
+    for owner, wrapper_parent, runtime_id in (
+        (parent, run.root_span_id, "a" * 16),
+        (child, parent.span_id, "b" * 16),
+        (grandchild, child.span_id, "c" * 16),
+    ):
+        wrapper = by_id[owner.span_id]
+        assert wrapper.parent_span_id == wrapper_parent
+        assert wrapper.attributes["invocation_id"] == owner.id
+        assert wrapper.attributes.get("dify.agent.call_id") == owner.agent_call_id
+        assert by_id[runtime_id].parent_span_id == wrapper.span_id
+        assert order.index(wrapper_parent) < order.index(wrapper.span_id) < order.index(runtime_id)
+    assert [span.name for span in trace.spans if span.name == "Agent Call"] == ["Agent Call", "Agent Call"]
+
+
+@pytest.mark.parametrize("provider_uncertain", [False, True])
+def test_expired_optional_child_does_not_hide_root_or_completed_sibling_on_retry(provider_uncertain: bool) -> None:
+    run = frozen()
+    parent = invocation(run)
+    unfinished = _delegated_invocation(run, parent, "unfinished-call")
+    orphaned = _delegated_invocation(run, unfinished, "orphaned-call")
+    completed = _delegated_invocation(run, parent, "complete-call")
+
+    pending_batch = AgentTraceBatch(
+        run_id=UUID(run.id),
+        invocation_id=UUID(unfinished.id),
+        batch_id=uuid4(),
+        final=False,
+        spans=[agent_span(run, "b" * 16, unfinished.span_id, name="Partial B runtime", status="ok")],
+    )
+    ingest(run, pending_batch)
+    ingest(
+        run,
+        pending_batch.model_copy(
+            update={
+                "batch_id": uuid4(),
+                "spans": [agent_span(run, "b" * 16, unfinished.span_id, name="Conflicting partial B", status="error")],
+            }
+        ),
+    )
+    report(run, orphaned, [agent_span(run, "c" * 16, orphaned.span_id, name="C runtime", status="ok")])
+    report(run, completed, [agent_span(run, "d" * 16, completed.span_id, name="D runtime", status="ok")])
+    report(run, parent, [agent_span(run, "a" * 16, parent.span_id, name="A runtime", status="ok")])
+    run.capture_terminal(business_terminal(run), now=NOW)
+
+    assert not_claimed(run, now=NOW + timedelta(seconds=60))
+    assert run.state == TraceRunState.COLLECTING
+    token = claimed(run, now=NOW + timedelta(seconds=61))
+    assert run.state == TraceRunState.EXPORTING
+    assert run.export_token == token
+    assert run.error_code is None
+    assert not run.invocations[unfinished.id].finalized
+
+    trace = run.exported_trace(run.new_batches)
+    by_id = {span.span_id: span for span in trace.spans}
+    assert set(by_id) == {run.root_span_id, parent.span_id, completed.span_id, "a" * 16, "d" * 16}
+    assert trace.root.status is SpanStatus.ERROR
+    assert by_id[completed.span_id].parent_span_id == parent.span_id
+    assert by_id["d" * 16].parent_span_id == completed.span_id
+    assert by_id[completed.span_id].attributes["dify.agent.call_id"] == completed.agent_call_id
+
+    retry_at = NOW + timedelta(seconds=62)
+    if provider_uncertain:
+        run.export_uncertain(token, now=retry_at)
+        with pytest.raises(TraceRunConflictError, match="tracing_duplicate_acknowledgement_required"):
+            run.release_for_retry(acknowledge_possible_duplicates=False, now=retry_at)
+    else:
+        run.export_failed(token, "provider_export_rejected", now=retry_at)
+    run.release_for_retry(acknowledge_possible_duplicates=provider_uncertain, now=retry_at)
+
+    assert run.state == TraceRunState.READY
+    assert claimed(run, now=retry_at) != token
+    assert run.attempts == 2
+    assert run.exported_trace(run.new_batches) == trace

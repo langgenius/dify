@@ -22,6 +22,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai.toolsets import FunctionToolset
 from dify_agent.runtime.context import Deps
+from dify_agent.layers.agent_files import file_execution_context
 from dify_agent.layers.dify_core_tools.client import (
     DifyCoreToolsClient,
     DifyCoreToolsClientConfigurationError,
@@ -65,9 +66,7 @@ class Toolset(FunctionToolset[Deps]):
     async def get_tools(self, ctx: RunContext[Deps]):
         if not self._loaded:
             config = Config.model_validate(ctx.deps.layers[self.name]["config"])
-            execution_context = DifyExecutionContextLayerConfig.model_validate(
-                ctx.deps.layers[config.execution_context]["config"]
-            )
+            execution_context = file_execution_context(ctx.deps, config.execution_context)
             http_client = ctx.deps.services.dify_api_http_client
             if http_client.is_closed:
                 raise RuntimeError("Core tools require an open shared HTTP client.")
