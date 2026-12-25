@@ -28,6 +28,7 @@ from dify_agent.agent_stub.protocol.agent_stub import (
     AgentStubFileUploadRequest,
     AgentStubFileUploadResponse,
 )
+from dify_agent.agent_stub.server._inner_api import AgentStubHttpError, request_inner_api_json
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubPrincipal
 from dify_agent.layers.agent_files import file_authority_fields
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -57,21 +58,13 @@ class AgentStubFileRequestHandler(Protocol):
     ) -> AgentStubFileDownloadResponse: ...
 
 
-class AgentStubFileRequestError(RuntimeError):
+class AgentStubFileRequestError(AgentStubHttpError):
     """Raised when the Agent Stub cannot complete a file control-plane call.
 
     ``status_code`` and ``detail`` are shaped for direct translation into HTTP
     responses by FastAPI route handlers, so downstream callers should not need a
     second error-mapping layer for Dify file-request failures.
     """
-
-    status_code: int
-    detail: object
-
-    def __init__(self, status_code: int, detail: object) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(str(detail))
 
 
 def bind_sandbox_file_uri(*, sandbox_files_base_url: str, uri: str) -> str:
@@ -214,23 +207,17 @@ class DifyApiAgentStubFileRequestHandler:
         return execution_context
 
     async def _post_inner_api(self, path: str, payload: Mapping[str, Any]) -> dict[str, Any]:
-        url = f"{self.inner_api_url.rstrip('/')}{path}"
-        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True, trust_env=False) as client:
-            try:
-                response = await client.post(
-                    url,
-                    json=dict(payload),
-                    headers={"X-Inner-Api-Key": self.inner_api_key},
-                )
-            except httpx.TimeoutException as exc:
-                raise AgentStubFileRequestError(504, "Dify API file request timed out") from exc
-            except httpx.RequestError as exc:
-                raise AgentStubFileRequestError(502, f"Dify API file request failed: {exc}") from exc
-
-        raw_payload = self._parse_json(response)
-        if response.is_error:
-            detail = raw_payload.get("detail", raw_payload) if isinstance(raw_payload, dict) else raw_payload
-            raise AgentStubFileRequestError(response.status_code, detail)
+        raw_payload = await request_inner_api_json(
+            method="POST",
+            inner_api_url=self.inner_api_url,
+            inner_api_key=self.inner_api_key,
+            path=path,
+            timeout=self.timeout,
+            error_cls=AgentStubFileRequestError,
+            request_label="Dify API file request",
+            json=payload,
+            client_factory=httpx.AsyncClient,
+        )
         if not isinstance(raw_payload, dict):
             raise AgentStubFileRequestError(502, "Dify API file request response is invalid")
         return raw_payload
@@ -264,13 +251,6 @@ class DifyApiAgentStubFileRequestHandler:
     def _is_absolute_http_url(value: str) -> bool:
         parsed = urlsplit(value)
         return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-
-    @staticmethod
-    def _parse_json(response: httpx.Response) -> object:
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise AgentStubFileRequestError(502, "Dify API file request returned invalid JSON") from exc
 
 
 __all__ = [

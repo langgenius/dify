@@ -23,6 +23,7 @@ from dify_agent.agent_stub.protocol.agent_stub import (
     AgentStubConfigPushResponse,
     AgentStubFileDownloadResponse,
 )
+from dify_agent.agent_stub.server._inner_api import AgentStubHttpError, request_inner_api_json
 from dify_agent.agent_stub.server.agent_stub_files import bind_sandbox_file_uri
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubPrincipal
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -56,14 +57,8 @@ class AgentStubConfigRequestHandler(Protocol):
     async def update_prompt(self, *, principal: AgentStubPrincipal, prompt: str) -> AgentStubConfigPromptResponse: ...
 
 
-class AgentStubConfigRequestError(RuntimeError):
-    status_code: int
-    detail: object
-
-    def __init__(self, status_code: int, detail: object) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(str(detail))
+class AgentStubConfigRequestError(AgentStubHttpError):
+    """Raised when the Agent Stub cannot complete a config control-plane call."""
 
 
 @dataclass(slots=True)
@@ -253,62 +248,37 @@ class DifyApiAgentStubConfigRequestHandler:
         return params
 
     async def _get_inner_api_json(self, path: str, params: Mapping[str, str]) -> object:
-        response = await self._request("GET", path, params=dict(params))
-        return self._normalize_json_payload(
-            response, invalid_json_detail="Dify API config request returned invalid JSON"
-        )
+        return await self._request_json("GET", path, params=params)
 
     async def _post_inner_api_json(self, path: str, payload: Mapping[str, Any]) -> object:
-        response = await self._request("POST", path, json=dict(payload))
-        return self._normalize_json_payload(
-            response, invalid_json_detail="Dify API config request returned invalid JSON"
-        )
+        return await self._request_json("POST", path, json=payload)
 
     async def _patch_inner_api_json(self, path: str, payload: Mapping[str, Any]) -> object:
-        response = await self._request("PATCH", path, json=dict(payload))
-        return self._normalize_json_payload(
-            response, invalid_json_detail="Dify API config request returned invalid JSON"
-        )
+        return await self._request_json("PATCH", path, json=payload)
 
     async def _put_inner_api_json(self, path: str, payload: Mapping[str, Any]) -> object:
-        response = await self._request("PUT", path, json=dict(payload))
-        return self._normalize_json_payload(
-            response, invalid_json_detail="Dify API config request returned invalid JSON"
-        )
+        return await self._request_json("PUT", path, json=payload)
 
-    async def _request(
+    async def _request_json(
         self,
         method: str,
         path: str,
         *,
         params: Mapping[str, str] | None = None,
         json: Mapping[str, Any] | None = None,
-    ) -> httpx.Response:
-        url = f"{self.inner_api_url.rstrip('/')}{path}"
-        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True, trust_env=False) as client:
-            try:
-                return await client.request(
-                    method,
-                    url,
-                    params=dict(params or {}),
-                    json=dict(json or {}) if json is not None else None,
-                    headers={"X-Inner-Api-Key": self.inner_api_key},
-                )
-            except httpx.TimeoutException as exc:
-                raise AgentStubConfigRequestError(504, "Dify API config request timed out") from exc
-            except httpx.RequestError as exc:
-                raise AgentStubConfigRequestError(502, f"Dify API config request failed: {exc}") from exc
-
-    @staticmethod
-    def _normalize_json_payload(response: httpx.Response, *, invalid_json_detail: str) -> object:
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise AgentStubConfigRequestError(502, invalid_json_detail) from exc
-        if response.is_error:
-            detail = payload.get("detail", payload) if isinstance(payload, dict) else payload
-            raise AgentStubConfigRequestError(response.status_code, detail)
-        return payload
+    ) -> object:
+        return await request_inner_api_json(
+            method=method,
+            inner_api_url=self.inner_api_url,
+            inner_api_key=self.inner_api_key,
+            path=path,
+            timeout=self.timeout,
+            error_cls=AgentStubConfigRequestError,
+            request_label="Dify API config request",
+            params=params,
+            json=json,
+            client_factory=httpx.AsyncClient,
+        )
 
 
 __all__ = [
