@@ -13,11 +13,11 @@ const VariableNodeLabel = ({ nodeType, nodeTitle }: VariableNodeLabelProps) => {
     <>
       <VarBlockIcon type={nodeType} className="shrink-0 text-text-secondary" />
       {nodeTitle && (
-        <div className="max-w-15 truncate system-xs-medium text-text-secondary" title={nodeTitle}>
+        <span className="max-w-15 truncate system-xs-medium text-text-secondary" title={nodeTitle}>
           {nodeTitle}
-        </div>
+        </span>
       )}
-      <div className="shrink-0 system-xs-regular text-divider-deep">/</div>
+      <span className="shrink-0 system-xs-regular text-divider-deep">/</span>
     </>
   )
 }
