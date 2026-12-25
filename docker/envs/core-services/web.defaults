@@ -3,8 +3,6 @@
 # Optional application settings are commented to retain their application defaults.
 
 # Public console and app URLs are shared through urls.defaults; customize them in urls.env.
-# This internal address is used by Web's server-side requests inside Docker.
-SERVER_CONSOLE_API_URL=${SERVER_CONSOLE_API_URL:-http://api:5001}
 # Optional Cloud WebApp document admission. Enable only after the edge proxy
 # overwrites both X-Dify-Webapp-Client-Ip and X-Dify-Webapp-Proxy-Secret, Web is
 # private to that proxy, and the target Gateway enforces /api using trusted IPs.

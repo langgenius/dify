@@ -572,7 +572,10 @@ export type LogExportTaskNotCancelableError = ErrorResponse & {
   status: 409
 }
 
-export type BinaryFileResponse = Blob | File
+export type LogExportDownloadUrlResponse = {
+  download_url: string
+  expires_at: string
+}
 
 export type AgentLogExportFileNotFoundError = ErrorResponse & {
   code: 'agent_log_export_file_not_found'
@@ -607,6 +610,8 @@ export type ConsoleCallLogsResponse = {
   usage_summary?: AgentCallUsageSummary | null
   workflow?: WorkflowCallSource | null
 }
+
+export type BinaryFileResponse = Blob | File
 
 export type AgentLogIdentitySearchResponse = {
   data: Array<AgentLogIdentityOptionResponse>
@@ -4841,7 +4846,7 @@ export type PostAgentByAgentIdLogExportsByTaskIdCancelResponses = {
 export type PostAgentByAgentIdLogExportsByTaskIdCancelResponse =
   PostAgentByAgentIdLogExportsByTaskIdCancelResponses[keyof PostAgentByAgentIdLogExportsByTaskIdCancelResponses]
 
-export type GetAgentByAgentIdLogExportsByTaskIdFileData = {
+export type PostAgentByAgentIdLogExportsByTaskIdDownloadUrlData = {
   body?: never
   path: {
     agent_id: string
@@ -4850,10 +4855,10 @@ export type GetAgentByAgentIdLogExportsByTaskIdFileData = {
   query?: {
     workspace_id?: string
   }
-  url: '/agent/{agent_id}/log-exports/{task_id}/file'
+  url: '/agent/{agent_id}/log-exports/{task_id}/download-url'
 }
 
-export type GetAgentByAgentIdLogExportsByTaskIdFileErrors = {
+export type PostAgentByAgentIdLogExportsByTaskIdDownloadUrlErrors = {
   403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404:
     | AgentLogExportFileNotFoundError
@@ -4864,15 +4869,15 @@ export type GetAgentByAgentIdLogExportsByTaskIdFileErrors = {
   default: ErrorResponse
 }
 
-export type GetAgentByAgentIdLogExportsByTaskIdFileError =
-  GetAgentByAgentIdLogExportsByTaskIdFileErrors[keyof GetAgentByAgentIdLogExportsByTaskIdFileErrors]
+export type PostAgentByAgentIdLogExportsByTaskIdDownloadUrlError =
+  PostAgentByAgentIdLogExportsByTaskIdDownloadUrlErrors[keyof PostAgentByAgentIdLogExportsByTaskIdDownloadUrlErrors]
 
-export type GetAgentByAgentIdLogExportsByTaskIdFileResponses = {
-  200: BinaryFileResponse
+export type PostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponses = {
+  200: LogExportDownloadUrlResponse
 }
 
-export type GetAgentByAgentIdLogExportsByTaskIdFileResponse =
-  GetAgentByAgentIdLogExportsByTaskIdFileResponses[keyof GetAgentByAgentIdLogExportsByTaskIdFileResponses]
+export type PostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponse =
+  PostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponses[keyof PostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponses]
 
 export type GetAgentByAgentIdLogSourcesData = {
   body?: never

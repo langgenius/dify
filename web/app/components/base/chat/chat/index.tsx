@@ -83,6 +83,7 @@ export type ChatProps = {
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
@@ -150,6 +151,7 @@ const Chat = ({
   speechToTextTarget,
   onBeforeSpeechToText,
   renderAgentContent,
+  renderLogAnswer,
   renderMessageFooter,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
@@ -170,7 +172,7 @@ const Chat = ({
     }
 
     const announcement = isResponding
-      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
@@ -254,6 +256,7 @@ const Chat = ({
                     switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
+                    renderLogAnswer={renderLogAnswer}
                     renderMessageFooter={renderMessageFooter}
                     humanInputFormDisabled={humanInputFormDisabled}
                     onHumanInputFormSubmit={stableOnHumanInputFormSubmit}

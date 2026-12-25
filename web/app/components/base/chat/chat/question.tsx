@@ -7,7 +7,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
@@ -174,13 +173,11 @@ const Question = ({
             <Markdown content={content} />
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
-                <Textarea
+              <div className="max-h-39.5 min-w-0 overflow-x-hidden overflow-y-auto pe-1">
+                <textarea
                   ref={editInputRef}
-                  className={cn(
-                    'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
-                  )}
-                  minRows={1}
+                  rows={2}
+                  className="block field-sizing-content min-h-7 w-full min-w-0 resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden"
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
                   onKeyDown={handleEditInputKeyDown}

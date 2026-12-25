@@ -4,6 +4,7 @@ import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { WorkflowRunCallbacks } from '@/app/components/workflow/hooks-store/store'
 import type { Node } from '@/app/components/workflow/types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
@@ -43,7 +44,6 @@ import {
 } from './use-workflow-run-callbacks'
 import {
   applyRunningStateForMode,
-  applyStoppedState,
   buildTTSConfig,
   buildWorkflowRunRequestBody,
   clearListeningState,
@@ -158,6 +158,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     (runId) => resumeAfterExternalWaitRef.current?.(runId),
   )
 
+  const stopCheck = useTimeout()
   const mountedRef = useRef(false)
   const activeRunRef = useRef<AbortController | null>(null)
 
@@ -172,6 +173,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const {
     handleWorkflowStarted,
     handleWorkflowFinished,
+    handleWorkflowStopped,
     handleWorkflowFailed,
     handleWorkflowNodeStarted,
     handleWorkflowNodeFinished,
@@ -247,6 +249,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         return
       }
 
+      stopCheck.clear()
       // Polling, the initial stream and any resumed stream belong to the same run.
       activeRunRef.current?.abort()
       const run = new AbortController()
@@ -329,8 +332,10 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         () => {
           const state = workflowStore.getState()
           const status = state.workflowRunningData?.result.status
-          if (status === WorkflowRunningStatus.Running || status === WorkflowRunningStatus.Paused)
-            applyStoppedState(state)
+          if (status === WorkflowRunningStatus.Running || status === WorkflowRunningStatus.Paused) {
+            clearListeningState(state)
+            handleWorkflowStopped(!state.workflowRunningData?.result.id)
+          }
         },
         { once: true, signal: runSignal },
       )
@@ -500,6 +505,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       appId,
       handleWorkflowStarted,
       handleWorkflowFinished,
+      handleWorkflowStopped,
       fetchInspectVars,
       invalidAllLastRun,
       invalidateRunHistory,
@@ -521,22 +527,75 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       handleWorkflowNodeHumanInputFormFilled,
       handleWorkflowNodeHumanInputFormTimeout,
       discardExternalWaitRun,
+      stopCheck,
     ],
   )
 
   const { mutate: stopRun } = useMutation(
-    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions(),
+    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions({
+      onSuccess: (_, { params }) => {
+        const getActiveRun = () => {
+          const run = workflowStore.getState().workflowRunningData
+          if (
+            run?.task_id !== params.task_id ||
+            run.result.status !== WorkflowRunningStatus.Running
+          )
+            return
+          return run
+        }
+        // A stop receipt only confirms dispatch. Prefer workflow_finished, then check
+        // the persisted run if the stream has not supplied a terminal frame.
+        if (!getActiveRun()) return
+        workflowStore.getState().setShowVariableInspectPanel(true)
+        stopCheck.start(1500, async () => {
+          const active = getActiveRun()
+          if (!active) return
+          const runId = active.result.id
+          if (!runId) {
+            handleWorkflowStopped(false)
+            return
+          }
+          const run = await queryClient
+            .query(
+              consoleQuery.apps.byAppId.workflowRuns.byRunId.get.queryOptions({
+                input: { params: { app_id: appId, run_id: runId } },
+                staleTime: 0,
+                retry: false,
+                meta: { errorToast: false },
+              }),
+            )
+            .catch(() => undefined)
+          if (getActiveRun()?.result.id !== runId) return
+          if (run?.status === WorkflowRunningStatus.Failed)
+            handleWorkflowFailed(run.error ?? undefined)
+          else if (
+            run?.status === WorkflowRunningStatus.Succeeded ||
+            run?.status === 'partial-succeeded'
+          )
+            handleWorkflowFinished({
+              data: { id: runId, status: run.status, outputs: run.outputs },
+            })
+          else handleWorkflowStopped(run?.status === WorkflowRunningStatus.Stopped)
+          void invalidateRunHistory()
+        })
+      },
+    }),
   )
 
   const handleStopRun = useCallback(
     (taskId: string) => {
-      if (taskId) stopRun({ params: { app_id: appId, task_id: taskId } })
-      else activeRunRef.current?.abort()
+      if (taskId) {
+        stopRun({ params: { app_id: appId, task_id: taskId } })
+        return
+      }
+
+      activeRunRef.current?.abort()
       const state = workflowStore.getState()
-      applyStoppedState(state)
+      clearListeningState(state)
       state.setShowVariableInspectPanel(true)
+      handleWorkflowStopped(!state.workflowRunningData?.result.id)
     },
-    [appId, stopRun, workflowStore],
+    [appId, stopRun, workflowStore, handleWorkflowStopped],
   )
 
   const handleRestoreFromPublishedWorkflow = useCallback(

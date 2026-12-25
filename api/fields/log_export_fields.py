@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, Field
@@ -37,3 +38,10 @@ class LogExportEmailNotificationResponse(ResponseModel):
     """Return the stored preference or that a mail job has been queued."""
 
     email_notification: LogExportEmailState
+
+
+class LogExportDownloadUrlResponse(ResponseModel):
+    """Short-lived URL for downloading a completed CSV export."""
+
+    download_url: str = Field(description="Short-lived CSV download URL.")
+    expires_at: datetime = Field(description="UTC timestamp when the download URL expires.")

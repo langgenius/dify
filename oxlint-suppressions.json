@@ -1754,11 +1754,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/common/empty.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -4486,9 +4481,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {
