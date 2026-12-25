@@ -5,6 +5,7 @@ import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
 import pytest
 from dify_vdb_tidb_on_qdrant.tidb_service import TidbService
+from pydantic import ValidationError
 
 
 @dataclass(frozen=True)
@@ -311,6 +312,13 @@ class TestBatchCreateEdgeCases:
 
 class TestBatchGetReadyClusters:
     """Verify that status updates only expose clusters after qdrant endpoint is ready."""
+
+    def test_rejects_numeric_account_prefix(self, cloud_client: FakeTidbCloudClient) -> None:
+        cloud_client.queue(
+            httpx.Response(200, json={"clusters": [{"clusterId": "c-1", "state": "ACTIVE", "userPrefix": 123}]})
+        )
+        with pytest.raises(ValidationError, match="userPrefix"):
+            TidbService.batch_get_ready_clusters({"c-1": None}, "url", "pub", "priv")
 
     def test_sets_active_when_batch_response_contains_endpoint(
         self,

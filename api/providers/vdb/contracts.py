@@ -1,13 +1,11 @@
 """Inputs for installed vector providers contain no persistence handles."""
 
-import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
 
 from enums.vector_store import VectorType
 from providers.vdb.vector_base import BaseVector, VectorIndexStructDict
-from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.embedding.contracts import Embeddings, StoredVectorIndex, read_vector_index
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,9 +25,9 @@ class VectorDataset:
     connection: VectorConnection | None = field(default=None, repr=False)
 
     @property
-    def index_struct_dict(self) -> dict[str, Any] | None:
+    def index_struct_dict(self) -> StoredVectorIndex | None:
         """Decode the stored backend-specific settings, or return None for a new index."""
-        return json.loads(self.index_struct) if self.index_struct else None
+        return read_vector_index(self.index_struct)
 
 
 class AbstractVectorFactory(ABC):

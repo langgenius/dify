@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict
 
 from machinery.context import RequestContext
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -64,3 +64,11 @@ class StepInputs(NamedTuple):
 
 
 WEBSITE_NODES = {"firecrawl": "1752565402678", "jinareader": "1752491761974", "watercrawl": "watercrawl"}
+
+
+class PipelineRetryInputs(TypedDict):
+    inputs: dict[str, object]
+    start_node_id: str
+    datasource_type: str
+    datasource_info_list: list[dict[str, object]]
+    original_document_id: str

@@ -72,6 +72,7 @@ from services.file_reference_parser import (
     trusted_upload_file_ids,
 )
 from services.knowledge.entities.document import Document as IndexDocument
+from services.knowledge.entities.processing import Rule
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import (
     SegmentFileAccess,
@@ -1107,7 +1108,11 @@ class SQLAlchemySegmentRepository:
             }
             if set(segments) != set(segment_ids):
                 raise LookupError("Segment no longer exists")
-            rule = get_document_process_rule(document, session=session)
+            rule = (
+                get_document_process_rule(document, session=session)
+                if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX
+                else None
+            )
             vector_type = (
                 self._vector_route_in_session(session, dataset)
                 if dataset.indexing_technique == "high_quality"
@@ -1134,7 +1139,7 @@ class SQLAlchemySegmentRepository:
                 )
             }
             target = SegmentIndexDataset.model_validate(dataset)
-            rules = rule.rules_dict if rule else None
+            rules = Rule.model_validate(rule.rules_dict) if rule else None
             return tuple(
                 SegmentIndexingSnapshot(
                     dataset=target,

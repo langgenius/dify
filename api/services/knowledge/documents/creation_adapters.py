@@ -15,6 +15,9 @@ from services.knowledge.entities.model_configuration import (
     DatasetModelConfiguration,
     EmbeddingModelConfiguration,
 )
+from services.knowledge.entities.read_results import (
+    ProcessRuleResult,
+)
 
 
 class ConfiguredDocumentCreationGateway:
@@ -40,7 +43,7 @@ class ConfiguredDocumentCreationGateway:
         )
 
 
-def default_document_process_rules() -> dict[str, object]:
+def default_document_process_rules() -> ProcessRuleResult:
     return build_default_process_rules(dify_config.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH)
 
 

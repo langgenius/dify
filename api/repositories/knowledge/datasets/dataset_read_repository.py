@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -48,6 +48,7 @@ from models.model import App, Tag, TagBinding, UploadFile
 from models.provider import TenantDefaultModel
 from services.knowledge.embedding.contracts import VectorTarget
 from services.knowledge.entities.datasets import DatasetDetailRecord
+from services.knowledge.entities.read_results import IndexingStatusRecord, QueryContent
 
 _DEFAULT_PROCESS_RULES: dict[str, Any] = {
     "pre_processing_rules": [
@@ -515,30 +516,51 @@ def _apply_account_visibility(
         active_dataset_grant(tenant_id), DatasetPermission.account_id == actor_id
     )
     if actor_role == TenantAccountRole.DATASET_OPERATOR:
-        # A stale grant must never override a change back to private visibility.
-        return statement.where(
-            sa.or_(
-                Dataset.maintainer == actor_id,
-                sa.and_(Dataset.permission != PermissionEnum.ONLY_ME, Dataset.id.in_(permitted_ids)),
-            )
-        )
+        # Classic operator listings and token candidates require an explicit workspace grant.
+        return statement.where(Dataset.id.in_(permitted_ids))
     if actor_role == TenantAccountRole.OWNER and include_all:
         return statement
-
-    visible: list[sa.ColumnElement[bool]] = [
-        Dataset.permission == PermissionEnum.ALL_TEAM,
-        sa.and_(
-            Dataset.permission == PermissionEnum.ONLY_ME,
-            Dataset.maintainer == actor_id,
-        ),
-    ]
-    visible.append(
-        sa.and_(
-            Dataset.permission == PermissionEnum.PARTIAL_TEAM,
-            sa.or_(Dataset.maintainer == actor_id, Dataset.id.in_(permitted_ids)),
+    return statement.where(
+        sa.or_(
+            Dataset.permission == PermissionEnum.ALL_TEAM,
+            sa.and_(Dataset.permission == PermissionEnum.ONLY_ME, Dataset.maintainer == actor_id),
+            sa.and_(Dataset.permission == PermissionEnum.PARTIAL_TEAM, Dataset.id.in_(permitted_ids)),
         )
     )
-    return statement.where(sa.or_(*visible))
+
+
+def visible_upgrade_dataset_ids(
+    session: Session,
+    *,
+    tenant_id: str,
+    actor_id: str,
+    actor_role: TenantAccountRole,
+    dataset_ids: Sequence[str],
+    accessible_dataset_ids: Sequence[str] | None,
+    include_own_datasets: bool,
+    rbac_enabled: bool,
+) -> set[str]:
+    """Return eligible recovery targets for a verified member, constrained by the caller's resolved scope.
+
+    Maintainers can recover their jobs. Unlike listing an operator's explicit grants, recovery must
+    also reject an old grant after a private visibility change. Never load unrelated job details.
+    """
+    statement = _apply_resolved_dataset_scope(
+        select(Dataset).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(dataset_ids)),
+        actor_id=actor_id,
+        accessible_dataset_ids=accessible_dataset_ids,
+        include_own_datasets=include_own_datasets,
+    )
+    if not rbac_enabled:
+        grants = select(DatasetPermission.dataset_id).where(
+            active_dataset_grant(tenant_id), DatasetPermission.account_id == actor_id
+        )
+        shared = sa.and_(Dataset.permission == PermissionEnum.PARTIAL_TEAM, Dataset.id.in_(grants))
+        team = Dataset.permission == PermissionEnum.ALL_TEAM
+        if actor_role == TenantAccountRole.DATASET_OPERATOR:
+            team = sa.and_(team, Dataset.id.in_(grants))
+        statement = statement.where(sa.or_(Dataset.maintainer == actor_id, shared, team))
+    return set(session.scalars(statement.with_only_columns(Dataset.id)))
 
 
 def list_visible_datasets_by_ids(
@@ -878,8 +900,8 @@ def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) ->
     }
 
 
-def _status(document: Document, counts: tuple[int, int] | None = None) -> dict[str, Any]:
-    result: dict[str, Any] = {
+def _status(document: Document, counts: tuple[int, int] | None = None) -> IndexingStatusRecord:
+    result: IndexingStatusRecord = {
         "id": document.id,
         "indexing_status": document.indexing_status,
         "processing_started_at": document.processing_started_at,
@@ -896,7 +918,7 @@ def _status(document: Document, counts: tuple[int, int] | None = None) -> dict[s
     return result
 
 
-def _query_content(query: DatasetQuery) -> list[dict[str, Any]]:
+def _query_content(query: DatasetQuery) -> list[QueryContent]:
     """Read structured audit content, preserving legacy plain-text queries."""
     try:
         decoded = json.loads(query.content)
@@ -910,10 +932,12 @@ def _query_content(query: DatasetQuery) -> list[dict[str, Any]]:
         for item in raw_records
     ):
         return [{"content_type": QueryType.TEXT_QUERY, "content": query.content, "file_info": None}]
-    return cast(list[dict[str, Any]], raw_records)
+    return [
+        {"content_type": item["content_type"], "content": item["content"], "file_info": None} for item in raw_records
+    ]
 
 
-def get_dataset_queries(queries: Sequence[DatasetQuery], *, session: Session) -> list[list[dict[str, Any]]]:
+def get_dataset_queries(queries: Sequence[DatasetQuery], *, session: Session) -> list[list[QueryContent]]:
     """Materialize a single dataset page with at most one attachment lookup, preserving aliases and order."""
     if not queries:
         return []
@@ -929,11 +953,11 @@ def get_dataset_queries(queries: Sequence[DatasetQuery], *, session: Session) ->
     return [_render_query(records, files) for records in page]
 
 
-def _render_query(records: list[dict[str, Any]], files: dict[str, UploadFile]) -> list[dict[str, Any]]:
+def _render_query(records: list[QueryContent], files: dict[str, UploadFile]) -> list[QueryContent]:
     """Render prefetched items, leaving invalid and missing historical attachments empty."""
-    result: list[dict[str, Any]] = []
+    result: list[QueryContent] = []
     for item in records:
-        record: dict[str, Any] = {"content_type": item["content_type"], "content": item["content"], "file_info": None}
+        record: QueryContent = {"content_type": item["content_type"], "content": item["content"], "file_info": None}
         file = files.get(item["content"]) if item["content_type"] == QueryType.IMAGE_QUERY else None
         if file is not None:
             record["file_info"] = {

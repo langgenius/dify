@@ -28,9 +28,11 @@ from services.knowledge.upgrades.contracts import (
     ACTIVE_JOB_STATUSES,
     FILE_LEASE_TTL,
     UPGRADE_DELIVERY_TIMEOUT,
+    ResolvedConfiguration,
     UpgradeDocumentState,
     UpgradeExecution,
     UpgradeSource,
+    source_snapshot_adapter,
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeBusyError,
@@ -139,14 +141,14 @@ class UpgradeCheckpoints:
             )
             return UpgradeExecution.model_validate(job)
 
-    def record_space(self, job: UpgradeExecution, space_id: str, resolved: dict[str, object]) -> None:
+    def record_space(self, job: UpgradeExecution, space_id: str, resolved: ResolvedConfiguration) -> None:
         with self._session_maker.begin() as session:
             persisted = session.get(KnowledgeFSUpgradeJob, job.id)
             if persisted is None:
                 raise KnowledgeFSUpgradeNotFoundError("Upgrade job disappeared")
             persisted.new_control_space_id = space_id
             if persisted.resolved_configuration is None:
-                persisted.resolved_configuration = resolved
+                persisted.resolved_configuration = resolved.model_dump(mode="json", by_alias=True)
             persisted.stage = KnowledgeFSUpgradeStage.WAITING_FOR_SPACE
 
     def advance_when_space_is_active(self, job: UpgradeExecution) -> None:
@@ -204,7 +206,7 @@ class UpgradeCheckpoints:
             requires_import = session.scalar(sa.select(self._requires_import(job.id, source.source_key)))
             return UpgradeSource(
                 source.id,
-                dict(source.payload_snapshot),
+                source_snapshot_adapter.validate_python(source.payload_snapshot),
                 source.new_source_id,
                 source.new_connection_id,
                 bool(requires_import),

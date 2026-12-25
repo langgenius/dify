@@ -66,6 +66,12 @@ from services.knowledge.entities.model_configuration import (
     DatasetModelConfiguration,
     EmbeddingModelConfiguration,
 )
+from services.knowledge.entities.read_results import (
+    DocumentSummaryStatusDetailDict,
+    IndexingStatuses,
+    IndexingStatusRecord,
+    ProcessRuleResult,
+)
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
@@ -450,7 +456,7 @@ class DocumentOperationsAdapter:
         self._documents = documents
         self._files = files
 
-    def get_process_rule(self, ref: DatasetRef | None) -> dict[str, Any]:
+    def get_process_rule(self, ref: DatasetRef | None) -> ProcessRuleResult:
         result = default_document_process_rules()
         if ref is not None:
             try:
@@ -474,25 +480,25 @@ class DocumentOperationsAdapter:
             raise DatasetNotFoundError() from error
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
-        return format_document_detail(detail)
+        return dict(format_document_detail(detail))
 
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]:
+    def get_indexing_status(self, ref: DocumentRef) -> IndexingStatusRecord:
         try:
             value = self._documents.get_indexing_status(ref)
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
         processing_error = value.pop("_processing_error", value.get("error"))
-        value.update(get_vector_space_admission_error_fields(processing_error))
+        value.update(**get_vector_space_admission_error_fields(processing_error))
         return value
 
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]:
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> IndexingStatuses:
         try:
             result = self._documents.get_batch_indexing_status(ref, batch)
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
         for value in result["data"]:
             processing_error = value.pop("_processing_error", value.get("error"))
-            value.update(get_vector_space_admission_error_fields(processing_error))
+            value.update(**get_vector_space_admission_error_fields(processing_error))
         return result
 
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]:
@@ -501,7 +507,7 @@ class DocumentOperationsAdapter:
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
 
-    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]:
+    def get_summary_status(self, ref: DocumentRef) -> DocumentSummaryStatusDetailDict:
         try:
             return self._documents.get_summary_status(ref)
         except DocumentPersistenceNotFoundError as error:

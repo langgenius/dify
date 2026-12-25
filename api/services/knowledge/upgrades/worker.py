@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Protocol, cast
+from typing import Protocol
 
 from pydantic import TypeAdapter
 
@@ -19,6 +19,9 @@ from enums.knowledge_fs import (
 )
 from machinery.context import RequestContext
 from services.knowledge.upgrades.contracts import (
+    ResolvedConfiguration,
+    SourceSnapshot,
+    UpgradeConfigSnapshot,
     UpgradeDocumentState,
     UpgradeExecution,
     UpgradeSource,
@@ -44,7 +47,6 @@ from services.knowledge_fs.errors import (
     KnowledgeFSRemoteReplyInvalidError,
     KnowledgeFSSpaceNotFoundError,
 )
-from services.knowledge_fs.model_intent import KnowledgeFSModelIntent, KnowledgeFSRetrievalProfileIntent
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSInitialSourcePayload,
@@ -111,7 +113,7 @@ class UpgradeCheckpointStore(UpgradeDocuments, Protocol):
     def release_for_dispatch(self, *, job_id: str, celery_task_id: str | None) -> str | None: ...
     def release_for_retry(self, *, job_id: str, celery_task_id: str) -> None: ...
     def mark_running(self, *, job_id: str, celery_task_id: str) -> UpgradeExecution | None: ...
-    def record_space(self, job: UpgradeExecution, space_id: str, resolved: dict[str, object]) -> None: ...
+    def record_space(self, job: UpgradeExecution, space_id: str, resolved: ResolvedConfiguration) -> None: ...
     def advance_when_space_is_active(self, job: UpgradeExecution) -> None: ...
     def claim_source(self, job: UpgradeExecution) -> UpgradeSource | None: ...
     def defer_source(self, source_id: str) -> None: ...
@@ -165,7 +167,7 @@ class KnowledgeFSUpgradeRunner:
         import_state: Callable[[RequestContext, str, str], str],
         access: Callable[[], UpgradeAccessWriter],
         read_upload: Callable[[str], object],
-        resolve_snapshot: Callable[[str, Mapping[str, object]], dict[str, object]],
+        resolve_snapshot: Callable[[str, UpgradeConfigSnapshot], ResolvedConfiguration],
     ) -> None:
         self._store = store
         self._uploads = uploads
@@ -228,10 +230,10 @@ class KnowledgeFSUpgradeRunner:
                     name=str(job.config_snapshot["name"])[:40],
                     slug=f"legacy-{job.old_dataset_id[:12]}-{job.id[:8]}",
                     description=str(job.config_snapshot.get("description") or "")[:2000] or None,
-                    icon=cast(str | None, job.config_snapshot.get("icon")),
+                    icon=job.config_snapshot.get("icon"),
                     visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
-                    embedding=KnowledgeFSModelIntent.model_validate(resolved["embedding"]),
-                    retrieval=KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"]),
+                    embedding=resolved.embedding,
+                    retrieval=resolved.retrieval,
                     idempotency_key=f"upgrade:{job.id}:space",
                 ),
                 upgrade_job_id=job.id,
@@ -277,9 +279,9 @@ class KnowledgeFSUpgradeRunner:
         return True
 
     def _resolve_initial_source_payload(
-        self, job: UpgradeExecution, payload_snapshot: dict[str, object]
+        self, job: UpgradeExecution, payload_snapshot: SourceSnapshot
     ) -> KnowledgeFSInitialSourcePayload:
-        payload = dict(payload_snapshot)
+        payload: dict[str, object] = dict(payload_snapshot)
         legacy_credential_id = payload.pop("legacy_credential_id", None)
         workspace_id = payload.pop("legacy_workspace_id", None)
         if payload.get("kind") == "online_document":
@@ -358,7 +360,7 @@ class KnowledgeFSUpgradeRunner:
         If a write fails, the stage does not advance; earlier writes may remain.
         """
         control_space_id = _required_space_id(job)
-        member_ids = cast(list[str], job.permission_snapshot.get("member_account_ids", []))
+        member_ids = job.permission_snapshot.get("member_account_ids", [])
         active = self._require_maintainer(job, member_ids)
         pending = self._store.pending_documents(job.id, before_access=True)
         if pending is None:
@@ -636,7 +638,7 @@ def _upgrade_metadata_patch(
     Classic time fields store UTC epoch seconds, whereas KnowledgeFS custom time
     fields require ISO timestamps. Convert on delivery so old snapshots recover too.
     """
-    fields = cast(list[dict[str, str]], job.config_snapshot.get("metadata_fields") or [])
+    fields = job.config_snapshot.get("metadata_fields") or []
     patch: dict[str, object] = {}
     for field in fields:
         name = field["name"]
@@ -655,7 +657,7 @@ def _upgrade_metadata_patch(
 
 
 def _migrate_metadata_fields(job: UpgradeExecution, documents: DocumentsService) -> None:
-    expected_fields = cast(list[dict[str, str]], job.config_snapshot.get("metadata_fields") or [])
+    expected_fields = job.config_snapshot.get("metadata_fields") or []
     if not expected_fields:
         return
     existing_by_name: dict[str, str] = {}

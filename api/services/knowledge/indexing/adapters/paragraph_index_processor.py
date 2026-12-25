@@ -397,7 +397,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
     def generate_summary_from_inputs(
         tenant_id: str,
         text: str,
-        summary_index_setting: Mapping[str, object] | None,
+        summary_index_setting: SummaryIndexSettingDict | None,
         *,
         document_language: str | None,
         image_loader: Callable[[], list[File]],

@@ -13,12 +13,12 @@ from core.tools.tool_manager import ToolManager
 from machinery.context import RequestContext
 from models.model import AppMode
 from models.provider_ids import GenericProviderID
-from services.entities.app_entities import AppRecord, AppToolReference
+from services.entities.app_entities import AppRecord, AppToolReference, DeletedToolInfo
 
 
 class AppResponseGateway:
     @staticmethod
-    def find_deleted_tools(tenant_id: str, references: tuple[AppToolReference, ...]) -> list[dict[str, str]]:
+    def find_deleted_tools(tenant_id: str, references: tuple[AppToolReference, ...]) -> list[DeletedToolInfo]:
         """Resolve builtin tool availability from detached references, without a database session."""
         providers: dict[str, GenericProviderID] = {}
         existence: dict[str, bool] = {}

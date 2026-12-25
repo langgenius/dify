@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from itertools import pairwise
 from threading import Event
-from typing import Any, override
+from typing import override
 from unittest.mock import ANY, patch
 
 import pytest
@@ -34,15 +34,6 @@ from tests.helpers.unit.core.model_moderation_fixtures import (
 
 def _ignore_created_file(file_id: str) -> None:
     del file_id
-
-
-class _StaticSplitter:
-    def __init__(self, documents: list[Document]) -> None:
-        self._documents = documents
-
-    def split_documents(self, documents: list[Document]) -> list[Document]:
-        del documents
-        return self._documents
 
 
 class _QAResponses:
@@ -133,98 +124,89 @@ class TestQAIndexProcessor:
 
         return transform
 
-    def test_transform_preview_calls_formatter_once(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], app: Flask
+    def test_transform_preview_generates_only_the_first_chunk(
+        self,
+        processor: QAIndexProcessor,
+        process_rule: dict[str, object],
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        document = Document(page_content="raw text", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
-        split_node = Document(page_content=".question", metadata={})
-        splitter = _StaticSplitter([split_node])
+        app = Flask(__name__)
+        model = _QAResponses(
+            app, {"First <chunk>": "Q1: Pears?\nA1: First.", "Second chunk": "Q1: Apples?\nA1: Second."}
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+        # Cleaning rewrites "<|" and "|>", and the leading symbol is removed before generation.
+        source = Document(
+            page_content=".First <|chunk|>\nSecond chunk", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}
+        )
 
-        def _append_document(
-            flask_app: Flask,
-            tenant_id: str,
-            document_node: Document,
-            all_qa_documents: list[Document],
-            document_language: str,
-        ) -> None:
-            all_qa_documents.append(Document(page_content="Q1", metadata={"answer": "A1"}))
-
-        with (
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.CleanProcessor.clean",
-                return_value="clean text",
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text.lstrip("."),
-            ),
-            patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            app.app_context(),
-        ):
+        with app.app_context():
             result = processor.transform(
-                [document],
+                [source],
                 process_rule=process_rule,
                 preview=True,
                 tenant_id="tenant-1",
                 on_upload_file_created=_ignore_created_file,
                 doc_language="English",
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
+                uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
 
-        assert len(result) == 1
-        assert result[0].metadata["answer"] == "A1"
-        mock_format.assert_called_once()
+        assert model.completed_chunks == ["First <chunk>"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [("Pears?", "First.")]
 
-    def test_transform_non_preview_uses_thread_batches(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], app: Flask
+    @pytest.mark.parametrize("document_count", [2, 11])
+    def test_transform_generates_pairs_for_every_document(
+        self,
+        processor: QAIndexProcessor,
+        process_rule: dict[str, object],
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
+        document_count: int,
     ) -> None:
-        documents = [
-            Document(page_content="doc-1", metadata={"document_id": "doc-1", "dataset_id": "dataset-1"}),
-            Document(page_content="doc-2", metadata={"document_id": "doc-2", "dataset_id": "dataset-1"}),
-        ]
-        split_node = Document(page_content="question", metadata={})
-        splitter = _StaticSplitter([split_node])
+        app = Flask(__name__)
+        model = _QAResponses(
+            app,
+            {
+                f"Chunk {i}": f"Q1: Question {i}?\nA1: Answer {i}.\nQ2: Same question?\nA2: Same answer."
+                for i in range(document_count)
+            },
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
 
-        def _append_document(
-            flask_app: Flask,
-            tenant_id: str,
-            document_node: Document,
-            all_qa_documents: list[Document],
-            document_language: str,
-        ) -> None:
-            all_qa_documents.append(Document(page_content=f"Q-{document_node.page_content}", metadata={"answer": "A"}))
-
-        with (
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.CleanProcessor.clean",
-                side_effect=lambda text, _: text,
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text,
-            ),
-            patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            app.app_context(),
-        ):
+        with app.app_context():
             result = processor.transform(
-                documents,
+                [
+                    Document(page_content=f"Chunk {i}", metadata={"dataset_id": "dataset-1", "document_id": f"doc-{i}"})
+                    for i in range(document_count)
+                ],
                 process_rule=process_rule,
                 preview=False,
                 tenant_id="tenant-1",
                 on_upload_file_created=_ignore_created_file,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
+                uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
 
-        assert len(result) == 2
-        assert mock_format.call_count == 2
+        assert [(doc.page_content, doc.metadata["answer"], doc.metadata["document_id"]) for doc in result] == [
+            pair
+            for i in range(document_count)
+            for pair in (
+                (f"Question {i}?", f"Answer {i}.", f"doc-{i}"),
+                ("Same question?", "Same answer.", f"doc-{i}"),
+            )
+        ]
+
+    def test_transform_skips_chunks_left_blank_by_symbol_removal(
+        self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(app, {"Only chunk": "Q1: Pears?\nA1: First."})
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+
+        result = transform_qa_text(app, "...\n   \nOnly chunk")
+
+        assert model.completed_chunks == ["Only chunk"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [("Pears?", "First.")]
 
     def test_transform_preserves_source_order_when_workers_finish_in_reverse(
         self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
@@ -280,7 +262,10 @@ class TestQAIndexProcessor:
             ("Third?", "Kept third."),
         ]
         expected_error_count = 1 if isinstance(response, RuntimeError) else 0
-        assert caplog.messages.count("Failed to format qa document") == expected_error_count
+        assert (
+            sum(r.levelno == logging.ERROR and r.message == "Failed to format qa document" for r in caplog.records)
+            == expected_error_count
+        )
 
     def test_transform_preserves_single_chunk_output(
         self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
@@ -425,54 +410,6 @@ class TestQAIndexProcessor:
             )
             is preview_items
         )
-
-    def test_format_qa_document_ignores_blank_text(self, processor: QAIndexProcessor, app: Flask) -> None:
-        all_qa_documents: list[Document] = []
-        blank_document = Document(page_content="   ", metadata={})
-
-        processor._format_qa_document(app, "tenant-1", blank_document, all_qa_documents, "English")
-
-        assert all_qa_documents == []
-
-    def test_format_qa_document_builds_question_answer_documents(self, processor: QAIndexProcessor, app: Flask) -> None:
-        all_qa_documents: list[Document] = []
-        source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
-
-        with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.LLMGenerator.generate_qa_document",
-                return_value="Q1: What is this?\nA1: A test.\nQ2: Why?\nA2: Coverage.",
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-        ):
-            processor._format_qa_document(app, "tenant-1", source_document, all_qa_documents, "English")
-
-        assert len(all_qa_documents) == 2
-        assert all_qa_documents[0].page_content == "What is this?"
-        assert all_qa_documents[0].metadata["answer"] == "A test."
-        assert all_qa_documents[1].metadata["answer"] == "Coverage."
-
-    def test_format_qa_document_logs_errors(
-        self, processor: QAIndexProcessor, app: Flask, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        all_qa_documents: list[Document] = []
-        source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
-
-        with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.LLMGenerator.generate_qa_document",
-                side_effect=RuntimeError("llm failure"),
-            ),
-            caplog.at_level(logging.ERROR, logger="services.knowledge.indexing.adapters.qa_index_processor"),
-        ):
-            processor._format_qa_document(app, "tenant-1", source_document, all_qa_documents, "English")
-
-        assert all_qa_documents == []
-        assert len(caplog.records) == 1
-        assert caplog.records[0].levelname == "ERROR"
-        assert "Failed to format qa document" in caplog.records[0].message
 
     def test_format_split_text_extracts_question_answer_pairs(self, processor: QAIndexProcessor) -> None:
         parsed = processor._format_split_text("Q1: First?\nA1: One.\nQ2: Second?\nA2: Two.\n")

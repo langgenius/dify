@@ -1,11 +1,12 @@
 """SQLAlchemy query helpers for RAG pipeline-owned projections."""
 
+from pydantic import BaseModel
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from machinery.context import RequestContext
 from models.account import Account
-from models.dataset import Dataset, DocumentPipelineExecutionLog, Pipeline, PipelineRecommendedPlugin
+from models.dataset import Dataset, Pipeline, PipelineRecommendedPlugin
 from models.workflow import Workflow
 from repositories.knowledge.datasets.dataset_read_repository import get_dataset_for_tenant
 from repositories.knowledge.documents.document_query_repository import _get_document, latest_document_execution_log
@@ -15,7 +16,7 @@ from services.errors.rag_pipeline import (
 )
 from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.knowledge.entities.resource_scope import DocumentRef
-from services.rag_pipeline.entity.workflow import PipelineScope
+from services.rag_pipeline.entity.workflow import PipelineRetryInputs, PipelineScope
 
 
 def get_pipeline_dataset(
@@ -89,9 +90,20 @@ def require_pipeline_dataset(session: Session, scope: PipelineScope) -> tuple[Da
     return bound[0], bound[1]
 
 
+class _RetryDatasource(BaseModel, extra="allow"):
+    """Keep plugin fields verbatim and validate the routing values consumed by the generator."""
+
+    credential_id: str | None = None
+    type: str | None = None
+    name: str | None = None
+    title: str | None = None
+    source_url: str | None = None
+    page: dict[str, object] | None = None
+
+
 def read_pipeline_retry(
     ref: DocumentRef, account_id: str, *, sessions: sessionmaker[Session]
-) -> tuple[Dataset, Pipeline, Workflow, Account, DocumentPipelineExecutionLog]:
+) -> tuple[Dataset, Pipeline, Workflow, Account, PipelineRetryInputs]:
     """Materialize a retry only when the saved run still belongs to the document's published pipeline."""
     with sessions() as session:
         tenant_id = ref.dataset.tenant_id
@@ -113,7 +125,20 @@ def read_pipeline_retry(
         user.set_tenant_id_with_session(tenant_id, session=session)
         if user.current_tenant_id != tenant_id:
             raise DatasetAccessDeniedError()
-        return dataset, pipeline, workflow, user, log
+        source = _RetryDatasource.model_validate_json(log.datasource_info)
+        return (
+            dataset,
+            pipeline,
+            workflow,
+            user,
+            {
+                "inputs": log.input_data,
+                "start_node_id": log.datasource_node_id,
+                "datasource_type": log.datasource_type,
+                "datasource_info_list": [source.model_dump(exclude_unset=True)],
+                "original_document_id": ref.document_id,
+            },
+        )
 
 
 def read_pipeline_export(

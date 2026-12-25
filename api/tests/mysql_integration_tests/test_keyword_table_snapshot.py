@@ -39,11 +39,18 @@ class KeywordStorage:
         del self.files[key]
 
 
+class _HeldLease:
+    """The test holds the same lock throughout the controlled MySQL interleaving."""
+
+    def reacquire(self) -> bool:
+        return True
+
+
 class ImmediateLocks:
     @contextmanager
-    def lock(self, _name: str, *, timeout: int) -> Generator[None]:
+    def lock(self, _name: str, *, timeout: int) -> Generator[_HeldLease]:
         assert timeout == 600
-        yield
+        yield _HeldLease()
 
 
 @dataclass
@@ -52,12 +59,12 @@ class CommitOnFirstLock:
     triggered: bool = False
 
     @contextmanager
-    def lock(self, _name: str, *, timeout: int) -> Generator[None]:
+    def lock(self, _name: str, *, timeout: int) -> Generator[_HeldLease]:
         assert timeout == 600
         if not self.triggered:
             self.triggered = True
             self.action()
-        yield
+        yield _HeldLease()
 
 
 def _repeatable_read_sessions(mysql_session: Session) -> sessionmaker[Session]:

@@ -53,6 +53,7 @@ from services.knowledge.upgrades.contracts import (
     UpgradeDocumentState,
     UpgradeExecution,
     UpgradeJob,
+    upgrade_config_adapter,
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeBusyError,
@@ -1482,7 +1483,9 @@ def test_configuration_prefers_active_legacy_models_and_uses_default_reasoning(
         }
     )
 
-    resolved = adapters.resolve_snapshot_configuration(job.tenant_id, job.config_snapshot)
+    resolved = adapters.resolve_snapshot_configuration(
+        job.tenant_id, upgrade_config_adapter.validate_python(job.config_snapshot)
+    ).model_dump(mode="json", by_alias=True)
 
     assert resolved["embedding"] == {
         "pluginId": "langgenius/openai",
@@ -1533,7 +1536,9 @@ def test_configuration_falls_back_to_active_workspace_defaults(monkeypatch: pyte
         }
     )
 
-    resolved = adapters.resolve_snapshot_configuration(job.tenant_id, job.config_snapshot)
+    resolved = adapters.resolve_snapshot_configuration(
+        job.tenant_id, upgrade_config_adapter.validate_python(job.config_snapshot)
+    ).model_dump(mode="json", by_alias=True)
 
     embedding = resolved["embedding"]
     assert isinstance(embedding, dict)
@@ -1575,7 +1580,9 @@ def test_configuration_fails_when_workspace_default_reasoning_model_is_missing(
     )
 
     with pytest.raises(KnowledgeFSUpgradeError, match="Workspace default llm model is unavailable"):
-        adapters.resolve_snapshot_configuration(job.tenant_id, job.config_snapshot)
+        adapters.resolve_snapshot_configuration(
+            job.tenant_id, upgrade_config_adapter.validate_python(job.config_snapshot)
+        )
 
 
 def test_access_migration_maps_visibility_members_channels_api_and_tags_without_app_bindings(

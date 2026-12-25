@@ -14,7 +14,6 @@ from libs.datetime_utils import naive_utc_now
 from models.enums import SegmentType, SummaryStatus
 from services.knowledge.embedding.vector import Vector
 from services.knowledge.entities.document import Document
-from services.knowledge.entities.processing import Rule
 from services.knowledge.entities.resource_scope import DocumentRef, SegmentRef
 from services.knowledge.entities.segments import ChildChunkRecord
 from services.knowledge.indexing.adapters.cleanup import delete_index_entries
@@ -291,12 +290,12 @@ class SegmentIndexingGateway:
     ) -> None:
         if snapshot.dataset.indexing_technique != "high_quality":
             raise ValueError("The knowledge base index technique is not high quality!")
-        if snapshot.rule_mode is None:
+        if snapshot.rule_mode is None or snapshot.rules is None:
             if replace_existing:
                 return
             raise ValueError("No processing rule found.")
         children = ParentChildIndexProcessor().split_child_nodes(
-            self._document(snapshot), Rule.model_validate(snapshot.rules), snapshot.rule_mode
+            self._document(snapshot), snapshot.rules, snapshot.rule_mode
         )
         previous = self._segments.get_children(segment_ref) or ()
         vector = self._vector(snapshot)

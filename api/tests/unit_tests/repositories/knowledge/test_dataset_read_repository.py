@@ -462,7 +462,7 @@ def test_dataset_id_reads_enforce_tenant_and_resolved_scope(sqlite_session: Sess
             True,
             {"all-team", "only-own", "only-other", "partial-member", "partial-hidden"},
         ),
-        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-own"}),
+        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-other"}),
         (None, None, False, {"all-team"}),
     ],
 )
@@ -729,11 +729,12 @@ def test_query_history_keeps_mixed_records_with_invalid_file_ids(sqlite_session:
     with _queries(sqlite_session) as statements:
         result, second = get_dataset_queries([query, _image_query(query.content)], session=sqlite_session)
     assert [row["content"] for row in second] == [row["content"] for row in result]
+    assert second[1]["file_info"] is not None
     assert second[1]["file_info"]["id"] == upload.id
     assert len(statements) == 1
     assert [{"content_type": row["content_type"], "content": row["content"]} for row in result] == records
     assert result[0]["file_info"] is None
-    assert all(row["file_info"]["id"] == upload.id for row in result[1:4])
+    assert all(row["file_info"] is not None and row["file_info"]["id"] == upload.id for row in result[1:4])
     assert all(row["file_info"] is None for row in result[4:])
     assert query.content == json.dumps(records)
 

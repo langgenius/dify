@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from services.knowledge.embedding.contracts import VectorTarget
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.resource_scope import SegmentRef
 
 
@@ -70,7 +71,13 @@ class SummaryDataset(VectorTarget):
     name: str
     created_by: str
     chunk_structure: str | None
-    summary_index_setting: dict[str, object] | None
+    summary_index_setting: SummaryIndexSettingDict | None
+
+    @field_validator("summary_index_setting", mode="before")
+    @classmethod
+    def _empty_settings(cls, value: object) -> object:
+        """Classic datasets also store an empty JSON object when summaries are disabled."""
+        return None if value == {} else value
 
 
 class SummaryDocument(BaseModel, frozen=True, from_attributes=True):

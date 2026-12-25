@@ -50,6 +50,12 @@ from services.knowledge.documents.presentation import format_document_creation, 
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
+from services.knowledge.entities.read_results import (
+    DocumentSummaryStatusDetailDict,
+    IndexingStatuses,
+    IndexingStatusRecord,
+    ProcessRuleResult,
+)
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -109,11 +115,11 @@ class DocumentOperations(Protocol):
 
     def list_documents(self, ref: DatasetRef, query: DocumentListFilter) -> dict[str, Any]: ...
     def get_detail(self, ref: DocumentRef, *, metadata_only: bool) -> dict[str, Any]: ...
-    def get_process_rule(self, ref: DatasetRef | None) -> dict[str, Any]: ...
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]: ...
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]: ...
+    def get_process_rule(self, ref: DatasetRef | None) -> ProcessRuleResult: ...
+    def get_indexing_status(self, ref: DocumentRef) -> IndexingStatusRecord: ...
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> IndexingStatuses: ...
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]: ...
-    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]: ...
+    def get_summary_status(self, ref: DocumentRef) -> DocumentSummaryStatusDetailDict: ...
     def get_download_url(self, ref: DocumentRef) -> str: ...
     def build_download_zip(
         self, ref: DatasetRef, document_ids: Sequence[str]
@@ -206,14 +212,14 @@ class DocumentDatasetRepository(Protocol):
 class DocumentQueries(Protocol):
     """Materialized reads used by the document presentation adapter."""
 
-    def get_process_rule(self, ref: DatasetRef) -> dict[str, Any] | None: ...
+    def get_process_rule(self, ref: DatasetRef) -> ProcessRuleResult | None: ...
     def get_detail(
         self, ref: DocumentRef, *, metadata_only: bool
     ) -> DocumentDetailProjection | DocumentMetadataDetail: ...
-    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]: ...
+    def get_summary_status(self, ref: DocumentRef) -> DocumentSummaryStatusDetailDict: ...
     def list_documents(self, ref: DatasetRef, query: DocumentListFilter) -> DocumentPageProjection: ...
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]: ...
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]: ...
+    def get_indexing_status(self, ref: DocumentRef) -> IndexingStatusRecord: ...
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> IndexingStatuses: ...
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]: ...
     def get_upload_file_ids(self, dataset_ref: DatasetRef, document_ids: Sequence[str]) -> dict[str, str] | None: ...
 
@@ -362,7 +368,7 @@ class DatasetDocumentApplicationService:
         self._lifecycle_cache.clear_paused(ref.document_id)
         self._tasks.recover(ref)
 
-    def get_process_rule(self, context: RequestContext, *, document_id: str | None) -> dict[str, Any]:
+    def get_process_rule(self, context: RequestContext, *, document_id: str | None) -> ProcessRuleResult:
         ref = None
         if document_id:
             document_ref = self._documents.find_ref(workspace_id=context.active_workspace_id, document_id=document_id)
@@ -380,18 +386,22 @@ class DatasetDocumentApplicationService:
         ref, _ = self._document(context, dataset_id, document_id)
         return self._operations.get_detail(ref, metadata_only=metadata_only)
 
-    def get_indexing_status(self, context: RequestContext, *, dataset_id: str, document_id: str) -> dict[str, Any]:
+    def get_indexing_status(
+        self, context: RequestContext, *, dataset_id: str, document_id: str
+    ) -> IndexingStatusRecord:
         ref, _ = self._document(context, dataset_id, document_id)
         return self._operations.get_indexing_status(ref)
 
-    def get_batch_indexing_status(self, context: RequestContext, *, dataset_id: str, batch: str) -> dict[str, Any]:
+    def get_batch_indexing_status(self, context: RequestContext, *, dataset_id: str, batch: str) -> IndexingStatuses:
         return self._operations.get_batch_indexing_status(self._dataset(context, dataset_id), batch)
 
     def get_execution_log(self, context: RequestContext, *, dataset_id: str, document_id: str) -> dict[str, Any]:
         ref, _ = self._document(context, dataset_id, document_id)
         return self._operations.get_execution_log(ref)
 
-    def get_summary_status(self, context: RequestContext, *, dataset_id: str, document_id: str) -> dict[str, Any]:
+    def get_summary_status(
+        self, context: RequestContext, *, dataset_id: str, document_id: str
+    ) -> DocumentSummaryStatusDetailDict:
         ref, _ = self._document(context, dataset_id, document_id)
         return self._operations.get_summary_status(ref)
 

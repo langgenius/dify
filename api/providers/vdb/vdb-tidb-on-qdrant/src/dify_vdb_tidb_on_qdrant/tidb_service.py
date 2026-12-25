@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 from httpx import DigestAuth
+from pydantic import BaseModel, Field
 
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
@@ -18,6 +19,27 @@ _tidb_http_client: httpx.Client = get_pooled_http_client(
     "tidb:cloud",
     lambda: httpx.Client(limits=httpx.Limits(max_keepalive_connections=50, max_connections=100)),
 )
+
+
+class _PublicEndpoint(BaseModel):
+    host: str | None = None
+
+
+class _Endpoints(BaseModel):
+    public: _PublicEndpoint | None = None
+
+
+class _Cluster(BaseModel):
+    """Only active clusters with a nonempty string prefix can supply a database account."""
+
+    cluster_id: str = Field(alias="clusterId")
+    state: str
+    user_prefix: str | None = Field(default=None, alias="userPrefix")
+    endpoints: _Endpoints | None = None
+
+
+class _ClustersResponse(BaseModel):
+    clusters: list[_Cluster]
 
 
 class TidbService:
@@ -63,9 +85,13 @@ class TidbService:
         Reads ``endpoints.public.host`` (e.g. ``gateway01.xx.tidbcloud.com``),
         prepends ``qdrant-`` and wraps it as an ``https://`` URL.
         """
-        endpoints = cluster_response.get("endpoints") or {}
-        public = endpoints.get("public") or {}
-        host = public.get("host")
+        endpoints = _Endpoints.model_validate(cluster_response.get("endpoints") or {})
+        return TidbService._endpoint_url(endpoints)
+
+    @staticmethod
+    def _endpoint_url(endpoints: _Endpoints | None) -> str | None:
+        """Return a Qdrant URL only when the provider has published a public host."""
+        host = endpoints.public.host if endpoints and endpoints.public else None
         if host:
             return f"https://qdrant-{host}"
         return None
@@ -265,18 +291,18 @@ class TidbService:
         if response.status_code != 200:
             response.raise_for_status()
         ready = {}
-        for item in response.json()["clusters"]:
-            cluster_id = item["clusterId"]
-            if cluster_id not in endpoints or item["state"] != "ACTIVE" or not item["userPrefix"]:
+        for item in _ClustersResponse.model_validate(response.json()).clusters:
+            cluster_id = item.cluster_id
+            if cluster_id not in endpoints or item.state != "ACTIVE" or not item.user_prefix:
                 continue
             endpoint = (
                 endpoints[cluster_id]
-                or TidbService.extract_qdrant_endpoint(item)
+                or TidbService._endpoint_url(item.endpoints)
                 or TidbService.fetch_qdrant_endpoint(api_url, public_key, private_key, cluster_id)
             )
             if not endpoint:
                 logger.warning("Cluster %s is ACTIVE but qdrant endpoint is not ready; will retry later", cluster_id)
-            ready[cluster_id] = (f"{item['userPrefix']}.root", endpoint)
+            ready[cluster_id] = (f"{item.user_prefix}.root", endpoint)
         return ready
 
     @staticmethod

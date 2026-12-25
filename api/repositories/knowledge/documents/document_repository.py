@@ -106,7 +106,14 @@ from services.knowledge.documents.contracts import (
     UnchangedNotionSyncOutcome,
     build_initialized_dataset_identity,
 )
+from services.knowledge.embedding.contracts import read_vector_index
 from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.read_results import (
+    DocumentSummaryStatusDetailDict,
+    IndexingStatuses,
+    IndexingStatusRecord,
+    ProcessRuleResult,
+)
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.hit_testing.entities import RetrievalDocumentRecord
 from services.knowledge.indexing.contracts import (
@@ -234,7 +241,7 @@ def _lock_documents(session: Session, ref: DatasetRef, document_ids: Sequence[st
     )
 
 
-def _indexing_status_values(document: Document, counts: tuple[int, int]) -> dict[str, Any]:
+def _indexing_status_values(document: Document, counts: tuple[int, int]) -> IndexingStatusRecord:
     return {
         "id": document.id,
         "display_status": document.display_status,
@@ -264,9 +271,10 @@ def lock_index_target(session: Session, ref: DocumentRef, initial_index_struct: 
 def set_initial_index_struct(dataset: Dataset, initial_index_struct: str | None) -> None:
     """Under the dataset lock, publish the first route or verify the existing route is equivalent."""
     if initial_index_struct:
+        initial = read_vector_index(initial_index_struct)
         if not dataset.index_struct:
             dataset.index_struct = initial_index_struct
-        elif dataset.index_struct_dict != json.loads(initial_index_struct):
+        elif read_vector_index(dataset.index_struct) != initial:
             raise DocumentPersistenceInvalidStateError("Dataset vector configuration changed during indexing.")
 
 
@@ -346,7 +354,7 @@ class SQLAlchemyDocumentRepository:
     ) -> None:
         self._session_factory = session_factory
 
-    def get_process_rule(self, ref: DatasetRef) -> dict[str, Any] | None:
+    def get_process_rule(self, ref: DatasetRef) -> ProcessRuleResult | None:
         with self._session_factory() as session:
             rule = get_latest_dataset_process_rule(_require_dataset(session, ref), session=session)
             return {"mode": rule.mode, "rules": rule.rules_dict} if rule else None
@@ -376,7 +384,7 @@ class SQLAlchemyDocumentRepository:
                 )
             summary_status = None
             mode, rules = get_dataset_process_rules(session, tenant_id=dataset.tenant_id, dataset_id=dataset.id)
-            dataset_rule: dict[str, object] = {"mode": mode, "rules": rules}
+            dataset_rule: ProcessRuleResult = {"mode": mode, "rules": rules}
             if (
                 dataset.summary_index_setting
                 and dataset.summary_index_setting.get("enable") is True
@@ -398,16 +406,14 @@ class SQLAlchemyDocumentRepository:
                 dataset_process_rule=dataset_rule,
             )
 
-    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]:
+    def get_summary_status(self, ref: DocumentRef) -> DocumentSummaryStatusDetailDict:
         with self._session_factory() as session:
             _require_document(session, ref)
-            return dict(
-                get_document_summary_status_detail(
-                    tenant_id=ref.dataset.tenant_id,
-                    document_id=ref.document_id,
-                    dataset_id=ref.dataset.dataset_id,
-                    session=session,
-                )
+            return get_document_summary_status_detail(
+                tenant_id=ref.dataset.tenant_id,
+                document_id=ref.document_id,
+                dataset_id=ref.dataset.dataset_id,
+                session=session,
             )
 
     def list_dataset_website_sources(self, workspace_id: str, dataset_id: str) -> frozenset[StoredWebsiteSource]:
@@ -1195,7 +1201,7 @@ class SQLAlchemyDocumentRepository:
                 page=page.page,
             )
 
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]:
+    def get_indexing_status(self, ref: DocumentRef) -> IndexingStatusRecord:
         with self._session_factory() as session:
             document = _get_document(session, ref)
             if document is None:
@@ -1203,7 +1209,7 @@ class SQLAlchemyDocumentRepository:
             counts = get_document_segment_counts(session, [document])
             return _indexing_status_values(document, counts.get(document.id, (0, 0)))
 
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]:
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> IndexingStatuses:
         with self._session_factory() as session:
             documents = list(
                 session.scalars(

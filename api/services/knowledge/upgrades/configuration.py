@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from models.provider_ids import ModelProviderID
 from services.knowledge.upgrades.contracts import (
     KnowledgeFSUpgradeResolvedModels,
+    ResolvedConfiguration,
+    UpgradeConfigSnapshot,
 )
 from services.knowledge_fs.model_intent import (
     KnowledgeFSModelIntent,
@@ -17,11 +17,10 @@ from services.knowledge_fs.model_intent import (
 
 
 def build_resolved_configuration(
-    config_snapshot: Mapping[str, object], models: KnowledgeFSUpgradeResolvedModels
-) -> dict[str, object]:
+    config_snapshot: UpgradeConfigSnapshot, models: KnowledgeFSUpgradeResolvedModels
+) -> ResolvedConfiguration:
     """Build a new-space profile from validated models without changing the click-time snapshot."""
-    retrieval_value = config_snapshot.get("retrieval_model")
-    retrieval = retrieval_value if isinstance(retrieval_value, dict) else {}
+    retrieval = config_snapshot.get("retrieval_model") or {}
     threshold_enabled = bool(retrieval.get("score_threshold_enabled"))
     threshold_value = retrieval.get("score_threshold")
     profile = KnowledgeFSRetrievalProfileIntent(
@@ -35,10 +34,7 @@ def build_resolved_configuration(
         ),
         top_k=max(1, min(100, int(retrieval.get("top_k") or 4))),
     )
-    return {
-        "embedding": models.embedding.model_dump(mode="json", by_alias=True),
-        "retrieval": profile.model_dump(mode="json", by_alias=True),
-    }
+    return ResolvedConfiguration(embedding=models.embedding, retrieval=profile)
 
 
 def model_intent(provider: str, model: str) -> KnowledgeFSModelIntent:

@@ -37,15 +37,18 @@ from services.knowledge.upgrades.contracts import (
     ACTIVE_JOB_STATUSES,
     FILE_LEASE_TTL,
     UPGRADE_DELIVERY_TIMEOUT,
+    AppBindingSnapshot,
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradeResolvedModels,
+    ResolvedConfiguration,
+    UpgradeConfigSnapshot,
     UpgradeJob,
+    upgrade_config_adapter,
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeNotFoundError,
 )
-from services.knowledge_fs.model_intent import KnowledgeFSModelIntent, KnowledgeFSRetrievalProfileIntent
 
 _SOURCE_SELECTION_LIMIT = 200
 
@@ -69,9 +72,9 @@ def upgrade_job_matches_models(job: KnowledgeFSUpgradeJob, models: KnowledgeFSUp
     if job.resolved_configuration is None:
         return False
     try:
-        resolved = job.resolved_configuration
-        embedding = KnowledgeFSModelIntent.model_validate(resolved["embedding"])
-        retrieval = KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"])
+        resolved = ResolvedConfiguration.model_validate(job.resolved_configuration)
+        embedding = resolved.embedding
+        retrieval = resolved.retrieval
     except (KeyError, TypeError, ValueError):
         return False
     return (
@@ -214,14 +217,16 @@ class SQLAlchemyUpgradeRepository(UpgradeCheckpoints):
                 owner_account_id=owner_account_id,
                 idempotency_key=idempotency_key or str(uuid.uuid4()),
                 snapshot_at=snapshot_at,
-                config_snapshot=config_snapshot,
+                config_snapshot=dict(config_snapshot),
                 permission_snapshot={
                     "visibility": _enum_value(dataset.permission),
                     "member_account_ids": permission_members,
                 },
-                app_binding_snapshot=app_bindings,
+                app_binding_snapshot=[dict(binding) for binding in app_bindings],
                 tag_ids_snapshot=[str(tag_id) for tag_id in tag_ids if tag_id is not None],
-                resolved_configuration=resolved_configuration,
+                resolved_configuration=resolved_configuration.model_dump(mode="json", by_alias=True)
+                if resolved_configuration
+                else None,
             )
             session.add(job)
             session.flush()
@@ -494,39 +499,41 @@ class SQLAlchemyUpgradeRepository(UpgradeCheckpoints):
                 job.celery_task_id = None
 
 
-def _config_snapshot(session: Session, dataset: Dataset) -> dict[str, object]:
+def _config_snapshot(session: Session, dataset: Dataset) -> UpgradeConfigSnapshot:
     icon = None
     if isinstance(dataset.icon_info, dict):
         candidate = dataset.icon_info.get("icon")
         if isinstance(candidate, str) and re.fullmatch(r"(?:builtin:)?[+a-z0-9_-]{1,64}", candidate):
             icon = candidate
-    return {
-        "name": dataset.name,
-        "description": dataset.description,
-        "icon": icon,
-        "indexing_technique": _enum_value(dataset.indexing_technique) if dataset.indexing_technique else None,
-        "embedding_model": dataset.embedding_model,
-        "embedding_model_provider": dataset.embedding_model_provider,
-        "retrieval_model": dataset.retrieval_model or {},
-        "summary_index_setting": dataset.summary_index_setting or {},
-        "built_in_field_enabled": dataset.built_in_field_enabled,
-        "enable_api": dataset.enable_api,
-        "metadata_fields": [
-            {"name": metadata.name, "type": _enum_value(metadata.type)}
-            for metadata in session.scalars(
-                sa.select(DatasetMetadata)
-                .where(
-                    DatasetMetadata.tenant_id == dataset.tenant_id,
-                    DatasetMetadata.dataset_id == dataset.id,
+    return upgrade_config_adapter.validate_python(
+        {
+            "name": dataset.name,
+            "description": dataset.description,
+            "icon": icon,
+            "indexing_technique": _enum_value(dataset.indexing_technique) if dataset.indexing_technique else None,
+            "embedding_model": dataset.embedding_model,
+            "embedding_model_provider": dataset.embedding_model_provider,
+            "retrieval_model": dataset.retrieval_model or {},
+            "summary_index_setting": dataset.summary_index_setting or {},
+            "built_in_field_enabled": dataset.built_in_field_enabled,
+            "enable_api": dataset.enable_api,
+            "metadata_fields": [
+                {"name": metadata.name, "type": _enum_value(metadata.type)}
+                for metadata in session.scalars(
+                    sa.select(DatasetMetadata)
+                    .where(
+                        DatasetMetadata.tenant_id == dataset.tenant_id,
+                        DatasetMetadata.dataset_id == dataset.id,
+                    )
+                    .order_by(DatasetMetadata.created_at, DatasetMetadata.id)
                 )
-                .order_by(DatasetMetadata.created_at, DatasetMetadata.id)
-            )
-        ],
-    }
+            ],
+        }
+    )
 
 
-def _app_binding_snapshot(session: Session, *, tenant_id: str, dataset_id: str) -> list[dict[str, object]]:
-    result: list[dict[str, object]] = []
+def _app_binding_snapshot(session: Session, *, tenant_id: str, dataset_id: str) -> list[AppBindingSnapshot]:
+    result: list[AppBindingSnapshot] = []
     rows = session.execute(
         sa.select(AppDatasetJoin.app_id, App.mode)
         .join(App, App.id == AppDatasetJoin.app_id)

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from services.knowledge.dataset_access import DatasetAccessSnapshot
 from services.knowledge.entities.document import Document
+from services.knowledge.entities.processing import Rule
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
@@ -44,7 +45,7 @@ class SegmentIndexingSnapshot:
     doc_form: str
     created_by: str
     rule_mode: str | None
-    rules: dict[str, object] | None
+    rules: Rule | None
     vector_type: str | None
     summary: SummarySnapshot | None
     attachment_ids: tuple[str, ...]

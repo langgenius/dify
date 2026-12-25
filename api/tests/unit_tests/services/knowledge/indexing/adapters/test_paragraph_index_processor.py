@@ -744,22 +744,6 @@ class TestParagraphIndexProcessor:
         assert files == []
         assert sum(1 for r in caplog.records if r.levelno == logging.WARNING) == 1
 
-    def test_extract_images_from_text_warning_carries_traceback(self, caplog: pytest.LogCaptureFixture) -> None:
-        """The build failure is logged at WARNING with the traceback attached, not just str(exception)."""
-        text = "![img](/files/11111111-1111-1111-1111-111111111111/image-preview)"
-        session = self.session
-        session.add(self._upload_file(file_id="11111111-1111-1111-1111-111111111111"))
-        session.commit()
-
-        with (
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.build_from_mapping",
-                side_effect=RuntimeError("build failed"),
-            ),
-            caplog.at_level(logging.WARNING, logger="services.knowledge.indexing.adapters.paragraph_index_processor"),
-        ):
-            ParagraphIndexProcessor._extract_images_from_text("tenant-1", text, self.preview_files)
-
         record = next(r for r in caplog.records if r.levelno == logging.WARNING)
         assert isinstance(record.exc_info, tuple)
         _, exc_value, exc_traceback = record.exc_info

@@ -11,6 +11,7 @@ from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
 from core.workflow.nodes.knowledge_index.knowledge_index_node import KnowledgeIndexNode
 from core.workflow.nodes.knowledge_index.protocols import (
     SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
+    IndexChunks,
     IndexingResultDict,
     Preview,
     PreviewItem,
@@ -98,7 +99,7 @@ class _RecordingIndexProcessor:
         dataset_id: str,
         document_id: str,
         original_document_id: str,
-        chunks: _ChunkPayload,
+        chunks: IndexChunks,
         batch: str,
         summary_index_setting: SummaryIndexSettingDict | None = None,
     ) -> IndexingResultDict:
@@ -621,7 +622,7 @@ class TestKnowledgeIndexNode:
         document_id = str(uuid.uuid4())
         original_document_id = str(uuid.uuid4())
         batch = "batch_123"
-        chunks = MultimodalGeneralStructureChunk(general_chunks=[GeneralChunk(content="content")])
+        chunks: IndexChunks = {"general_chunks": [{"content": "content"}]}
         expected_result = _make_indexing_result(dataset_id=dataset_id, document_id=document_id, batch=batch)
         index_processor.index_result = expected_result
 
@@ -642,7 +643,7 @@ class TestKnowledgeIndexNode:
             original_document_id=original_document_id,
             is_preview=False,
             batch=batch,
-            chunks=chunks.model_dump(),
+            chunks=chunks,
             summary_index_setting=None,
         )
 
@@ -693,7 +694,7 @@ class TestInvokeKnowledgeIndex:
         document_id = str(uuid.uuid4())
         original_document_id = str(uuid.uuid4())
         batch = "batch_123"
-        chunks = MultimodalGeneralStructureChunk(general_chunks=[GeneralChunk(content="content")])
+        chunks: IndexChunks = {"general_chunks": [{"content": "content"}]}
         summary_setting: SummaryIndexSettingDict = {"enable": True}
         expected_result = _make_indexing_result(dataset_id=dataset_id, document_id=document_id, batch=batch)
         index_processor.index_result = expected_result
@@ -715,7 +716,7 @@ class TestInvokeKnowledgeIndex:
             original_document_id=original_document_id,
             is_preview=False,
             batch=batch,
-            chunks=chunks.model_dump(),
+            chunks=chunks,
             summary_index_setting=summary_setting,
         )
 
@@ -733,7 +734,7 @@ class TestInvokeKnowledgeIndex:
                 dataset_id=dataset_id,
                 document_id=document_id,
                 original_document_id=original_document_id,
-                chunks=chunks,
+                chunks=MultimodalGeneralStructureChunk.model_validate(chunks),
                 batch=batch,
                 summary_index_setting=summary_setting,
             )

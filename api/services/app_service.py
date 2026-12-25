@@ -58,6 +58,7 @@ from services.entities.app_entities import (
     AppEvent,
     AppUpdateArguments,
     CreateAppParams,
+    DeletedToolInfo,
 )
 from services.model_provider.service import ModelProviderService
 from services.rbac import contracts as rbac_contracts
@@ -191,7 +192,7 @@ class AppResponseView:
         return None
 
     @property
-    def deleted_tools(self) -> list[dict[str, str]]:
+    def deleted_tools(self) -> list[DeletedToolInfo]:
         """Resolve provider availability for the current app using the same lookup as console responses."""
         from repositories.app.response import load_app_tool_references
         from services.app.response_gateway import AppResponseGateway

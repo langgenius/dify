@@ -4,7 +4,7 @@ import datetime
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy import and_, delete, event, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -52,6 +52,7 @@ from repositories.knowledge.datasets.dataset_read_repository import (
     lock_dataset_row_for_child_write,
     require_collection_name,
     stage_dataset_queries,
+    visible_upgrade_dataset_ids,
 )
 from repositories.knowledge.documents.document_query_repository import (
     get_document_segment_counts,
@@ -85,6 +86,12 @@ from services.knowledge.datasets.contracts import (
 from services.knowledge.documents.contracts import DocumentCreationDefaults
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration
+from services.knowledge.entities.read_results import (
+    ErrorDocuments,
+    IndexingStatuses,
+    QueryPage,
+    QueryRecord,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.entities import HitTestingDatasetRecord
 from services.knowledge.indexing.contracts import DatasetEstimateRecord
@@ -490,7 +497,7 @@ class SQLAlchemyDatasetRepository:
                 result["partial_member_list"] = self._members(session, ref)
             return result
 
-    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> dict[str, Any]:
+    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> QueryPage:
         with self._session_factory() as session:
             require_dataset(session, ref)
             queries, total = list_dataset_queries(
@@ -500,7 +507,7 @@ class SQLAlchemyDatasetRepository:
                 page=page,
                 per_page=limit,
             )
-            data = [
+            data: list[QueryRecord] = [
                 {
                     "id": query.id,
                     "queries": contents,
@@ -520,14 +527,14 @@ class SQLAlchemyDatasetRepository:
             joins = list_related_apps(session, tenant_id=ref.tenant_id, dataset_id=ref.dataset_id)
             return [join.app_id for join in joins]
 
-    def indexing_status(self, ref: DatasetRef) -> dict[str, Any]:
+    def indexing_status(self, ref: DatasetRef) -> IndexingStatuses:
         with self._session_factory() as session:
             require_dataset(session, ref)
             documents = list_dataset_documents(session, tenant_id=ref.tenant_id, dataset_id=ref.dataset_id)
             counts = get_document_segment_counts(session, documents)
             return {"data": [_status(document, counts.get(document.id, (0, 0))) for document in documents]}
 
-    def error_documents(self, ref: DatasetRef) -> dict[str, Any]:
+    def error_documents(self, ref: DatasetRef) -> ErrorDocuments:
         with self._session_factory() as session:
             require_dataset(session, ref)
             documents = get_error_documents(session, tenant_id=ref.tenant_id, dataset_id=ref.dataset_id)
@@ -1086,7 +1093,7 @@ class SQLAlchemyDatasetRepository:
         include_own: bool,
         rbac_enabled: bool,
     ) -> set[str]:
-        """Intersect list visibility and individual access for one batch without loading dataset details.
+        """Resolve recovery access for one batch without loading dataset details.
 
         The caller supplies the resolved workspace grants. Missing membership denies the batch.
         A disabled partial grant must not grant access merely because its row still exists.
@@ -1095,19 +1102,16 @@ class SQLAlchemyDatasetRepository:
             role = get_dataset_list_actor_role(session, tenant_id=workspace_id, actor_id=actor_id)
             if role is None:
                 return set()
-            rows, _ = list_visible_datasets_by_ids(
+            return visible_upgrade_dataset_ids(
                 session,
                 tenant_id=workspace_id,
                 dataset_ids=dataset_ids,
                 actor_id=actor_id,
                 actor_role=role,
                 rbac_enabled=rbac_enabled,
-                include_all=False,
                 accessible_dataset_ids=accessible_ids,
                 include_own_datasets=include_own,
-                account_visibility=True,
             )
-            return {row.id for row in rows}
 
     def get_access_snapshot(
         self,

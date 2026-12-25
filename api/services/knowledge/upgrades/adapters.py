@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from uuid import uuid4
 
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
@@ -19,7 +18,9 @@ from services.knowledge.upgrades.contracts import (
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradeModelUnavailableReason,
     KnowledgeFSUpgradeResolvedModels,
+    ResolvedConfiguration,
     UpgradeClaims,
+    UpgradeConfigSnapshot,
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeError,
@@ -195,30 +196,24 @@ def enqueue_upgrade_job(snapshots: UpgradeClaims, tenant_id: str, job_id: str) -
         raise
 
 
-def _preferred_name(value: object) -> str | None:
-    """Read an optional model or provider name from a stored snapshot."""
-    return value if isinstance(value, str) else None
-
-
-def resolve_snapshot_configuration(tenant_id: str, config_snapshot: Mapping[str, object]) -> dict[str, object]:
+def resolve_snapshot_configuration(tenant_id: str, config_snapshot: UpgradeConfigSnapshot) -> ResolvedConfiguration:
     """Resolve stored preferences against active models, falling back to the workspace defaults."""
     provider_manager = create_plugin_provider_manager(tenant_id=tenant_id)
     embedding = _resolve_model(
         provider_manager,
         tenant_id=tenant_id,
         model_type=ModelType.TEXT_EMBEDDING,
-        preferred_provider=_preferred_name(config_snapshot.get("embedding_model_provider")),
-        preferred_model=_preferred_name(config_snapshot.get("embedding_model")),
+        preferred_provider=config_snapshot.get("embedding_model_provider"),
+        preferred_model=config_snapshot.get("embedding_model"),
     )
     retrieval = config_snapshot.get("retrieval_model")
-    reranking = retrieval.get("reranking_model") if isinstance(retrieval, Mapping) else None
-    reranking_model = reranking if isinstance(reranking, Mapping) else {}
+    reranking_model = retrieval.get("reranking_model") if retrieval else None
     rerank = _resolve_model(
         provider_manager,
         tenant_id=tenant_id,
         model_type=ModelType.RERANK,
-        preferred_provider=_preferred_name(reranking_model.get("reranking_provider_name")),
-        preferred_model=_preferred_name(reranking_model.get("reranking_model_name")),
+        preferred_provider=reranking_model.get("reranking_provider_name") if reranking_model else None,
+        preferred_model=reranking_model.get("reranking_model_name") if reranking_model else None,
     )
     reasoning = _resolve_model(
         provider_manager,

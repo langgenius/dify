@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator, Sequence
 from datetime import timedelta
-from typing import TypedDict, cast
+from typing import cast
 
 from sqlalchemy import Select, select, tuple_, update
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ from models.model import UploadFile
 from repositories.knowledge.datasets.dataset_read_repository import resolve_dataset_vector_type
 from repositories.knowledge.segments.segment_query_repository import get_segments_for_document
 from services.file_reference_parser import extract_upload_file_ids_from_markdown
+from services.knowledge.entities.read_results import DocumentSummaryStatusDetailDict, SummaryEntryDict
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import SegmentSummaryImageFile
 from services.knowledge.summaries.contracts import (
@@ -70,22 +71,6 @@ def get_documents_summary_index_status(
         ).all()
     )
     return {document_id: "SUMMARIZING" if document_id in pending_document_ids else None for document_id in unique_ids}
-
-
-class SummaryEntryDict(TypedDict):
-    segment_id: str
-    segment_position: int
-    status: str
-    summary_preview: str | None
-    error: str | None
-    created_at: int | None
-    updated_at: int | None
-
-
-class DocumentSummaryStatusDetailDict(TypedDict):
-    total_segments: int
-    summary_status: dict[str, int]
-    summaries: list[SummaryEntryDict]
 
 
 def get_document_summary_status_detail(

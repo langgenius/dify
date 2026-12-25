@@ -266,18 +266,27 @@ class TestVectorizeSummary:
         summary = _persist_summary(sqlite_session, dataset, document, segment)
         vector = _install_vector_dependencies(monkeypatch)
 
+        sessions: list[Session] = []
+
+        def new_session() -> Session:
+            session = session_factory.create_session()
+            sessions.append(session)
+            return session
+
+        def assert_released(*args: object) -> None:
+            assert sessions
+            assert all(not session.in_transaction() for session in sessions)
+
         def write_vector(*args: object, **kwargs: object) -> None:
-            assert not sqlite_session.in_transaction()
+            assert_released()
             if vector.add_texts.call_count == 1:
                 raise ConnectionError("connection timeout")
 
         vector.add_texts.side_effect = write_vector
-        sleep = MagicMock()
+        sleep = MagicMock(side_effect=assert_released)
         monkeypatch.setattr(knowledge, "sleep", sleep)
 
-        knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
-            summary, segment, dataset
-        )
+        knowledge.build_summary_index_adapter(new_session).vectorize_summary(summary, segment, dataset)
 
         assert vector.add_texts.call_count == 2
         sleep.assert_called_once_with(2.0)
@@ -346,6 +355,14 @@ class TestVectorizeSummary:
 
 
 class TestBatchAndGeneration:
+    def test_empty_legacy_settings_skip_document_generation(self, sqlite_session: Session) -> None:
+        dataset, document, _ = _graph(sqlite_session)
+        dataset.summary_index_setting = {}
+        sqlite_session.commit()
+
+        adapter = knowledge.build_summary_index_adapter(session_factory.create_session)
+        assert adapter.generate_document(dataset.id, document.id, None) == 0
+
     @pytest.mark.parametrize("foreign_document", [False, True])
     def test_task_resolves_only_owned_document(
         self,

@@ -514,11 +514,19 @@ class TestWeightRerankRunner:
             )
             mock_cache_embedding.return_value.embed_query.assert_called_once_with("query")
 
-    @pytest.mark.usefixtures("extract_keywords")
-    def test_keyword_score_is_tf_idf_cosine_similarity(self) -> None:
+    @pytest.mark.parametrize("unique", [False, True], ids=["repeated-terms", "jieba-set"])
+    def test_keyword_score_is_tf_idf_cosine_similarity(self, extract_keywords: MagicMock, unique: bool) -> None:
+        if unique:
+            extract_keywords.side_effect = lambda text, _: set(text.split())
         documents = [_document("a b"), _document("a a a"), _document("")]
 
         scores = keyword_scores("a a b unknown", documents)
+
+        if unique:
+            # The first document has exactly the query's two in-corpus keywords.
+            assert scores == pytest.approx([1.0, 0.6053485, 0.0])
+            assert [document.metadata["keywords"] for document in documents] == [{"a", "b"}, {"a"}, set()]
+            return
 
         # Worked by hand: idf(a) = ln(4/3) + 1 and idf(b) = ln(4/2) + 1, so the query vector is
         # (2 * idf(a), idf(b)) and the documents are (idf(a), idf(b)), (3 * idf(a), 0) and the zero vector.

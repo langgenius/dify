@@ -1,6 +1,5 @@
 """Adapter for the pipeline engine's ORM inputs and generation responses."""
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -68,7 +67,7 @@ class PipelineExecutionGateway:
         self._tasks = tasks
 
     def retry_document(self, ref: DocumentRef, account_id: str) -> None:
-        dataset, pipeline, workflow, user, log = read_pipeline_retry(ref, account_id, sessions=self._sessions)
+        dataset, pipeline, workflow, user, args = read_pipeline_retry(ref, account_id, sessions=self._sessions)
         # The generator requires an engine-bound session. The input read has already released its connection.
         with self._sessions() as session:
             self._generator.generate(
@@ -77,13 +76,7 @@ class PipelineExecutionGateway:
                 pipeline=pipeline,
                 workflow=workflow,
                 user=user,
-                args={
-                    "inputs": log.input_data,
-                    "start_node_id": log.datasource_node_id,
-                    "datasource_type": log.datasource_type,
-                    "datasource_info_list": [json.loads(log.datasource_info)],
-                    "original_document_id": ref.document_id,
-                },
+                args=args,
                 invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
                 streaming=False,
                 call_depth=0,

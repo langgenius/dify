@@ -1,6 +1,5 @@
 import logging
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, override
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.model_context import use_credit_usage_metadata
@@ -18,9 +17,11 @@ from .exc import (
 )
 from .protocols import (
     SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
+    IndexChunks,
     IndexingResultDict,
     IndexProcessorProtocol,
     SummaryIndexServiceProtocol,
+    index_chunks_adapter,
 )
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
                 original_document_id=original_document_id_segment.value if original_document_id_segment else "",
                 is_preview=is_preview,
                 batch=batch.value,
-                chunks=chunks,
+                chunks=index_chunks_adapter.validate_python(chunks),
                 summary_index_setting=summary_index_setting,
             )
             return NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED, inputs=variables, outputs=results)
@@ -149,8 +150,8 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         document_id: str,
         original_document_id: str,
         is_preview: bool,
-        batch: Any,
-        chunks: Mapping[str, Any],
+        batch: str,
+        chunks: IndexChunks,
         summary_index_setting: SummaryIndexSettingDict | None = None,
     ) -> IndexingResultDict:
         if not document_id:

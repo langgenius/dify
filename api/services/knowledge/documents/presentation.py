@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, TypedDict
 
 from enums.knowledge import BuiltInField, MetadataDataSource
@@ -14,6 +15,7 @@ from services.knowledge.documents.contracts import (
     DocumentReadProjection,
     DocumentSourceFileProjection,
 )
+from services.knowledge.entities.read_results import ProcessRuleResult
 
 
 class DocMetadataDetailItem(TypedDict):
@@ -79,79 +81,132 @@ def _format_document_metadata(document: DocumentMetadataFields) -> list[DocMetad
     return details or None
 
 
-def format_document_read_projection(document: DocumentReadProjection) -> dict[str, Any]:
-    process_rule = document.process_rule
+class _DocumentFields(TypedDict):
+    position: int
+    data_source_type: str
+    dataset_process_rule_id: str | None
+    name: str
+    created_from: str
+    created_by: str
+    tokens: int | None
+    indexing_status: str
+    error: str | None
+    enabled: bool
+    disabled_by: str | None
+    archived: bool
+    display_status: str
+    doc_form: str
+    doc_language: str | None
+    summary_index_status: str | None
+    hit_count: int
+    data_source_detail_dict: dict[str, object]
+
+
+class _DocumentRule(TypedDict):
+    id: str
+    dataset_id: str
+    mode: str
+    rules: Mapping[str, object] | None
+
+
+class _MetadataDetail(TypedDict):
+    id: str
+    doc_type: str | None
+    doc_metadata: list[DocMetadataDetailItem] | None
+
+
+class _DocumentDetail(_DocumentFields, _MetadataDetail):
+    created_at: int
+    updated_at: int
+    completed_at: int | None
+    disabled_at: int | None
+    data_source_info: dict[str, object]
+    document_process_rule: _DocumentRule | None
+    dataset_process_rule: ProcessRuleResult | None
+    indexing_latency: float | None
+    segment_count: int
+    average_segment_length: int
+    need_summary: bool
+
+
+def _document_fields(document: DocumentReadProjection) -> _DocumentFields:
+    """Share the fields whose names and representations agree on list and detail responses."""
     return {
-        "id": document.id,
         "position": document.position,
         "data_source_type": document.data_source_type,
-        "data_source_info_dict": dict(document.data_source_info),
         "dataset_process_rule_id": document.dataset_process_rule_id,
         "name": document.name,
         "created_from": document.created_from,
         "created_by": document.created_by,
-        "created_at": document.created_at,
         "tokens": document.tokens,
         "indexing_status": document.indexing_status,
         "error": document.error,
         "enabled": document.enabled,
-        "disabled_at": document.disabled_at,
         "disabled_by": document.disabled_by,
         "archived": document.archived,
         "display_status": document.display_status,
-        "word_count": document.word_count,
         "doc_form": document.doc_form,
         "doc_language": document.doc_language,
-        "updated_at": document.updated_at,
-        "completed_at": document.completed_at,
         "summary_index_status": document.summary_index_status,
-        "need_summary": document.need_summary,
-        "completed_segments": document.completed_segments,
-        "total_segments": document.total_segments,
+        "hit_count": document.hit_count,
         "data_source_detail_dict": _format_document_source_detail(
             data_source_type=document.data_source_type,
             data_source_info=dict(document.data_source_info),
             file=document.source_file,
         ),
-        "hit_count": document.hit_count,
-        "doc_metadata_details": _format_document_metadata(document),
-        "process_rule_dict": (
-            {
-                "id": process_rule.id,
-                "dataset_id": process_rule.dataset_id,
-                "mode": process_rule.mode,
-                "rules": process_rule.rules,
-            }
-            if process_rule is not None
-            else None
-        ),
     }
 
 
-def format_document_detail(value: DocumentDetailProjection | DocumentMetadataDetail) -> dict[str, Any]:
+def _document_rule(document: DocumentReadProjection) -> _DocumentRule | None:
+    """Keep an absent per-document rule distinct from the dataset default."""
+    rule = document.process_rule
+    if rule is None:
+        return None
+    return {"id": rule.id, "dataset_id": rule.dataset_id, "mode": rule.mode, "rules": rule.rules}
+
+
+def format_document_read_projection(document: DocumentReadProjection) -> dict[str, Any]:
+    return {
+        **_document_fields(document),
+        "id": document.id,
+        "data_source_info_dict": dict(document.data_source_info),
+        "created_at": document.created_at,
+        "updated_at": document.updated_at,
+        "disabled_at": document.disabled_at,
+        "completed_at": document.completed_at,
+        "word_count": document.word_count,
+        "need_summary": document.need_summary,
+        "completed_segments": document.completed_segments,
+        "total_segments": document.total_segments,
+        "doc_metadata_details": _format_document_metadata(document),
+        "process_rule_dict": _document_rule(document),
+    }
+
+
+def format_document_detail(
+    value: DocumentDetailProjection | DocumentMetadataDetail,
+) -> _DocumentDetail | _MetadataDetail:
+    """Render the requested metadata or full detail, using epoch seconds only on the detail surface."""
     if isinstance(value, DocumentMetadataDetail):
         return {"id": value.id, "doc_type": value.doc_type, "doc_metadata": _format_document_metadata(value)}
     document = value.document
-    data = format_document_read_projection(document)
-    result = {
+    return {
+        **_document_fields(document),
         "id": document.id,
         "doc_type": value.doc_type,
-        "doc_metadata": data.pop("doc_metadata_details"),
+        "doc_metadata": _format_document_metadata(document),
+        "created_at": int(document.created_at.timestamp()),
+        "updated_at": int(document.updated_at.timestamp()),
+        "completed_at": int(document.completed_at.timestamp()) if document.completed_at else None,
+        "disabled_at": int(document.disabled_at.timestamp()) if document.disabled_at else None,
+        "data_source_info": dict(document.data_source_info),
+        "document_process_rule": _document_rule(document),
+        "dataset_process_rule": value.dataset_process_rule,
+        "indexing_latency": value.indexing_latency,
+        "segment_count": value.segment_count,
+        "average_segment_length": (document.word_count or 0) // value.segment_count if value.segment_count else 0,
+        "need_summary": bool(document.need_summary),
     }
-    for key in ("completed_segments", "total_segments", "word_count"):
-        data.pop(key)
-    for key in ("created_at", "updated_at", "completed_at", "disabled_at"):
-        data[key] = int(data[key].timestamp()) if data[key] else None
-    data.update(
-        data_source_info=data.pop("data_source_info_dict"),
-        document_process_rule=data.pop("process_rule_dict"),
-        dataset_process_rule=value.dataset_process_rule,
-        indexing_latency=value.indexing_latency,
-        segment_count=value.segment_count,
-        average_segment_length=(document.word_count or 0) // value.segment_count if value.segment_count else 0,
-        need_summary=bool(document.need_summary),
-    )
-    return {**data, **result}
 
 
 def format_document_page(page: DocumentPageProjection) -> dict[str, Any]:

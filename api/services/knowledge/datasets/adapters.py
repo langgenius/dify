@@ -20,6 +20,12 @@ from services.knowledge.datasets.contracts import (
     DatasetVisibility,
 )
 from services.knowledge.entities.datasets import DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.read_results import (
+    ErrorDocuments,
+    IndexingStatuses,
+    QueryContent,
+    QueryPage,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.upgrades.application import upgrade_discovery_response
 from services.knowledge.upgrades.contracts import (
@@ -56,10 +62,10 @@ class DatasetReads(Protocol):
         limit: int,
     ) -> tuple[list[DatasetDetailRecord], int, dict[str, UpgradeJob]]: ...
     def get_dataset(self, ref: DatasetRef) -> DatasetDetailRecord: ...
-    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> dict[str, Any]: ...
+    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> QueryPage: ...
     def related_app_ids(self, ref: DatasetRef) -> list[str]: ...
-    def indexing_status(self, ref: DatasetRef) -> dict[str, Any]: ...
-    def error_documents(self, ref: DatasetRef) -> dict[str, Any]: ...
+    def indexing_status(self, ref: DatasetRef) -> IndexingStatuses: ...
+    def error_documents(self, ref: DatasetRef) -> ErrorDocuments: ...
     def partial_members(self, ref: DatasetRef) -> list[str]: ...
     def auto_disabled_document_ids(self, ref: DatasetRef, created_after: datetime.datetime) -> list[str]: ...
 
@@ -209,7 +215,7 @@ class DatasetOperationsAdapter:
     def is_in_use(self, ref: DatasetRef) -> bool:
         return bool(self._datasets.related_app_ids(ref))
 
-    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> dict[str, Any]:
+    def queries(self, ref: DatasetRef, *, page: int, limit: int) -> QueryPage:
         page, limit = clamp_pagination(page, limit, 100)
         result = self._datasets.queries(ref, page=page, limit=limit)
         for query in result["data"]:
@@ -221,10 +227,10 @@ class DatasetOperationsAdapter:
         apps = self._app_queries.related_apps(ref.tenant_id, app_ids)
         return {"data": apps, "total": len(apps)}
 
-    def indexing_status(self, ref: DatasetRef) -> dict[str, Any]:
+    def indexing_status(self, ref: DatasetRef) -> IndexingStatuses:
         return self._datasets.indexing_status(ref)
 
-    def error_documents(self, ref: DatasetRef) -> dict[str, Any]:
+    def error_documents(self, ref: DatasetRef) -> ErrorDocuments:
         return self._datasets.error_documents(ref)
 
     def partial_members(self, ref: DatasetRef) -> list[str]:
@@ -241,7 +247,7 @@ class DatasetOperationsAdapter:
         return {"document_ids": document_ids, "count": len(document_ids)}
 
 
-def sign_query_files(records: list[dict[str, Any]]) -> None:
+def sign_query_files(records: list[QueryContent]) -> None:
     for record in records:
         if file := record.get("file_info"):
             file["source_url"] = sign_upload_file_preview_url(file["id"], file["extension"])

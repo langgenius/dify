@@ -1,13 +1,19 @@
 import concurrent.futures
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any, Protocol
 
 from flask import current_app
 
 from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
-from core.workflow.nodes.knowledge_index.protocols import IndexingResultDict, Preview, PreviewItem, QaPreview
+from core.workflow.nodes.knowledge_index.protocols import (
+    IndexChunks,
+    IndexingResultDict,
+    Preview,
+    PreviewItem,
+    QaPreview,
+)
 from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models.dataset import Dataset, Document
 from services.extraction.images import IndexFiles
@@ -146,8 +152,8 @@ class IndexProcessor:
         dataset_id: str,
         document_id: str,
         original_document_id: str,
-        chunks: Mapping[str, Any] | list[str],
-        batch: Any,
+        chunks: IndexChunks,
+        batch: str,
         summary_index_setting: SummaryIndexSettingDict | None = None,
     ) -> IndexingResultDict:
         dataset, document, index_node_ids = self._documents.pipeline_inputs(

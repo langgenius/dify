@@ -18,7 +18,7 @@ from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
 from providers.vdb.vector_backend_registry import get_vector_factory_class
 from providers.vdb.vector_base import BaseVector
 from services.knowledge.embedding.cached_embedding import CacheEmbedding
-from services.knowledge.embedding.contracts import Embeddings, VectorTarget
+from services.knowledge.embedding.contracts import Embeddings, VectorTarget, read_vector_index
 from services.knowledge.embedding.tidb import TidbBinding, TidbBindingService
 from services.knowledge.entities.document import Document
 
@@ -55,7 +55,9 @@ def _collection_name(
             if collection_name is not None:
                 return collection_name
             return (runtime or current_vector_runtime()).collection_name(dataset.collection_binding_id)
-        prefix = (dataset.index_struct_dict or {}).get("vector_store", {}).get("class_prefix")
+        route = read_vector_index(dataset.index_struct)
+        store = route.get("vector_store") if route else None
+        prefix = store.get("class_prefix") if store else None
         if prefix:
             return prefix
     return Dataset.gen_collection_name_by_id(dataset.id)

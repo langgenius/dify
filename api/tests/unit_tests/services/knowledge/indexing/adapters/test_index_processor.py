@@ -430,7 +430,7 @@ class TestIndexProcessor:
                 dataset_id=dataset.id,
                 document_id=document.id,
                 original_document_id=original_document.id,
-                chunks={},
+                chunks=["replacement"],
                 batch="batch-1",
             )
 

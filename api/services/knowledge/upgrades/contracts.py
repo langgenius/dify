@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Literal, Protocol, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, with_config
 
 from enums.knowledge_fs import KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from graphon.model_runtime.entities.model_entities import ModelType
-from services.knowledge_fs.model_intent import KnowledgeFSModelIntent
+from services.knowledge_fs.model_intent import KnowledgeFSModelIntent, KnowledgeFSRetrievalProfileIntent
 
 ACTIVE_JOB_STATUSES = (KnowledgeFSUpgradeJobStatus.QUEUED, KnowledgeFSUpgradeJobStatus.RUNNING)
 FILE_LEASE_TTL = timedelta(days=7)
@@ -128,6 +128,101 @@ class UpgradeClaims(Protocol):
     def release_enqueue_claim(self, *, tenant_id: str, job_id: str, task_id: str) -> None: ...
 
 
+class ResolvedConfiguration(BaseModel, frozen=True):
+    """Model identities and retrieval policy stored together at the space checkpoint."""
+
+    embedding: KnowledgeFSModelIntent
+    retrieval: KnowledgeFSRetrievalProfileIntent
+
+
+class _MetadataField(TypedDict):
+    name: str
+    type: str
+
+
+@with_config(ConfigDict(extra="allow"))
+class _RerankingModel(TypedDict, total=False):
+    reranking_provider_name: str | None
+    reranking_model_name: str | None
+
+
+@with_config(ConfigDict(extra="allow"))
+class _RetrievalSnapshot(TypedDict, total=False):
+    reranking_model: _RerankingModel | None
+    top_k: int | None
+    score_threshold_enabled: bool
+    score_threshold: float | None
+
+
+@with_config(ConfigDict(extra="allow"))
+class _ClassicSummarySettings(TypedDict, total=False):
+    enable: bool
+    model_name: str | None
+    model_provider_name: str | None
+    summary_prompt: str | None
+
+
+@with_config(ConfigDict(extra="allow"))
+class UpgradeConfigSnapshot(TypedDict, total=False):
+    """Older jobs omit model preferences. Preserve additional Classic settings for replay."""
+
+    name: str
+    description: str | None
+    icon: str | None
+    indexing_technique: str | None
+    embedding_model: str | None
+    embedding_model_provider: str | None
+    retrieval_model: _RetrievalSnapshot | None
+    summary_index_setting: _ClassicSummarySettings
+    built_in_field_enabled: bool
+    enable_api: bool
+    metadata_fields: list[_MetadataField]
+
+
+upgrade_config_adapter = TypeAdapter(UpgradeConfigSnapshot)
+
+
+class _PermissionSnapshot(TypedDict, total=False):
+    visibility: str
+    member_account_ids: list[str]
+
+
+class AppBindingSnapshot(TypedDict):
+    app_id: str
+    caller_kind: str
+
+
+@with_config(ConfigDict(extra="allow"))
+class _NotionSource(TypedDict):
+    kind: Literal["online_document"]
+    name: str
+    legacy_credential_id: str
+    legacy_workspace_id: str
+    selection: list[dict[str, object]]
+
+
+@with_config(ConfigDict(extra="allow"))
+class _WebsiteSource(TypedDict):
+    kind: Literal["website_crawl"]
+    name: str
+    root_url: str
+    selection: list[dict[str, object]]
+
+
+type SourceSnapshot = _NotionSource | _WebsiteSource
+
+
+source_snapshot_adapter = TypeAdapter(SourceSnapshot)
+
+
+@with_config(ConfigDict(extra="allow"))
+class _DocumentSource(TypedDict, total=False):
+    notion_workspace_id: str | None
+    workspace_id: str | None
+    notion_page_id: str | None
+    url: str | None
+
+
 class UpgradeExecution(BaseModel, frozen=True, from_attributes=True):
     """Internal worker state. Never expose the configuration on progress responses."""
 
@@ -139,17 +234,17 @@ class UpgradeExecution(BaseModel, frozen=True, from_attributes=True):
     stage: KnowledgeFSUpgradeStage
     celery_task_id: str | None = None
     new_control_space_id: str | None
-    config_snapshot: dict[str, object]
-    permission_snapshot: dict[str, object]
-    app_binding_snapshot: list[dict[str, object]]
+    config_snapshot: UpgradeConfigSnapshot
+    permission_snapshot: _PermissionSnapshot
+    app_binding_snapshot: list[AppBindingSnapshot]
     tag_ids_snapshot: list[str]
-    resolved_configuration: dict[str, object] | None
+    resolved_configuration: ResolvedConfiguration | None
 
 
 @dataclass(frozen=True)
 class UpgradeSource:
     id: str
-    payload: dict[str, object]
+    payload: SourceSnapshot
     source_id: str | None
     connection_id: str | None
     requires_import: bool
@@ -162,7 +257,7 @@ class UpgradeDocumentState(BaseModel, from_attributes=True):
     new_logical_document_id: str | None
     source_key: str | None
     data_source_type: str
-    data_source_info: dict[str, object]
+    data_source_info: _DocumentSource
     desired_enabled: bool
     availability_reconciled_at: datetime | None
     state_reconcile_attempt_count: int = 0

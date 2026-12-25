@@ -4,7 +4,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -111,7 +111,13 @@ def get_vector_space_admission_error_details(error: str | None) -> VectorSpaceAd
     )
 
 
-def get_vector_space_admission_error_fields(error: str | None) -> dict[str, str | int | None]:
+class AdmissionErrorFields(TypedDict):
+    error_code: str | None
+    estimated_vector_space_mb: int | None
+    vector_space_limit_mb: int | None
+
+
+def get_vector_space_admission_error_fields(error: str | None) -> AdmissionErrorFields:
     details = get_vector_space_admission_error_details(error)
     return {
         "error_code": VECTOR_SPACE_ADMISSION_ERROR_CODE if details else None,

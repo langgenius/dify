@@ -1,9 +1,33 @@
-import json
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
+
+
+@with_config(ConfigDict(extra="allow"))
+class StoredVectorStore(TypedDict, total=False):
+    class_prefix: str
+
+
+@with_config(ConfigDict(extra="allow"))
+class StoredVectorIndex(TypedDict, total=False):
+    """Legacy rows can omit routing fields. Preserve provider-specific options when comparing routes."""
+
+    type: str
+    vector_store: StoredVectorStore
+    using_ugc: bool
+    dimension: int
+    index_type: str
+    distance_type: str
+
+
+_vector_index = TypeAdapter(StoredVectorIndex)
+
+
+def read_vector_index(value: str | None) -> StoredVectorIndex | None:
+    """Decode a persisted route before use, leaving uninitialized collections without a route."""
+    return _vector_index.validate_json(value) if value else None
 
 
 class VectorTarget(BaseModel, frozen=True, from_attributes=True):
@@ -19,9 +43,9 @@ class VectorTarget(BaseModel, frozen=True, from_attributes=True):
     is_multimodal: bool
 
     @property
-    def index_struct_dict(self) -> dict[str, Any] | None:
+    def index_struct_dict(self) -> StoredVectorIndex | None:
         """Return stored provider settings if the index has already been initialized."""
-        return json.loads(self.index_struct) if self.index_struct else None
+        return read_vector_index(self.index_struct)
 
 
 class EmbeddingCache(Protocol):

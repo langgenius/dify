@@ -8,6 +8,7 @@ from typing import Literal, Protocol
 
 from enums.knowledge import ProcessRuleMode, RetrievalMethod
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
+from services.knowledge.entities.read_results import ProcessRuleResult
 from services.knowledge.entities.resource_scope import DatasetRef
 
 DOCUMENT_METADATA_SCHEMA: Mapping[str, Mapping[str, type]] = {
@@ -194,7 +195,7 @@ class DocumentDetailProjection:
     doc_type: str | None
     indexing_latency: float | None
     segment_count: int
-    dataset_process_rule: dict[str, object] | None
+    dataset_process_rule: ProcessRuleResult | None
 
 
 @dataclass(frozen=True, slots=True)

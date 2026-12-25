@@ -2,9 +2,10 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
-from typing import Any, Protocol
+from typing import Literal, NotRequired, Protocol, TypedDict, overload
 
 import meteorjson
+from pydantic import TypeAdapter
 
 from configs import dify_config
 from enums.knowledge import KeyWordType
@@ -35,8 +36,19 @@ def keyword_file_key(tenant_id: str, dataset_id: str) -> str:
     return f"keyword_files/{tenant_id}/{dataset_id}.txt"
 
 
-def _decode_sets(values: dict[str, Any]) -> dict[str, Any]:
-    return {key: set(value) if isinstance(value, list) else value for key, value in values.items()}
+class _KeywordData[T](TypedDict):
+    index_id: NotRequired[str]
+    summary: NotRequired[str | None]
+    table: dict[str, T]
+
+
+class _KeywordTable[T](TypedDict):
+    __type__: NotRequired[Literal["keyword_table"]]
+    __data__: _KeywordData[T]
+
+
+_lists = TypeAdapter(_KeywordTable[list[str]])
+_sets = TypeAdapter(_KeywordTable[set[str]])
 
 
 def _encode_sets(value: object) -> list[object]:
@@ -45,12 +57,50 @@ def _encode_sets(value: object) -> list[object]:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
-def _decode_table(payload: str | bytes, *, decode_sets: bool) -> dict[str, Any]:
+def _decode_table(payload: str | bytes, *, decode_sets: bool) -> _KeywordTable[list[str]] | _KeywordTable[set[str]]:
     """Decode valid stored JSON into a table; preserve posting lists when requested.
 
     Invalid JSON raises a decoder error and leaves the stored payload unchanged.
     """
-    return json.loads(payload, object_hook=_decode_sets) if decode_sets else meteorjson.loads(payload)
+    return (
+        _sets.validate_python(json.loads(payload)) if decode_sets else _lists.validate_python(meteorjson.loads(payload))
+    )
+
+
+@overload
+def load_keyword_table(
+    *,
+    storage: _KeywordStorage,
+    tenant_id: str,
+    dataset_id: str,
+    storage_type: str,
+    data: str | None,
+    decode_sets: Literal[True] = True,
+) -> _KeywordTable[set[str]] | None: ...
+
+
+@overload
+def load_keyword_table(
+    *,
+    storage: _KeywordStorage,
+    tenant_id: str,
+    dataset_id: str,
+    storage_type: str,
+    data: str | None,
+    decode_sets: Literal[False],
+) -> _KeywordTable[list[str]] | None: ...
+
+
+@overload
+def load_keyword_table(
+    *,
+    storage: _KeywordStorage,
+    tenant_id: str,
+    dataset_id: str,
+    storage_type: str,
+    data: str | None,
+    decode_sets: bool,
+) -> _KeywordTable[list[str]] | _KeywordTable[set[str]] | None: ...
 
 
 def load_keyword_table(
@@ -61,7 +111,7 @@ def load_keyword_table(
     storage_type: str,
     data: str | None,
     decode_sets: bool = True,
-) -> dict[str, Any] | None:
+) -> _KeywordTable[list[str]] | _KeywordTable[set[str]] | None:
     """Load a stored table, converting posting lists to sets for mutation by default.
 
     The caller supplies the dataset's storage location. A missing table returns
@@ -173,7 +223,7 @@ class Jieba:
                     data=data,
                 )
             )
-            table = dict(payload["__data__"]["table"] or {}) if payload else {}
+            table = payload["__data__"]["table"] if payload else {}
             removed = list(deleted_ids)
             if replace_existing:
                 removed.extend(text.metadata["doc_id"] for text in texts)

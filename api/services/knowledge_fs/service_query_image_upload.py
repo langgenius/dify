@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Sequence
-from typing import IO, Protocol
+from typing import IO, Protocol, TypedDict
 
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
@@ -19,6 +19,12 @@ from services.knowledge_fs.query_image_files import (
 
 logger = logging.getLogger(__name__)
 _IMAGE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+class QueryImageUploadResult(TypedDict):
+    upload_file_id: str
+    byte_size: int
+    mime_type: str
 
 
 class ServiceImageFiles(QueryImageFileChecks, Protocol):
@@ -47,7 +53,7 @@ class ServiceQueryImages:
 
     def upload(
         self, *, profile: KnowledgeFSServiceApiProfile, filename: str, mime_type: str, stream: IO[bytes]
-    ) -> dict[str, str | int]:
+    ) -> QueryImageUploadResult:
         """Check the key before the bounded read and publish metadata only after storing the image."""
         filename = filename or "query-image"
         if len(filename) > 200 or any(character in filename for character in ("/", "\\", "\0")):
