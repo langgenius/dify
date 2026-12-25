@@ -11,7 +11,7 @@ export class EventEmitter<T> {
   private subscriptions = new Set<Subscription<T>>()
 
   emit = (val: T) => {
-    for (const subscription of this.subscriptions) {
+    for (const subscription of Array.from(this.subscriptions)) {
       subscription(val)
     }
   }

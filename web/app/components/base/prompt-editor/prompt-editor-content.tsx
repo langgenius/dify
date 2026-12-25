@@ -101,7 +101,7 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
   onFocus?: () => void
   instanceId?: string
   floatingAnchorElem: HTMLDivElement | null
-  onEditorChange: (editorState: EditorState, editor: LexicalEditor) => void
+  onEditorChange: (editorState: EditorState, editor: LexicalEditor, tags: Set<string>) => void
 }
 
 const getShortcutPopupKey = (
