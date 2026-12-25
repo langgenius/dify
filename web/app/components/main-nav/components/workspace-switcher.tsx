@@ -18,7 +18,7 @@ import { WorkspaceMenuItemContent } from './workspace-menu-content'
 
 const workspaceSwitchActionIconWrapClassName = 'flex size-5 shrink-0 items-center justify-center'
 const workspaceSwitchActionIconClassName = 'size-3.5 shrink-0'
-const workspaceSwitchListClassName = 'max-h-[240px] overflow-y-auto overscroll-contain scroll-py-1'
+const workspaceSwitchListClassName = 'max-h-60 overflow-y-auto overscroll-contain scroll-py-1'
 type WorkspaceSort = 'lastOpened' | 'createdAt'
 
 const getWorkspaceName = (workspace: TenantListItemResponse) => workspace.name || workspace.id
