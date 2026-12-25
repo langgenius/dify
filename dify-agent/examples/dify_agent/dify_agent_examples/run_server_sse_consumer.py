@@ -3,7 +3,8 @@
 Create a run with ``run_server_consumer.py`` or any HTTP client, then set RUN_ID
 below and run this script while the server is available. The Python client parses
 SSE frames into typed protocol events and reconnects with the latest event id by
-default. Malformed frames and HTTP 4xx responses fail without reconnecting.
+default. Malformed frames and non-2xx responses other than HTTP 5xx (including
+unfollowed redirects and 4xx errors) fail without reconnecting.
 """
 
 import asyncio
