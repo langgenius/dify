@@ -13,7 +13,7 @@ import { omit } from 'es-toolkit'
 import { debounce } from 'es-toolkit/compat'
 import isEqual from 'fast-deep-equal'
 import { useSetAtom, useStore } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -61,11 +61,27 @@ type ComposerDraftBaseline = Pick<AgentAppComposerResponse, 'agent_soul' | 'conf
 type DraftSave = {
   configSnapshot: AgentSoulConfig
   draftBaseline: AgentSoulConfigFormState
+  keepalive?: boolean
   publish?: boolean
   silent?: boolean
 }
 
 type ComposerSaveCommand = DraftSave | AgentCallCommand | SetAllowTemporaryAgents
+
+function useComposerSaveQueue<Result>(write: (command: ComposerSaveCommand) => Promise<Result>) {
+  const pendingWritesRef = useRef(0)
+  const enqueue = useSerialAsyncCallback(write)
+  const saveComposer = useCallback(
+    (command: ComposerSaveCommand) => {
+      pendingWritesRef.current++
+      return enqueue(command).finally(() => {
+        pendingWritesRef.current--
+      })
+    },
+    [enqueue],
+  )
+  return { saveComposer, pendingWritesRef }
+}
 
 function isUncertainComposerSave(status: number | undefined) {
   // A missing response or a server failure can follow a committed mutation.
@@ -134,7 +150,6 @@ export function useAgentConfigureSync({
   const latestAppliedSaveSequenceRef = useRef(0)
   const nextSaveSequenceRef = useRef(0)
   const pageCloseSavingDraftKeyRef = useRef<string | undefined>(undefined)
-  const explicitlySavingDraftKeysRef = useRefWithInit(() => new Set<string>())
   const publishInFlightRef = useRef(false)
   const draftChannelRef = useRef<BroadcastChannel | null>(null)
 
@@ -425,14 +440,14 @@ export function useAgentConfigureSync({
     }
   }
 
-  const saveComposer = useSerialAsyncCallback(async (command: ComposerSaveCommand) => {
+  const writeComposer = async (command: ComposerSaveCommand) => {
     if ('type' in command) {
       return command.type === 'set-allow-temporary-agents'
         ? saveAllowTemporaryAgents(command.enabled)
         : saveAgentCall(command)
     }
 
-    const { configSnapshot, draftBaseline, publish = false, silent = true } = command
+    const { configSnapshot, draftBaseline, keepalive, publish = false, silent = true } = command
     let permissions = getCurrentPermissions()
     if (publish) {
       if (!publishEnabledRef.current || !permissions.canReleaseAndVersion) return false
@@ -458,12 +473,16 @@ export function useAgentConfigureSync({
     } else if (!enabledRef.current || !permissions.canEdit) return false
 
     const savedDraftKey = JSON.stringify(configSnapshot)
+    // A queued departure may already have been saved by the preceding write.
+    if (keepalive && lastAutosavedDraftKeyRef.current === savedDraftKey) return true
+
     const saveSequence = ++nextSaveSequenceRef.current
     if (enabledRef.current && permissions.canEdit) {
       advanceComposerBaseline(queryClient.getQueryData(composerOptions.queryKey), configSnapshot)
       const submittedRevision = observedComposerRef.current?.config_revision
+      const save = keepalive ? saveComposerDraftOnPageClose : saveComposerDraft
       const writeDraft = (revision: string | undefined) =>
-        saveComposerDraft({
+        save({
           params: { agent_id: agentId },
           body: {
             variant: 'agent_app',
@@ -511,57 +530,9 @@ export function useAgentConfigureSync({
     }
 
     return true
-  })
+  }
 
-  const saveComposerOnPageClose = useCallback(
-    async ({
-      configSnapshot,
-      draftBaseline,
-      draftKey,
-    }: {
-      configSnapshot: AgentSoulConfig
-      draftBaseline: AgentSoulConfigFormState
-      draftKey: string
-    }) => {
-      if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-      const saveSequence = ++nextSaveSequenceRef.current
-      advanceComposerBaseline(queryClient.getQueryData(composerOptions.queryKey), configSnapshot)
-      let composerState: ComposerDraftBaseline
-      try {
-        composerState = await saveComposerDraftOnPageClose({
-          params: {
-            agent_id: agentId,
-          },
-          body: {
-            variant: 'agent_app',
-            save_strategy: 'save_to_current_version',
-            expected_config_revision: observedComposerRef.current?.config_revision,
-            agent_soul: omit(configSnapshot, SERVER_OWNED_DRAFT_FIELDS),
-          },
-        })
-      } catch {
-        return false
-      }
-
-      applySavedDraft({
-        draftBaseline,
-        draftKey,
-        saveSequence,
-        composerState,
-      })
-      return true
-    },
-    [
-      advanceComposerBaseline,
-      agentId,
-      applySavedDraft,
-      composerOptions.queryKey,
-      getCurrentPermissions,
-      observedComposerRef,
-      queryClient,
-      saveComposerDraftOnPageClose,
-    ],
-  )
+  const { saveComposer, pendingWritesRef } = useComposerSaveQueue(writeComposer)
 
   const { isPending: isPublishing, mutateAsync: runPublishTransaction } = useMutation(
     mutationOptions({
@@ -613,8 +584,6 @@ export function useAgentConfigureSync({
     debouncedSaveDraft.cancel?.()
     if (!store.get(isAgentComposerDirtyAtom) && !hasEffectiveModelChange) return
 
-    const draftKey = JSON.stringify(configSnapshot)
-    explicitlySavingDraftKeysRef.current.add(draftKey)
     try {
       await saveComposer({
         configSnapshot,
@@ -629,57 +598,40 @@ export function useAgentConfigureSync({
         ),
       )
       throw error
-    } finally {
-      explicitlySavingDraftKeysRef.current.delete(draftKey)
     }
-  }, [
-    debouncedSaveDraft,
-    getAgentSoulDraft,
-    saveComposer,
-    store,
-    tCommon,
-    describeRequestError,
-    explicitlySavingDraftKeysRef,
-  ])
+  }, [debouncedSaveDraft, getAgentSoulDraft, saveComposer, store, tCommon, describeRequestError])
 
-  const saveDirtyDraftOnPageClose = useCallback(
-    (allowInFlightDuplicate = false) => {
-      if (!enabledRef.current) return
+  const flushDraft = useEffectEvent((event?: BeforeUnloadEvent) => {
+    if (
+      !enabledRef.current ||
+      !store.get(isAgentComposerDirtyAtom) ||
+      !getCurrentPermissions().canEdit
+    )
+      return
 
-      const draft = store.get(agentComposerDraftAtom)
-      if (!store.get(isAgentComposerDirtyAtom)) {
-        return
-      }
+    const configSnapshot = getAgentSoulDraft()
+    const draftKey = JSON.stringify(configSnapshot)
+    const alreadyQueued = pageCloseSavingDraftKeyRef.current === draftKey
+    const versioned = observedComposerRef.current?.config_revision !== undefined
+    // A keepalive that was already dispatched on tab hide can finish without this page.
+    // A queued write still needs the page to receive the preceding revision.
+    const waitingForRevision = pendingWritesRef.current > (alreadyQueued ? 1 : 0)
+    if (event && versioned && waitingForRevision) event.preventDefault()
+    if (alreadyQueued || lastAutosavedDraftKeyRef.current === draftKey) return
 
-      const configSnapshot = getAgentSoulDraft()
-      const draftKey = JSON.stringify(configSnapshot)
-      if (
-        lastAutosavedDraftKeyRef.current === draftKey ||
-        pageCloseSavingDraftKeyRef.current === draftKey ||
-        (!allowInFlightDuplicate && explicitlySavingDraftKeysRef.current.has(draftKey))
-      ) {
-        return
-      }
-
-      debouncedSaveDraft.cancel?.()
-      pageCloseSavingDraftKeyRef.current = draftKey
-      void saveComposerOnPageClose({
-        configSnapshot,
-        draftBaseline: draft,
-        draftKey,
-      }).finally(() => {
-        if (pageCloseSavingDraftKeyRef.current === draftKey)
-          pageCloseSavingDraftKeyRef.current = undefined
-      })
-    },
-    [
-      debouncedSaveDraft,
-      getAgentSoulDraft,
-      saveComposerOnPageClose,
-      store,
-      explicitlySavingDraftKeysRef,
-    ],
-  )
+    debouncedSaveDraft.cancel()
+    pageCloseSavingDraftKeyRef.current = draftKey
+    // Legacy drafts without revision checks can still dispatch immediately on unload.
+    const save = event && !versioned ? writeComposer : saveComposer
+    void save({
+      configSnapshot,
+      draftBaseline: store.get(agentComposerDraftAtom),
+      keepalive: true,
+    }).finally(() => {
+      if (pageCloseSavingDraftKeyRef.current === draftKey)
+        pageCloseSavingDraftKeyRef.current = undefined
+    })
+  })
 
   useEffect(() => {
     return store.sub(agentComposerDraftAtom, () => {
@@ -702,11 +654,9 @@ export function useAgentConfigureSync({
 
   useEffect(() => {
     const saveDraftWhenPageHidden = () => {
-      if (document.visibilityState === 'hidden') saveDirtyDraftOnPageClose(true)
+      if (document.visibilityState === 'hidden') flushDraft()
     }
-    const saveDraftBeforeUnload = () => {
-      saveDirtyDraftOnPageClose(true)
-    }
+    const saveDraftBeforeUnload = (event: BeforeUnloadEvent) => flushDraft(event)
 
     document.addEventListener('visibilitychange', saveDraftWhenPageHidden)
     window.addEventListener('beforeunload', saveDraftBeforeUnload)
@@ -714,14 +664,9 @@ export function useAgentConfigureSync({
     return () => {
       document.removeEventListener('visibilitychange', saveDraftWhenPageHidden)
       window.removeEventListener('beforeunload', saveDraftBeforeUnload)
+      flushDraft()
     }
-  }, [saveDirtyDraftOnPageClose])
-
-  useEffect(() => {
-    return () => {
-      saveDirtyDraftOnPageClose()
-    }
-  }, [saveDirtyDraftOnPageClose])
+  }, [])
 
   const publishDraft = useCallback(async (): Promise<AgentConfigurePublishResult | false> => {
     if (

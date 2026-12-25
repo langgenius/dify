@@ -372,6 +372,27 @@ function createComposerState(agentSoul: AgentAppComposerResponse['agent_soul'], 
   })
 }
 
+async function editDuringAutosave() {
+  const composerState = createComposerState({ prompt: { system_prompt: 'Original' } }, 'revision-1')
+  const { store, unmount } = renderUseAgentConfigureSync({ composerState })
+  const firstSave = createDeferredPromise<typeof composerState>()
+  composerPutMutationFn.mockReturnValueOnce(firstSave.promise)
+  await act(async () => {
+    store.set(agentComposerPromptAtom, 'First edit')
+    await vi.advanceTimersByTimeAsync(5000)
+  })
+  act(() => store.set(agentComposerPromptAtom, 'Latest edit'))
+
+  return {
+    store,
+    unmount,
+    finishFirstSave: () =>
+      firstSave.resolve(
+        createComposerState({ prompt: { system_prompt: 'First edit' } }, 'revision-2'),
+      ),
+  }
+}
+
 const previousCallableAgent = { kind: 'dify', agent_id: 'agent-2' } as const
 const keptCallableAgent = { kind: 'dify', agent_id: 'agent-3' } as const
 const replacementCallableAgent = { kind: 'external', id: 'agent-4' } as const
@@ -1085,6 +1106,88 @@ describe('useAgentConfigureSync', () => {
     ).toEqual(
       createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
     )
+  })
+
+  it.each(['leaving Configure', 'hiding the tab twice'])(
+    'saves the latest edit once against the completed autosave revision when %s',
+    async (action) => {
+      const { store, unmount, finishFirstSave } = await editDuringAutosave()
+      await act(async () => {
+        if (action === 'leaving Configure') {
+          unmount()
+        } else {
+          for (const state of ['hidden', 'visible', 'hidden'] as const) {
+            setDocumentVisibilityState(state)
+            document.dispatchEvent(new Event('visibilitychange'))
+          }
+        }
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(composerPutMutationFn).toHaveBeenCalledOnce()
+      expect(composerPutMutationFn.mock.calls[0]?.[0].body).toMatchObject({
+        expected_config_revision: 'revision-1',
+        agent_soul: { prompt: { system_prompt: 'First edit' } },
+      })
+
+      await act(async () => {
+        finishFirstSave()
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+      expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+        expected_config_revision: 'revision-2',
+        agent_soul: { prompt: { system_prompt: 'Latest edit' } },
+      })
+      expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Latest edit')
+    },
+  )
+
+  it('guards a real unload until the queued edit can use the preceding save revision', async () => {
+    const { store, finishFirstSave } = await editDuringAutosave()
+    const unload = new Event('beforeunload', { cancelable: true })
+    await act(async () => {
+      setDocumentVisibilityState('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(unload)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(unload.defaultPrevented).toBe(true)
+    expect(composerPutMutationFn).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      finishFirstSave()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(composerPutRequestContexts).toEqual([undefined, { keepalive: true }])
+    expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+      expected_config_revision: 'revision-2',
+    })
+    expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Latest edit')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('does not replay a queued edit over a newer prompt from another editor', async () => {
+    const { store, finishFirstSave } = await editDuringAutosave()
+    composerPutMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 })),
+    )
+    composerGetQueryFn.mockResolvedValueOnce(
+      createComposerState({ prompt: { system_prompt: 'Another editor' } }, 'revision-3'),
+    )
+    await act(async () => {
+      setDocumentVisibilityState('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      finishFirstSave()
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+      expected_config_revision: 'revision-2',
+      agent_soul: { prompt: { system_prompt: 'Latest edit' } },
+    })
+    expect(store.get(agentComposerPromptAtom)).toBe('Latest edit')
+    expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('First edit')
   })
 
   it('should save dirty draft once when the page is closing', async () => {
