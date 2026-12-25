@@ -469,6 +469,13 @@ bundled Nginx overwrites `X-Forwarded-For` with `$remote_addr`, and Compose enab
 proxy middleware trusts one forwarded value, so different visitors keep separate
 IP buckets while caller-supplied IP headers cannot override Nginx's address.
 
+For URL generation, the bundled Nginx forwards an incoming `X-Forwarded-Proto`
+value of `http` or `https` instead of replacing it with its own `$scheme`, and
+falls back to `$scheme` otherwise. Absolute URLs built from the request, such as
+OAuth callback URLs, therefore keep the browser-facing scheme when TLS terminates
+at an upstream proxy. A caller that reaches Nginx directly can still set this
+header, which only changes the scheme derived from the request.
+
 The middleware does not authenticate the proxy. Keep the API port private and
 restrict direct API connections to trusted callers. Compose does not publish that
 port, but services on its shared Docker networks can still connect directly,

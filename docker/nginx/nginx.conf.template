@@ -28,6 +28,13 @@ http {
         ~^(?:\[[^]]+\]|[^:]+):(?<dify_host_port>[0-9]+)$ $dify_host_port;
     }
 
+    # Keep the browser-facing scheme when TLS terminates at an upstream proxy.
+    map $http_x_forwarded_proto $dify_request_proto {
+        default    $scheme;
+        ~*^https$  https;
+        ~*^http$   http;
+    }
+
     log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
                       '$status $body_bytes_sent "$http_referer" '
                       '"$http_user_agent" "$http_x_forwarded_for"';
