@@ -2,7 +2,6 @@ import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.ge
 import type { AgentConfigureRightPanelMode } from './state'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type PendingDraftSaveResult = { status: 'saved' } | { status: 'failed'; error: unknown }
 
@@ -55,12 +54,15 @@ export function useAgentConfigureSessionController({
     buildCallbacksEnabledRef.current = mode === 'build'
   }, [mode])
 
-  const isBuildCallbackCurrent = (generation: symbol) =>
-    buildCallbacksEnabledRef.current &&
-    modeRef.current === 'build' &&
-    buildCallbackGenerationRef.current === generation
+  const isBuildCallbackCurrent = useCallback(
+    (generation: symbol) =>
+      buildCallbacksEnabledRef.current &&
+      modeRef.current === 'build' &&
+      buildCallbackGenerationRef.current === generation,
+    [],
+  )
 
-  const registerPreviewDraftSave = (draftSave: Promise<unknown>) => {
+  const registerPreviewDraftSave = useCallback((draftSave: Promise<unknown>) => {
     pendingPreviewDraftSaveRef.current = draftSave.then<
       PendingDraftSaveResult,
       PendingDraftSaveResult
@@ -68,9 +70,9 @@ export function useAgentConfigureSessionController({
       () => ({ status: 'saved' }),
       (error: unknown) => ({ status: 'failed', error }),
     )
-  }
+  }, [])
 
-  const waitForPendingPreviewDraftSave = async () => {
+  const waitForPendingPreviewDraftSave = useCallback(async () => {
     const pendingDraftSave = pendingPreviewDraftSaveRef.current
     if (!pendingDraftSave) return
 
@@ -79,202 +81,208 @@ export function useAgentConfigureSessionController({
 
     if (pendingPreviewDraftSaveRef.current === pendingDraftSave)
       pendingPreviewDraftSaveRef.current = null
-  }
+  }, [])
 
-  const waitForPendingBuildDraftPreparation = async () => {
+  const waitForPendingBuildDraftPreparation = useCallback(async () => {
     const pendingBuildDraftPreparation = pendingBuildDraftPreparationRef.current
     if (!pendingBuildDraftPreparation) return
 
     await pendingBuildDraftPreparation.catch(() => undefined)
-  }
+  }, [])
 
-  const runBuildPreparation = async <T>({
-    generation,
-    markBuildChatStarted = false,
-    prepare,
-  }: {
-    generation: symbol
-    markBuildChatStarted?: boolean
-    prepare: () => Promise<T>
-  }) => {
-    if (!isBuildCallbackCurrent(generation))
-      throw new Error('The Build session is no longer active.')
-
-    if (markBuildChatStarted) {
-      hasStartedBuildChatRef.current = true
-      setBuildDraftActionsDisabled(true)
-    }
-
-    const preparation = (async () => {
-      const result = await prepare()
+  const runBuildPreparation = useCallback(
+    async <T>({
+      generation,
+      markBuildChatStarted = false,
+      prepare,
+    }: {
+      generation: symbol
+      markBuildChatStarted?: boolean
+      prepare: () => Promise<T>
+    }) => {
       if (!isBuildCallbackCurrent(generation))
         throw new Error('The Build session is no longer active.')
-      return result
-    })()
-    pendingBuildDraftPreparationRef.current = preparation
 
-    return await runWithCleanup(
-      async () => {
-        try {
-          return await preparation
-        } catch (error) {
-          if (markBuildChatStarted && isBuildCallbackCurrent(generation)) {
-            setBuildDraftActionsDisabled(false)
-            hasStartedBuildChatRef.current = false
-          }
-          throw error
+      if (markBuildChatStarted) {
+        hasStartedBuildChatRef.current = true
+        setBuildDraftActionsDisabled(true)
+      }
+
+      const preparation = (async () => {
+        const result = await prepare()
+        if (!isBuildCallbackCurrent(generation))
+          throw new Error('The Build session is no longer active.')
+        return result
+      })()
+      pendingBuildDraftPreparationRef.current = preparation
+
+      try {
+        return await preparation
+      } catch (error) {
+        if (markBuildChatStarted && isBuildCallbackCurrent(generation)) {
+          setBuildDraftActionsDisabled(false)
+          hasStartedBuildChatRef.current = false
         }
-      },
-      () => {
+        throw error
+      } finally {
         if (pendingBuildDraftPreparationRef.current === preparation)
           pendingBuildDraftPreparationRef.current = null
-      },
-    )
-  }
+      }
+    },
+    [isBuildCallbackCurrent],
+  )
 
-  const finishBuildAction = (generation: symbol) => {
-    if (!isBuildCallbackCurrent(generation)) return
-    setBuildDraftActionsDisabled(false)
-  }
+  const finishBuildAction = useCallback(
+    (generation: symbol) => {
+      if (!isBuildCallbackCurrent(generation)) return
+      setBuildDraftActionsDisabled(false)
+    },
+    [isBuildCallbackCurrent],
+  )
 
-  const resetBuildSessionState = () => {
+  const resetBuildSessionState = useCallback(() => {
     const keepBuildCallbacksEnabled =
       buildCallbacksEnabledRef.current && modeRef.current === 'build'
     rotateBuildCallbackGeneration(keepBuildCallbacksEnabled)
     setBuildDraftActionsDisabled(false)
     hasStartedBuildChatRef.current = false
-  }
+  }, [rotateBuildCallbackGeneration])
 
-  const resetBuildSession = async (onResetBuildSession: () => Promise<void>) => {
-    await runWithCleanup(
-      async () => {
+  const resetBuildSession = useCallback(
+    async (onResetBuildSession: () => Promise<void>) => {
+      try {
         await onResetBuildSession()
-      },
-      () => {
+      } finally {
         resetBuildSessionState()
-      },
-    )
-  }
-
-  const discardBuildDraftAndSwitchToPreview = async (
-    discardBuildDraft: () => Promise<boolean>,
-    stopBuildChat: () => void,
-  ) => {
-    rotateBuildCallbackGeneration(false)
-    stopBuildChat()
-    await waitForPendingBuildDraftPreparation()
-    const discarded = await discardBuildDraft()
-    if (!discarded) {
-      rotateBuildCallbackGeneration(true)
-      return false
-    }
-
-    modeRef.current = 'preview'
-    onModeChange('preview')
-    return true
-  }
-
-  const confirmSwitchToPreview = async (
-    discardBuildDraft: () => Promise<boolean>,
-    stopBuildChat: () => void,
-  ) => {
-    setIsConfirmingSwitchToPreview(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          const switched = await discardBuildDraftAndSwitchToPreview(
-            discardBuildDraft,
-            stopBuildChat,
-          )
-          if (switched) switchToPreviewConfirmDialog.close()
-          return switched
-        } catch {
-          return false
-        }
-      },
-      () => {
-        setIsConfirmingSwitchToPreview(false)
-      },
-    )
-  }
-
-  const changeMode = (
-    nextMode: AgentConfigureRightPanelMode,
-    {
-      discardBuildDraft,
-      rebaseComposerDraft,
-      savePreviewDraft,
-      startFreshBuildSession,
-      stopBuildChat,
-    }: {
-      discardBuildDraft: () => Promise<boolean>
-      rebaseComposerDraft: (agentSoulConfig?: AgentSoulConfig) => void
-      savePreviewDraft: () => Promise<unknown>
-      startFreshBuildSession?: () => Promise<boolean>
-      stopBuildChat: () => void
+      }
     },
-  ) => {
-    if (nextMode === modeRef.current) return
+    [resetBuildSessionState],
+  )
 
-    const isLeavingBuildMode = modeRef.current === 'build' && nextMode === 'preview'
-    if (isLeavingBuildMode && (hasActiveBuildDraft || hasStartedBuildChatRef.current)) {
-      switchToPreviewConfirmDialog.open(null)
-      return
-    }
-    if (isLeavingBuildMode && pendingBuildDraftPreparationRef.current) {
-      void discardBuildDraftAndSwitchToPreview(discardBuildDraft, stopBuildChat)
-      return
-    }
-    if (isLeavingBuildMode) rotateBuildCallbackGeneration(false)
+  const discardBuildDraftAndSwitchToPreview = useCallback(
+    async (discardBuildDraft: () => Promise<boolean>, stopBuildChat: () => void) => {
+      rotateBuildCallbackGeneration(false)
+      stopBuildChat()
+      await waitForPendingBuildDraftPreparation()
+      const discarded = await discardBuildDraft()
+      if (!discarded) {
+        rotateBuildCallbackGeneration(true)
+        return false
+      }
 
-    const nextUsesBuildDraft = nextMode === 'build' && hasActiveBuildDraft
-    const isEnteringBuildMode = modeRef.current === 'preview' && nextMode === 'build'
-    if (isEnteringBuildMode) {
-      if (startFreshBuildSession) {
-        if (pendingBuildModeTransitionRef.current) return
+      modeRef.current = 'preview'
+      onModeChange('preview')
+      return true
+    },
+    [onModeChange, rotateBuildCallbackGeneration, waitForPendingBuildDraftPreparation],
+  )
 
-        setIsEnteringBuildMode(true)
+  const confirmSwitchToPreview = useCallback(
+    async (discardBuildDraft: () => Promise<boolean>, stopBuildChat: () => void) => {
+      setIsConfirmingSwitchToPreview(true)
+      try {
+        const switched = await discardBuildDraftAndSwitchToPreview(discardBuildDraft, stopBuildChat)
+        if (switched) switchToPreviewConfirmDialog.close()
+        return switched
+      } catch {
+        return false
+      } finally {
+        setIsConfirmingSwitchToPreview(false)
+      }
+    },
+    [discardBuildDraftAndSwitchToPreview, switchToPreviewConfirmDialog],
+  )
+
+  const changeMode = useCallback(
+    (
+      nextMode: AgentConfigureRightPanelMode,
+      {
+        discardBuildDraft,
+        rebaseComposerDraft,
+        savePreviewDraft,
+        startFreshBuildSession,
+        stopBuildChat,
+      }: {
+        discardBuildDraft: () => Promise<boolean>
+        rebaseComposerDraft: (agentSoulConfig?: AgentSoulConfig) => void
+        savePreviewDraft: () => Promise<unknown>
+        startFreshBuildSession?: () => Promise<boolean>
+        stopBuildChat: () => void
+      },
+    ) => {
+      if (nextMode === modeRef.current) return
+
+      const isLeavingBuildMode = modeRef.current === 'build' && nextMode === 'preview'
+      if (isLeavingBuildMode && (hasActiveBuildDraft || hasStartedBuildChatRef.current)) {
+        switchToPreviewConfirmDialog.open(null)
+        return
+      }
+      if (isLeavingBuildMode && pendingBuildDraftPreparationRef.current) {
+        void discardBuildDraftAndSwitchToPreview(discardBuildDraft, stopBuildChat)
+        return
+      }
+      if (isLeavingBuildMode) rotateBuildCallbackGeneration(false)
+
+      const nextUsesBuildDraft = nextMode === 'build' && hasActiveBuildDraft
+      const isEnteringBuildMode = modeRef.current === 'preview' && nextMode === 'build'
+      if (isEnteringBuildMode) {
+        if (startFreshBuildSession) {
+          if (pendingBuildModeTransitionRef.current) return
+
+          setIsEnteringBuildMode(true)
+          modeRef.current = 'build'
+          rotateBuildCallbackGeneration(true)
+          const buildSessionStart = startFreshBuildSession()
+          const modeChange = (async () => onModeChange(nextMode))()
+          const transition = (async () => {
+            const [buildSessionResult, modeChangeResult] = await Promise.allSettled([
+              buildSessionStart,
+              modeChange,
+            ])
+            const buildSessionStarted =
+              buildSessionResult.status === 'fulfilled' && buildSessionResult.value
+            const modeChanged = modeChangeResult.status === 'fulfilled'
+            if ((buildSessionStarted && modeChanged) || modeRef.current !== 'build') return
+
+            modeRef.current = 'preview'
+            rotateBuildCallbackGeneration(false)
+            await Promise.resolve(onModeChange('preview')).catch(() => undefined)
+          })()
+          pendingBuildModeTransitionRef.current = transition
+          void transition.finally(() => {
+            if (pendingBuildModeTransitionRef.current === transition)
+              pendingBuildModeTransitionRef.current = null
+            setIsEnteringBuildMode(false)
+          })
+          return
+        }
+
         modeRef.current = 'build'
         rotateBuildCallbackGeneration(true)
-        const buildSessionStart = startFreshBuildSession()
-        const modeChange = (async () => onModeChange(nextMode))()
-        const transition = (async () => {
-          const [buildSessionResult, modeChangeResult] = await Promise.allSettled([
-            buildSessionStart,
-            modeChange,
-          ])
-          const buildSessionStarted =
-            buildSessionResult.status === 'fulfilled' && buildSessionResult.value
-          const modeChanged = modeChangeResult.status === 'fulfilled'
-          if ((buildSessionStarted && modeChanged) || modeRef.current !== 'build') return
-
-          modeRef.current = 'preview'
-          rotateBuildCallbackGeneration(false)
-          await Promise.resolve(onModeChange('preview')).catch(() => undefined)
-        })()
-        pendingBuildModeTransitionRef.current = transition
-        void transition.finally(() => {
-          if (pendingBuildModeTransitionRef.current === transition)
-            pendingBuildModeTransitionRef.current = null
-          setIsEnteringBuildMode(false)
-        })
+        registerPreviewDraftSave(savePreviewDraft())
+        if (nextUsesBuildDraft) rebaseComposerDraft(buildDraftAgentSoulConfig)
+        onModeChange(nextMode)
         return
       }
 
-      modeRef.current = 'build'
-      rotateBuildCallbackGeneration(true)
-      registerPreviewDraftSave(savePreviewDraft())
-      if (nextUsesBuildDraft) rebaseComposerDraft(buildDraftAgentSoulConfig)
+      if (nextUsesBuildDraft !== isBuildDraftActive) {
+        rebaseComposerDraft(nextUsesBuildDraft ? buildDraftAgentSoulConfig : normalAgentSoulConfig)
+      }
+      modeRef.current = nextMode
       onModeChange(nextMode)
-      return
-    }
-
-    if (nextUsesBuildDraft !== isBuildDraftActive) {
-      rebaseComposerDraft(nextUsesBuildDraft ? buildDraftAgentSoulConfig : normalAgentSoulConfig)
-    }
-    modeRef.current = nextMode
-    onModeChange(nextMode)
-  }
+    },
+    [
+      buildDraftAgentSoulConfig,
+      discardBuildDraftAndSwitchToPreview,
+      hasActiveBuildDraft,
+      isBuildDraftActive,
+      normalAgentSoulConfig,
+      onModeChange,
+      registerPreviewDraftSave,
+      rotateBuildCallbackGeneration,
+      switchToPreviewConfirmDialog,
+    ],
+  )
 
   return {
     buildCallbackGeneration,

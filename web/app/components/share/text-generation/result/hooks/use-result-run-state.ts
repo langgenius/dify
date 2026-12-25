@@ -16,7 +16,6 @@ import {
   updateFeedback,
 } from '@/service/share'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type Notify = (payload: { type: 'error'; message: string }) => void
 
@@ -103,8 +102,8 @@ export const useResultRun = ({
     setPrevControlStopResponding(controlStopResponding)
     if (controlStopResponding) setIsResponding(false)
   }
-  const setRespondingTrue = () => setIsResponding(true)
-  const setRespondingFalse = () => setIsResponding(false)
+  const setRespondingTrue = useCallback(() => setIsResponding(true), [])
+  const setRespondingFalse = useCallback(() => setIsResponding(false), [])
   const [completionResState, setCompletionResState] = useState<string>('')
   const completionResRef = useRef<string>('')
   const [workflowProcessDataState, setWorkflowProcessDataState] = useState<WorkflowProcess>()
@@ -121,12 +120,12 @@ export const useResultRun = ({
     isStopping: false,
   })
 
-  const setCurrentTaskId: Dispatch<SetStateAction<string | null>> = (value) => {
+  const setCurrentTaskId = useCallback<Dispatch<SetStateAction<string | null>>>((value) => {
     dispatchRunControl({
       type: 'setCurrentTaskId',
       value,
     })
-  }
+  }, [])
 
   const setIsStopping = useCallback<Dispatch<SetStateAction<boolean>>>((value) => {
     dispatchRunControl({
@@ -135,19 +134,19 @@ export const useResultRun = ({
     })
   }, [])
 
-  const setCompletionRes = (res: string) => {
+  const setCompletionRes = useCallback((res: string) => {
     completionResRef.current = res
     setCompletionResState(res)
-  }
+  }, [])
 
-  const getCompletionRes = () => completionResRef.current
+  const getCompletionRes = useCallback(() => completionResRef.current, [])
 
-  const setWorkflowProcessData = (data: WorkflowProcess | undefined) => {
+  const setWorkflowProcessData = useCallback((data: WorkflowProcess | undefined) => {
     workflowProcessDataRef.current = data
     setWorkflowProcessDataState(data)
-  }
+  }, [])
 
-  const getWorkflowProcessData = () => workflowProcessDataRef.current
+  const getWorkflowProcessData = useCallback(() => workflowProcessDataRef.current, [])
 
   const resetRunState = useCallback(() => {
     runGenerationRef.current += 1
@@ -156,34 +155,37 @@ export const useResultRun = ({
     onRunControlChange?.(null)
   }, [onRunControlChange])
 
-  const prepareForNewRun = () => {
+  const prepareForNewRun = useCallback(() => {
     setMessageId(null)
     setFeedback({ rating: null })
     setCompletionRes('')
     setWorkflowProcessData(undefined)
     resetRunState()
-  }
+  }, [resetRunState, setCompletionRes, setWorkflowProcessData])
 
-  const handleFeedback = async (nextFeedback: FeedbackType) => {
-    if (!messageId) return
-    try {
-      await updateFeedback(
-        {
-          messageId,
-          body: {
-            rating: nextFeedback.rating,
-            content: nextFeedback.content,
+  const handleFeedback = useCallback(
+    async (nextFeedback: FeedbackType) => {
+      if (!messageId) return
+      try {
+        await updateFeedback(
+          {
+            messageId,
+            body: {
+              rating: nextFeedback.rating,
+              content: nextFeedback.content,
+            },
           },
-        },
-        appSourceType,
-        appId,
-      )
-    } catch (error) {
-      reportRequestError(error)
-      throw error
-    }
-    setFeedback(nextFeedback)
-  }
+          appSourceType,
+          appId,
+        )
+      } catch (error) {
+        reportRequestError(error)
+        throw error
+      }
+      setFeedback(nextFeedback)
+    },
+    [appId, appSourceType, messageId],
+  )
 
   const handleStop = useCallback(async () => {
     if (!currentTaskId || isStopping) return
@@ -198,30 +200,24 @@ export const useResultRun = ({
 
     const abortController = abortControllerRef.current
     setIsStopping(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (isWorkflow)
-            await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '')
-          else await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '')
+    try {
+      if (isWorkflow) await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '')
+      else await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '')
 
-          if (isCurrentRequest()) abortController?.abort()
-        } catch (error) {
-          if (!isCurrentRequest() || isAppAccessError(error)) return
+      if (isCurrentRequest()) abortController?.abort()
+    } catch (error) {
+      if (!isCurrentRequest() || isAppAccessError(error)) return
 
-          const message = getErrorMessage(error) ?? String(error)
-          notify({ type: 'error', message })
-        }
-      },
-      () => {
-        if (isCurrentRequest()) setIsStopping(false)
-      },
-    )
+      const message = getErrorMessage(error) ?? String(error)
+      notify({ type: 'error', message })
+    } finally {
+      if (isCurrentRequest()) setIsStopping(false)
+    }
   }, [appId, appSourceType, currentTaskId, isStopping, isWorkflow, notify, setIsStopping])
 
-  const clearMoreLikeThis = () => {
+  const clearMoreLikeThis = useCallback(() => {
     setControlClearMoreLikeThis(Date.now())
-  }
+  }, [])
 
   useEffect(
     () => () => {

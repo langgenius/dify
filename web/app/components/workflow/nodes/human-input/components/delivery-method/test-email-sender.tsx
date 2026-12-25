@@ -17,7 +17,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop, unionBy } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -34,7 +34,6 @@ import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { getHumanInputFormDependencySelectors, isOutput } from '../../utils'
 import EmailInput from './recipient/email-input'
 
@@ -230,7 +229,7 @@ const EmailSenderContent = ({
     return true
   }, [generatedInputs, inputs])
 
-  const handleConfirm = async () => {
+  const handleConfirm = useCallback(async () => {
     if (!confirmChecked || !appId) return
     const { formattedValues, parseErrorJsonField } = formatEmailSenderInputs(
       generatedInputs,
@@ -243,19 +242,16 @@ const EmailSenderContent = ({
       return
     }
     setSendingEmail(true)
-    await runWithCleanup(
-      async () => {
-        await testEmailSender({
-          params: { app_id: appId, node_id: nodeId },
-          body: { delivery_method_id: deliveryId, inputs: formattedValues },
-        })
-        setDone(true)
-      },
-      () => {
-        setSendingEmail(false)
-      },
-    )
-  }
+    try {
+      await testEmailSender({
+        params: { app_id: appId, node_id: nodeId },
+        body: { delivery_method_id: deliveryId, inputs: formattedValues },
+      })
+      setDone(true)
+    } finally {
+      setSendingEmail(false)
+    }
+  }, [confirmChecked, generatedInputs, inputs, testEmailSender, appId, nodeId, deliveryId, t])
 
   const hasBody =
     ((onlySpecificUsers || combinedRecipients) && !debugEnabled) || generatedInputs.length > 0

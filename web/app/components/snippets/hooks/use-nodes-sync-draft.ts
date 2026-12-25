@@ -7,12 +7,12 @@ import type {
 } from '@/types/snippet'
 import { safe } from '@orpc/client'
 import { produce } from 'immer'
+import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useNodesReadOnlyByCanEdit } from '@/app/components/workflow/hooks/use-workflow'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useSnippetDraftStore } from '../draft-store'
 import { useSnippetRefreshDraft } from './use-snippet-refresh-draft'
 
@@ -45,70 +45,73 @@ export const useNodesSyncDraft = (snippetId: string) => {
   const { getNodesReadOnly } = useNodesReadOnlyByCanEdit(true)
   const { handleRefreshWorkflowDraft } = useSnippetRefreshDraft(snippetId)
 
-  const getInputFieldsSyncPayload = (inputFields?: InputVar[]) => {
+  const getInputFieldsSyncPayload = useCallback((inputFields?: InputVar[]) => {
     return {
       input_fields: inputFields ?? useSnippetDraftStore.getState().inputFields,
     }
-  }
+  }, [])
 
-  const getDraftSyncPayload = (inputFields?: InputVar[]) => {
-    const { getNodes, edges, transform } = store.getState()
-    const nodes = getNodes().filter((node) => !node.data?._isTempNode)
-    const [x, y, zoom] = transform
-    if (!snippetId) return null
+  const getDraftSyncPayload = useCallback(
+    (inputFields?: InputVar[]) => {
+      const { getNodes, edges, transform } = store.getState()
+      const nodes = getNodes().filter((node) => !node.data?._isTempNode)
+      const [x, y, zoom] = transform
+      if (!snippetId) return null
 
-    const producedNodes = produce(nodes, (draft) => {
-      draft.forEach((node) => {
-        Object.keys(node.data).forEach((key) => {
-          if (key.startsWith('_')) delete node.data[key]
-        })
-      })
-    })
-    const producedEdges = produce(
-      edges.filter((edge) => !edge.data?._isTemp),
-      (draft) => {
-        draft.forEach((edge) => {
-          Object.keys(edge.data).forEach((key) => {
-            if (key.startsWith('_')) delete edge.data[key]
+      const producedNodes = produce(nodes, (draft) => {
+        draft.forEach((node) => {
+          Object.keys(node.data).forEach((key) => {
+            if (key.startsWith('_')) delete node.data[key]
           })
         })
-      },
-    )
-
-    return {
-      ...getInputFieldsSyncPayload(inputFields),
-      graph: {
-        nodes: producedNodes,
-        edges: producedEdges,
-        viewport: { x, y, zoom },
-      },
-    }
-  }
-
-  const syncDraft = async (
-    payload: Omit<SnippetDraftSyncPayload, 'hash'>,
-    notRefreshWhenSyncError?: boolean,
-    callback?: SyncDraftCallback,
-    onRefresh?: (draftWorkflow: SnippetWorkflow) => void,
-  ): Promise<SnippetDraftSyncResponse | undefined> => {
-    if (getNodesReadOnly()) return
-
-    if (!snippetId) return
-
-    const { setDraftUpdatedAt, setSyncWorkflowDraftHash, syncWorkflowDraftHash } =
-      workflowStore.getState()
-
-    const [error, response, isDefined] = await safe(
-      consoleClient.snippets.bySnippetId.workflows.draft.post({
-        params: { snippet_id: snippetId },
-        body: {
-          ...payload,
-          hash: syncWorkflowDraftHash || undefined,
+      })
+      const producedEdges = produce(
+        edges.filter((edge) => !edge.data?._isTemp),
+        (draft) => {
+          draft.forEach((edge) => {
+            Object.keys(edge.data).forEach((key) => {
+              if (key.startsWith('_')) delete edge.data[key]
+            })
+          })
         },
-      }),
-    )
-    return await runWithCleanup(
-      async () => {
+      )
+
+      return {
+        ...getInputFieldsSyncPayload(inputFields),
+        graph: {
+          nodes: producedNodes,
+          edges: producedEdges,
+          viewport: { x, y, zoom },
+        },
+      }
+    },
+    [getInputFieldsSyncPayload, snippetId, store],
+  )
+
+  const syncDraft = useCallback(
+    async (
+      payload: Omit<SnippetDraftSyncPayload, 'hash'>,
+      notRefreshWhenSyncError?: boolean,
+      callback?: SyncDraftCallback,
+      onRefresh?: (draftWorkflow: SnippetWorkflow) => void,
+    ): Promise<SnippetDraftSyncResponse | undefined> => {
+      if (getNodesReadOnly()) return
+
+      if (!snippetId) return
+
+      const { setDraftUpdatedAt, setSyncWorkflowDraftHash, syncWorkflowDraftHash } =
+        workflowStore.getState()
+
+      const [error, response, isDefined] = await safe(
+        consoleClient.snippets.bySnippetId.workflows.draft.post({
+          params: { snippet_id: snippetId },
+          body: {
+            ...payload,
+            hash: syncWorkflowDraftHash || undefined,
+          },
+        }),
+      )
+      try {
         if (error) {
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
           if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(onRefresh)
@@ -121,14 +124,14 @@ export const useNodesSyncDraft = (snippetId: string) => {
         setDraftUpdatedAt(response.updated_at)
         callback?.onSuccess?.()
         return response
-      },
-      () => {
+      } finally {
         callback?.onSettled?.()
-      },
-    )
-  }
+      }
+    },
+    [getNodesReadOnly, handleRefreshWorkflowDraft, snippetId, workflowStore],
+  )
 
-  const syncWorkflowDraftWhenPageClose = () => {
+  const syncWorkflowDraftWhenPageClose = useCallback(() => {
     if (getNodesReadOnly()) return
 
     const draftPayload = getDraftSyncPayload()
@@ -147,52 +150,61 @@ export const useNodesSyncDraft = (snippetId: string) => {
         { context: { keepalive: true } },
       ),
     )
-  }
+  }, [getDraftSyncPayload, getNodesReadOnly, snippetId, workflowStore])
 
-  const syncWorkflowDraftWithPayload = async (
-    draftPayload: Omit<SnippetDraftSyncPayload, 'hash'> | null,
-    notRefreshWhenSyncError?: boolean,
-    callback?: SyncDraftCallback,
-  ) => {
-    if (!draftPayload) return
+  const syncWorkflowDraftWithPayload = useCallback(
+    async (
+      draftPayload: Omit<SnippetDraftSyncPayload, 'hash'> | null,
+      notRefreshWhenSyncError?: boolean,
+      callback?: SyncDraftCallback,
+    ) => {
+      if (!draftPayload) return
 
-    const response = await enqueueSnippetDraftSync(snippetId, () =>
-      syncDraft(draftPayload, notRefreshWhenSyncError, callback),
-    )
-    return response ? draftPayload : undefined
-  }
+      const response = await enqueueSnippetDraftSync(snippetId, () =>
+        syncDraft(draftPayload, notRefreshWhenSyncError, callback),
+      )
+      return response ? draftPayload : undefined
+    },
+    [snippetId, syncDraft],
+  )
 
-  const syncInputFieldsDraftWithPayload = async (
-    draftPayload: Omit<SnippetDraftSyncPayload, 'hash'> | null,
-    callback?: SyncInputFieldsDraftCallback,
-  ) => {
-    if (!draftPayload) return
+  const syncInputFieldsDraftWithPayload = useCallback(
+    async (
+      draftPayload: Omit<SnippetDraftSyncPayload, 'hash'> | null,
+      callback?: SyncInputFieldsDraftCallback,
+    ) => {
+      if (!draftPayload) return
 
-    const response = await enqueueSnippetDraftSync(snippetId, () =>
-      syncDraft(draftPayload, false, callback, (draftWorkflow) => {
-        const refreshedInputFields = Array.isArray(draftWorkflow.input_fields)
-          ? (draftWorkflow.input_fields as InputVar[])
-          : []
-        callback?.onRefresh?.(refreshedInputFields)
-      }),
-    )
-    return response ? draftPayload : undefined
-  }
+      const response = await enqueueSnippetDraftSync(snippetId, () =>
+        syncDraft(draftPayload, false, callback, (draftWorkflow) => {
+          const refreshedInputFields = Array.isArray(draftWorkflow.input_fields)
+            ? (draftWorkflow.input_fields as InputVar[])
+            : []
+          callback?.onRefresh?.(refreshedInputFields)
+        }),
+      )
+      return response ? draftPayload : undefined
+    },
+    [snippetId, syncDraft],
+  )
 
-  const doSyncWorkflowDraft = (notRefreshWhenSyncError?: boolean, callback?: SyncDraftCallback) => {
-    if (getNodesReadOnly()) return Promise.resolve()
+  const doSyncWorkflowDraft = useCallback(
+    (notRefreshWhenSyncError?: boolean, callback?: SyncDraftCallback) => {
+      if (getNodesReadOnly()) return Promise.resolve()
 
-    const draftPayload = getDraftSyncPayload()
-    return syncWorkflowDraftWithPayload(draftPayload, notRefreshWhenSyncError, callback)
-  }
+      const draftPayload = getDraftSyncPayload()
+      return syncWorkflowDraftWithPayload(draftPayload, notRefreshWhenSyncError, callback)
+    },
+    [getDraftSyncPayload, getNodesReadOnly, syncWorkflowDraftWithPayload],
+  )
 
-  const syncInputFieldsDraft = (
-    inputFields: InputVar[],
-    callback?: SyncInputFieldsDraftCallback,
-  ) => {
-    const draftPayload = getDraftSyncPayload(inputFields)
-    return syncInputFieldsDraftWithPayload(draftPayload, callback)
-  }
+  const syncInputFieldsDraft = useCallback(
+    (inputFields: InputVar[], callback?: SyncInputFieldsDraftCallback) => {
+      const draftPayload = getDraftSyncPayload(inputFields)
+      return syncInputFieldsDraftWithPayload(draftPayload, callback)
+    },
+    [getDraftSyncPayload, syncInputFieldsDraftWithPayload],
+  )
 
   return {
     doSyncWorkflowDraft,

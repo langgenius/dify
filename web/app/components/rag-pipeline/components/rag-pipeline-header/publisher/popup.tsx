@@ -17,7 +17,7 @@ import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -39,7 +39,6 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { RAG_PIPELINE_PUBLISH_HOTKEY } from '../hotkeys'
 
 type PopupProps = {
@@ -93,86 +92,97 @@ export function Popup({
   const isAddDocumentsDisabled =
     !publishedAt || isLoadingPermissionContext || !canAddDocumentsToDataset
   const [localConfirmVisible, setLocalConfirmVisible] = useState(false)
-  const showLocalConfirm = () => setLocalConfirmVisible(true)
-  const hideLocalConfirm = () => setLocalConfirmVisible(false)
+  const showLocalConfirm = useCallback(() => setLocalConfirmVisible(true), [])
+  const hideLocalConfirm = useCallback(() => setLocalConfirmVisible(false), [])
   const confirmVisible = controlledConfirmVisible ?? localConfirmVisible
   const showConfirm = onShowConfirm ?? showLocalConfirm
   const hideConfirm = onHideConfirm ?? hideLocalConfirm
   const [publishing, setPublishing] = useState(false)
-  const handleHideConfirm = () => {
+  const handleHideConfirm = useCallback(() => {
     hideConfirm()
     onRequestClose?.()
-  }
-  const handlePublish = async (params?: PublishWorkflowParams) => {
-    if (publishing) return
-    let startedPublishing = false
-    return await runWithCleanup(
-      async () => {
-        try {
-          const checked = await handleCheckBeforePublish()
-          if (checked) {
-            if (!publishedAt && !confirmVisible) {
-              showConfirm()
-              return
-            }
-            startedPublishing = true
-            setPublishing(true)
-            const res = await publishWorkflow({
-              params: { pipeline_id: pipelineId },
-            })
-            setPublished(true)
-            trackEvent('app_published_time', {
-              action_mode: 'pipeline',
-              app_id: datasetId,
-              app_name: params?.title || '',
-            })
-            if (res) {
-              const toastId = `publish-pipeline:${datasetId}`
-              toast.success(
-                t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
-                {
-                  id: toastId,
-                  description: (
-                    <Trans
-                      i18nKey={($) => $['publishPipeline.success.tip']}
-                      ns="datasetPipeline"
-                      components={{
-                        CustomLink: (
-                          <TextLink
-                            className="system-xs-medium"
-                            render={<Link to={`/datasets/${datasetId}/documents`} />}
-                            onClick={() => toast.dismiss(toastId)}
-                          />
-                        ),
-                      }}
-                    />
-                  ),
-                },
-              )
-              workflowStore.getState().setPublishedAt(res.created_at)
-              mutateDatasetRes?.()
-            }
+  }, [hideConfirm, onRequestClose])
+  const handlePublish = useCallback(
+    async (params?: PublishWorkflowParams) => {
+      if (publishing) return
+      let startedPublishing = false
+      try {
+        const checked = await handleCheckBeforePublish()
+        if (checked) {
+          if (!publishedAt && !confirmVisible) {
+            showConfirm()
+            return
           }
-        } catch (error) {
-          toast.error(
-            getErrorMessage(error) ??
-              t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
-          )
+          startedPublishing = true
+          setPublishing(true)
+          const res = await publishWorkflow({
+            params: { pipeline_id: pipelineId },
+          })
+          setPublished(true)
+          trackEvent('app_published_time', {
+            action_mode: 'pipeline',
+            app_id: datasetId,
+            app_name: params?.title || '',
+          })
+          if (res) {
+            const toastId = `publish-pipeline:${datasetId}`
+            toast.success(
+              t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
+              {
+                id: toastId,
+                description: (
+                  <Trans
+                    i18nKey={($) => $['publishPipeline.success.tip']}
+                    ns="datasetPipeline"
+                    components={{
+                      CustomLink: (
+                        <TextLink
+                          className="system-xs-medium"
+                          render={<Link to={`/datasets/${datasetId}/documents`} />}
+                          onClick={() => toast.dismiss(toastId)}
+                        />
+                      ),
+                    }}
+                  />
+                ),
+              },
+            )
+            workflowStore.getState().setPublishedAt(res.created_at)
+            mutateDatasetRes?.()
+          }
         }
-      },
-      () => {
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
+        )
+      } finally {
         if (startedPublishing) setPublishing(false)
         if (confirmVisible) handleHideConfirm()
-      },
-    )
-  }
+      }
+    },
+    [
+      publishing,
+      handleCheckBeforePublish,
+      publishedAt,
+      confirmVisible,
+      publishWorkflow,
+      pipelineId,
+      datasetId,
+      showConfirm,
+      t,
+      workflowStore,
+      mutateDatasetRes,
+      handleHideConfirm,
+    ],
+  )
   useHotkey(RAG_PIPELINE_PUBLISH_HOTKEY, () => void handlePublish(), {
     target: popupRef,
     enabled: !published && !publishing && !confirmVisible,
     ignoreInputs: true,
     requireReset: true,
   })
-  const handleClickPublishAsKnowledgePipeline = () => {
+  const handleClickPublishAsKnowledgePipeline = useCallback(() => {
     if (isAllowPublishAsCustomKnowledgePipelineTemplate === undefined) return
 
     onRequestClose?.()
@@ -181,7 +191,13 @@ export function Popup({
     } else {
       onShowPublishAsKnowledgePipelineModal?.()
     }
-  }
+  }, [
+    isAllowPublishAsCustomKnowledgePipelineTemplate,
+    deploymentEdition,
+    onRequestClose,
+    onShowPublishAsKnowledgePipelineModal,
+    setPricing,
+  ])
   return (
     <div
       ref={popupRef}
