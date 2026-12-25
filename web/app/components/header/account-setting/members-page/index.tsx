@@ -1,6 +1,7 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Invitee } from './invited-row'
+import type { RoleAssignmentMode } from './role-assignment'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -29,6 +30,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { useQueryState } from 'nuqs'
 import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -42,6 +44,10 @@ import {
   PaginationPrevious,
 } from '@/app/components/base/pagination'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { toast } from '@/app/notifications'
@@ -61,6 +67,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { hasPermission } from '@/utils/permission'
 import { EditWorkspaceContent } from './edit-workspace-content'
+import { InviteButton } from './invite-button'
 import { InviteModal } from './invite-modal'
 import { InvitedRow } from './invited-row'
 import { MemberDetailsContent } from './member-details-content'
@@ -232,6 +239,15 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   ]
   const isMemberFull =
     features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const isCloudSandbox =
+    systemFeatures.deployment_edition === 'CLOUD' && features.plan === 'sandbox'
+  const roleAssignment: RoleAssignmentMode = !systemFeatures.rbac_enabled
+    ? 'single'
+    : isCloudSandbox
+      ? 'upgrade'
+      : 'multiple'
+  const shouldRedirectInviteToUpgrade = isCloudSandbox && isMemberFull
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
   const revocation = useMutation(
     consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mutationOptions({
@@ -353,7 +369,15 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 {isMemberFull && <UpgradeBtn className="shrink-0" loc="member-invite" />}
                 {canManageMembers && (
                   <div className="shrink-0">
-                    <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
+                    {shouldRedirectInviteToUpgrade ? (
+                      <InviteButton
+                        onClick={() => {
+                          if (pricing !== 'open') void setPricing('open')
+                        }}
+                      />
+                    ) : (
+                      <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
+                    )}
                   </div>
                 )}
               </div>
@@ -365,7 +389,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <MembersTable canManage={canManageMembers}>
+              <MembersTable
+                canManage={canManageMembers}
+                roleHeader={roleAssignment === 'multiple' ? 'multiple' : 'single'}
+              >
                 <tbody
                   aria-busy={isPaging || undefined}
                   className={cn(isPaging && 'opacity-60 transition-opacity')}
@@ -392,7 +419,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                       canTransferOwnership={
                         isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
                       }
-                      allowMultipleRoles={systemFeatures.rbac_enabled}
+                      roleAssignment={roleAssignment}
                     />
                   ))}
                   {invitees.map((invitee) => (
@@ -632,7 +659,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 key={member.id}
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (!canAssignRoles(member) || roleUpdate.isPending) return
+                  if (
+                    !canAssignRoles(member) ||
+                    roleAssignment === 'upgrade' ||
+                    roleUpdate.isPending
+                  )
+                    return
                   const roleIds = new FormData(event.currentTarget).getAll('roleId').map(String)
                   roleUpdate.mutate(
                     { params: { member_id: member.id }, body: { role_ids: roleIds } },
@@ -645,7 +677,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     member={member}
                     canAssignRoles={canAssignRoles(member)}
                     saving={roleUpdate.isPending}
-                    allowMultipleRoles={systemFeatures.rbac_enabled}
+                    roleAssignment={roleAssignment}
                   />
                 </Fieldset>
                 {roleUpdate.isError && (

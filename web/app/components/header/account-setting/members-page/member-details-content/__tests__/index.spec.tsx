@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { MemberDetailsContent } from '../index'
 
 const { mockWorkspaceRoleListHook, mockRolesOfMemberHook } = vi.hoisted(() => ({
@@ -54,6 +55,7 @@ const member: AccountWithRoleResponse = {
 const submitRoles = vi.fn()
 const render = (ui: ReactElement) => {
   const { queryClient } = createConsoleQueryWrapper()
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
   const response = mockRolesOfMemberHook().data
   if (response)
     queryClient.setQueryData(
@@ -62,21 +64,24 @@ const render = (ui: ReactElement) => {
       }),
       response,
     )
-  return renderWithConsoleQuery(
-    <Dialog open>
-      <DialogContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            submitRoles(new FormData(event.currentTarget).getAll('roleId'))
-          }}
-        >
-          {ui}
-        </form>
-      </DialogContent>
-    </Dialog>,
+  const view = renderWithConsoleQuery(
+    <UrlProvider>
+      <Dialog open>
+        <DialogContent>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitRoles(new FormData(event.currentTarget).getAll('roleId'))
+            }}
+          >
+            {ui}
+          </form>
+        </DialogContent>
+      </Dialog>
+    </UrlProvider>,
     { queryClient },
   )
+  return { ...view, onUrlUpdate }
 }
 
 describe('MemberDetailsContent', () => {
@@ -117,7 +122,7 @@ describe('MemberDetailsContent', () => {
 
   describe('Rendering', () => {
     it('should render edit role action when multiple roles are disabled', () => {
-      render(<MemberDetailsContent member={member} canAssignRoles allowMultipleRoles={false} />)
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       const editButton = screen.getByRole('button', { name: /common\.operation\.edit/i })
 
@@ -160,7 +165,7 @@ describe('MemberDetailsContent', () => {
     it('should keep role chips readonly when multiple roles are disabled', async () => {
       const user = userEvent.setup()
 
-      render(<MemberDetailsContent member={member} canAssignRoles allowMultipleRoles={false} />)
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       expect(screen.getByRole('button', { name: /^Custom role$/i })).toBeInTheDocument()
 
@@ -227,7 +232,7 @@ describe('MemberDetailsContent', () => {
     it('should replace the selected role when multiple roles are not allowed', async () => {
       const user = userEvent.setup()
 
-      render(<MemberDetailsContent member={member} canAssignRoles allowMultipleRoles={false} />)
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       await user.click(screen.getByRole('button', { name: /common\.operation\.edit/i }))
       await user.click(await screen.findByRole('option', { name: /Second role/i }))
@@ -235,6 +240,21 @@ describe('MemberDetailsContent', () => {
       await user.click(screen.getByRole('button', { name: /common\.operation\.save/i }))
 
       expect(submitRoles).toHaveBeenCalledWith(['role-2'])
+    })
+
+    it('should open pricing and hide the footer when roleAssignment is upgrade', async () => {
+      const user = userEvent.setup()
+      const { onUrlUpdate } = render(
+        <MemberDetailsContent member={member} canAssignRoles roleAssignment="upgrade" />,
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /common\.operation\.save/i }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /common\.operation\.edit/i }))
+
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+      expect(submitRoles).not.toHaveBeenCalled()
     })
   })
 })

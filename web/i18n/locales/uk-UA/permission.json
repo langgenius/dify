@@ -109,6 +109,8 @@
   "role.ownerOnly": "Передати робочий простір може лише власник.",
   "role.searchPlaceholder": "Пошук ролей...",
   "role.tab": "Ролі",
+  "role.upgradeTip.description": "Оновіть свій план, щоб створювати власні ролі та налаштовувати дозволи робочого простору.",
+  "role.upgradeTip.title": "Оновіть тариф, щоб керувати ролями та дозволами",
   "role.workspaceRoles.description": "Створюйте ролі та визначайте, що може робити кожна роль у цьому робочому просторі.",
   "role.workspaceRoles.title": "Ролі робочого простору",
   "startFrom.permissionSet": "Почати з наявного набору",

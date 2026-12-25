@@ -12,7 +12,6 @@ import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileListInChatInput } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
@@ -328,7 +327,7 @@ const ChatInputArea = ({
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">
-            <div className="relative flex w-full grow items-center">
+            <div className="relative flex w-full min-w-0 grow items-center">
               <div
                 ref={textValueRef}
                 className="pointer-events-none invisible absolute size-auto p-1 body-lg-regular leading-6 whitespace-pre"
@@ -340,15 +339,14 @@ const ChatInputArea = ({
                   {inputLabel}
                 </label>
               )}
-              <Textarea
+              <textarea
                 id={textareaId}
                 ref={(ref) => {
                   textareaRef.current = ref ?? undefined
                   if (inputRef) inputRef.current = ref
                 }}
-                className={cn(
-                  'w-full resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden',
-                )}
+                rows={2}
+                className="block field-sizing-content min-h-8 w-full min-w-0 resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden"
                 placeholder={
                   !readonly && customPlaceholder?.trim()
                     ? customPlaceholder
@@ -360,7 +358,6 @@ const ChatInputArea = ({
                         ),
                       )
                 }
-                minRows={1}
                 value={query}
                 onChange={(e) => {
                   if (!disabled) handleQueryChange(e.target.value)

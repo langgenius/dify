@@ -109,6 +109,8 @@
   "role.ownerOnly": "Doar proprietarul poate transfera spațiul de lucru.",
   "role.searchPlaceholder": "Caută roluri...",
   "role.tab": "Roluri",
+  "role.upgradeTip.description": "Faceți upgrade planului pentru a crea roluri personalizate și a configura permisiunile spațiului de lucru.",
+  "role.upgradeTip.title": "Faceți upgrade pentru a gestiona rolurile și permisiunile",
   "role.workspaceRoles.description": "Creează roluri și definește ce poate face fiecare rol în acest spațiu de lucru.",
   "role.workspaceRoles.title": "Roluri ale spațiului de lucru",
   "startFrom.permissionSet": "Pornește de la un set existent",
