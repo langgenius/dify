@@ -4,7 +4,7 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -30,17 +30,14 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
   const annotationReply = useFeatures((s) => s.features.annotationReply)
   const [isDisabling, setIsDisabling] = useState(false)
 
-  const updateAnnotationReply = useCallback(
-    (newConfig: AnnotationReplyConfig) => {
-      const { features, setFeatures } = featuresStore!.getState()
-      const newFeatures = produce(features, (draft) => {
-        draft.annotationReply = newConfig
-      })
-      setFeatures(newFeatures)
-      onChange?.()
-    },
-    [featuresStore, onChange],
-  )
+  const updateAnnotationReply = (newConfig: AnnotationReplyConfig) => {
+    const { features, setFeatures } = featuresStore!.getState()
+    const newFeatures = produce(features, (draft) => {
+      draft.annotationReply = newConfig
+    })
+    setFeatures(newFeatures)
+    onChange?.()
+  }
 
   const {
     isAnnotationQuotaUnavailable,
@@ -65,23 +62,20 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
   })
 
   const embeddingModel = annotationReply?.embedding_model
-  const handleSwitch = useCallback(
-    async (enabled: boolean) => {
-      if (isDisabling) return
-      if (enabled) setIsShowAnnotationConfigInit(true)
-      else {
-        setIsDisabling(true)
-        try {
-          await handleDisableAnnotation(embeddingModel as any)
-        } catch (error) {
-          toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
-        }
-
-        setIsDisabling(false)
+  const handleSwitch = async (enabled: boolean) => {
+    if (isDisabling) return
+    if (enabled) setIsShowAnnotationConfigInit(true)
+    else {
+      setIsDisabling(true)
+      try {
+        await handleDisableAnnotation(embeddingModel as any)
+      } catch (error) {
+        toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
       }
-    },
-    [embeddingModel, handleDisableAnnotation, isDisabling, setIsShowAnnotationConfigInit, t],
-  )
+
+      setIsDisabling(false)
+    }
+  }
 
   const [isHovering, setIsHovering] = useState(false)
 

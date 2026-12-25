@@ -2,7 +2,7 @@ import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/consol
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { exportAppDslFile } from '@/app/components/app/use-export-app-dsl'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -42,55 +42,52 @@ export function useWorkflowDslExport(doSyncWorkflowDraft: DoSyncWorkflowDraft) {
     }),
   )
 
-  const exportDSL = useCallback(
-    async (include = false): Promise<boolean> => {
-      if (!appDetail || isExportingRef.current || isCheckingRef.current) return false
+  const exportDSL = async (include = false): Promise<boolean> => {
+    if (!appDetail || isExportingRef.current || isCheckingRef.current) return false
 
-      isExportingRef.current = true
-      return await runWithCleanup(
-        async () => {
-          try {
-            let syncFailed = false
-            let syncError: unknown
-            await doSyncWorkflowDraft(undefined, {
-              onError: (error) => {
-                syncFailed = true
-                syncError = error
-              },
-            })
-            if (syncFailed) {
-              toast.error(
-                describeRequestError(
-                  syncError,
-                  t(($) => $.exportFailed, { ns: 'app' }),
-                ),
-              )
-              return false
-            }
-
-            await exportAppDslFile(queryClient, {
-              appId: appDetail.id,
-              appName: appDetail.name,
-              includeSecret: include,
-            })
-            return true
-          } catch (error) {
+    isExportingRef.current = true
+    return await runWithCleanup(
+      async () => {
+        try {
+          let syncFailed = false
+          let syncError: unknown
+          await doSyncWorkflowDraft(undefined, {
+            onError: (error) => {
+              syncFailed = true
+              syncError = error
+            },
+          })
+          if (syncFailed) {
             toast.error(
-              t(($) => $.exportFailed, { ns: 'app' }),
-              { description: getErrorMessage(error) },
+              describeRequestError(
+                syncError,
+                t(($) => $.exportFailed, { ns: 'app' }),
+              ),
             )
             return false
           }
-        },
-        () => {
-          isExportingRef.current = false
-        },
-      )
-    },
-    [appDetail, describeRequestError, doSyncWorkflowDraft, queryClient, t],
-  )
 
-  const exportDraft = useCallback(async (): Promise<WorkflowDslDraftExportResult> => {
+          await exportAppDslFile(queryClient, {
+            appId: appDetail.id,
+            appName: appDetail.name,
+            includeSecret: include,
+          })
+          return true
+        } catch (error) {
+          toast.error(
+            t(($) => $.exportFailed, { ns: 'app' }),
+            { description: getErrorMessage(error) },
+          )
+          return false
+        }
+      },
+      () => {
+        isExportingRef.current = false
+      },
+    )
+  }
+
+  const exportDraft = async (): Promise<WorkflowDslDraftExportResult> => {
     if (!appDetail || isExportingRef.current || isCheckingRef.current) return { status: 'failed' }
 
     isCheckingRef.current = true
@@ -123,7 +120,7 @@ export function useWorkflowDslExport(doSyncWorkflowDraft: DoSyncWorkflowDraft) {
     if (earlyResult) return earlyResult
 
     return (await exportDSL()) ? { status: 'exported' } : { status: 'failed' }
-  }, [appDetail, exportDSL, queryClient, t])
+  }
 
   return {
     exportDraft,

@@ -103,8 +103,8 @@ export const useResultRun = ({
     setPrevControlStopResponding(controlStopResponding)
     if (controlStopResponding) setIsResponding(false)
   }
-  const setRespondingTrue = useCallback(() => setIsResponding(true), [])
-  const setRespondingFalse = useCallback(() => setIsResponding(false), [])
+  const setRespondingTrue = () => setIsResponding(true)
+  const setRespondingFalse = () => setIsResponding(false)
   const [completionResState, setCompletionResState] = useState<string>('')
   const completionResRef = useRef<string>('')
   const [workflowProcessDataState, setWorkflowProcessDataState] = useState<WorkflowProcess>()
@@ -121,12 +121,12 @@ export const useResultRun = ({
     isStopping: false,
   })
 
-  const setCurrentTaskId = useCallback<Dispatch<SetStateAction<string | null>>>((value) => {
+  const setCurrentTaskId: Dispatch<SetStateAction<string | null>> = (value) => {
     dispatchRunControl({
       type: 'setCurrentTaskId',
       value,
     })
-  }, [])
+  }
 
   const setIsStopping = useCallback<Dispatch<SetStateAction<boolean>>>((value) => {
     dispatchRunControl({
@@ -135,19 +135,19 @@ export const useResultRun = ({
     })
   }, [])
 
-  const setCompletionRes = useCallback((res: string) => {
+  const setCompletionRes = (res: string) => {
     completionResRef.current = res
     setCompletionResState(res)
-  }, [])
+  }
 
-  const getCompletionRes = useCallback(() => completionResRef.current, [])
+  const getCompletionRes = () => completionResRef.current
 
-  const setWorkflowProcessData = useCallback((data: WorkflowProcess | undefined) => {
+  const setWorkflowProcessData = (data: WorkflowProcess | undefined) => {
     workflowProcessDataRef.current = data
     setWorkflowProcessDataState(data)
-  }, [])
+  }
 
-  const getWorkflowProcessData = useCallback(() => workflowProcessDataRef.current, [])
+  const getWorkflowProcessData = () => workflowProcessDataRef.current
 
   const resetRunState = useCallback(() => {
     runGenerationRef.current += 1
@@ -156,37 +156,34 @@ export const useResultRun = ({
     onRunControlChange?.(null)
   }, [onRunControlChange])
 
-  const prepareForNewRun = useCallback(() => {
+  const prepareForNewRun = () => {
     setMessageId(null)
     setFeedback({ rating: null })
     setCompletionRes('')
     setWorkflowProcessData(undefined)
     resetRunState()
-  }, [resetRunState, setCompletionRes, setWorkflowProcessData])
+  }
 
-  const handleFeedback = useCallback(
-    async (nextFeedback: FeedbackType) => {
-      if (!messageId) return
-      try {
-        await updateFeedback(
-          {
-            messageId,
-            body: {
-              rating: nextFeedback.rating,
-              content: nextFeedback.content,
-            },
+  const handleFeedback = async (nextFeedback: FeedbackType) => {
+    if (!messageId) return
+    try {
+      await updateFeedback(
+        {
+          messageId,
+          body: {
+            rating: nextFeedback.rating,
+            content: nextFeedback.content,
           },
-          appSourceType,
-          appId,
-        )
-      } catch (error) {
-        reportRequestError(error)
-        throw error
-      }
-      setFeedback(nextFeedback)
-    },
-    [appId, appSourceType, messageId],
-  )
+        },
+        appSourceType,
+        appId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      throw error
+    }
+    setFeedback(nextFeedback)
+  }
 
   const handleStop = useCallback(async () => {
     if (!currentTaskId || isStopping) return
@@ -222,9 +219,9 @@ export const useResultRun = ({
     )
   }, [appId, appSourceType, currentTaskId, isStopping, isWorkflow, notify, setIsStopping])
 
-  const clearMoreLikeThis = useCallback(() => {
+  const clearMoreLikeThis = () => {
     setControlClearMoreLikeThis(Date.now())
-  }, [])
+  }
 
   useEffect(
     () => () => {

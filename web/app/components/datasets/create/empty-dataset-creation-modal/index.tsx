@@ -12,7 +12,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -36,9 +36,9 @@ const EmptyDatasetCreationContent = ({
   const navigate = useNavigate()
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
+  const invalidDatasetList = () => {
     void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
-  }, [queryClient])
+  }
   // The handler reports the failure itself.
   const { mutateAsync: createEmptyDataset } = useMutation(
     consoleQuery.datasets.post.mutationOptions({ meta: { errorToast: false } }),

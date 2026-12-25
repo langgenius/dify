@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -21,8 +21,8 @@ const Publisher = () => {
   const { t } = useTranslation(['datasetPipeline', 'workflow'])
   const [open, setOpen] = useState(false)
   const [confirmVisible, setConfirmVisible] = useState(false)
-  const showConfirm = useCallback(() => setConfirmVisible(true), [])
-  const hideConfirm = useCallback(() => setConfirmVisible(false), [])
+  const showConfirm = () => setConfirmVisible(true)
+  const hideConfirm = () => setConfirmVisible(false)
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const canPipelineRelease = useHooksStore((s) => s.accessControl.canReleaseAndVersion)
   const docLink = useDocLink()
@@ -36,65 +36,63 @@ const Publisher = () => {
     useState(false)
   const [isPublishingAsCustomizedPipeline, setIsPublishingAsCustomizedPipeline] = useState(false)
 
-  const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if (!newOpen && confirmVisible) return
-      if (newOpen && canPipelineRelease) handleSyncWorkflowDraft(true)
-      setOpen(canPipelineRelease && newOpen)
-    },
-    [confirmVisible, handleSyncWorkflowDraft, canPipelineRelease],
-  )
-  const closePopover = useCallback(() => {
+  const handleOpenChange = (newOpen: boolean) => {
+    if (!newOpen && confirmVisible) return
+    if (newOpen && canPipelineRelease) handleSyncWorkflowDraft(true)
+    setOpen(canPipelineRelease && newOpen)
+  }
+  const closePopover = () => {
     setOpen(false)
-  }, [])
-  const openPublishAsKnowledgePipelineModal = useCallback(() => {
+  }
+  const openPublishAsKnowledgePipelineModal = () => {
     setShowPublishAsKnowledgePipelineModal(true)
-  }, [])
-  const hidePublishAsKnowledgePipelineModal = useCallback(() => {
+  }
+  const hidePublishAsKnowledgePipelineModal = () => {
     setShowPublishAsKnowledgePipelineModal(false)
-  }, [])
-  const handlePublishAsKnowledgePipeline = useCallback(
-    async (name: string, icon: IconInfo, description?: string) => {
-      try {
-        setIsPublishingAsCustomizedPipeline(true)
-        await publishAsCustomizedPipeline({
-          params: { pipeline_id: pipelineId || '' },
-          body: { name, icon_info: icon, description },
-        })
-        const toastId = `publish-template:${pipelineId || ''}`
-        toast.success(
-          t(($) => $['publishTemplate.success.message'], { ns: 'datasetPipeline' }),
-          {
-            id: toastId,
-            description: (
-              <>
-                <span className="block">
-                  {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
-                </span>
-                <TextLink
-                  href={docLink()}
-                  target="_blank"
-                  className="mt-1 inline-block system-xs-medium-uppercase"
-                  onClick={() => toast.dismiss(toastId)}
-                >
-                  {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
-                </TextLink>
-              </>
-            ),
-          },
-        )
-      } catch (error) {
-        toast.error(
-          getErrorMessage(error) ??
-            t(($) => $['publishTemplate.error.message'], { ns: 'datasetPipeline' }),
-        )
-      }
+  }
+  const handlePublishAsKnowledgePipeline = async (
+    name: string,
+    icon: IconInfo,
+    description?: string,
+  ) => {
+    try {
+      setIsPublishingAsCustomizedPipeline(true)
+      await publishAsCustomizedPipeline({
+        params: { pipeline_id: pipelineId || '' },
+        body: { name, icon_info: icon, description },
+      })
+      const toastId = `publish-template:${pipelineId || ''}`
+      toast.success(
+        t(($) => $['publishTemplate.success.message'], { ns: 'datasetPipeline' }),
+        {
+          id: toastId,
+          description: (
+            <>
+              <span className="block">
+                {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
+              </span>
+              <TextLink
+                href={docLink()}
+                target="_blank"
+                className="mt-1 inline-block system-xs-medium-uppercase"
+                onClick={() => toast.dismiss(toastId)}
+              >
+                {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
+              </TextLink>
+            </>
+          ),
+        },
+      )
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $['publishTemplate.error.message'], { ns: 'datasetPipeline' }),
+      )
+    }
 
-      setIsPublishingAsCustomizedPipeline(false)
-      hidePublishAsKnowledgePipelineModal()
-    },
-    [docLink, hidePublishAsKnowledgePipelineModal, pipelineId, publishAsCustomizedPipeline, t],
-  )
+    setIsPublishingAsCustomizedPipeline(false)
+    hidePublishAsKnowledgePipelineModal()
+  }
 
   return (
     <>

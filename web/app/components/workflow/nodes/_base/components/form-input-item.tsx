@@ -273,20 +273,14 @@ const FormInputItem = ({
     () => filterVisibleOptions(options, value),
     [options, value],
   )
-  const checkboxListOptions = useMemo(
-    () => getCheckboxListOptions(availableCheckboxOptions, language),
-    [availableCheckboxOptions, language],
-  )
+  const checkboxListOptions = getCheckboxListOptions(availableCheckboxOptions, language)
   const checkboxListValue = useMemo(
     () => getCheckboxListValue(varInput?.value, defaultValue, availableCheckboxOptions),
     [availableCheckboxOptions, defaultValue, varInput?.value],
   )
 
-  const visibleSelectOptions = useMemo(() => filterVisibleOptions(options, value), [options, value])
-  const visibleDynamicOptions = useMemo(
-    () => filterVisibleOptions(dynamicOptions || options || [], value),
-    [dynamicOptions, options, value],
-  )
+  const visibleSelectOptions = filterVisibleOptions(options, value)
+  const visibleDynamicOptions = filterVisibleOptions(dynamicOptions || options || [], value)
   const staticSelectItems = useMemo(
     () => mapSelectItems(visibleSelectOptions, language),
     [language, visibleSelectOptions],

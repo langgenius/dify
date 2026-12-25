@@ -16,7 +16,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import {
@@ -207,30 +207,20 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
     setLoading(false)
   }
 
-  const showMultiModalTip = useMemo(() => {
-    return checkShowMultiModalTip({
-      embeddingModel: {
-        provider: localeCurrentDataset.embedding_model_provider ?? '',
-        model: localeCurrentDataset.embedding_model ?? '',
-      },
-      rerankingEnable: retrievalConfig.reranking_enable,
-      rerankModel: {
-        rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
-        rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
-      },
-      indexMethod,
-      embeddingModelList,
-      rerankModelList,
-    })
-  }, [
-    localeCurrentDataset.embedding_model,
-    localeCurrentDataset.embedding_model_provider,
-    retrievalConfig.reranking_enable,
-    retrievalConfig.reranking_model,
+  const showMultiModalTip = checkShowMultiModalTip({
+    embeddingModel: {
+      provider: localeCurrentDataset.embedding_model_provider ?? '',
+      model: localeCurrentDataset.embedding_model ?? '',
+    },
+    rerankingEnable: retrievalConfig.reranking_enable,
+    rerankModel: {
+      rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
+      rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
+    },
     indexMethod,
     embeddingModelList,
     rerankModelList,
-  ])
+  })
 
   return (
     <>

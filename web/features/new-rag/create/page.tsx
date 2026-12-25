@@ -36,7 +36,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { datasetDefaultPermissionKeysAtom } from '@/context/permission-state'
@@ -184,7 +184,7 @@ function CreateKnowledgeSession() {
       validUploads.some((upload) => upload.stagingFailed || !upload.stagedUploadId))
   const sourceSubmissionBlocked = startMode === 'source' && !initialSource
   const membersInvalid = visibility === 'partial_members' && selectedMemberIds.length === 0
-  const shouldPreservePreviewOnUnmount = useCallback(() => preservePreviewOnUnmountRef.current, [])
+  const shouldPreservePreviewOnUnmount = () => preservePreviewOnUnmountRef.current
 
   const describeUploadFailureReason = (reason: UploadFailureReason) => {
     if (reason.kind === 'messageKey') return tError(($) => $[reason.messageKey])

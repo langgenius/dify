@@ -4,7 +4,7 @@ import type { AgentSkillDetail, AgentSkillDetailDownloadAction } from './detail-
 import type { AgentFileNode, AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
 import { queryOptions, skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { API_PREFIX, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@/config'
@@ -362,114 +362,100 @@ export function useAgentSkillDetail({
         },
   )
   const skillMd = inspectQuery.data?.skill_md
-  const handleDownloadFile = useCallback(
-    async (action: AgentSkillDetailDownloadAction) => {
-      if (!selectedFile) return
+  const handleDownloadFile = async (action: AgentSkillDetailDownloadAction) => {
+    if (!selectedFile) return
 
-      const file = selectedFile
-      const path = file.configName ?? file.id
-      const isSkillMdFile = path === skillMd?.path || file.name === 'SKILL.md'
+    const file = selectedFile
+    const path = file.configName ?? file.id
+    const isSkillMdFile = path === skillMd?.path || file.name === 'SKILL.md'
 
-      if (isSkillMdFile && !skillMd?.truncated && skillMd?.text !== undefined) {
-        downloadBlob({
-          data: new Blob([skillMd.text], {
-            type: 'text/markdown;charset=utf-8',
-          }),
-          fileName: file.name,
-        })
-        return
-      }
+    if (isSkillMdFile && !skillMd?.truncated && skillMd?.text !== undefined) {
+      downloadBlob({
+        data: new Blob([skillMd.text], {
+          type: 'text/markdown;charset=utf-8',
+        }),
+        fileName: file.name,
+      })
+      return
+    }
 
-      if (isFileDataPreview && fileContentQuery.isSuccess && !fileContentQuery.isFetching) {
-        downloadBlob({ data: fileContentQuery.data, fileName: file.name })
-        return
-      }
+    if (isFileDataPreview && fileContentQuery.isSuccess && !fileContentQuery.isFetching) {
+      downloadBlob({ data: fileContentQuery.data, fileName: file.name })
+      return
+    }
 
-      setDownloadActionLoadingTarget(action)
-      return await runWithCleanup(
-        async () => {
-          try {
-            if (apiContext.trialAppId) {
-              const result = await queryClient.query({
-                ...consoleQuery.trialApps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
-                  {
-                    meta: { errorToast: false },
-                    input: {
-                      params: { app_id: apiContext.trialAppId, name: skill.name },
-                      query: { path, version_id: apiContext.versionId },
-                    },
-                  },
-                ),
-              })
-              const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
-              downloadBlob({ data, fileName: file.name })
-              return
-            }
-            if (apiContext.workflow) {
-              const result = await queryClient.query({
-                ...consoleQuery.apps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
-                  {
-                    meta: { errorToast: false },
-                    input: {
-                      params: {
-                        app_id: apiContext.workflow.appId,
-                        name: skill.name,
-                      },
-                      query: {
-                        node_id: apiContext.workflow.nodeId,
-                        path,
-                        draft_type: apiContext.draftType,
-                        version_id: apiContext.versionId,
-                      },
-                    },
-                  },
-                ),
-              })
-              const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
-              downloadBlob({ data, fileName: file.name })
-              return
-            }
-
+    setDownloadActionLoadingTarget(action)
+    return await runWithCleanup(
+      async () => {
+        try {
+          if (apiContext.trialAppId) {
             const result = await queryClient.query({
-              ...consoleQuery.agent.byAgentId.config.skills.byName.files.download.get.queryOptions({
-                meta: { errorToast: false },
-                input: {
-                  params: {
-                    agent_id: apiContext.agentId,
-                    name: skill.name,
-                  },
-                  query: {
-                    path,
-                    draft_type: apiContext.draftType,
-                    version_id: apiContext.versionId,
+              ...consoleQuery.trialApps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
+                {
+                  meta: { errorToast: false },
+                  input: {
+                    params: { app_id: apiContext.trialAppId, name: skill.name },
+                    query: { path, version_id: apiContext.versionId },
                   },
                 },
-              }),
+              ),
             })
             const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
             downloadBlob({ data, fileName: file.name })
-          } catch (error) {
-            toast.error(getErrorMessage(error) ?? tCommon(($) => $['operation.downloadFailed']))
+            return
           }
-        },
-        () => {
-          setDownloadActionLoadingTarget(null)
-        },
-      )
-    },
-    [
-      apiContext,
-      skillMd,
-      fileContentQuery.data,
-      fileContentQuery.isFetching,
-      fileContentQuery.isSuccess,
-      isFileDataPreview,
-      queryClient,
-      selectedFile,
-      skill.name,
-      tCommon,
-    ],
-  )
+          if (apiContext.workflow) {
+            const result = await queryClient.query({
+              ...consoleQuery.apps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
+                {
+                  meta: { errorToast: false },
+                  input: {
+                    params: {
+                      app_id: apiContext.workflow.appId,
+                      name: skill.name,
+                    },
+                    query: {
+                      node_id: apiContext.workflow.nodeId,
+                      path,
+                      draft_type: apiContext.draftType,
+                      version_id: apiContext.versionId,
+                    },
+                  },
+                },
+              ),
+            })
+            const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
+            downloadBlob({ data, fileName: file.name })
+            return
+          }
+
+          const result = await queryClient.query({
+            ...consoleQuery.agent.byAgentId.config.skills.byName.files.download.get.queryOptions({
+              meta: { errorToast: false },
+              input: {
+                params: {
+                  agent_id: apiContext.agentId,
+                  name: skill.name,
+                },
+                query: {
+                  path,
+                  draft_type: apiContext.draftType,
+                  version_id: apiContext.versionId,
+                },
+              },
+            }),
+          })
+          const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
+          downloadBlob({ data, fileName: file.name })
+        } catch (error) {
+          toast.error(getErrorMessage(error) ?? tCommon(($) => $['operation.downloadFailed']))
+        }
+      },
+      () => {
+        setDownloadActionLoadingTarget(null)
+      },
+    )
+  }
 
   return {
     description,

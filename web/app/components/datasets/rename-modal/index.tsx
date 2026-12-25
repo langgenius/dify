@@ -16,7 +16,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -113,10 +113,10 @@ function RenameDatasetForm({
   const { mutateAsync: updateDataset } = useMutation(
     consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
   )
-  const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
+  const handleSelectAppIcon = (icon: IconPickerValue) => {
     setAppIcon(icon)
-  }, [])
-  const onConfirm = useCallback(async () => {
+  }
+  const onConfirm = async () => {
     if (loading) return
     if (!name.trim()) {
       toast.error(t(($) => $['form.nameError'], { ns: 'datasetSettings' }))
@@ -148,20 +148,7 @@ function RenameDatasetForm({
     }
 
     onLoadingChange(false)
-  }, [
-    appIcon,
-    description,
-    dataset.id,
-    externalKnowledgeApiId,
-    externalKnowledgeId,
-    name,
-    loading,
-    onLoadingChange,
-    onClose,
-    onSuccess,
-    t,
-    updateDataset,
-  ])
+  }
   return (
     <form
       className="contents"

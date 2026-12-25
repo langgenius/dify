@@ -370,19 +370,15 @@ function SkillBuilderSession({
   const queryClient = useQueryClient()
   const [prompt, setPrompt] = useState('')
   const [isEditMode] = useState(() => !isDefaultSkillBuilderDraft(detail))
-  const initialMessages = useMemo<BuilderChatMessage[]>(
-    () =>
-      isEditMode
-        ? [
-            {
-              id: `assistant-${skillId}-intro`,
-              role: 'assistant',
-              content: t(($) => $['skillManagement.detail.builder.editIntro']),
-            },
-          ]
-        : [],
-    [isEditMode, skillId, t],
-  )
+  const initialMessages: BuilderChatMessage[] = isEditMode
+    ? [
+        {
+          id: `assistant-${skillId}-intro`,
+          role: 'assistant',
+          content: t(($) => $['skillManagement.detail.builder.editIntro']),
+        },
+      ]
+    : []
   const [messages, setMessages] = useState<BuilderChatMessage[]>(initialMessages)
   const messagesRef = useRef<BuilderChatMessage[]>(initialMessages)
   const rawAssistantMessagesRef = useRefWithInit(() => new Map<string, string>())

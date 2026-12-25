@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RetryButton } from '@/app/components/base/retry-button'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -125,22 +125,18 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       select: (data) => data.trial_models,
     }),
   )
-  const providerMap = useMemo(
-    () => new Map(providers.map((p) => [p.provider, p.preferred_provider_type])),
-    [providers],
-  )
-  const installedProvidersMap = useMemo(
-    () => new Map(providers.map((p) => [p.provider, p.custom_configuration.available_credentials])),
-    [providers],
+  const providerMap = new Map(providers.map((p) => [p.provider, p.preferred_provider_type]))
+  const installedProvidersMap = new Map(
+    providers.map((p) => [p.provider, p.custom_configuration.available_credentials]),
   )
   const { formatMonthDay } = useTimestamp()
   const [selectedPlugin, setSelectedPlugin] = useState<MarketplacePluginToInstall | null>(null)
   const [loadingPluginId, setLoadingPluginId] = useState<string | null>(null)
   const [installingPluginId, setInstallingPluginId] = useState<string | null>(null)
   const isShowInstallModal = installingPluginId !== null
-  const hideInstallFromMarketplace = useCallback(() => {
+  const hideInstallFromMarketplace = () => {
     setInstallingPluginId(null)
-  }, [])
+  }
   const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const isInstallingPluginInstalled =
@@ -149,48 +145,45 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     setInstallingPluginId(null)
   }
 
-  const handleIconClick = useCallback(
-    async (key: ModelProviderQuotaGetPaid) => {
-      if (loadingPluginId) return
+  const handleIconClick = async (key: ModelProviderQuotaGetPaid) => {
+    if (loadingPluginId) return
 
-      const isInstalled = providerMap.get(key)
-      if (!isInstalled && canInstallPlugin) {
-        const pluginId = providerKeyToPluginId[key]
-        const [org, name] = pluginId.split('/')
-        if (!org || !name) return
+    const isInstalled = providerMap.get(key)
+    if (!isInstalled && canInstallPlugin) {
+      const pluginId = providerKeyToPluginId[key]
+      const [org, name] = pluginId.split('/')
+      if (!org || !name) return
 
-        setLoadingPluginId(pluginId)
-        return await runWithCleanup(
-          async () => {
-            try {
-              const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
-              const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
-              if (!uniqueIdentifier) return
-              const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
-              setSelectedPlugin({
-                manifest: {
-                  ...manifest.data.plugin,
-                  org,
-                  name,
-                  from: 'marketplace',
-                  icon: manifest.data.plugin.icon || 'marketplace',
-                },
-                uniqueIdentifier,
-              })
-              setInstallingPluginId(pluginId)
-            } catch (error) {
-              // Keep the provider actionable so the user can retry the marketplace request.
-              reportRequestError(error)
-            }
-          },
-          () => {
-            setLoadingPluginId(null)
-          },
-        )
-      }
-    },
-    [canInstallPlugin, loadingPluginId, providerMap],
-  )
+      setLoadingPluginId(pluginId)
+      return await runWithCleanup(
+        async () => {
+          try {
+            const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
+            const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
+            if (!uniqueIdentifier) return
+            const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
+            setSelectedPlugin({
+              manifest: {
+                ...manifest.data.plugin,
+                org,
+                name,
+                from: 'marketplace',
+                icon: manifest.data.plugin.icon || 'marketplace',
+              },
+              uniqueIdentifier,
+            })
+            setInstallingPluginId(pluginId)
+          } catch (error) {
+            // Keep the provider actionable so the user can retry the marketplace request.
+            reportRequestError(error)
+          }
+        },
+        () => {
+          setLoadingPluginId(null)
+        },
+      )
+    }
+  }
 
   const tipText = t(($) => $['modelProvider.card.tip'], {
     ns: 'modelProvider',

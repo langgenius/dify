@@ -34,7 +34,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
@@ -66,13 +66,13 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
   const { t } = useTranslation(['common', 'dataset'])
   const iconClassName = getIconClassName(payload.type)
 
-  const handleRename = useCallback(() => {
+  const handleRename = () => {
     onRename?.()
-  }, [onRename])
+  }
 
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, setIsDeleting] = useState(false)
-  const handleDelete = useCallback(async () => {
+  const handleDelete = async () => {
     if (isDeleting) return
     setIsDeleting(true)
     try {
@@ -83,7 +83,7 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
     }
 
     setIsDeleting(false)
-  }, [isDeleting, onDelete])
+  }
 
   return (
     <div

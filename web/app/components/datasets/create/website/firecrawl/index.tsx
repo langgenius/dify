@@ -78,38 +78,33 @@ const FireCrawl = ({
     }
   }, [])
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const handleSetting = useCallback(() => {
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
-  const checkValid = useCallback(
-    (url: string) => {
-      let errorMsg = ''
-      if (!url) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: 'url',
-        })
-      }
-      if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
-      if (
-        !errorMsg &&
-        (crawlOptions.limit === null ||
-          crawlOptions.limit === undefined ||
-          crawlOptions.limit === '')
-      ) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
-        })
-      }
-      return {
-        isValid: !errorMsg,
-        errorMsg,
-      }
-    },
-    [crawlOptions, t],
-  )
+  }
+  const checkValid = (url: string) => {
+    let errorMsg = ''
+    if (!url) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: 'url',
+      })
+    }
+    if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
+    if (
+      !errorMsg &&
+      (crawlOptions.limit === null || crawlOptions.limit === undefined || crawlOptions.limit === '')
+    ) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
+      })
+    }
+    return {
+      isValid: !errorMsg,
+      errorMsg,
+    }
+  }
   const isInit = step === Step.init
   const isCrawlFinished = step === Step.finished
   const isRunning = step === Step.running
@@ -182,52 +177,49 @@ const FireCrawl = ({
     },
     [crawlOptions.limit, onCheckedCrawlResultChange],
   )
-  const handleRun = useCallback(
-    async (url: string) => {
-      const { isValid, errorMsg } = checkValid(url)
-      if (!isValid) {
-        toast.error(errorMsg)
-        return
-      }
-      setStep(Step.running)
-      return await runWithCleanup(
-        async () => {
-          try {
-            const passToServerCrawlOptions: any = {
-              ...crawlOptions,
-            }
-            if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-            const res = (await consoleClient.website.crawl.post({
-              body: {
-                url,
-                options: passToServerCrawlOptions,
-                provider: DataSourceProvider.fireCrawl,
-              },
-            })) as any
-            if (!isMountedRef.current) return
-            const jobId = res.job_id
-            onJobIdChange(jobId)
-            const { isCancelled, isError, data, errorMessage } = await waitForCrawlFinished(jobId)
-            if (isCancelled || !isMountedRef.current) return
-            if (isError) {
-              setCrawlFailure({ message: errorMessage })
-            } else {
-              setCrawlResult(data as CrawlState)
-              onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-              setCrawlFailure(undefined)
-            }
-          } catch (e) {
-            if (!isMountedRef.current) return
-            setCrawlFailure({ error: e })
+  const handleRun = async (url: string) => {
+    const { isValid, errorMsg } = checkValid(url)
+    if (!isValid) {
+      toast.error(errorMsg)
+      return
+    }
+    setStep(Step.running)
+    return await runWithCleanup(
+      async () => {
+        try {
+          const passToServerCrawlOptions: any = {
+            ...crawlOptions,
           }
-        },
-        () => {
-          if (isMountedRef.current) setStep(Step.finished)
-        },
-      )
-    },
-    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
-  )
+          if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
+          const res = (await consoleClient.website.crawl.post({
+            body: {
+              url,
+              options: passToServerCrawlOptions,
+              provider: DataSourceProvider.fireCrawl,
+            },
+          })) as any
+          if (!isMountedRef.current) return
+          const jobId = res.job_id
+          onJobIdChange(jobId)
+          const { isCancelled, isError, data, errorMessage } = await waitForCrawlFinished(jobId)
+          if (isCancelled || !isMountedRef.current) return
+          if (isError) {
+            setCrawlFailure({ message: errorMessage })
+          } else {
+            setCrawlResult(data as CrawlState)
+            onCheckedCrawlResultChange(data.data || []) // default select the crawl result
+            setCrawlFailure(undefined)
+          }
+        } catch (e) {
+          if (!isMountedRef.current) return
+          setCrawlFailure({ error: e })
+        }
+      },
+      () => {
+        if (isMountedRef.current) setStep(Step.finished)
+      },
+    )
+  }
   return (
     <div>
       <Header

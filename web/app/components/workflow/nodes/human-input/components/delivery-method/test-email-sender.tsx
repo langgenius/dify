@@ -17,7 +17,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop, unionBy } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -230,7 +230,7 @@ const EmailSenderContent = ({
     return true
   }, [generatedInputs, inputs])
 
-  const handleConfirm = useCallback(async () => {
+  const handleConfirm = async () => {
     if (!confirmChecked || !appId) return
     const { formattedValues, parseErrorJsonField } = formatEmailSenderInputs(
       generatedInputs,
@@ -255,7 +255,7 @@ const EmailSenderContent = ({
         setSendingEmail(false)
       },
     )
-  }, [confirmChecked, generatedInputs, inputs, testEmailSender, appId, nodeId, deliveryId, t])
+  }
 
   const hasBody =
     ((onlySpecificUsers || combinedRecipients) && !debugEnabled) || generatedInputs.length > 0

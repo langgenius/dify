@@ -165,10 +165,7 @@ function ConnectedSourceConfigurationFields({
   const githubTreePreview =
     providerOption.plugin.plugin_id === 'langgenius/github_datasource' &&
     providerOption.datasource.identity.name === 'github'
-  const parameterSchemas = useMemo(
-    () => datasourceParameterSchemas(providerOption.datasource),
-    [providerOption.datasource],
-  )
+  const parameterSchemas = datasourceParameterSchemas(providerOption.datasource)
   const parameters = useMemo(
     () => withDatasourceParameterDefaults(parameterSchemas, draft.parameters),
     [draft.parameters, parameterSchemas],

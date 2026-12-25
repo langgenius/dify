@@ -2,7 +2,7 @@ import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
 import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENABLE_HITL_IM } from '@/config'
 import { HumanInputSubmissionPreparationError } from '@/service/human-input-submission'
@@ -26,12 +26,12 @@ const HumanInputFormContent = ({ formData, disabled = false, onSubmit }: HumanIn
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
 
-  const handleInputsChange = useCallback((name: string, value: HumanInputFieldValue) => {
+  const handleInputsChange = (name: string, value: HumanInputFieldValue) => {
     setInputs((prev) => ({
       ...prev,
       [name]: value,
     }))
-  }, [])
+  }
 
   const submit = async (
     formToken: string,

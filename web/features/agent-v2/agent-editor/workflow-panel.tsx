@@ -360,16 +360,13 @@ function WorkflowInlineAgentEditorContent({
       meta: { errorToast: false },
     }),
   )
-  const getInlineAgentSoulDraft = useCallback(
-    () =>
-      formStateToAgentSoulConfig({
-        baseConfig: agentSoulConfig,
-        formState: jotaiStore.get(agentComposerDraftAtom),
-        currentModel,
-      }),
-    [agentSoulConfig, currentModel, jotaiStore],
-  )
-  const prepareInlineBuildDraftBeforeRun = useCallback(async () => {
+  const getInlineAgentSoulDraft = () =>
+    formStateToAgentSoulConfig({
+      baseConfig: agentSoulConfig,
+      formState: jotaiStore.get(agentComposerDraftAtom),
+      currentModel,
+    })
+  const prepareInlineBuildDraftBeforeRun = async () => {
     await waitForPendingPreviewDraftSave()
     cancelBuildDraftRefresh()
     const configSnapshot = getInlineAgentSoulDraft()
@@ -389,16 +386,7 @@ function WorkflowInlineAgentEditorContent({
     rebaseComposerDraftFromSoulConfig(savedBuildAgentSoulConfig)
     setBuildDraftSoulSourceOverride('build-draft')
     return savedBuildAgentSoulConfig
-  }, [
-    agentId,
-    cancelBuildDraftRefresh,
-    getInlineAgentSoulDraft,
-    rebaseComposerDraftFromSoulConfig,
-    saveBuildDraft,
-    saveDraft,
-    setBuildDraftSoulSourceOverride,
-    waitForPendingPreviewDraftSave,
-  ])
+  }
   const binding = composerState?.binding
   const canEditInline =
     open &&
@@ -514,29 +502,18 @@ function WorkflowInlineAgentEditorContent({
     setBuildDraftSoulSourceOverride,
     t,
   ])
-  const stopBuildChat = useCallback(() => {
+  const stopBuildChat = () => {
     rightPanelChatControllerRef.current?.stop()
-  }, [])
-  const changeRightPanelMode = useCallback(
-    (nextMode: typeof rightPanelMode) =>
-      changeMode(nextMode, {
-        discardBuildDraft: discardInlineBuildDraft,
-        rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
-        savePreviewDraft: saveDraft,
-        stopBuildChat,
-      }),
-    [
-      changeMode,
-      discardInlineBuildDraft,
-      rebaseComposerDraftFromSoulConfig,
-      saveDraft,
+  }
+  const changeRightPanelMode = (nextMode: typeof rightPanelMode) =>
+    changeMode(nextMode, {
+      discardBuildDraft: discardInlineBuildDraft,
+      rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
+      savePreviewDraft: saveDraft,
       stopBuildChat,
-    ],
-  )
-  const confirmSwitchToPreview = useCallback(
-    () => confirmSessionSwitchToPreview(discardInlineBuildDraft, stopBuildChat),
-    [confirmSessionSwitchToPreview, discardInlineBuildDraft, stopBuildChat],
-  )
+    })
+  const confirmSwitchToPreview = () =>
+    confirmSessionSwitchToPreview(discardInlineBuildDraft, stopBuildChat)
   const canEditCallAgents = canEditInline && !buildDraft.isActive && !buildDraftActionsDisabled
   const hasRestartCurrentChatTarget =
     rightPanelMode === 'build'

@@ -18,7 +18,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
@@ -101,36 +101,33 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
     : defaultThread
   const switchSibling = setSelectedMessageId
 
-  const handleAnnotationEdited = useCallback(
-    (query: string, answer: string, index: number) => {
-      const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
-      if (itemIndex < 0) return
-      setAllChatItems(applyAnnotationEdited(allChatItems, query, answer, itemIndex))
-    },
-    [allChatItems, threadChatItems],
-  )
-  const handleAnnotationAdded = useCallback(
-    (annotationId: string, authorName: string, query: string, answer: string, index: number) => {
-      const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
-      if (itemIndex < 0) return
-      setAllChatItems(
-        applyAnnotationAdded(allChatItems, annotationId, authorName, query, answer, itemIndex),
-      )
-    },
-    [allChatItems, threadChatItems],
-  )
-  const handleAnnotationRemoved = useCallback(
-    (index: number) => {
-      const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
-      if (itemIndex < 0) return
-      setAllChatItems(applyAnnotationRemoved(allChatItems, itemIndex))
-    },
-    [allChatItems, threadChatItems],
-  )
+  const handleAnnotationEdited = (query: string, answer: string, index: number) => {
+    const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
+    if (itemIndex < 0) return
+    setAllChatItems(applyAnnotationEdited(allChatItems, query, answer, itemIndex))
+  }
+  const handleAnnotationAdded = (
+    annotationId: string,
+    authorName: string,
+    query: string,
+    answer: string,
+    index: number,
+  ) => {
+    const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
+    if (itemIndex < 0) return
+    setAllChatItems(
+      applyAnnotationAdded(allChatItems, annotationId, authorName, query, answer, itemIndex),
+    )
+  }
+  const handleAnnotationRemoved = (index: number) => {
+    const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
+    if (itemIndex < 0) return
+    setAllChatItems(applyAnnotationRemoved(allChatItems, itemIndex))
+  }
 
   const [isLoading, setIsLoading] = useState(false)
 
-  const loadMoreMessages = useCallback(async () => {
+  const loadMoreMessages = async () => {
     if (isLoading || !hasMore || !appDetail.id || !detail.id) return
 
     // Throttle using ref to persist across re-renders
@@ -188,9 +185,9 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
         setIsLoading(false)
       },
     )
-  }, [detail.id, hasMore, isLoading, timezone, t, appDetail, oldestAnswerId])
+  }
 
-  const handleScroll = useCallback(() => {
+  const handleScroll = () => {
     const scrollableDiv = document.getElementById('scrollableDiv')
     if (!scrollableDiv) return
     const clientHeight = scrollableDiv.clientHeight
@@ -206,17 +203,14 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
     if (isNearTop && hasMore && !isLoading) {
       loadMoreMessages()
     }
-  }, [hasMore, isLoading, loadMoreMessages])
+  }
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
-  const renderLogAnswer = useCallback(
-    (item: ChatItem) =>
-      item.workflow_run_id ? (
-        <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
-      ) : null,
-    [appDetail.id],
-  )
+  const renderLogAnswer = (item: ChatItem) =>
+    item.workflow_run_id ? (
+      <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+    ) : null
   const logKind = selectedLogItem?.workflow_run_id
     ? 'workflow'
     : selectedLogItem?.agent_thoughts?.length

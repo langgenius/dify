@@ -172,7 +172,7 @@ function IconPickerSession({
         }
       : undefined,
   )
-  const handleEmojiChange = useCallback((icon: string) => {
+  const handleEmojiChange = (icon: string) => {
     setEmoji((current) =>
       current?.icon === icon
         ? current
@@ -182,12 +182,12 @@ function IconPickerSession({
             background: current?.background ?? defaultEmojiBackground,
           },
     )
-  }, [])
-  const handleBackgroundChange = useCallback((background: string) => {
+  }
+  const handleBackgroundChange = (background: string) => {
     setEmoji((current) =>
       !current || current.background === background ? current : { ...current, background },
     )
-  }, [])
+  }
   const [imageDraft, setImageDraft] = useState<ImageIcon | ImageIconInputValue | null>(() =>
     defaultValue?.type === 'image' ? defaultValue : null,
   )

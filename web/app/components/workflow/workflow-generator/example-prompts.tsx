@@ -77,10 +77,10 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
     }
   }, [mode, i18n.language, setCached])
 
-  const fetchSuggestions = useCallback(() => {
+  const fetchSuggestions = () => {
     setIsLoading(true)
     void runFetch()
-  }, [runFetch])
+  }
 
   const autoFetchIfUncached = useEffectEvent(() => {
     if (cached.length === 0) void runFetch()

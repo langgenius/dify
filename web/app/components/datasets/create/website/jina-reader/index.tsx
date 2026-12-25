@@ -53,38 +53,33 @@ const JinaReader = ({
   const [step, setStep] = useState<Step>(Step.init)
   const [controlFoldOptions, setControlFoldOptions] = useState<number>(0)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const handleSetting = useCallback(() => {
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
-  const checkValid = useCallback(
-    (url: string) => {
-      let errorMsg = ''
-      if (!url) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: 'url',
-        })
-      }
-      if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
-      if (
-        !errorMsg &&
-        (crawlOptions.limit === null ||
-          crawlOptions.limit === undefined ||
-          crawlOptions.limit === '')
-      ) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
-        })
-      }
-      return {
-        isValid: !errorMsg,
-        errorMsg,
-      }
-    },
-    [crawlOptions, t],
-  )
+  }
+  const checkValid = (url: string) => {
+    let errorMsg = ''
+    if (!url) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: 'url',
+      })
+    }
+    if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
+    if (
+      !errorMsg &&
+      (crawlOptions.limit === null || crawlOptions.limit === undefined || crawlOptions.limit === '')
+    ) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
+      })
+    }
+    return {
+      isValid: !errorMsg,
+      errorMsg,
+    }
+  }
   const isInit = step === Step.init
   const isCrawlFinished = step === Step.finished
   const isRunning = step === Step.running
@@ -154,61 +149,58 @@ const JinaReader = ({
     },
     [crawlOptions.limit, onCheckedCrawlResultChange],
   )
-  const handleRun = useCallback(
-    async (url: string) => {
-      const { isValid, errorMsg } = checkValid(url)
-      if (!isValid) {
-        toast.error(errorMsg)
-        return
-      }
-      setStep(Step.running)
-      // fold the options panel when the step leaves `init`,
-      // previously synced via a setState in an effect on `step`
-      setControlFoldOptions(Date.now())
-      try {
-        const startTime = Date.now()
-        const res = (await consoleClient.website.crawl.post({
-          body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
-        })) as any
-        if (res.data) {
-          const { title, content, description, url } = res.data
-          const data = {
-            current: 1,
-            total: 1,
-            data: [
-              {
-                title,
-                markdown: content,
-                description,
-                source_url: url,
-              },
-            ],
-            time_consuming: (Date.now() - startTime) / 1000,
-          }
-          setCrawlResult(data)
-          onCheckedCrawlResultChange(data.data || [])
-          setCrawlFailure(undefined)
-        } else if (res.job_id) {
-          const jobId = res.job_id
-          onJobIdChange(jobId)
-          const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
-          if (isError) {
-            setCrawlFailure({ message: errorMessage })
-          } else {
-            setCrawlResult(data)
-            onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-            setCrawlFailure(undefined)
-          }
+  const handleRun = async (url: string) => {
+    const { isValid, errorMsg } = checkValid(url)
+    if (!isValid) {
+      toast.error(errorMsg)
+      return
+    }
+    setStep(Step.running)
+    // fold the options panel when the step leaves `init`,
+    // previously synced via a setState in an effect on `step`
+    setControlFoldOptions(Date.now())
+    try {
+      const startTime = Date.now()
+      const res = (await consoleClient.website.crawl.post({
+        body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
+      })) as any
+      if (res.data) {
+        const { title, content, description, url } = res.data
+        const data = {
+          current: 1,
+          total: 1,
+          data: [
+            {
+              title,
+              markdown: content,
+              description,
+              source_url: url,
+            },
+          ],
+          time_consuming: (Date.now() - startTime) / 1000,
         }
-      } catch (e) {
-        setCrawlFailure({ error: e })
+        setCrawlResult(data)
+        onCheckedCrawlResultChange(data.data || [])
+        setCrawlFailure(undefined)
+      } else if (res.job_id) {
+        const jobId = res.job_id
+        onJobIdChange(jobId)
+        const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
+        if (isError) {
+          setCrawlFailure({ message: errorMessage })
+        } else {
+          setCrawlResult(data)
+          onCheckedCrawlResultChange(data.data || []) // default select the crawl result
+          setCrawlFailure(undefined)
+        }
       }
+    } catch (e) {
+      setCrawlFailure({ error: e })
+    }
 
-      setStep(Step.finished)
-      setControlFoldOptions(Date.now())
-    },
-    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
-  )
+    setStep(Step.finished)
+    setControlFoldOptions(Date.now())
+  }
   return (
     <div>
       <Header

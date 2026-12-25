@@ -127,13 +127,13 @@ function VoiceInput({
     )
   }, [onBeforeTranscribe, onCancel, onConverted, onError, status, stopDrawing, target])
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     cancelledRef.current = true
     setupAbortControllerRef.current?.abort()
     transcriptionAbortControllerRef.current?.abort()
     void recorderRef.current?.cancel()
     onCancel()
-  }, [onCancel])
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current

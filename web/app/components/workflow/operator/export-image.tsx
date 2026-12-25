@@ -11,7 +11,7 @@ import {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { toJpeg, toPng, toSvg } from 'html-to-image'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds, useReactFlow } from 'reactflow'
 import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
@@ -88,92 +88,89 @@ const ExportImage = memo(() => {
     }),
   )
 
-  const handleExportImage = useCallback(
-    async (type: 'png' | 'jpeg' | 'svg', currentWorkflow = false) => {
-      if (!appName && !knowledgeName) return
+  const handleExportImage = async (type: 'png' | 'jpeg' | 'svg', currentWorkflow = false) => {
+    if (!appName && !knowledgeName) return
 
-      if (getNodesReadOnly()) return
+    if (getNodesReadOnly()) return
 
-      const flowElement = document.querySelector('.react-flow__viewport') as HTMLElement
-      if (!flowElement) return
+    const flowElement = document.querySelector('.react-flow__viewport') as HTMLElement
+    if (!flowElement) return
 
-      try {
-        let filename = appName || knowledgeName
-        let dataUrl
+    try {
+      let filename = appName || knowledgeName
+      let dataUrl
 
-        if (currentWorkflow) {
-          const nodes = reactFlow.getNodes()
-          const nodesBounds = getNodesBounds(nodes)
+      if (currentWorkflow) {
+        const nodes = reactFlow.getNodes()
+        const nodesBounds = getNodesBounds(nodes)
 
-          const currentViewport = reactFlow.getViewport()
+        const currentViewport = reactFlow.getViewport()
 
-          const viewportWidth = window.innerWidth
-          const viewportHeight = window.innerHeight
-          const zoom = Math.min(
-            viewportWidth / (nodesBounds.width + 100),
-            viewportHeight / (nodesBounds.height + 100),
-            1,
-          )
+        const viewportWidth = window.innerWidth
+        const viewportHeight = window.innerHeight
+        const zoom = Math.min(
+          viewportWidth / (nodesBounds.width + 100),
+          viewportHeight / (nodesBounds.height + 100),
+          1,
+        )
 
-          const centerX = nodesBounds.x + nodesBounds.width / 2
-          const centerY = nodesBounds.y + nodesBounds.height / 2
+        const centerX = nodesBounds.x + nodesBounds.width / 2
+        const centerY = nodesBounds.y + nodesBounds.height / 2
 
-          reactFlow.setViewport({
-            x: viewportWidth / 2 - centerX * zoom,
-            y: viewportHeight / 2 - centerY * zoom,
-            zoom,
-          })
+        reactFlow.setViewport({
+          x: viewportWidth / 2 - centerX * zoom,
+          y: viewportHeight / 2 - centerY * zoom,
+          zoom,
+        })
 
-          dataUrl = await runWithCleanup(
-            async () => {
-              await new Promise((resolve) => setTimeout(resolve, 300))
+        dataUrl = await runWithCleanup(
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 300))
 
-              const padding = 50
-              const contentWidth = nodesBounds.width + padding * 2
-              const contentHeight = nodesBounds.height + padding * 2
+            const padding = 50
+            const contentWidth = nodesBounds.width + padding * 2
+            const contentHeight = nodesBounds.height + padding * 2
 
-              const exportOptions = {
-                backgroundColor: '#1a1a1a',
-                pixelRatio: 2,
-                width: contentWidth,
-                height: contentHeight,
-                style: {
-                  width: `${contentWidth}px`,
-                  height: `${contentHeight}px`,
-                  transform: `translate(${padding - nodesBounds.x}px, ${padding - nodesBounds.y}px)`,
-                  transformOrigin: 'top left',
-                },
-              }
+            const exportOptions = {
+              backgroundColor: '#1a1a1a',
+              pixelRatio: 2,
+              width: contentWidth,
+              height: contentHeight,
+              style: {
+                width: `${contentWidth}px`,
+                height: `${contentHeight}px`,
+                transform: `translate(${padding - nodesBounds.x}px, ${padding - nodesBounds.y}px)`,
+                transformOrigin: 'top left',
+              },
+            }
 
-              return await captureWorkflow(
-                flowElement,
-                type,
-                type === 'svg' ? undefined : exportOptions,
-              )
-            },
-            () => {
-              reactFlow.setViewport(currentViewport)
-            },
-          )
-          filename += '-whole-workflow'
-        } else {
-          dataUrl = await captureWorkflow(flowElement, type)
-        }
-
-        const fileName = `${filename}.${type}`
-
-        if (currentWorkflow) {
-          setPreview({ src: dataUrl, name: fileName })
-          setIsPreviewOpen(true)
-        }
-
-        downloadUrl({ url: dataUrl, fileName })
-      } catch (error) {
-        console.error('Export image failed:', error)
+            return await captureWorkflow(
+              flowElement,
+              type,
+              type === 'svg' ? undefined : exportOptions,
+            )
+          },
+          () => {
+            reactFlow.setViewport(currentViewport)
+          },
+        )
+        filename += '-whole-workflow'
+      } else {
+        dataUrl = await captureWorkflow(flowElement, type)
       }
-    },
-    [getNodesReadOnly, appName, reactFlow, knowledgeName],
-  )
+
+      const fileName = `${filename}.${type}`
+
+      if (currentWorkflow) {
+        setPreview({ src: dataUrl, name: fileName })
+        setIsPreviewOpen(true)
+      }
+
+      downloadUrl({ url: dataUrl, fileName })
+    } catch (error) {
+      console.error('Export image failed:', error)
+    }
+  }
 
   return (
     <>

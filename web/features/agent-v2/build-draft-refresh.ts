@@ -18,30 +18,27 @@ export function useAgentBuildDraftRefresh({
     refreshTimeout.clear()
   }, [refreshTimeout])
 
-  const refreshBuildDraftAfterBuildChat = useCallback(
-    (onRefreshed?: () => void) => {
-      cancelBuildDraftRefresh()
-      const generation = generationRef.current
-      refreshTimeout.start(1000, () => {
-        void (async () => {
-          return await runWithCleanup(
-            async () => {
-              try {
-                const result = await refetchBuildDraft()
-                if (generation !== generationRef.current) return
-                const config = result.data?.agent_soul
-                if (config) rebaseComposerDraft(config)
-              } catch {}
-            },
-            () => {
-              if (generation === generationRef.current) onRefreshed?.()
-            },
-          )
-        })()
-      })
-    },
-    [cancelBuildDraftRefresh, rebaseComposerDraft, refetchBuildDraft, refreshTimeout],
-  )
+  const refreshBuildDraftAfterBuildChat = (onRefreshed?: () => void) => {
+    cancelBuildDraftRefresh()
+    const generation = generationRef.current
+    refreshTimeout.start(1000, () => {
+      void (async () => {
+        return await runWithCleanup(
+          async () => {
+            try {
+              const result = await refetchBuildDraft()
+              if (generation !== generationRef.current) return
+              const config = result.data?.agent_soul
+              if (config) rebaseComposerDraft(config)
+            } catch {}
+          },
+          () => {
+            if (generation === generationRef.current) onRefreshed?.()
+          },
+        )
+      })()
+    })
+  }
 
   useEffect(() => cancelBuildDraftRefresh, [cancelBuildDraftRefresh])
 

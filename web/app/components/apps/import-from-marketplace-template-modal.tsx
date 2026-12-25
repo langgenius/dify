@@ -8,7 +8,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
@@ -77,14 +77,11 @@ function ImportFromMarketplaceTemplateModalContent({
     [t],
   )
 
-  const translateCategory = useCallback(
-    (slug: string) => {
-      return CATEGORY_I18N_MAP[slug] ?? slug
-    },
-    [CATEGORY_I18N_MAP],
-  )
+  const translateCategory = (slug: string) => {
+    return CATEGORY_I18N_MAP[slug] ?? slug
+  }
 
-  const handleConfirm = useCallback(async () => {
+  const handleConfirm = async () => {
     if (isImportingRef.current) return
     isImportingRef.current = true
     setImporting(true)
@@ -102,7 +99,7 @@ function ImportFromMarketplaceTemplateModalContent({
 
     setImporting(false)
     isImportingRef.current = false
-  }, [templateId, onConfirm, t, describeRequestError])
+  }
 
   return (
     <>

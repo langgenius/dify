@@ -363,57 +363,50 @@ export function AgentPreviewChatConversation({
     if (await handleStop()) notifySendInterrupted()
   }, [handleStop, notifySendInterrupted])
 
-  const doRegenerate = useCallback(
-    (chatItem: ChatItem, editedQuestion?: { message: string; files?: FileEntity[] }) => {
-      const question = editedQuestion
-        ? chatItem
-        : chatList.find((item) => item.id === chatItem.parentMessageId)
-      if (!question) return
+  const doRegenerate = (
+    chatItem: ChatItem,
+    editedQuestion?: { message: string; files?: FileEntity[] },
+  ) => {
+    const question = editedQuestion
+      ? chatItem
+      : chatList.find((item) => item.id === chatItem.parentMessageId)
+    if (!question) return
 
-      const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      void doSend(
-        editedQuestion ? editedQuestion.message : question.content,
-        editedQuestion ? editedQuestion.files : question.message_files,
-        true,
-        isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
-      )
-    },
-    [chatList, doSend],
-  )
+    const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
+    void doSend(
+      editedQuestion ? editedQuestion.message : question.content,
+      editedQuestion ? editedQuestion.files : question.message_files,
+      true,
+      isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
+    )
+  }
   const isEmptyChat = chatList.length === 0
   const sendButtonLoading = isEmptyChat && !!sendButtonLabel && (isSendPending || isResponding)
-  const renderAgentContent = useCallback(
-    (props: ComponentProps<typeof AgentRosterResponseContent>) => (
-      <AgentRosterResponseContent
-        {...props}
-        renderAgentCall={(calls, responding) => {
-          const { target_id: id, target_kind: kind } = calls[0]
-          const messageSource = props.item.conversationId
-            ? {
-                agent_id: agentId,
-                conversation_id: props.item.conversationId,
-                message_id: props.item.id,
-              }
-            : undefined
-          return kind === 'temporary' || !canReadCallAgentReferences ? (
-            <AgentCallActivity
-              calls={calls}
-              messageSource={messageSource}
-              responding={responding}
-            />
-          ) : (
-            <PreviewRosterCallActivity
-              agentId={agentId}
-              target={{ id, kind }}
-              messageSource={messageSource}
-              calls={calls}
-              responding={responding}
-            />
-          )
-        }}
-      />
-    ),
-    [agentId, canReadCallAgentReferences],
+  const renderAgentContent = (props: ComponentProps<typeof AgentRosterResponseContent>) => (
+    <AgentRosterResponseContent
+      {...props}
+      renderAgentCall={(calls, responding) => {
+        const { target_id: id, target_kind: kind } = calls[0]
+        const messageSource = props.item.conversationId
+          ? {
+              agent_id: agentId,
+              conversation_id: props.item.conversationId,
+              message_id: props.item.id,
+            }
+          : undefined
+        return kind === 'temporary' || !canReadCallAgentReferences ? (
+          <AgentCallActivity calls={calls} messageSource={messageSource} responding={responding} />
+        ) : (
+          <PreviewRosterCallActivity
+            agentId={agentId}
+            target={{ id, kind }}
+            messageSource={messageSource}
+            calls={calls}
+            responding={responding}
+          />
+        )
+      }}
+    />
   )
   useImperativeHandle(ref, () => ({ send: doSend, stop: doStopResponding }), [
     doSend,

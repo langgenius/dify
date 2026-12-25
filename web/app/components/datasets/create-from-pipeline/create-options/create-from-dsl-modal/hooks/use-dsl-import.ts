@@ -72,14 +72,11 @@ export const useDSLImport = ({
     }
     reader.readAsText(file)
   }, [])
-  const handleFile = useCallback(
-    (file?: File) => {
-      setCurrentFile(file)
-      if (file) readFile(file)
-      if (!file) setFileContent('')
-    },
-    [readFile],
-  )
+  const handleFile = (file?: File) => {
+    setCurrentFile(file)
+    if (file) readFile(file)
+    if (!file) setFileContent('')
+  }
   const openImportedPipeline = useCallback(
     async ({ pipeline_id, dataset_id }: RagPipelineImportResponse) => {
       if (pipeline_id) {
@@ -176,12 +173,12 @@ export const useDSLImport = ({
     onCreateRef.current = onCreate
   }, [onCreate])
   const createAppTimeout = useTimeout()
-  const handleCreateApp = useCallback(() => {
+  const handleCreateApp = () => {
     createAppTimeout.start(300, () => {
       void onCreateRef.current()
     })
-  }, [createAppTimeout])
-  const onDSLConfirm = useCallback(async () => {
+  }
+  const onDSLConfirm = async () => {
     if (!importId) return
     setIsConfirming(true)
     return await runWithCleanup(
@@ -211,10 +208,10 @@ export const useDSLImport = ({
         setIsConfirming(false)
       },
     )
-  }, [importId, importDSLConfirm, notifyError, onSuccess, openImportedPipeline])
-  const handleCancelConfirm = useCallback(() => {
+  }
+  const handleCancelConfirm = () => {
     setShowConfirmModal(false)
-  }, [])
+  }
   const buttonDisabled = useMemo(() => {
     if (currentTab === CreateFromDSLModalTab.FROM_FILE) return !currentFile
     if (currentTab === CreateFromDSLModalTab.FROM_URL) return !dslUrlValue

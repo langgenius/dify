@@ -7,7 +7,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -102,12 +102,12 @@ export const EnvironmentTable = memo(
       deployment: EnvironmentDeployment
       returnFocusElement: HTMLElement | null
     }>()
-    const openDeployment = useCallback<OpenDeploymentDialog>((request, returnFocusElement) => {
+    const openDeployment: OpenDeploymentDialog = (request, returnFocusElement) => {
       setDeploymentSession({ open: true, request, returnFocusElement })
-    }, [])
-    const openUndeploy = useCallback<OpenUndeployDialog>((deployment, returnFocusElement) => {
+    }
+    const openUndeploy: OpenUndeployDialog = (deployment, returnFocusElement) => {
       setUndeploySession({ open: true, deployment, returnFocusElement })
-    }, [])
+    }
     const closeDeployment = () =>
       setDeploymentSession((session) => session && { ...session, open: false })
     const [isUndeploying, setIsUndeploying] = useState(false)

@@ -124,7 +124,7 @@ export const useHumanInputV2FormSession = ({
     }
   }, [now, state.challenge, state.phase])
 
-  const retryForm = useCallback(() => {
+  const retryForm = () => {
     const runtime = runtimeRef.current
     runtime.controller?.abort()
     const controller = new AbortController()
@@ -133,74 +133,71 @@ export const useHumanInputV2FormSession = ({
     runtime.submitting = false
     dispatch({ type: 'reset' })
     void load(controller.signal)
-  }, [load])
+  }
 
-  const retryAccess = useCallback(() => {
+  const retryAccess = () => {
     const signal = runtimeRef.current.controller?.signal
     if (signal) void requestAccess(signal, false)
-  }, [requestAccess])
-  const resendAccess = useCallback(() => {
+  }
+  const resendAccess = () => {
     const signal = runtimeRef.current.controller?.signal
     if (!signal || !state.challenge || now() < state.challenge.resendAt) return
     void requestAccess(signal, now() < state.challenge.expiresAt)
-  }, [now, requestAccess, state.challenge])
-  const setOtpCode = useCallback((otpCode: string) => {
+  }
+  const setOtpCode = (otpCode: string) => {
     dispatch({ type: 'otp-changed', otpCode: otpCode.replace(/\D/g, '').slice(0, 6) })
-  }, [])
+  }
   const canSubmit = Boolean(
     state.challenge &&
     now() < state.challenge.expiresAt &&
     /^\d{6}$/.test(state.otpCode) &&
     ['awaiting-otp', 'proof-error'].includes(state.phase),
   )
-  const submit = useCallback(
-    async (inputs: Record<string, unknown>, action: string) => {
-      const runtime = runtimeRef.current
-      const signal = runtime.controller?.signal
-      if (!signal || !isCurrent(signal) || runtime.submitting) return
-      const challenge = state.challenge
-      if (!challenge) return
-      if (now() >= challenge.expiresAt) {
-        dispatch({ type: 'challenge-expired' })
-        return
-      }
-      if (!/^\d{6}$/.test(state.otpCode)) {
-        dispatch({ type: 'submit-proof-failed', error: 'invalid-otp' })
-        return
-      }
-      runtime.submitting = true
-      dispatch({ type: 'submit-requested' })
-      return await runWithCleanup(
-        async () => {
-          try {
-            await runtime.transport.submit(
-              runtime.token,
-              {
-                inputs,
-                action,
-                otp_code: state.otpCode,
-                challenge_token: challenge.challengeToken,
-              },
-              { signal },
-            )
-            if (isCurrent(signal)) dispatch({ type: 'submit-succeeded' })
-          } catch (error) {
-            if (!isCurrent(signal)) return
-            const category = normalizeHumanInputV2Error(error).category
-            if (category === 'challenge-expired' || category === 'challenge-stale')
-              dispatch({ type: 'submit-challenge-failed', error: category })
-            else if (category === 'already-submitted' || category === 'form-expired')
-              dispatch({ type: 'submit-terminal-failed', error: category })
-            else dispatch({ type: 'submit-proof-failed', error: category })
-          }
-        },
-        () => {
-          if (isCurrent(signal)) runtime.submitting = false
-        },
-      )
-    },
-    [isCurrent, now, state.challenge, state.otpCode],
-  )
+  const submit = async (inputs: Record<string, unknown>, action: string) => {
+    const runtime = runtimeRef.current
+    const signal = runtime.controller?.signal
+    if (!signal || !isCurrent(signal) || runtime.submitting) return
+    const challenge = state.challenge
+    if (!challenge) return
+    if (now() >= challenge.expiresAt) {
+      dispatch({ type: 'challenge-expired' })
+      return
+    }
+    if (!/^\d{6}$/.test(state.otpCode)) {
+      dispatch({ type: 'submit-proof-failed', error: 'invalid-otp' })
+      return
+    }
+    runtime.submitting = true
+    dispatch({ type: 'submit-requested' })
+    return await runWithCleanup(
+      async () => {
+        try {
+          await runtime.transport.submit(
+            runtime.token,
+            {
+              inputs,
+              action,
+              otp_code: state.otpCode,
+              challenge_token: challenge.challengeToken,
+            },
+            { signal },
+          )
+          if (isCurrent(signal)) dispatch({ type: 'submit-succeeded' })
+        } catch (error) {
+          if (!isCurrent(signal)) return
+          const category = normalizeHumanInputV2Error(error).category
+          if (category === 'challenge-expired' || category === 'challenge-stale')
+            dispatch({ type: 'submit-challenge-failed', error: category })
+          else if (category === 'already-submitted' || category === 'form-expired')
+            dispatch({ type: 'submit-terminal-failed', error: category })
+          else dispatch({ type: 'submit-proof-failed', error: category })
+        }
+      },
+      () => {
+        if (isCurrent(signal)) runtime.submitting = false
+      },
+    )
+  }
 
   return { state, canSubmit, retryForm, retryAccess, resendAccess, setOtpCode, submit }
 }

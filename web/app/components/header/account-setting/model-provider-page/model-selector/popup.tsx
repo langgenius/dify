@@ -14,7 +14,7 @@ import {
   PreviewCardContent,
 } from '@langgenius/dify-ui/preview-card'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
@@ -140,56 +140,47 @@ function Popup({
     )
   })
 
-  const handleInstallPlugin = useCallback(
-    async (key: ModelProviderQuotaGetPaid) => {
-      if (!marketplace || !canInstallPlugin || installingProvider) return
-      const pluginId = providerKeyToPluginId[key]
-      const [org, name] = pluginId.split('/')
-      if (!org || !name) return
-      setInstallingProvider(key)
-      return await runWithCleanup(
-        async () => {
-          try {
-            const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
-            const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
-            if (!uniqueIdentifier) return
-            const { all_installed, task_id } = await installPackageFromMarketPlace({
-              body: { plugin_unique_identifiers: [uniqueIdentifier] },
-            })
-            if (!all_installed) {
-              const { check } = checkTaskStatus()
-              let status: TaskStatus
-              try {
-                ;({ status } = await check({
-                  taskId: task_id,
-                  pluginUniqueIdentifier: uniqueIdentifier,
-                }))
-              } catch (error) {
-                // The install request is a mutation and reports its own failure; the status poll is not.
-                reportRequestError(error)
-                return
-              }
-              if (status !== TaskStatus.success) return
+  const handleInstallPlugin = async (key: ModelProviderQuotaGetPaid) => {
+    if (!marketplace || !canInstallPlugin || installingProvider) return
+    const pluginId = providerKeyToPluginId[key]
+    const [org, name] = pluginId.split('/')
+    if (!org || !name) return
+    setInstallingProvider(key)
+    return await runWithCleanup(
+      async () => {
+        try {
+          const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
+          const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
+          if (!uniqueIdentifier) return
+          const { all_installed, task_id } = await installPackageFromMarketPlace({
+            body: { plugin_unique_identifiers: [uniqueIdentifier] },
+          })
+          if (!all_installed) {
+            const { check } = checkTaskStatus()
+            let status: TaskStatus
+            try {
+              ;({ status } = await check({
+                taskId: task_id,
+                pluginUniqueIdentifier: uniqueIdentifier,
+              }))
+            } catch (error) {
+              // The install request is a mutation and reports its own failure; the status poll is not.
+              reportRequestError(error)
+              return
             }
-            refreshPluginList({ category: PluginCategoryEnum.model })
-          } catch (error) {
-            // The marketplace lookup is a plain request; the install mutation already reported itself.
-            reportRequestError(error)
+            if (status !== TaskStatus.success) return
           }
-        },
-        () => {
-          setInstallingProvider(null)
-        },
-      )
-    },
-    [
-      marketplace,
-      canInstallPlugin,
-      installPackageFromMarketPlace,
-      installingProvider,
-      refreshPluginList,
-    ],
-  )
+          refreshPluginList({ category: PluginCategoryEnum.model })
+        } catch (error) {
+          // The marketplace lookup is a plain request; the install mutation already reported itself.
+          reportRequestError(error)
+        }
+      },
+      () => {
+        setInstallingProvider(null)
+      },
+    )
+  }
 
   const installedModelList = useMemo(() => {
     const modelMap = new Map(modelList.map((model) => [model.provider, model]))
@@ -223,10 +214,7 @@ function Popup({
     return [...installedMarketplaceModels, ...otherModels]
   }, [aiCreditVisibleProviders, installedProviderMap, modelList])
 
-  const searchIndex = useMemo(
-    () => createModelSelectorSearchIndex(installedModelList, language),
-    [installedModelList, language],
-  )
+  const searchIndex = createModelSelectorSearchIndex(installedModelList, language)
   const filteredModelList = useMemo(
     () =>
       filterModelSelectorModels({
@@ -269,9 +257,9 @@ function Popup({
           query: inputValue,
         })
       : null
-  const handleClosePreviewCard = useCallback(() => {
+  const handleClosePreviewCard = () => {
     previewCardHandle.close()
-  }, [previewCardHandle])
+  }
 
   return (
     <>

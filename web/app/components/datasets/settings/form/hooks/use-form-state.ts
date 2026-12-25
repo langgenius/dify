@@ -6,7 +6,7 @@ import type { IconInfo, SummaryIndexSetting as SummaryIndexSettingType } from '@
 import type { RetrievalConfig } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   isReRankModelSelected,
@@ -35,10 +35,7 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const { mutateDatasetRes: mutateDatasets } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(currentDataset, permissionContext),
-    [currentDataset, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(currentDataset, permissionContext)
   const canEditSettings = datasetACLCapabilities.canEdit
 
   // Basic form state
@@ -116,16 +113,14 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
   const { mutateAsync: updateDataset } = useMutation(
     consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
   )
-  const invalidDatasetList = useCallback(() => {
+  const invalidDatasetList = () => {
     void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
-  }, [queryClient])
+  }
 
   // Derive member list from API data
-  const memberList = useMemo<AccountWithRoleResponse[]>(() => {
-    return membersData?.accounts ?? []
-  }, [membersData])
+  const memberList: AccountWithRoleResponse[] = membersData?.accounts ?? []
 
-  const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
+  const handleSelectAppIcon = (icon: IconPickerValue) => {
     const newIconInfo: IconInfo = {
       icon_type: icon.type,
       icon: icon.type === 'emoji' ? icon.icon : icon.fileId,
@@ -133,23 +128,24 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
       icon_url: icon.type === 'emoji' ? undefined : icon.url,
     }
     setIconInfo(newIconInfo)
-  }, [])
+  }
 
   // External retrieval settings handler
-  const handleSettingsChange = useCallback(
-    (data: { top_k?: number; score_threshold?: number; score_threshold_enabled?: boolean }) => {
-      if (data.top_k !== undefined) setTopK(data.top_k)
-      if (data.score_threshold !== undefined) setScoreThreshold(data.score_threshold)
-      if (data.score_threshold_enabled !== undefined)
-        setScoreThresholdEnabled(data.score_threshold_enabled)
-    },
-    [],
-  )
+  const handleSettingsChange = (data: {
+    top_k?: number
+    score_threshold?: number
+    score_threshold_enabled?: boolean
+  }) => {
+    if (data.top_k !== undefined) setTopK(data.top_k)
+    if (data.score_threshold !== undefined) setScoreThreshold(data.score_threshold)
+    if (data.score_threshold_enabled !== undefined)
+      setScoreThresholdEnabled(data.score_threshold_enabled)
+  }
 
   // Summary index setting handler
-  const handleSummaryIndexSettingChange = useCallback((payload: SummaryIndexSettingType) => {
+  const handleSummaryIndexSettingChange = (payload: SummaryIndexSettingType) => {
     setSummaryIndexSetting((prev) => ({ ...prev, ...payload }))
-  }, [])
+  }
 
   // Save handler
   const handleSave = async () => {
@@ -243,26 +239,17 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
   }
 
   // Computed values
-  const showMultiModalTip = useMemo(() => {
-    return checkShowMultiModalTip({
-      embeddingModel,
-      rerankingEnable: retrievalConfig.reranking_enable,
-      rerankModel: {
-        rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
-        rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
-      },
-      indexMethod,
-      embeddingModelList,
-      rerankModelList,
-    })
-  }, [
+  const showMultiModalTip = checkShowMultiModalTip({
     embeddingModel,
-    rerankModelList,
-    retrievalConfig.reranking_enable,
-    retrievalConfig.reranking_model,
-    embeddingModelList,
+    rerankingEnable: retrievalConfig.reranking_enable,
+    rerankModel: {
+      rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
+      rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
+    },
     indexMethod,
-  ])
+    embeddingModelList,
+    rerankModelList,
+  })
 
   return {
     // Context values

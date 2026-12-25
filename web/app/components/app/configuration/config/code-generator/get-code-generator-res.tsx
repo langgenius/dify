@@ -6,7 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -118,31 +118,30 @@ export const GetCodeGeneratorResModal = ({
     return true
   }
 
-  const handleModelChange = useCallback(
-    (newValue: { modelId: string; provider: string; mode?: string; features?: string[] }) => {
-      const newModel = {
-        ...model,
-        provider: newValue.provider,
-        name: newValue.modelId,
-        mode: newValue.mode as ModelModeType,
-      }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
-    },
-    [model, setStoredModel],
-  )
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
+    const newModel = {
+      ...model,
+      provider: newValue.provider,
+      name: newValue.modelId,
+      mode: newValue.mode as ModelModeType,
+    }
+    setSelectedModel(newModel)
+    setStoredModel(newModel)
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: FormValue) => {
-      const newModel = {
-        ...model,
-        completion_params: newParams as CompletionParams,
-      }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
-    },
-    [model, setStoredModel],
-  )
+  const handleCompletionParamsChange = (newParams: FormValue) => {
+    const newModel = {
+      ...model,
+      completion_params: newParams as CompletionParams,
+    }
+    setSelectedModel(newModel)
+    setStoredModel(newModel)
+  }
 
   const onGenerate = async () => {
     if (!isValid()) return

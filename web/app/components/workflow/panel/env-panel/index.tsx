@@ -487,339 +487,286 @@ const EnvPanel = () => {
     if (pendingSaveEnvIdsRef.current.size === 0) committedEnvListRef.current = envList
   }, [envList, pendingSaveEnvIdsRef])
 
-  const mergeLatestUntouchedEnvList = useCallback(
-    (envListToMerge: EnvironmentVariable[]) => {
-      return mergeUntouchedEnvironmentVariables(
-        envListToMerge,
-        latestEnvListRef.current,
-        new Set(pendingSaveEnvIdsRef.current.keys()),
-      )
-    },
-    [pendingSaveEnvIdsRef],
-  )
+  const mergeLatestUntouchedEnvList = (envListToMerge: EnvironmentVariable[]) => {
+    return mergeUntouchedEnvironmentVariables(
+      envListToMerge,
+      latestEnvListRef.current,
+      new Set(pendingSaveEnvIdsRef.current.keys()),
+    )
+  }
 
-  const restoreCommittedEnvList = useCallback(() => {
+  const restoreCommittedEnvList = () => {
     committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
     updateEnvList(committedEnvListRef.current)
-  }, [mergeLatestUntouchedEnvList, updateEnvList])
+  }
 
-  const reconcileAmbiguousPersistenceFailure = useCallback(
-    async (patch: EnvironmentVariablePatch) => {
-      const persistedEnvList = await fetchPersistedEnvironmentVariables()
-      if (!persistedEnvList) {
-        if (!environmentVariablePatchMatches(latestEnvListRef.current, patch)) {
-          committedEnvListRef.current = latestEnvListRef.current.map(sanitizeSecretValue)
-          updateEnvList(committedEnvListRef.current)
-          return false
-        }
-        restoreCommittedEnvList()
+  const reconcileAmbiguousPersistenceFailure = async (patch: EnvironmentVariablePatch) => {
+    const persistedEnvList = await fetchPersistedEnvironmentVariables()
+    if (!persistedEnvList) {
+      if (!environmentVariablePatchMatches(latestEnvListRef.current, patch)) {
+        committedEnvListRef.current = latestEnvListRef.current.map(sanitizeSecretValue)
+        updateEnvList(committedEnvListRef.current)
         return false
       }
+      restoreCommittedEnvList()
+      return false
+    }
 
-      committedEnvListRef.current = persistedEnvList.map(sanitizeSecretValue)
-      updateEnvList(committedEnvListRef.current)
-      return environmentVariablePatchMatches(persistedEnvList, patch)
-    },
-    [fetchPersistedEnvironmentVariables, restoreCommittedEnvList, updateEnvList],
-  )
+    committedEnvListRef.current = persistedEnvList.map(sanitizeSecretValue)
+    updateEnvList(committedEnvListRef.current)
+    return environmentVariablePatchMatches(persistedEnvList, patch)
+  }
 
-  const commitPersistedEnvList = useCallback(
-    async (nextEnvList: EnvironmentVariable[], patch: EnvironmentVariablePatch) => {
-      const persistedEnvList = collaborationManager.isConnected()
-        ? await fetchPersistedEnvironmentVariables()
-        : undefined
-      committedEnvListRef.current = (
-        persistedEnvList ?? mergeLatestUntouchedEnvList(nextEnvList)
-      ).map(sanitizeSecretValue)
-      updateEnvList(committedEnvListRef.current)
-      return !persistedEnvList || environmentVariableGraphPatchMatches(persistedEnvList, patch)
-    },
-    [fetchPersistedEnvironmentVariables, mergeLatestUntouchedEnvList, updateEnvList],
-  )
+  const commitPersistedEnvList = async (
+    nextEnvList: EnvironmentVariable[],
+    patch: EnvironmentVariablePatch,
+  ) => {
+    const persistedEnvList = collaborationManager.isConnected()
+      ? await fetchPersistedEnvironmentVariables()
+      : undefined
+    committedEnvListRef.current = (
+      persistedEnvList ?? mergeLatestUntouchedEnvList(nextEnvList)
+    ).map(sanitizeSecretValue)
+    updateEnvList(committedEnvListRef.current)
+    return !persistedEnvList || environmentVariableGraphPatchMatches(persistedEnvList, patch)
+  }
 
-  const enqueueSaveOperation = useCallback(
-    (envId: string, operation: () => Promise<void>) => {
-      pendingSaveEnvIdsRef.current.set(envId, (pendingSaveEnvIdsRef.current.get(envId) ?? 0) + 1)
-      const runOperation = async () => {
-        committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
-        await runWithCleanup(
-          async () => {
-            await operation()
+  const enqueueSaveOperation = (envId: string, operation: () => Promise<void>) => {
+    pendingSaveEnvIdsRef.current.set(envId, (pendingSaveEnvIdsRef.current.get(envId) ?? 0) + 1)
+    const runOperation = async () => {
+      committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
+      await runWithCleanup(
+        async () => {
+          await operation()
+        },
+        () => {
+          const pendingCount = pendingSaveEnvIdsRef.current.get(envId) ?? 0
+          if (pendingCount <= 1) pendingSaveEnvIdsRef.current.delete(envId)
+          else pendingSaveEnvIdsRef.current.set(envId, pendingCount - 1)
+        },
+      )
+    }
+    const queuedOperation = saveOperationQueueRef.current.then(runOperation, runOperation)
+    saveOperationQueueRef.current = queuedOperation.catch(() => undefined)
+    return queuedOperation
+  }
+
+  const syncDraftWithResult = async (environmentVariablePatch?: EnvironmentVariablePatch) => {
+    let succeeded = false
+    try {
+      await doSyncWorkflowDraft(
+        false,
+        {
+          onSuccess: () => {
+            succeeded = true
           },
-          () => {
-            const pendingCount = pendingSaveEnvIdsRef.current.get(envId) ?? 0
-            if (pendingCount <= 1) pendingSaveEnvIdsRef.current.delete(envId)
-            else pendingSaveEnvIdsRef.current.set(envId, pendingCount - 1)
+          onError: () => {
+            succeeded = false
           },
-        )
-      }
-      const queuedOperation = saveOperationQueueRef.current.then(runOperation, runOperation)
-      saveOperationQueueRef.current = queuedOperation.catch(() => undefined)
-      return queuedOperation
-    },
-    [mergeLatestUntouchedEnvList, pendingSaveEnvIdsRef, saveOperationQueueRef],
-  )
+        },
+        environmentVariablePatch ? { environmentVariablePatch } : undefined,
+      )
+    } catch {
+      succeeded = false
+    }
+    return succeeded
+  }
 
-  const syncDraftWithResult = useCallback(
-    async (environmentVariablePatch?: EnvironmentVariablePatch) => {
-      let succeeded = false
-      try {
-        await doSyncWorkflowDraft(
-          false,
-          {
-            onSuccess: () => {
-              succeeded = true
-            },
-            onError: () => {
-              succeeded = false
-            },
-          },
-          environmentVariablePatch ? { environmentVariablePatch } : undefined,
-        )
-      } catch {
-        succeeded = false
-      }
-      return succeeded
-    },
-    [doSyncWorkflowDraft],
-  )
+  const persistQueuedEnvList = async (
+    nextEnvList: EnvironmentVariable[],
+    patch: EnvironmentVariablePatch,
+  ) => {
+    const result = await syncEnvList(nextEnvList, patch)
+    if (result.persisted) return { ...result, usedDraftFallback: false }
 
-  const persistQueuedEnvList = useCallback(
-    async (nextEnvList: EnvironmentVariable[], patch: EnvironmentVariablePatch) => {
-      const result = await syncEnvList(nextEnvList, patch)
-      if (result.persisted) return { ...result, usedDraftFallback: false }
+    const fallbackPersisted = await syncDraftWithResult(patch)
+    if (fallbackPersisted) await emitVarsAndFeaturesUpdate()
+    return {
+      persisted: fallbackPersisted,
+      error: result.error,
+      usedDraftFallback: true,
+    }
+  }
 
-      const fallbackPersisted = await syncDraftWithResult(patch)
-      if (fallbackPersisted) await emitVarsAndFeaturesUpdate()
-      return {
-        persisted: fallbackPersisted,
-        error: result.error,
-        usedDraftFallback: true,
-      }
-    },
-    [emitVarsAndFeaturesUpdate, syncDraftWithResult, syncEnvList],
-  )
+  const persistEnvListWithGraphChanges = async (
+    nextEnvList: EnvironmentVariable[],
+    patch: EnvironmentVariablePatch,
+  ): Promise<EnvironmentVariablePersistenceResult> => {
+    const isCollaborationFollower =
+      collaborationManager.isConnected() && !collaborationManager.getIsLeader()
+    if (isCollaborationFollower) return syncEnvList(nextEnvList, patch, true)
 
-  const persistEnvListWithGraphChanges = useCallback(
-    async (
-      nextEnvList: EnvironmentVariable[],
-      patch: EnvironmentVariablePatch,
-    ): Promise<EnvironmentVariablePersistenceResult> => {
-      const isCollaborationFollower =
-        collaborationManager.isConnected() && !collaborationManager.getIsLeader()
-      if (isCollaborationFollower) return syncEnvList(nextEnvList, patch, true)
-
-      const persisted = await syncDraftWithResult(patch)
-      if (persisted) await emitVarsAndFeaturesUpdate()
-      return { persisted }
-    },
-    [emitVarsAndFeaturesUpdate, syncDraftWithResult, syncEnvList],
-  )
+    const persisted = await syncDraftWithResult(patch)
+    if (persisted) await emitVarsAndFeaturesUpdate()
+    return { persisted }
+  }
 
   const handleEdit = (env: EnvironmentVariable) => {
     setCurrentVar(env)
     setShowVariableModal(true)
   }
 
-  const handleDelete = useCallback(
-    async (env: EnvironmentVariable) => {
-      setCacheForDelete(undefined)
-      setShowRemoveVarConfirm(false)
-      await enqueueSaveOperation(env.id, async () => {
-        const committedEnv = committedEnvListRef.current.find((item) => item.id === env.id)
-        if (!committedEnv) return
+  const handleDelete = async (env: EnvironmentVariable) => {
+    setCacheForDelete(undefined)
+    setShowRemoveVarConfirm(false)
+    await enqueueSaveOperation(env.id, async () => {
+      const committedEnv = committedEnvListRef.current.find((item) => item.id === env.id)
+      if (!committedEnv) return
 
-        const nextEnvList = committedEnvListRef.current.filter((item) => item.id !== env.id)
-        const patch: EnvironmentVariablePatch = {
-          environmentVariables: [],
-          deletedEnvironmentVariableIds: [committedEnv.id],
-        }
-        updateEnvList(nextEnvList)
-        const rollbackAffectedNodes = updateAffectedNodes(committedEnv, [])
-        const { persisted, error } = rollbackAffectedNodes
-          ? await persistEnvListWithGraphChanges(nextEnvList, patch)
-          : await persistQueuedEnvList(nextEnvList, patch)
-        if (!persisted) {
-          const recovered = await reconcileAmbiguousPersistenceFailure(patch)
-          if (!recovered) {
-            rollbackAffectedNodes?.()
-            toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
-          }
-          if (recovered)
-            await emitVarsAndFeaturesUpdate(
-              !!rollbackAffectedNodes &&
-                collaborationManager.isConnected() &&
-                !collaborationManager.getIsLeader(),
-            )
-          if (recovered && committedEnv.value_type === 'secret') removeEnvSecret(committedEnv.id)
-          return
-        }
-
-        const mutationIsCurrent = await commitPersistedEnvList(nextEnvList, patch)
-        if (!mutationIsCurrent) {
-          rollbackAffectedNodes?.()
-          return
-        }
-        if (committedEnv.value_type === 'secret') removeEnvSecret(committedEnv.id)
-      })
-    },
-    [
-      enqueueSaveOperation,
-      commitPersistedEnvList,
-      emitVarsAndFeaturesUpdate,
-      persistEnvListWithGraphChanges,
-      persistQueuedEnvList,
-      removeEnvSecret,
-      reconcileAmbiguousPersistenceFailure,
-      t,
-      updateAffectedNodes,
-      updateEnvList,
-    ],
-  )
-
-  const deleteCheck = useCallback(
-    (env: EnvironmentVariable) => {
-      const affectedNodes = getAffectedNodes(env)
-      if (affectedNodes.length > 0) {
-        setCacheForDelete(env)
-        setShowRemoveVarConfirm(true)
-      } else {
-        handleDelete(env)
+      const nextEnvList = committedEnvListRef.current.filter((item) => item.id !== env.id)
+      const patch: EnvironmentVariablePatch = {
+        environmentVariables: [],
+        deletedEnvironmentVariableIds: [committedEnv.id],
       }
-    },
-    [getAffectedNodes, handleDelete],
-  )
-
-  const handleSave = useCallback(
-    async (env: EnvironmentVariable) => {
-      let newEnv = env
-      if (!currentVar) {
-        await enqueueSaveOperation(env.id, async () => {
-          const nextEnvList = [
-            env,
-            ...committedEnvListRef.current.filter((item) => item.id !== env.id),
-          ]
-          const patch: EnvironmentVariablePatch = {
-            environmentVariables: [env],
-            deletedEnvironmentVariableIds: [],
-          }
-          const { persisted, error } = await persistQueuedEnvList(nextEnvList, patch)
-          if (!persisted) {
-            const recovered = await reconcileAmbiguousPersistenceFailure(patch)
-            if (!recovered)
-              toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
-            if (recovered) {
-              await emitVarsAndFeaturesUpdate()
-              if (env.value_type === 'secret') saveSecretValue(env)
-            }
-            return
-          }
-          const mutationIsCurrent = await commitPersistedEnvList(nextEnvList, patch)
-          if (!mutationIsCurrent) return
-          if (env.value_type === 'secret') saveSecretValue(env)
-        })
+      updateEnvList(nextEnvList)
+      const rollbackAffectedNodes = updateAffectedNodes(committedEnv, [])
+      const { persisted, error } = rollbackAffectedNodes
+        ? await persistEnvListWithGraphChanges(nextEnvList, patch)
+        : await persistQueuedEnvList(nextEnvList, patch)
+      if (!persisted) {
+        const recovered = await reconcileAmbiguousPersistenceFailure(patch)
+        if (!recovered) {
+          rollbackAffectedNodes?.()
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+        }
+        if (recovered)
+          await emitVarsAndFeaturesUpdate(
+            !!rollbackAffectedNodes &&
+              collaborationManager.isConnected() &&
+              !collaborationManager.getIsLeader(),
+          )
+        if (recovered && committedEnv.value_type === 'secret') removeEnvSecret(committedEnv.id)
         return
       }
 
-      let shouldSaveSecret = false
-      let shouldRemoveSecret = false
-      if (currentVar.value_type === 'secret') {
-        if (env.value_type === 'secret') {
-          if (workflowStore.getState().envSecrets[currentVar.id] !== env.value) {
-            newEnv = env
-            shouldSaveSecret = true
-          } else {
-            newEnv = sanitizeSecretValue(env)
-          }
-        } else {
-          shouldRemoveSecret = true
-        }
-      } else if (env.value_type === 'secret') {
-        shouldSaveSecret = true
+      const mutationIsCurrent = await commitPersistedEnvList(nextEnvList, patch)
+      if (!mutationIsCurrent) {
+        rollbackAffectedNodes?.()
+        return
       }
+      if (committedEnv.value_type === 'secret') removeEnvSecret(committedEnv.id)
+    })
+  }
 
-      await enqueueSaveOperation(currentVar.id, async () => {
-        const committedEnv = committedEnvListRef.current.find((item) => item.id === currentVar.id)
-        if (!committedEnv) return
+  const deleteCheck = (env: EnvironmentVariable) => {
+    const affectedNodes = getAffectedNodes(env)
+    if (affectedNodes.length > 0) {
+      setCacheForDelete(env)
+      setShowRemoveVarConfirm(true)
+    } else {
+      handleDelete(env)
+    }
+  }
 
-        let applyLLMNodeReconciliation: (() => (() => void) | undefined) | undefined
-        try {
-          applyLLMNodeReconciliation = await prepareAffectedLLMNodeReconciliation(
-            committedEnv,
-            newEnv,
-          )
-        } catch (error) {
-          restoreCommittedEnvList()
-          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
-          return
-        }
-
-        committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
-
-        const nextCommittedEnvList = committedEnvListRef.current.map((item) =>
-          item.id === currentVar.id ? newEnv : item,
-        )
-        updateEnvList(nextCommittedEnvList)
-        const rollbackReconciledLLMNodes = applyLLMNodeReconciliation?.()
-        const hasEnvNameChanged = committedEnv.name !== newEnv.name
-        const rollbackRenamedAffectedNodes = hasEnvNameChanged
-          ? updateAffectedNodes(committedEnv, ['env', newEnv.name])
-          : undefined
-        const hasGraphChanges = !!rollbackReconciledLLMNodes || !!rollbackRenamedAffectedNodes
+  const handleSave = async (env: EnvironmentVariable) => {
+    let newEnv = env
+    if (!currentVar) {
+      await enqueueSaveOperation(env.id, async () => {
+        const nextEnvList = [
+          env,
+          ...committedEnvListRef.current.filter((item) => item.id !== env.id),
+        ]
         const patch: EnvironmentVariablePatch = {
-          environmentVariables: [newEnv],
+          environmentVariables: [env],
           deletedEnvironmentVariableIds: [],
         }
-        const { persisted, error } = hasGraphChanges
-          ? await persistEnvListWithGraphChanges(nextCommittedEnvList, patch)
-          : await persistQueuedEnvList(nextCommittedEnvList, patch)
+        const { persisted, error } = await persistQueuedEnvList(nextEnvList, patch)
         if (!persisted) {
           const recovered = await reconcileAmbiguousPersistenceFailure(patch)
-          if (!recovered) {
-            rollbackRenamedAffectedNodes?.()
-            rollbackReconciledLLMNodes?.()
-            toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+          if (!recovered) toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+          if (recovered) {
+            await emitVarsAndFeaturesUpdate()
+            if (env.value_type === 'secret') saveSecretValue(env)
           }
-          if (recovered)
-            await emitVarsAndFeaturesUpdate(
-              hasGraphChanges &&
-                collaborationManager.isConnected() &&
-                !collaborationManager.getIsLeader(),
-            )
-          if (recovered && shouldSaveSecret) saveSecretValue(newEnv)
-          else if (recovered && shouldRemoveSecret) removeEnvSecret(currentVar.id)
           return
         }
+        const mutationIsCurrent = await commitPersistedEnvList(nextEnvList, patch)
+        if (!mutationIsCurrent) return
+        if (env.value_type === 'secret') saveSecretValue(env)
+      })
+      return
+    }
 
-        const mutationIsCurrent = await commitPersistedEnvList(nextCommittedEnvList, patch)
-        if (!mutationIsCurrent) {
+    let shouldSaveSecret = false
+    let shouldRemoveSecret = false
+    if (currentVar.value_type === 'secret') {
+      if (env.value_type === 'secret') {
+        if (workflowStore.getState().envSecrets[currentVar.id] !== env.value) {
+          newEnv = env
+          shouldSaveSecret = true
+        } else {
+          newEnv = sanitizeSecretValue(env)
+        }
+      } else {
+        shouldRemoveSecret = true
+      }
+    } else if (env.value_type === 'secret') {
+      shouldSaveSecret = true
+    }
+
+    await enqueueSaveOperation(currentVar.id, async () => {
+      const committedEnv = committedEnvListRef.current.find((item) => item.id === currentVar.id)
+      if (!committedEnv) return
+
+      let applyLLMNodeReconciliation: (() => (() => void) | undefined) | undefined
+      try {
+        applyLLMNodeReconciliation = await prepareAffectedLLMNodeReconciliation(
+          committedEnv,
+          newEnv,
+        )
+      } catch (error) {
+        restoreCommittedEnvList()
+        toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+        return
+      }
+
+      committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
+
+      const nextCommittedEnvList = committedEnvListRef.current.map((item) =>
+        item.id === currentVar.id ? newEnv : item,
+      )
+      updateEnvList(nextCommittedEnvList)
+      const rollbackReconciledLLMNodes = applyLLMNodeReconciliation?.()
+      const hasEnvNameChanged = committedEnv.name !== newEnv.name
+      const rollbackRenamedAffectedNodes = hasEnvNameChanged
+        ? updateAffectedNodes(committedEnv, ['env', newEnv.name])
+        : undefined
+      const hasGraphChanges = !!rollbackReconciledLLMNodes || !!rollbackRenamedAffectedNodes
+      const patch: EnvironmentVariablePatch = {
+        environmentVariables: [newEnv],
+        deletedEnvironmentVariableIds: [],
+      }
+      const { persisted, error } = hasGraphChanges
+        ? await persistEnvListWithGraphChanges(nextCommittedEnvList, patch)
+        : await persistQueuedEnvList(nextCommittedEnvList, patch)
+      if (!persisted) {
+        const recovered = await reconcileAmbiguousPersistenceFailure(patch)
+        if (!recovered) {
           rollbackRenamedAffectedNodes?.()
           rollbackReconciledLLMNodes?.()
-          return
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
         }
-        if (shouldSaveSecret) saveSecretValue(newEnv)
-        else if (shouldRemoveSecret) removeEnvSecret(currentVar.id)
-      })
-    },
-    [
-      currentVar,
-      commitPersistedEnvList,
-      enqueueSaveOperation,
-      emitVarsAndFeaturesUpdate,
-      mergeLatestUntouchedEnvList,
-      persistEnvListWithGraphChanges,
-      persistQueuedEnvList,
-      removeEnvSecret,
-      prepareAffectedLLMNodeReconciliation,
-      reconcileAmbiguousPersistenceFailure,
-      saveSecretValue,
-      restoreCommittedEnvList,
-      t,
-      updateAffectedNodes,
-      updateEnvList,
-      workflowStore,
-    ],
-  )
+        if (recovered)
+          await emitVarsAndFeaturesUpdate(
+            hasGraphChanges &&
+              collaborationManager.isConnected() &&
+              !collaborationManager.getIsLeader(),
+          )
+        if (recovered && shouldSaveSecret) saveSecretValue(newEnv)
+        else if (recovered && shouldRemoveSecret) removeEnvSecret(currentVar.id)
+        return
+      }
+
+      const mutationIsCurrent = await commitPersistedEnvList(nextCommittedEnvList, patch)
+      if (!mutationIsCurrent) {
+        rollbackRenamedAffectedNodes?.()
+        rollbackReconciledLLMNodes?.()
+        return
+      }
+      if (shouldSaveSecret) saveSecretValue(newEnv)
+      else if (shouldRemoveSecret) removeEnvSecret(currentVar.id)
+    })
+  }
 
   const handleVariableModalClose = () => {
     setCurrentVar(undefined)

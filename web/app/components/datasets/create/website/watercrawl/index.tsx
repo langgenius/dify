@@ -57,38 +57,33 @@ const WaterCrawl = ({
   const [step, setStep] = useState<Step>(Step.init)
   const controlFoldOptions = STEP_CONTROL_FOLD_OPTIONS[step]
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const handleSetting = useCallback(() => {
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
-  const checkValid = useCallback(
-    (url: string) => {
-      let errorMsg = ''
-      if (!url) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: 'url',
-        })
-      }
-      if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
-      if (
-        !errorMsg &&
-        (crawlOptions.limit === null ||
-          crawlOptions.limit === undefined ||
-          crawlOptions.limit === '')
-      ) {
-        errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
-          ns: 'common',
-          field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
-        })
-      }
-      return {
-        isValid: !errorMsg,
-        errorMsg,
-      }
-    },
-    [crawlOptions, t],
-  )
+  }
+  const checkValid = (url: string) => {
+    let errorMsg = ''
+    if (!url) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: 'url',
+      })
+    }
+    if (!errorMsg && !(url.startsWith('http://') || url.startsWith('https://')))
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.urlError`], { ns: 'common' })
+    if (
+      !errorMsg &&
+      (crawlOptions.limit === null || crawlOptions.limit === undefined || crawlOptions.limit === '')
+    ) {
+      errorMsg = t(($) => $[`${ERROR_I18N_PREFIX}.fieldRequired`], {
+        ns: 'common',
+        field: t(($) => $[`${I18N_PREFIX}.limit`], { ns: 'datasetCreation' }),
+      })
+    }
+    return {
+      isValid: !errorMsg,
+      errorMsg,
+    }
+  }
   const isInit = step === Step.init
   const isCrawlFinished = step === Step.finished
   const isRunning = step === Step.running
@@ -156,40 +151,37 @@ const WaterCrawl = ({
     },
     [crawlOptions.limit, onCheckedCrawlResultChange],
   )
-  const handleRun = useCallback(
-    async (url: string) => {
-      const { isValid, errorMsg } = checkValid(url)
-      if (!isValid) {
-        toast.error(errorMsg)
-        return
+  const handleRun = async (url: string) => {
+    const { isValid, errorMsg } = checkValid(url)
+    if (!isValid) {
+      toast.error(errorMsg)
+      return
+    }
+    setStep(Step.running)
+    try {
+      const passToServerCrawlOptions: any = {
+        ...crawlOptions,
       }
-      setStep(Step.running)
-      try {
-        const passToServerCrawlOptions: any = {
-          ...crawlOptions,
-        }
-        if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-        const res = (await consoleClient.website.crawl.post({
-          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.waterCrawl },
-        })) as any
-        const jobId = res.job_id
-        onJobIdChange(jobId)
-        const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
-        if (isError) {
-          setCrawlFailure({ message: errorMessage })
-        } else {
-          setCrawlResult(data)
-          onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-          setCrawlFailure(undefined)
-        }
-      } catch (e) {
-        setCrawlFailure({ error: e })
+      if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
+      const res = (await consoleClient.website.crawl.post({
+        body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.waterCrawl },
+      })) as any
+      const jobId = res.job_id
+      onJobIdChange(jobId)
+      const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
+      if (isError) {
+        setCrawlFailure({ message: errorMessage })
+      } else {
+        setCrawlResult(data)
+        onCheckedCrawlResultChange(data.data || []) // default select the crawl result
+        setCrawlFailure(undefined)
       }
+    } catch (e) {
+      setCrawlFailure({ error: e })
+    }
 
-      setStep(Step.finished)
-    },
-    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
-  )
+    setStep(Step.finished)
+  }
   return (
     <div>
       <Header

@@ -7,7 +7,7 @@ import type {
 } from '@/app/components/workflow/block-selector/types'
 import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
@@ -101,40 +101,34 @@ export function ExternalAgentWorkflowPreviewPanel({
     return count
   })
   const { changeAgent, isChanging, hasError } = useExternalAgentBinding(id)
-  const switchToDifyAgent = useCallback(
-    (binding: AgentBinding, title?: string) => {
-      removeUsedVarInNodes([id, 'error_type'])
-      removeUsedVarInNodes([id, 'error_message'])
-      removeBranchEdges(id, [ErrorHandleTypeEnum.failBranch])
-      const changes = {
-        agent_node_kind: 'dify_agent',
-        agent_binding: binding,
-        agent_declared_outputs: [],
-        agent_output_routes: undefined,
-        external_wait: undefined,
-        error_strategy: undefined,
-        default_value: undefined,
-        retry_config: undefined,
-        _targetBranches: [],
-        _singleRunningStatus: undefined,
-        _externalSingleRunExecutionId: undefined,
-        _externalSingleRunCreatedAt: undefined,
-        _isSingleRun: undefined,
-        ...(title ? { title } : {}),
-      }
-      handleNodeDataUpdate({ id, data: changes })
-      saveStateToHistory(WorkflowHistoryEvent.NodeChange)
-    },
-    [handleNodeDataUpdate, id, removeBranchEdges, removeUsedVarInNodes, saveStateToHistory],
-  )
-  const selectDifyAgent = useCallback(
-    (agent: AgentRosterNodeData) => {
-      switchToDifyAgent({ binding_type: 'roster_agent', agent_id: agent.id }, agent.name)
-      void doSyncWorkflowDraft(true)
-    },
-    [doSyncWorkflowDraft, switchToDifyAgent],
-  )
-  const startFromScratch = useCallback(async () => {
+  const switchToDifyAgent = (binding: AgentBinding, title?: string) => {
+    removeUsedVarInNodes([id, 'error_type'])
+    removeUsedVarInNodes([id, 'error_message'])
+    removeBranchEdges(id, [ErrorHandleTypeEnum.failBranch])
+    const changes = {
+      agent_node_kind: 'dify_agent',
+      agent_binding: binding,
+      agent_declared_outputs: [],
+      agent_output_routes: undefined,
+      external_wait: undefined,
+      error_strategy: undefined,
+      default_value: undefined,
+      retry_config: undefined,
+      _targetBranches: [],
+      _singleRunningStatus: undefined,
+      _externalSingleRunExecutionId: undefined,
+      _externalSingleRunCreatedAt: undefined,
+      _isSingleRun: undefined,
+      ...(title ? { title } : {}),
+    }
+    handleNodeDataUpdate({ id, data: changes })
+    saveStateToHistory(WorkflowHistoryEvent.NodeChange)
+  }
+  const selectDifyAgent = (agent: AgentRosterNodeData) => {
+    switchToDifyAgent({ binding_type: 'roster_agent', agent_id: agent.id }, agent.name)
+    void doSyncWorkflowDraft(true)
+  }
+  const startFromScratch = async () => {
     setIsStartingFromScratch(true)
     setHasStartFromScratchError(false)
     const { debouncedSyncWorkflowDraft, setOpenInlineAgentPanelNodeId } = workflowStore.getState()
@@ -164,63 +158,55 @@ export function ExternalAgentWorkflowPreviewPanel({
         setIsStartingFromScratch(false)
       },
     )
-  }, [createInlineAgentBinding, doSyncWorkflowDraft, id, switchToDifyAgent, workflowStore])
+  }
   const task = data.agent_task ?? ''
   const outputs = getExternalAgentDeclaredOutputs(data.agent_declared_outputs)
-  const update = useCallback(
-    (patch: PreviewUpdate) => {
-      const current = collaborativeWorkflow.getState().nodes.find((node) => node.id === id)
-      if (!current || !isExternalAgentWorkflowPreviewData(current.data)) return
-      let changes = typeof patch === 'function' ? patch(current.data) : patch
-      if (changes.agent_declared_outputs !== undefined) {
-        const previousOutputs = getExternalAgentDeclaredOutputs(current.data.agent_declared_outputs)
-        const nextOutputs = getExternalAgentDeclaredOutputs(changes.agent_declared_outputs)
-        const renamedOutputs =
-          previousOutputs.length === nextOutputs.length
-            ? previousOutputs.flatMap((output, index) =>
-                output.name === nextOutputs[index]!.name
-                  ? []
-                  : [{ from: output.name, to: nextOutputs[index]!.name }],
-              )
-            : []
-        const renamedOutput = renamedOutputs.length === 1 ? renamedOutputs[0] : undefined
-        const currentTask = current.data.agent_task
-        if (
-          renamedOutput &&
-          changes.agent_declared_outputs.length > 0 &&
-          changes.agent_task === undefined &&
-          currentTask
-        ) {
-          const agent_task = replaceAgentOutputName(
-            currentTask,
-            renamedOutput.from,
-            renamedOutput.to,
-          )
-          if (agent_task !== currentTask) changes = { ...changes, agent_task }
-        }
-        if (current.data.error_strategy === ErrorHandleTypeEnum.defaultValue) {
-          changes = {
-            ...changes,
-            default_value: mergeDefaultValue(
-              { ...current.data, ...changes },
-              current.data.default_value,
-              renamedOutput,
-            ),
-          }
+  const update = (patch: PreviewUpdate) => {
+    const current = collaborativeWorkflow.getState().nodes.find((node) => node.id === id)
+    if (!current || !isExternalAgentWorkflowPreviewData(current.data)) return
+    let changes = typeof patch === 'function' ? patch(current.data) : patch
+    if (changes.agent_declared_outputs !== undefined) {
+      const previousOutputs = getExternalAgentDeclaredOutputs(current.data.agent_declared_outputs)
+      const nextOutputs = getExternalAgentDeclaredOutputs(changes.agent_declared_outputs)
+      const renamedOutputs =
+        previousOutputs.length === nextOutputs.length
+          ? previousOutputs.flatMap((output, index) =>
+              output.name === nextOutputs[index]!.name
+                ? []
+                : [{ from: output.name, to: nextOutputs[index]!.name }],
+            )
+          : []
+      const renamedOutput = renamedOutputs.length === 1 ? renamedOutputs[0] : undefined
+      const currentTask = current.data.agent_task
+      if (
+        renamedOutput &&
+        changes.agent_declared_outputs.length > 0 &&
+        changes.agent_task === undefined &&
+        currentTask
+      ) {
+        const agent_task = replaceAgentOutputName(currentTask, renamedOutput.from, renamedOutput.to)
+        if (agent_task !== currentTask) changes = { ...changes, agent_task }
+      }
+      if (current.data.error_strategy === ErrorHandleTypeEnum.defaultValue) {
+        changes = {
+          ...changes,
+          default_value: mergeDefaultValue(
+            { ...current.data, ...changes },
+            current.data.default_value,
+            renamedOutput,
+          ),
         }
       }
-      handleNodeDataUpdateWithSyncDraft({
-        id,
-        data: changes,
-      })
-    },
-    [id, collaborativeWorkflow, handleNodeDataUpdateWithSyncDraft],
-  )
-  const handleDeclaredOutputsChange = useCallback(
-    (agent_declared_outputs: DeclaredOutputConfig[], agent_task?: string) =>
-      update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) }),
-    [update],
-  )
+    }
+    handleNodeDataUpdateWithSyncDraft({
+      id,
+      data: changes,
+    })
+  }
+  const handleDeclaredOutputsChange = (
+    agent_declared_outputs: DeclaredOutputConfig[],
+    agent_task?: string,
+  ) => update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) })
 
   return (
     <>

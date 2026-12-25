@@ -321,7 +321,7 @@ export function useAgentConfigureBuildDraftActions({
     rebaseComposerDraft,
   })
 
-  const prepareBuildDraftRun = useCallback(async () => {
+  const prepareBuildDraftRun = async () => {
     cancelBuildDraftRefresh()
     if (!forceCheckoutBeforeNextBuildRunRef.current) return prepareBuildDraftBeforeRun()
 
@@ -329,9 +329,9 @@ export function useAgentConfigureBuildDraftActions({
     const buildDraft = await forceCheckoutBuildDraft()
     forceCheckoutBeforeNextBuildRunRef.current = false
     return buildDraft
-  }, [cancelBuildDraftRefresh, forceCheckoutBuildDraft, prepareBuildDraftBeforeRun, saveDraft])
+  }
 
-  const startFreshBuildSession = useCallback(async () => {
+  const startFreshBuildSession = async () => {
     cancelBuildDraftRefresh()
     setSoulSourceOverride('draft')
     try {
@@ -342,7 +342,7 @@ export function useAgentConfigureBuildDraftActions({
       toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       return false
     }
-  }, [cancelBuildDraftRefresh, resetBuildChatSession, setSoulSourceOverride, tCommon])
+  }
 
   const exitBuildDraftMode = useCallback(
     async (shouldRefetchComposer: boolean) => {

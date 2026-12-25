@@ -164,7 +164,7 @@ export function useBulkDownloadAction() {
   const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
   const { begin, busy, finish, pending } = useBulkActionLock('download')
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canDownload || !downloadableDocumentIds.length || !begin()) return
     try {
       const file =
@@ -186,7 +186,7 @@ export function useBulkDownloadAction() {
     }
 
     finish()
-  }, [begin, canDownload, downloadableDocumentIds, finish, knowledgeSpaceId, t])
+  }
 
   return { busy, pending, run }
 }
@@ -209,7 +209,7 @@ export function useBulkAvailabilityAction() {
     }),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (
       !canWrite ||
       selectionDisabled ||
@@ -246,21 +246,7 @@ export function useBulkAvailabilityAction() {
         finish()
       },
     )
-  }, [
-    availabilityDisabled,
-    availabilityTargetEnabled,
-    begin,
-    canWrite,
-    finish,
-    knowledgeSpaceId,
-    onWriteDenied,
-    replaceSelection,
-    selectedDocumentIds,
-    selectedDocuments,
-    selectionDisabled,
-    t,
-    updateDocuments,
-  ])
+  }
 
   return { busy, pending, run }
 }

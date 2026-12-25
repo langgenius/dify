@@ -3,7 +3,7 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
@@ -209,30 +209,30 @@ const GenerationItem = ({
   const switchTab = async (tab: string) => {
     setCurrentTab(tab)
   }
-  const handleSubmitHumanInputForm = useCallback(
-    async (formToken: string, formData: HumanInputFormSubmitData) => {
-      if (!connectionsReady) return
-      const { form_version: formVersion, ...submission } = formData
-      if (appSourceType === AppSourceType.installedApp) {
-        try {
-          await submitHumanInputFormService(formToken, submission, formVersion)
-        } catch (error) {
-          reportRequestError(error)
-          throw error
-        }
-      } else {
-        try {
-          if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
-            await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
-          await submitHumanInputForm(formToken, submission, formVersion)
-        } catch (error) {
-          reportRequestError(error)
-          throw error
-        }
+  const handleSubmitHumanInputForm = async (
+    formToken: string,
+    formData: HumanInputFormSubmitData,
+  ) => {
+    if (!connectionsReady) return
+    const { form_version: formVersion, ...submission } = formData
+    if (appSourceType === AppSourceType.installedApp) {
+      try {
+        await submitHumanInputFormService(formToken, submission, formVersion)
+      } catch (error) {
+        reportRequestError(error)
+        throw error
       }
-    },
-    [appSourceType, connectionsReady, prepareHumanInputSubmission],
-  )
+    } else {
+      try {
+        if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
+          await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
+        await submitHumanInputForm(formToken, submission, formVersion)
+      } catch (error) {
+        reportRequestError(error)
+        throw error
+      }
+    }
+  }
 
   return (
     <>
