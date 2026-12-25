@@ -5,7 +5,6 @@ import type {
   ComposerSavePayloadWritable,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { RefObject } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -27,6 +26,7 @@ import {
   rebaseAgentComposerDraftAtom,
 } from '@/features/agent-v2/agent-composer/store'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { canAdvanceComposerBaseline, SERVER_OWNED_DRAFT_FIELDS } from './composer-baseline'
@@ -348,16 +348,12 @@ export function useWorkflowInlineAgentConfigureSync({
     return writeComposer(command)
   })
 
-  const latestDraftSaveRef = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    latestDraftSaveRef.current = () => {
-      void saveComposer({ type: 'draft', config: getAgentSoulDraft() }).catch(() => undefined)
-    }
-  }, [getAgentSoulDraft, saveComposer])
-
+  const autosaveDraft = useStableCallback(() => {
+    void saveComposer({ type: 'draft', config: getAgentSoulDraft() }).catch(() => undefined)
+  })
   const debouncedSaveDraft = useMemo(
-    () => debounce((save: RefObject<() => void>) => save.current(), DRAFT_AUTOSAVE_WAIT),
-    [],
+    () => debounce(autosaveDraft, DRAFT_AUTOSAVE_WAIT),
+    [autosaveDraft],
   )
 
   const saveDraft = useCallback(async () => {
@@ -416,7 +412,7 @@ export function useWorkflowInlineAgentConfigureSync({
         return
       }
 
-      debouncedSaveDraft(latestDraftSaveRef)
+      debouncedSaveDraft()
     })
   }, [autoSaveEnabled, debouncedSaveDraft, getAgentSoulDraft, store])
 

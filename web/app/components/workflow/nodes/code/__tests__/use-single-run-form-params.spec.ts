@@ -36,7 +36,6 @@ describe('code/use-single-run-form-params', () => {
         id: 'code-node',
         payload: createData(),
         runInputData: { amount: 1 },
-        runInputDataRef: { current: { amount: 1 } },
         getInputVars: () => [],
         setRunInputData,
         toVarInputs: (variables) =>

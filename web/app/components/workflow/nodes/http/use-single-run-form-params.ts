@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { HttpNodeType } from './types'
 import type { InputVar, Variable } from '@/app/components/workflow/types'
 import { useMemo } from 'react'
@@ -8,7 +7,6 @@ type Params = {
   id: string
   payload: HttpNodeType
   runInputData: Record<string, unknown>
-  runInputDataRef: RefObject<Record<string, unknown>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, unknown>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]

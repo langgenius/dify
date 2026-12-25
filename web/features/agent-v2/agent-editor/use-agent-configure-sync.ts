@@ -6,7 +6,6 @@ import type {
   CallTargetIdentity,
   ComposerSavePayloadWritable,
 } from '@dify/contracts/api/console/agent/types.gen'
-import type { RefObject } from 'react'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -36,6 +35,7 @@ import {
 } from '@/features/agent-v2/agent-composer/store'
 import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -571,24 +571,16 @@ export function useAgentConfigureSync({
     }),
   )
 
-  const latestDraftSaveRef = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    latestDraftSaveRef.current = () => {
-      const draft = store.get(agentComposerDraftAtom)
-
-      void saveComposer({
-        configSnapshot: getAgentSoulDraft(),
-        draftBaseline: draft,
-      })
-    }
-  }, [getAgentSoulDraft, saveComposer, store])
-
+  const autosaveDraft = useStableCallback(() => {
+    if (!enabledRef.current) return
+    void saveComposer({
+      configSnapshot: getAgentSoulDraft(),
+      draftBaseline: store.get(agentComposerDraftAtom),
+    })
+  })
   const debouncedSaveDraft = useMemo(
-    () =>
-      debounce((enabled: RefObject<boolean>, save: RefObject<() => void>) => {
-        if (enabled.current) save.current()
-      }, DRAFT_AUTOSAVE_WAIT),
-    [],
+    () => debounce(autosaveDraft, DRAFT_AUTOSAVE_WAIT),
+    [autosaveDraft],
   )
 
   const saveDraft = useCallback(async () => {
@@ -673,7 +665,7 @@ export function useAgentConfigureSync({
         return
       }
 
-      debouncedSaveDraft(enabledRef, latestDraftSaveRef)
+      debouncedSaveDraft()
     })
   }, [debouncedSaveDraft, draftConflictAtom, getAgentSoulDraft, store])
 
@@ -745,8 +737,7 @@ export function useAgentConfigureSync({
       throw error
     } finally {
       publishInFlightRef.current = false
-      if (enabledRef.current && store.get(isAgentComposerDirtyAtom))
-        debouncedSaveDraft(enabledRef, latestDraftSaveRef)
+      if (enabledRef.current && store.get(isAgentComposerDirtyAtom)) debouncedSaveDraft()
     }
   }, [
     agentId,

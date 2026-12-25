@@ -77,6 +77,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
           />
         ) : (
           <ExportAppWarning
+            key={appDetail.id}
             appDetail={appDetail}
             onSecretsRequired={(envList) => {
               secretExport.reset()

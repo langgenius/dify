@@ -53,11 +53,9 @@ function List({
     handleScroll,
   }))
 
-  const measuredListRef = useRef<typeof list | null>(null)
   useEffect(() => {
-    if (measuredListRef.current === list) return
-    measuredListRef.current = list
-    handleScroll()
+    // The sticky header only shows with results, so there is nothing to position without them.
+    if (list.length > 0) handleScroll()
   }, [handleScroll, list])
 
   const handleScrollToResults = () => {

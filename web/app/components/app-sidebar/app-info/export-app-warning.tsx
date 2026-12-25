@@ -29,20 +29,19 @@ export function ExportAppWarning({
   const confirmLabelId = useId()
   const { t } = useTranslation(['workflow', 'common'])
   const { exportWorkflowAppDsl, isExporting, errorMessage } = useExportWorkflowAppDsl()
-  const activeExportRef = useRef<{ appId: string; controller: AbortController } | null>(null)
-  useLayoutEffect(() => {
-    const appId = appDetail.id
-    return () => {
-      if (activeExportRef.current?.appId !== appId) return
-      activeExportRef.current.controller.abort()
+  const activeExportRef = useRef<AbortController | null>(null)
+  useLayoutEffect(
+    () => () => {
+      activeExportRef.current?.abort()
       activeExportRef.current = null
-    }
-  }, [appDetail.id])
+    },
+    [],
+  )
 
   const runExport = async () => {
     if (isExporting || activeExportRef.current) return
     const controller = new AbortController()
-    activeExportRef.current = { appId: appDetail.id, controller }
+    activeExportRef.current = controller
     const result = await exportWorkflowAppDsl({
       appId: appDetail.id,
       appName: appDetail.name,

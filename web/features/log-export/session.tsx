@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LastLogExportDetails,
@@ -47,7 +47,8 @@ export function LogExportSession<
   planState,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
   exportsApi,
   bodySchema,
   previewQuery,
@@ -66,7 +67,8 @@ export function LogExportSession<
   planState: CloudSandboxPlanState
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<{ params: TParams; body: TCreateBody }> | null>
+  lastSubmission: LogExportSubmission<{ params: TParams; body: TCreateBody }> | null
+  onSubmitted: (submission: LogExportSubmission<{ params: TParams; body: TCreateBody }>) => void
   exportsApi: LogExportProcedures<
     TParams,
     TPreviewQuery,
@@ -94,12 +96,14 @@ export function LogExportSession<
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
     {
-      get: () => lastSubmissionRef.current,
-      set: (submission) => {
-        lastSubmissionRef.current = submission
-      },
+      kind,
+      targetId,
+      params,
+      bodySchema,
+      timezone: submissionTimezone,
+      lastSubmission,
+      onSubmitted,
     },
-    { kind, targetId, params, bodySchema, timezone: submissionTimezone },
   )
   const latest = useQuery(
     exportsApi.latest.get.queryOptions({

@@ -55,17 +55,9 @@ const FormItem = ({
   const labelId = useId()
   const { type } = payload
   const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
-  const focusedTypeRef = useRef<typeof type | null>(null)
   useEffect(() => {
-    if (!focusOnMount) {
-      focusedTypeRef.current = null
-      return
-    }
-    // Each input type renders its own control, so focus again only when the type changes.
-    if (focusedTypeRef.current === type) return
-    focusedTypeRef.current = type
-    focusTargetRef.current?.focus()
-  }, [focusOnMount, type])
+    if (focusOnMount) focusTargetRef.current?.focus()
+  }, [focusOnMount])
   const fileSettings = useHooksStore((s) => s.fileSettings)
   const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema

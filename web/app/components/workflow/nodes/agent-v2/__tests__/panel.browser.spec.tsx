@@ -106,7 +106,6 @@ async function setup(
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}

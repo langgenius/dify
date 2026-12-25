@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { ParameterExtractorNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
@@ -13,22 +13,18 @@ import { findVariableWhenOnLLMVision } from '../utils'
 
 const i18nPrefix = 'nodes.parameterExtractor'
 
-type FormValues = Parameters<FormProps['onChange']>[0]
-
 type Params = {
   id: string
   payload: ParameterExtractorNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
 }: Params) => {
@@ -45,12 +41,9 @@ const useSingleRunFormParams = ({
   const visionFiles = runInputData['#files#']
   const setVisionFiles = useCallback(
     (newFiles: unknown[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const varInputs = getInputVars([inputs.instruction])
@@ -67,14 +60,13 @@ const useSingleRunFormParams = ({
 
   const setInputVarValues = useCallback(
     (newPayload: Record<string, unknown>) => {
-      const newVars = {
+      setRunInputData?.((previous) => ({
         ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
+        '#context#': previous['#context#'],
+        '#files#': previous['#files#'],
+      }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const filterVisionInputVar = useCallback((varPayload: Var) => {
@@ -87,13 +79,10 @@ const useSingleRunFormParams = ({
     filterVar: filterVisionInputVar,
   })
 
-  const visionSelector =
-    isVisionModel && payload.vision?.enabled ? payload.vision.configs?.variable_selector : undefined
-  const currentVisionVariable = visionSelector
-    ? findVariableWhenOnLLMVision(visionSelector, availableVisionVars)
-    : undefined
-  const forms: FormProps[] = [
-    {
+  const forms = (() => {
+    const forms: FormProps[] = []
+
+    forms.push({
       label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
       inputs: [
         {
@@ -106,25 +95,31 @@ const useSingleRunFormParams = ({
       ],
       values: inputVarValues,
       onChange: setInputVarValues,
-    },
-    ...(visionSelector
-      ? [
+    })
+
+    if (isVisionModel && payload.vision?.enabled && payload.vision?.configs?.variable_selector) {
+      const currentVariable = findVariableWhenOnLLMVision(
+        payload.vision.configs.variable_selector,
+        availableVisionVars,
+      )
+
+      forms.push({
+        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' }),
+        inputs: [
           {
-            label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' }),
-            inputs: [
-              {
-                label: currentVisionVariable?.variable as any,
-                variable: '#files#',
-                type: currentVisionVariable?.formType as any,
-                required: false,
-              },
-            ],
-            values: { '#files#': visionFiles },
-            onChange: (keyValue: FormValues) => setVisionFiles(keyValue['#files#']),
+            label: currentVariable?.variable as any,
+            variable: '#files#',
+            type: currentVariable?.formType as any,
+            required: false,
           },
-        ]
-      : []),
-  ]
+        ],
+        values: { '#files#': visionFiles },
+        onChange: (keyValue) => setVisionFiles(keyValue['#files#']),
+      })
+    }
+
+    return forms
+  })()
 
   const getDependentVars = () => {
     const promptVars = varInputs

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import createFoldAnimInto from './create-fold-anim-into'
 
 const useHideLogic = (onClose: () => void) => {
-  const [controller] = useState(() => createFoldAnimInto(onClose))
-  useEffect(() => controller.setOnClose(onClose), [controller, onClose])
+  const handleClose = useStableCallback(onClose)
+  const [controller] = useState(() => createFoldAnimInto(handleClose))
   useEffect(() => controller.clearCountDown, [controller])
 
   return {

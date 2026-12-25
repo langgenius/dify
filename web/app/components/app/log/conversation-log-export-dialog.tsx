@@ -2,7 +2,6 @@ import type {
   AppDetailWithSite,
   LogExportIdentityLabel,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { RefObject } from 'react'
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
@@ -10,7 +9,7 @@ import type { consoleClient } from '@/service/console'
 import { zConversationLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
@@ -50,11 +49,13 @@ function ConversationLogExportSession({
   timezone,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
 }: ConversationLogExportDialogProps & {
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
+  lastSubmission: LogExportSubmission<CreateInput> | null
+  onSubmitted: (submission: LogExportSubmission<CreateInput>) => void
 }) {
   const { t } = useTranslation(['appLog'])
   const [selection, setSelection] = useState<QueryParam>(currentQueryParams)
@@ -83,7 +84,8 @@ function ConversationLogExportSession({
       planState={planState}
       open={open}
       onCanceled={onCanceled}
-      lastSubmissionRef={lastSubmissionRef}
+      lastSubmission={lastSubmission}
+      onSubmitted={onSubmitted}
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -159,7 +161,9 @@ function ConversationLogExportSession({
 
 export function ConversationLogExportDialog(props: ConversationLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
-  const lastSubmissionRef = useRef<LogExportSubmission<CreateInput> | null>(null)
+  const [lastSubmission, setLastSubmission] = useState<LogExportSubmission<CreateInput> | null>(
+    null,
+  )
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
@@ -170,7 +174,8 @@ export function ConversationLogExportDialog(props: ConversationLogExportDialogPr
             {...props}
             open={dialog.open}
             onCanceled={dialog.close}
-            lastSubmissionRef={lastSubmissionRef}
+            lastSubmission={lastSubmission}
+            onSubmitted={setLastSubmission}
           />
         )}
       </DialogContent>

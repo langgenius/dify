@@ -1,5 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
@@ -16,18 +16,11 @@ type Params = {
   id: string
   payload: KnowledgeRetrievalNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
-const useSingleRunFormParams = ({
-  id,
-  payload,
-  runInputData,
-  runInputDataRef,
-  setRunInputData,
-}: Params) => {
+const useSingleRunFormParams = ({ id, payload, runInputData, setRunInputData }: Params) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const query = runInputData.query
@@ -35,22 +28,16 @@ const useSingleRunFormParams = ({
 
   const setQuery = useCallback(
     (newQuery: string) => {
-      setRunInputData({
-        ...runInputDataRef.current,
-        query: newQuery,
-      })
+      setRunInputData((previous) => ({ ...previous, query: newQuery }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const setQueryAttachment = useCallback(
     (newQueryAttachment: string) => {
-      setRunInputData({
-        ...runInputDataRef.current,
-        queryAttachment: newQueryAttachment,
-      })
+      setRunInputData((previous) => ({ ...previous, queryAttachment: newQueryAttachment }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const filterFileVar = useCallback((varPayload: Var) => {
@@ -72,9 +59,6 @@ const useSingleRunFormParams = ({
       return acc
     }, [])
     const hasMultiModalDatasets = datasets.some((d) => d.is_multimodal)
-    const currentVariable = hasMultiModalDatasets
-      ? findVariableWhenOnLLMVision(payload.query_attachment_selector || [], availableFileVars)
-      : undefined
     const inputFields: FormProps[] = [
       {
         inputs: [
@@ -88,24 +72,25 @@ const useSingleRunFormParams = ({
         values: { query },
         onChange: (keyValue: Record<string, any>) => setQuery(keyValue.query),
       },
-      ...(hasMultiModalDatasets
-        ? [
-            {
-              inputs: [
-                {
-                  label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
-                  variable: 'queryAttachment',
-                  type: currentVariable?.formType as InputVarType,
-                  required: false,
-                },
-              ],
-              values: { queryAttachment },
-              onChange: (keyValue: Record<string, any>) =>
-                setQueryAttachment(keyValue.queryAttachment),
-            },
-          ]
-        : []),
     ]
+    if (hasMultiModalDatasets) {
+      const currentVariable = findVariableWhenOnLLMVision(
+        payload.query_attachment_selector || [],
+        availableFileVars,
+      )
+      inputFields.push({
+        inputs: [
+          {
+            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
+            variable: 'queryAttachment',
+            type: currentVariable?.formType as InputVarType,
+            required: false,
+          },
+        ],
+        values: { queryAttachment },
+        onChange: (keyValue: Record<string, any>) => setQueryAttachment(keyValue.queryAttachment),
+      })
+    }
     return inputFields
   }, [
     query,

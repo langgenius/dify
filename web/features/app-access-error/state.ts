@@ -75,9 +75,10 @@ export function getAppAccessScopeKey(
 }
 
 /** Capture the route before sending a request, including its current visit. */
-export function captureAppAccessScope(): AppAccessScope | null {
-  const { pathname, search, origin } = window.location
-  const key = getAppAccessScopeKey(pathname, search, origin)
+export function captureAppAccessScope(
+  { pathname, search }: Pick<Location, 'pathname' | 'search'> = window.location,
+): AppAccessScope | null {
+  const key = getAppAccessScopeKey(pathname, search, window.location.origin)
   if (key !== (currentScope?.key ?? null)) {
     currentScope = key ? { key, epoch: ++scopeEpoch } : null
     appAccessStore.set(appAccessErrorAtom, null)

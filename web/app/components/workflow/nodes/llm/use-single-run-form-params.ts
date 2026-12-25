@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { LLMNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, PromptItem, Var, Variable } from '@/app/components/workflow/types'
@@ -22,22 +22,18 @@ const isSystemInputVar = (item: InputVar) => {
   return typeof item.variable === 'string' && item.variable.startsWith('#sys.')
 }
 
-type FormValues = Parameters<FormProps['onChange']>[0]
-
 type Params = {
   id: string
   payload: LLMNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
   toVarInputs,
@@ -52,23 +48,17 @@ const useSingleRunFormParams = ({
   const contexts = runInputData['#context#']
   const setContexts = useCallback(
     (newContexts: string[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#context#': newContexts,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#context#': newContexts }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const visionFiles = runInputData['#files#']
   const setVisionFiles = useCallback(
     (newFiles: any[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   // model
@@ -147,67 +137,64 @@ const useSingleRunFormParams = ({
 
   const setInputVarValues = useCallback(
     (newPayload: Record<string, any>) => {
-      const newVars = {
+      setRunInputData?.((previous) => ({
         ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
+        '#context#': previous['#context#'],
+        '#files#': previous['#files#'],
+      }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
-  const visionSelector =
-    isVisionModel && payload.vision?.enabled ? payload.vision.configs?.variable_selector : undefined
-  const currentVisionVariable = visionSelector
-    ? findVariableWhenOnLLMVision(visionSelector, availableVars)
-    : undefined
-  const forms: FormProps[] = [
-    ...(varInputs.length > 0
-      ? [
+  const forms = (() => {
+    const forms: FormProps[] = []
+
+    if (varInputs.length > 0) {
+      forms.push({
+        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
+        inputs: varInputs,
+        values: inputVarValues,
+        onChange: setInputVarValues,
+      })
+    }
+
+    if (inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0) {
+      forms.push({
+        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
+        inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
-            inputs: varInputs,
-            values: inputVarValues,
-            onChange: setInputVarValues,
+            label: '',
+            variable: '#context#',
+            type: InputVarType.contexts,
+            required: false,
           },
-        ]
-      : []),
-    ...(inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0
-      ? [
+        ],
+        values: { '#context#': contexts },
+        onChange: (keyValue) => setContexts(keyValue['#context#']),
+      })
+    }
+    if (isVisionModel && payload.vision?.enabled && payload.vision?.configs?.variable_selector) {
+      const currentVariable = findVariableWhenOnLLMVision(
+        payload.vision.configs.variable_selector,
+        availableVars,
+      )
+
+      forms.push({
+        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
+        inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
-            inputs: [
-              {
-                label: '',
-                variable: '#context#',
-                type: InputVarType.contexts,
-                required: false,
-              },
-            ],
-            values: { '#context#': contexts },
-            onChange: (keyValue: FormValues) => setContexts(keyValue['#context#']),
+            label: currentVariable?.variable as any,
+            variable: '#files#',
+            type: currentVariable?.formType as any,
+            required: false,
           },
-        ]
-      : []),
-    ...(visionSelector
-      ? [
-          {
-            label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
-            inputs: [
-              {
-                label: currentVisionVariable?.variable as any,
-                variable: '#files#',
-                type: currentVisionVariable?.formType as any,
-                required: false,
-              },
-            ],
-            values: { '#files#': visionFiles },
-            onChange: (keyValue: FormValues) => setVisionFiles((keyValue as any)['#files#']),
-          },
-        ]
-      : []),
-  ]
+        ],
+        values: { '#files#': visionFiles },
+        onChange: (keyValue) => setVisionFiles((keyValue as any)['#files#']),
+      })
+    }
+    return forms
+  })()
 
   const getDependentVars = () => {
     const promptVars = varInputs

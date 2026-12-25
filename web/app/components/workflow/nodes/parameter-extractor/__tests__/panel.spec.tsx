@@ -65,7 +65,6 @@ it('adds a parameter to the node and exposes it as an output after closing the d
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
@@ -163,7 +162,6 @@ it('preserves the cached default model when vision sync runs after initial selec
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
@@ -255,7 +253,6 @@ it('preserves external node title and description updates when toggling vision',
             getInputVars: () => [],
             toVarInputs: () => [],
             runInputData: {},
-            runInputDataRef: { current: {} },
             setRunInputData: () => {},
             runResult: null,
           }}

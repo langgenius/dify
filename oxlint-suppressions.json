@@ -3381,7 +3381,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 19
+      "count": 18
     },
     "typescript/no-floating-promises": {
       "count": 7
@@ -3523,7 +3523,7 @@
   },
   "web/app/components/workflow/nodes/document-extractor/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "web/app/components/workflow/nodes/end/node.tsx": {
@@ -3695,7 +3695,7 @@
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/workflow/nodes/list-operator/components/filter-condition.tsx": {
@@ -3743,7 +3743,7 @@
   },
   "web/app/components/workflow/nodes/llm/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "web/app/components/workflow/nodes/llm/utils.ts": {
@@ -3807,12 +3807,12 @@
   },
   "web/app/components/workflow/nodes/parameter-extractor/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 6
+      "count": 5
     }
   },
   "web/app/components/workflow/nodes/question-classifier/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 6
+      "count": 5
     }
   },
   "web/app/components/workflow/nodes/start-placeholder/panel.tsx": {
@@ -3840,7 +3840,7 @@
   },
   "web/app/components/workflow/nodes/start/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/workflow/nodes/tool/components/__tests__/copy-id.spec.tsx": {
@@ -3883,7 +3883,7 @@
   },
   "web/app/components/workflow/nodes/tool/hooks/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/workflow/nodes/tool/output-schema-utils.ts": {
@@ -4961,7 +4961,7 @@
   },
   "web/types/workflow.ts": {
     "typescript/no-explicit-any": {
-      "count": 13
+      "count": 12
     }
   },
   "web/utils/completion-params.ts": {

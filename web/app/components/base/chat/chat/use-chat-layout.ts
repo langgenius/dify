@@ -32,7 +32,6 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
   const userScrolledRef = useRef(false)
   const isAutoScrollingRef = useRef(false)
   const autoScrollResetFrameRef = useRef<number | null>(null)
-  const prevChatLengthRef = useRef<number | undefined>(undefined)
   const prevFirstMessageIdRef = useRef<string | undefined>(undefined)
   const prevSidebarCollapseStateRef = useRef(sidebarCollapseState)
   const resizeObserverFrameRef = useRef<number | null>(null)
@@ -105,6 +104,13 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
     })
   }, [handleScrollToBottom, handleWindowResize])
 
+  // Reset the manual-scroll guard when starting or switching conversations before auto-scrolling.
+  useEffect(() => {
+    if (chatLength <= 1 || (firstMessageId && prevFirstMessageIdRef.current !== firstMessageId))
+      userScrolledRef.current = false
+    prevFirstMessageIdRef.current = firstMessageId
+  }, [chatLength, firstMessageId])
+
   useEffect(() => {
     const animationFrame = requestAnimationFrame(handleWindowResize)
     return () => {
@@ -112,20 +118,9 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
     }
   }, [handleWindowResize])
 
-  // Reset the manual-scroll guard when starting or switching conversations before auto-scrolling.
   useEffect(() => {
-    const chatLengthChanged = prevChatLengthRef.current !== chatLength
-    const firstMessageChanged = prevFirstMessageIdRef.current !== firstMessageId
-    prevChatLengthRef.current = chatLength
-    prevFirstMessageIdRef.current = firstMessageId
-    if (
-      (chatLength <= 1 && (chatLengthChanged || firstMessageChanged)) ||
-      (firstMessageId && firstMessageChanged)
-    )
-      userScrolledRef.current = false
-
     if (lastMessage) handleScrollToBottom()
-  }, [handleScrollToBottom, chatLength, firstMessageId, lastMessage])
+  }, [handleScrollToBottom, lastMessage])
 
   useEffect(() => {
     const debouncedHandler = debounce(handleWindowResize, 200)

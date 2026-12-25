@@ -326,7 +326,6 @@ const createBasePanel = (useLastRun: UseLastRun) =>
       hideSingleRun,
       runningStatus,
       runInputData,
-      runInputDataRef,
       runResult,
       setRunResult,
       completeExternalRun,
@@ -577,7 +576,6 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         runInputData,
         setRunInputData,
         runResult,
-        runInputDataRef,
       },
     })
 

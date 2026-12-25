@@ -60,7 +60,6 @@ describe('assigner/use-single-run-form-params', () => {
         id: 'assigner-node',
         payload: createData(),
         runInputData: { result: 'hello' },
-        runInputDataRef: { current: {} },
         getInputVars: () => [],
         setRunInputData,
         toVarInputs: () => [],

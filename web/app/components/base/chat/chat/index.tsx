@@ -12,13 +12,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import Answer from './answer'
 import ChatInputArea from './chat-input-area'
 import { ChatContextProvider } from './context-provider'
 import Question from './question'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
-import { useStableCallback } from './use-stable-callback'
 
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition

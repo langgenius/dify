@@ -324,11 +324,6 @@ const useOneStepRun = <T>({
   const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
-  const runInputDataRef = useRef(runInputData)
-  const handleSetRunInputData = useCallback((data: Record<string, any>) => {
-    runInputDataRef.current = data
-    setRunInputData(data)
-  }, [])
   const iterationTimes = iteratorInputKey ? runInputData[iteratorInputKey]?.length : 0
   const loopTimes = loopInputKey ? runInputData[loopInputKey]?.length : 0
 
@@ -1293,8 +1288,7 @@ const useOneStepRun = <T>({
     handleRun,
     handleStop,
     runInputData,
-    runInputDataRef,
-    setRunInputData: handleSetRunInputData,
+    setRunInputData,
     runResult: externalRun ? externalRun.runResult : runResult,
     setRunResult: externalRun?.setRunResult ?? doSetRunResult,
     completeExternalRun: externalRun?.complete ?? setRunResult,

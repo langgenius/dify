@@ -52,7 +52,6 @@ vi.mock('@/app/components/workflow/nodes/_base/hooks/use-one-step-run', () => ({
     toVarInputs: vi.fn(() => []),
     varSelectorsToVarInputs: vi.fn(() => []),
     runInputData: {},
-    runInputDataRef: { current: {} },
     setRunInputData: vi.fn(),
     showSingleRun: mockShowSingleRun,
     runResult: {},
