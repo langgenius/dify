@@ -1525,7 +1525,7 @@ describe('StepByStepTourMount', () => {
       renderStepByStepTourMount()
 
       expect(
-        await screen.findByRole('dialog', { name: guideDialogName('Create a workflow') }),
+        await screen.findByRole('dialog', { name: guideDialogName('Import a DSL file') }),
       ).toBeInTheDocument()
       expect(screen.getByText('3 of 4')).toBeInTheDocument()
 
