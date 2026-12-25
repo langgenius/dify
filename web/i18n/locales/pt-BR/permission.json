@@ -109,6 +109,8 @@
   "role.ownerOnly": "Somente o proprietário pode transferir o espaço de trabalho.",
   "role.searchPlaceholder": "Pesquisar funções...",
   "role.tab": "Funções",
+  "role.upgradeTip.description": "Faça upgrade do seu plano para criar funções personalizadas e configurar as permissões do espaço de trabalho.",
+  "role.upgradeTip.title": "Faça upgrade para gerenciar funções e permissões",
   "role.workspaceRoles.description": "Crie funções e defina o que cada função pode fazer neste espaço de trabalho.",
   "role.workspaceRoles.title": "Funções do Espaço de Trabalho",
   "startFrom.permissionSet": "Começar com um conjunto existente",

@@ -109,6 +109,8 @@
   "role.ownerOnly": "يمكن للمالك وحده نقل مساحة العمل.",
   "role.searchPlaceholder": "البحث في الأدوار...",
   "role.tab": "الأدوار",
+  "role.upgradeTip.description": "قم بترقية خطتك لإنشاء أدوار مخصصة وتكوين أذونات مساحة العمل.",
+  "role.upgradeTip.title": "قم بالترقية لإدارة الأدوار والأذونات",
   "role.workspaceRoles.description": "أنشئ أدوارًا وحدد ما يمكن لكل دور فعله في مساحة العمل هذه.",
   "role.workspaceRoles.title": "أدوار مساحة العمل",
   "startFrom.permissionSet": "البدء من مجموعة موجودة",

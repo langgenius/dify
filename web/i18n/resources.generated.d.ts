@@ -5688,6 +5688,8 @@ export default interface Resources {
     'role.ownerOnly': 'Only the owner can transfer the workspace.'
     'role.searchPlaceholder': 'Search roles...'
     'role.tab': 'Roles'
+    'role.upgradeTip.description': 'Upgrade your plan to create custom roles and configure workspace permissions.'
+    'role.upgradeTip.title': 'Upgrade to manage roles and permissions'
     'role.workspaceRoles.description': 'Create roles and define what each role can do in this workspace.'
     'role.workspaceRoles.title': 'Workspace Roles'
     'startFrom.permissionSet': 'Start from an existing set'

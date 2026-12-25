@@ -1595,14 +1595,6 @@
       "count": 1
     }
   },
-  "web/app/components/custom/custom-page/index.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/custom/custom-web-app-brand/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
@@ -2461,13 +2453,7 @@
     }
   },
   "web/app/components/header/account-setting/workflow-log-archives-page/index.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
