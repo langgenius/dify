@@ -25,10 +25,9 @@ function withTempRouteProject(routerSource: string, extraFiles: Record<string, s
 }
 
 describe('extractRouteManifest', () => {
-  it('extracts route tree, preload modules, i18n strategies, startup policies, and server segments from router.ts', () => {
+  it('extracts route tree, preload modules, i18n strategies, and startup policies from router.ts', () => {
     const manifest = extractRouteManifest(webRoot)
 
-    expect(manifest.serverRouteSegments).toEqual(['auth', 'log-exports'])
     expect(manifest.routes.length).toBeGreaterThan(0)
 
     const consoleGroup = manifest.routes.find((node) =>

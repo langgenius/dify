@@ -14,7 +14,6 @@ import { Sort } from '@/app/components/base/sort'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { agentLogLocationParsers } from '@/features/logs/agent-log-location'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -48,7 +47,6 @@ const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOption
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const title = t(($) => $.title, { ns: 'appLog' })
-  useLogExportDownloadErrorNotice()
   useLogReadReceipts('agent', agentId)
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)

@@ -1,7 +1,7 @@
 import type { RouteObject } from 'react-router'
 import type { RouteHandle } from './handle'
 import { ExploreAppsRedirect } from './standalone/explore-apps-redirect'
-import { accountLoader } from './startup-loaders'
+import { accountLoader, translationsLoader } from './startup-loaders'
 import { routeTitle } from './title'
 import { webappUnavailableRoute } from './webapp.routes'
 
@@ -11,6 +11,18 @@ export const standaloneRoutes: RouteObject[] = [
     Component: ExploreAppsRedirect,
   },
   webappUnavailableRoute,
+  {
+    path: 'log-exports/:workspaceId/:kind/:appId/:taskId',
+    ...translationsLoader,
+    handle: {
+      i18nPreload: 'bundle',
+      title: routeTitle('appLog', ($) => $['export.title']),
+    } satisfies RouteHandle,
+    lazy: {
+      Component: () =>
+        import('./standalone/log-exports/log-exports.route').then((m) => m.Component),
+    },
+  },
   {
     path: 'oauth-callback',
     handle: { title: routeTitle('login', ($) => $.signBtn) } satisfies RouteHandle,

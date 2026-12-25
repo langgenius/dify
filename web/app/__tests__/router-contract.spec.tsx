@@ -565,6 +565,7 @@ describe('startup screen', () => {
     expect(paths.filter((path) => !shellOf(path))).toEqual([
       '/explore/apps',
       '/webapp-unavailable',
+      '/log-exports/:workspaceId/:kind/:appId/:taskId',
       '/oauth-callback',
       '/account',
       '/chat/:token/migrate-conversations',

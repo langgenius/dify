@@ -9,7 +9,6 @@ import { loadServerEnvFiles } from './server/load-env.ts'
 
 const PASSTHROUGH_ENV_KEYS = [
   'CONSOLE_API_URL',
-  'SERVER_CONSOLE_API_URL',
   'INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH',
   'TEXT_GENERATION_TIMEOUT_MS',
   'WEBAPP_ACCESS_PREFLIGHT_URL',
@@ -44,10 +43,7 @@ function listFiles(dir: string): string[] {
 function staticPublicRoutes(basePath: string) {
   if (basePath) return []
   const manifest = extractRouteManifest(projectRoot)
-  const routeNames = collectTopLevelRouteSegments(
-    manifest.routes,
-    new Set<string>(manifest.serverRouteSegments),
-  )
+  const routeNames = collectTopLevelRouteSegments(manifest.routes, new Set<string>())
   return fs.readdirSync(publicDir, { withFileTypes: true }).flatMap((entry) => {
     if (!entry.isDirectory()) return [`!/${entry.name}`]
     if (!routeNames.has(entry.name)) return [`!/${entry.name}/*`]

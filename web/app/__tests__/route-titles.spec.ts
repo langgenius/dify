@@ -49,6 +49,7 @@ describe('fixed route titles', () => {
     ['/my-apps', 'My apps'],
     ['/chat/token-1/migrate-conversations', 'Earlier data'],
     ['/create-workspace', 'Create a workspace'],
+    ['/log-exports/ws-1/workflow/app-1/task-1', 'Export logs'],
     ['/marketplace', 'Marketplace'],
     ['/skills', 'Skills'],
   ])('provides the localized title for %s', async (pathname, expectedTitle) => {

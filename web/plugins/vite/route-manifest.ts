@@ -157,47 +157,10 @@ function findDynamicImportSpecifiers(node: ts.Node): string[] {
   return found
 }
 
-function extractServerRouteSegments(
-  projectRoot: string,
-  onReadFile?: (filePath: string) => void,
-): string[] {
-  const segmentsFile = path.join(projectRoot, 'server/route-segments.ts')
-  if (!fs.existsSync(segmentsFile)) return []
-  onReadFile?.(segmentsFile)
-  const mod = parseModule(segmentsFile)
-  const pathsExpr = mod.declarations.get('SERVER_ROUTE_PATHS')
-  if (!pathsExpr) {
-    throw new Error(`Expected top-level "SERVER_ROUTE_PATHS" declaration in ${segmentsFile}`)
-  }
-  const unwrapped = unwrapExpression(pathsExpr)
-  if (!ts.isObjectLiteralExpression(unwrapped)) {
-    throw new Error(
-      `Expected object literal for SERVER_ROUTE_PATHS at ${formatLocation(projectRoot, mod, unwrapped)}`,
-    )
-  }
-  const segments = new Set<string>()
-  for (const prop of unwrapped.properties) {
-    if (!ts.isPropertyAssignment(prop)) {
-      throw new Error(
-        `Unsupported property in SERVER_ROUTE_PATHS at ${formatLocation(projectRoot, mod, prop)}`,
-      )
-    }
-    const routePath = getStringLiteral(projectRoot, mod, prop.initializer, 'SERVER_ROUTE_PATHS')
-    const segment = routePath.split('/').find(Boolean)
-    if (!segment || segment.startsWith(':') || segment === '*') {
-      throw new Error(
-        `Invalid server route path "${routePath}" at ${formatLocation(projectRoot, mod, prop.initializer)}`,
-      )
-    }
-    segments.add(segment)
-  }
-  return Array.from(segments).sort()
-}
-
 /**
- * Extracts a zero-React `RouteManifest` directly from `web/app/routes/router.ts`, its domain
- * `*.routes.ts` modules, and `web/server/route-segments.ts` via strict TypeScript AST analysis,
- * keeping `*.routes.ts` as the single source of truth and failing fast on unsupported syntax.
+ * Extracts a zero-React `RouteManifest` directly from `web/app/routes/router.ts` and its domain
+ * `*.routes.ts` modules via strict TypeScript AST analysis, keeping `*.routes.ts` as the single
+ * source of truth and failing fast on unsupported syntax.
  */
 export function extractRouteManifest(
   projectRoot: string,
@@ -605,7 +568,6 @@ export function extractRouteManifest(
   }
 
   return {
-    serverRouteSegments: extractServerRouteSegments(projectRoot, options.onReadFile),
     routes: extractRouteArray(routerMod, rootChildrenExpr),
   }
 }
@@ -613,7 +575,6 @@ export function extractRouteManifest(
 export function routeManifestPlugin(projectRoot: string): Plugin {
   const routesDirPrefix = `${normalizePath(path.join(projectRoot, 'app/routes'))}/`
   const routerFile = normalizePath(path.join(projectRoot, 'app/routes/router.ts'))
-  const serverRouteSegmentsFile = normalizePath(path.join(projectRoot, 'server/route-segments.ts'))
 
   return {
     name: 'dify-route-manifest',
@@ -631,7 +592,6 @@ export function routeManifestPlugin(projectRoot: string): Plugin {
       const onFileChange = (file: string) => {
         const normalized = normalizePath(file)
         if (
-          normalized === serverRouteSegmentsFile ||
           normalized === routerFile ||
           (normalized.startsWith(routesDirPrefix) && normalized.endsWith('.routes.ts'))
         ) {
