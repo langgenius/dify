@@ -54,3 +54,7 @@ Dify'ı bulut platformuna tek tıklamayla dağıtın [terraform](https://www.ter
 ### Sealos ile Dağıtım
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/) kullanarak Dify'ı tek tıkla dağıtın
+
+### Control Plane ile Dağıtım
+
+[Control Plane kurulum kılavuzunu](https://docs.controlplane.com/template-catalog/templates/dify) izleyerek Dify'ı dağıtın ([chart kaynak kodu](https://github.com/controlplane-com/templates/tree/main/dify)).
