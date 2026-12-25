@@ -29,6 +29,8 @@ class DifyCoreToolConfig(BaseModel):
     provider_id: str
     tool_name: str
     credential_id: str | None = None
+    # An opaque API-owned reference, omitted for tools without dynamic MCP headers.
+    mcp_header_token: str | None = Field(default=None, repr=False, exclude_if=lambda value: value is None)
     name: str | None = None
     description: str | None = None
     runtime_parameters: dict[str, JsonValue] = Field(default_factory=dict)

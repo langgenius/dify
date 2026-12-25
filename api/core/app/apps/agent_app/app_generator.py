@@ -15,9 +15,10 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Generator, Mapping
+from functools import partial
 from typing import Any, Literal
 
-from flask import Flask, current_app
+from flask import Flask, current_app, has_request_context, request
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -50,8 +51,10 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
+from core.helper.encrypter import decrypt_token, encrypt_token
 from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from extensions.ext_database import db
+from extensions.ext_redis import redis_client
 from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageAnnotation
@@ -70,7 +73,9 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.mcp_header_bindings import MCPHeaderBindings
 from services.conversation_service import ConversationService
+from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 logger = logging.getLogger(__name__)
 
@@ -379,8 +384,23 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         return query.replace("\x00", "")
 
     @staticmethod
+    def _mcp_templates(tenant_id: str, provider_id: str) -> Mapping[str, str]:
+        """Read the admitted tenant's provider in a short session. Decrypt only after closing it."""
+        with session_factory.create_session() as session:
+            provider = MCPToolManageService(session=session).get_provider_entity_by_server_identifier(
+                tenant_id=tenant_id, server_identifier=provider_id
+            )
+        return provider.decrypt_headers()
+
+    @staticmethod
     def _build_runner() -> AgentAppRunner:
+        """Use the initiating request preserved by the worker only for this turn's tool preparation."""
         return AgentAppRunner(
+            bind_headers=partial(
+                MCPHeaderBindings(redis_client, encrypt_token, decrypt_token).bind,
+                headers=request.headers if has_request_context() else {},
+                templates=AgentAppGenerator._mcp_templates,
+            ),
             request_builder=AgentAppRuntimeRequestBuilder(),
             agent_backend_client=create_agent_backend_run_client(
                 base_url=dify_config.AGENT_BACKEND_BASE_URL,

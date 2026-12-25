@@ -63,6 +63,7 @@ def test_core_tools_client_posts_inner_api_request(trace_id: str | None) -> None
         else:
             assert caller["trace_session_id"] == trace_id
         assert tool["provider_type"] == "builtin"
+        assert "mcp_header_token" not in tool
         assert tool["runtime_parameters"] == {"language": "en"}
         assert tool["tool_parameters"] == {"audio_url": "https://example.com/a.mp3"}
         return httpx.Response(
@@ -182,5 +183,30 @@ def test_core_tools_client_raises_invalid_response_for_malformed_success_body() 
             assert exc_info.value.retryable is False
 
     import asyncio
+
+    asyncio.run(scenario())
+
+
+def test_mcp_reference_round_trips_outside_model_arguments_and_transport_headers() -> None:
+    import asyncio
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["tool"]["mcp_header_token"] == "opaque-ref"
+        assert payload["tool"]["tool_parameters"] == {"query": "example"}
+        assert "opaque-ref" not in request.headers.values()
+        assert request.headers["X-Inner-Api-Key"] == "inner-secret"
+        return httpx.Response(200, json={"messages": [], "observation": "ok", "metadata": {}})
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            client = DifyCoreToolsClient(base_url="http://dify-api", api_key="inner-secret", http_client=http_client)
+            await client.invoke(
+                execution_context=_execution_context(),
+                tool_config=DifyCoreToolConfig(
+                    provider_type="mcp", provider_id="docs", tool_name="find", mcp_header_token="opaque-ref"
+                ),
+                tool_parameters={"query": "example"},
+            )
 
     asyncio.run(scenario())
