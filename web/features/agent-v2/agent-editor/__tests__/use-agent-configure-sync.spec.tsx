@@ -529,6 +529,27 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenNthCalledWith(2, original)
   })
 
+  it('rejects a replayed Add if another editor already removed the candidate', async () => {
+    const { result } = renderUseAgentConfigureSync({ composerState: createComposerState({}, 'r1') })
+    const target = { id: 'agent-2', kind: 'dify' } as const
+    const unavailable = createHttpError(new Response(null, { status: 503 }))
+    composerPutMutationFn
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce(createComposerState({ call_agents: [keptCallableAgent] }, 'r3'))
+      .mockResolvedValueOnce(
+        createComposerState({ call_agents: [keptCallableAgent, previousCallableAgent] }, 'r4'),
+      )
+
+    await act(async () => {
+      await expect(result.current.addCallAgent(target)).rejects.toBe(unavailable)
+      await expect(result.current.addCallAgent(target)).resolves.toBe(false)
+      await expect(result.current.addCallAgent(target)).resolves.toBe(true)
+    })
+    const [initial, replay, fresh] = composerPutMutationFn.mock.calls
+    expect(replay).toEqual(initial)
+    expect(fresh).not.toEqual(initial)
+  })
+
   it('removes only the selected reference from the shared Composer draft', async () => {
     const target = { agent_id: 'agent-2', kind: 'external' } as const
     const kept = { agent_id: 'agent-3', kind: 'dify' } as const

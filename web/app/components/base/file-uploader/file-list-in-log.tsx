@@ -3,7 +3,7 @@ import type { FileAppearanceType, FileEntity } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import FileImageRender from './file-image-render'
@@ -38,7 +38,14 @@ const FileListInLog = ({
 }: Props) => {
   const { t } = useTranslation(['appLog'])
   const [expanded, setExpanded] = useState(isExpanded)
+  const detailRef = useRef<HTMLButtonElement>(null)
   if (!fileList.length) return null
+
+  // The thumbnail and the expanded heading both disappear when activated.
+  const toggleFromContent = () => {
+    detailRef.current?.focus({ preventScroll: true })
+    setExpanded(!expanded)
+  }
 
   return (
     <div
@@ -54,7 +61,7 @@ const FileListInLog = ({
           <button
             type="button"
             className="grow border-none bg-transparent px-0 py-1 text-start system-xs-semibold-uppercase text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-            onClick={() => setExpanded(!expanded)}
+            onClick={toggleFromContent}
           >
             {t(($) => $['runDetail.fileListLabel'], { ns: 'appLog' })}
           </button>
@@ -87,7 +94,7 @@ const FileListInLog = ({
                             aria-label={name}
                             size="lg"
                             className={iconClass}
-                            onClick={() => setExpanded(true)}
+                            onClick={toggleFromContent}
                           >
                             <span aria-hidden>{icon}</span>
                           </IconButton>
@@ -103,7 +110,9 @@ const FileListInLog = ({
           </div>
         )}
         <button
+          ref={detailRef}
           type="button"
+          aria-expanded={expanded}
           aria-label={t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
           className="flex items-center gap-1 border-none bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={() => setExpanded(!expanded)}

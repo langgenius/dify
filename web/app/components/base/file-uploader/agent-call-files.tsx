@@ -2,6 +2,7 @@ import type { ConsoleCallLogFile } from '@dify/contracts/api/console/apps/types.
 import type { ReactNode } from 'react'
 import type { LogFile } from './file-list-in-log'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { capitalize } from 'es-toolkit/string'
 import { useTranslation } from 'react-i18next'
@@ -38,24 +39,30 @@ function AgentCallFileActions({
     },
   })
   const previewUrl = useObjectUrl(request.data)
+  const previewing = request.isPending && request.variables === 'preview'
+  const downloading = request.isPending && request.variables === 'download'
   return (
     <>
       {preview && (
         <IconButton
           aria-label={`${t(($) => $['operation.view'])} ${name}`}
+          aria-busy={previewing}
           disabled={request.isPending}
+          focusableWhenDisabled={previewing}
           onClick={() => request.mutate('preview')}
         >
-          <span aria-hidden className="i-ri-eye-line size-4" />
+          {previewing ? <SpinnerIcon /> : <span aria-hidden className="i-ri-eye-line size-4" />}
         </IconButton>
       )}
       <IconButton
         aria-label={`${t(($) => $['operation.download'])} ${name}`}
+        aria-busy={downloading}
         className={compact ? 'size-4' : undefined}
         disabled={request.isPending}
+        focusableWhenDisabled={downloading}
         onClick={() => request.mutate('download')}
       >
-        <span aria-hidden className="i-ri-download-line size-4" />
+        {downloading ? <SpinnerIcon /> : <span aria-hidden className="i-ri-download-line size-4" />}
       </IconButton>
       {previewUrl && (
         <Lightbox

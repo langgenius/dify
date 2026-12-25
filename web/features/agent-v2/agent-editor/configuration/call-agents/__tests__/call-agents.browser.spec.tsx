@@ -1,5 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_AGENT_ID } from '@/test/console/ids'
+import { createDeferred } from '@/test/deferred'
 import { hold } from '@/test/fake-api'
 import {
   candidates,
@@ -154,6 +155,30 @@ it('hides the role of the hovered row and keeps disabled status visible', async 
   await disabledRow.hover()
   await expect.element(role).toBeVisible()
   await expect.element(disabledRow.getByText('Disabled', { exact: true })).toBeVisible()
+})
+
+it('keeps keyboard focus on Remove while saving and after failure so Enter retries', async () => {
+  const { add, onRemove } = await setup(candidates)
+  const save = createDeferred<boolean>()
+  onRemove.mockReturnValueOnce(save.promise)
+  const remove = page.getByRole('button', { name: `Remove ${publishedAgent.name}` })
+  const otherRemove = page.getByRole('button', { name: `Remove ${disabledAgentName}` })
+  await expect.element(remove).toBeEnabled()
+  remove.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(otherRemove).toBeDisabled()
+  await expect.element(remove).toHaveFocus()
+  await expect.element(remove).toHaveAttribute('aria-busy', 'true')
+  await userEvent.keyboard('{Enter}')
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith(candidates[0])
+
+  save.resolve(false)
+  await expect.element(page.getByRole('alert')).toBeVisible()
+  await expect.element(remove).toBeEnabled()
+  await expect.element(remove).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(add).toHaveFocus()
+  expect(onRemove).toHaveBeenCalledTimes(2)
 })
 
 it('replaces disconnected or deleted agents using the same picker as Add agent', async () => {

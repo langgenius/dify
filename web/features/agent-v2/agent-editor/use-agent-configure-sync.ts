@@ -383,7 +383,13 @@ export function useAgentConfigureSync({
       })
       pendingCallAdditionsRef.current.delete(candidateKey)
       advanceComposerBaseline(updated, getAgentSoulDraft())
-      return true
+      // A replay returns the current draft, even if another editor removed the original addition.
+      return (
+        command.type !== 'add' ||
+        !!updated.agent_soul.call_agents?.some(
+          (candidate) => candidate.kind === target.kind && candidate.agent_id === candidateId,
+        )
+      )
     } catch (error) {
       const status = getHttpErrorStatus(error)
       const uncertain = isUncertainComposerSave(status)

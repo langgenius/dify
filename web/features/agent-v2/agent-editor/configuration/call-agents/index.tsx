@@ -26,6 +26,11 @@ import { CallAgentPicker } from './picker'
 import { useCallAgentReferences } from './queries'
 import { CallAgentRow } from './row'
 
+type PendingChange =
+  | { type: 'select'; targetId: string }
+  | { type: 'remove'; target: AgentCallCandidateRef }
+  | { type: 'temporary' }
+
 export function AgentCallAgents({
   agentId,
   candidates,
@@ -50,7 +55,7 @@ export function AgentCallAgents({
   const [connectDialog] = useState(() => createDialogHandle())
   const [detailsDialog] = useState(() => createDialogHandle<CallAgentDetailsTarget>())
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [pendingChange, setPendingChange] = useState<{ targetId?: string }>()
+  const [pendingChange, setPendingChange] = useState<PendingChange>()
   const [error, setError] = useState<string>()
   const describeError = useRequestErrorDescriber()
   const references = useCallAgentReferences(
@@ -61,13 +66,14 @@ export function AgentCallAgents({
   )
   const description = t(($) => $['agentDetail.configure.callAgents.description'])
   const pending = pendingChange !== undefined
-  const pendingTargetId = pendingChange?.targetId
+  const removing = pendingChange?.type === 'remove' ? pendingChange.target : undefined
+  const savingTemporary = pendingChange?.type === 'temporary'
 
-  async function runChange(change: () => Promise<unknown>, targetId?: string) {
+  async function runChange(action: PendingChange, change: () => Promise<unknown>) {
     if (inFlightRef.current) return false
     inFlightRef.current = true
     setError(undefined)
-    setPendingChange({ targetId })
+    setPendingChange(action)
     const fallback = t(($) => $['api.actionFailed'], { ns: 'common' })
     try {
       const result = await change()
@@ -87,7 +93,7 @@ export function AgentCallAgents({
     const change = replace
       ? onReplace && (() => onReplace(replace, target))
       : onAdd && (() => onAdd(target))
-    if (!change || !(await runChange(change, target.id))) return
+    if (!change || !(await runChange({ type: 'select', targetId: target.id }, change))) return
 
     focusAddOnCloseRef.current = replace !== undefined
     picker.close()
@@ -95,7 +101,7 @@ export function AgentCallAgents({
 
   function removeTarget(target: AgentCallCandidateRef, trigger: HTMLButtonElement) {
     if (!onRemove) return
-    void runChange(() => onRemove(target), target.agent_id).then((removed) => {
+    void runChange({ type: 'remove', target }, () => onRemove(target)).then((removed) => {
       if (
         removed &&
         (document.activeElement === trigger || document.activeElement === document.body)
@@ -149,7 +155,9 @@ export function AgentCallAgents({
               searchInputRef={searchInputRef}
               addedAgentIds={new Set(candidates.map((candidate) => candidate.agent_id))}
               pending={pending}
-              pendingTargetId={pendingTargetId}
+              pendingTargetId={
+                pendingChange?.type === 'select' ? pendingChange.targetId : undefined
+              }
               error={pickerOpen ? error : undefined}
               onSelect={({ target }) => void selectTarget(target, payload)}
               onConnectExternal={() => {
@@ -207,6 +215,7 @@ export function AgentCallAgents({
                 picker={onReplace ? picker : undefined}
                 detailsDialog={detailsDialog}
                 disabled={pending}
+                removing={removing?.kind === target.kind && removing.agent_id === target.agent_id}
                 onRemove={onRemove ? removeTarget : undefined}
               />
             ))}
@@ -249,11 +258,12 @@ export function AgentCallAgents({
           </div>
           <Switch
             checked={allowTemporaryAgents}
-            disabled={!onSetAllowTemporaryAgents || pendingTargetId !== undefined}
-            loading={pending && pendingTargetId === undefined}
+            disabled={!onSetAllowTemporaryAgents || (pending && !savingTemporary)}
+            loading={savingTemporary}
             onCheckedChange={
               onSetAllowTemporaryAgents
-                ? (checked) => void runChange(() => onSetAllowTemporaryAgents(checked))
+                ? (checked) =>
+                    void runChange({ type: 'temporary' }, () => onSetAllowTemporaryAgents(checked))
                 : undefined
             }
           />

@@ -18,6 +18,7 @@ const statusIconClassName: Record<string, string> = {
   exception: 'i-ri-alert-fill text-text-warning-secondary',
   cancelled: 'i-ri-alert-fill text-text-warning-secondary',
   paused: 'i-ri-pause-circle-fill text-text-warning-secondary',
+  queued: 'i-ri-time-line text-text-tertiary',
   running: 'i-ri-loader-2-line animate-spin text-text-accent motion-reduce:animate-none',
 }
 

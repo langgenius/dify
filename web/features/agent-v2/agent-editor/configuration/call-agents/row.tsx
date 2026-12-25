@@ -10,6 +10,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,7 @@ export function CallAgentRow({
   picker,
   detailsDialog,
   disabled,
+  removing,
   onRemove,
 }: {
   target: AgentCallCandidateRef
@@ -29,6 +31,7 @@ export function CallAgentRow({
   picker?: PopoverHandle<AgentCallCandidateRef>
   detailsDialog: DialogHandle<CallAgentDetailsTarget>
   disabled: boolean
+  removing: boolean
   onRemove?: (target: AgentCallCandidateRef, trigger: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'common'])
@@ -129,10 +132,16 @@ export function CallAgentRow({
                   size="md"
                   tone="destructive"
                   aria-label={t(($) => $['agentDetail.configure.callAgents.remove'], { name })}
+                  aria-busy={removing}
                   disabled={disabled}
+                  focusableWhenDisabled={removing}
                   onClick={(event) => onRemove(target, event.currentTarget)}
                 >
-                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                  {removing ? (
+                    <SpinnerIcon />
+                  ) : (
+                    <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                  )}
                 </IconButton>
               }
             />

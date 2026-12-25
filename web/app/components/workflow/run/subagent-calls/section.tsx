@@ -12,6 +12,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { callIcon } from '@/app/components/base/chat/chat/answer/agent-call-presentation'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { mergeCallStatus, normalizeId } from '../../hooks/preview-call-status'
 import {
@@ -44,10 +45,10 @@ function CallStatus({
       (preview && call.status === 'stopped' && !call.status_details.stop_confirmed_at))
       ? 'stop_unconfirmed'
       : call.status
-  const running = status === 'queued' || status === 'dispatching' || status === 'running'
+  const running = status === 'dispatching' || status === 'running'
   const iconStatus = running
     ? 'running'
-    : status === 'succeeded' || status === 'failed'
+    : status === 'queued' || status === 'succeeded' || status === 'failed'
       ? status
       : 'stopped'
   const labels = {
@@ -58,6 +59,7 @@ function CallStatus({
     not_executed: () => t(($) => $['toolCallLimit.notExecuted'], { ns: 'agentV2' }),
     outcome_unknown: () =>
       t(($) => $['agentDetail.configure.answer.call.outcomeUnknown'], { ns: 'agentV2' }),
+    queued: () => t(($) => $['agentDetail.configure.answer.call.queued'], { ns: 'agentV2' }),
     stop_unconfirmed: () =>
       t(($) => $['agentDetail.configure.answer.call.stopUnconfirmed'], { ns: 'agentV2' }),
     stopped: () => t(($) => $['tracing.status.stopped']),
@@ -123,7 +125,7 @@ function ChildCalls({
 
 function SubagentCallRow({
   call,
-  liveDetail,
+  liveDetail: live,
   update,
   stopRequested,
   source,
@@ -140,7 +142,8 @@ function SubagentCallRow({
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const kind = call.target_kind
-  const agent = useCallAgent(call)
+  const liveDetail =
+    live?.target_kind === kind && live.target_id === call.target_id ? live : undefined
   const { detailPages, detail: response } = useCallDetail(source, call.call_id, open)
   // A draft log read may finish after the stop check. Keep its authorized
   // content, but don't let a pending status replace a confirmed result.
@@ -152,6 +155,16 @@ function SubagentCallRow({
       : undefined
   const parentFallback = use(CallPanelFallbackContext)
   const detail = savedDetail ?? liveDetail
+  const displayedCall = savedDetail ?? mergeCallStatus(call, update)
+  const forbidden =
+    displayedCall.status === 'not_executed' && displayedCall.status_details.reason === 'forbidden'
+  const hasSnapshot = kind === 'dify' && displayedCall.status !== 'not_executed'
+  const targetName =
+    hasSnapshot && (savedDetail?.target_name?.trim() || liveDetail?.target_name?.trim())
+  const targetIcon = hasSnapshot
+    ? ((savedDetail && callIcon(savedDetail)) ?? (liveDetail && callIcon(liveDetail)))
+    : undefined
+  const agent = useCallAgent(forbidden || (targetName && targetIcon) ? undefined : call)
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const checking = Boolean(source && loadingDetail && !detail)
   const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
@@ -167,14 +180,14 @@ function SubagentCallRow({
       ? taskName
         ? t(($) => $['subagentCalls.temporaryAgentTask'], { taskName })
         : t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
-      : agent?.name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
+      : targetName || agent?.name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
 
   const icon =
     kind === 'temporary' ? (
       <span aria-hidden className="i-ri-robot-2-line size-5 shrink-0 text-text-tertiary" />
     ) : (
       <AppIcon
-        icon={agent}
+        icon={targetIcon ?? agent}
         shape="circle"
         size="xs"
         className="size-5 shrink-0 text-sm"
@@ -220,7 +233,7 @@ function SubagentCallRow({
           )}
         </span>
         <CallStatus
-          call={savedDetail ?? mergeCallStatus(call, update)}
+          call={displayedCall}
           preview={!source || source.kind === 'draft'}
           stopRequested={stopRequested}
         />

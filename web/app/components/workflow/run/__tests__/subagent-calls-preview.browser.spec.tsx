@@ -24,6 +24,44 @@ vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 
 const fake = setupSubagentCallsApi()
 
+it('shows queued calls with their live identity and hides forbidden targets without a directory lookup', async () => {
+  const queued: ConsoleCallLogDetail = {
+    call_id: successfulCall.call_id,
+    target_id: analyst.id,
+    target_kind: 'dify',
+    target_name: 'Original analyst',
+    target_icon: { icon_type: 'emoji', icon: '🦊' },
+    created_at: successfulCall.created_at,
+    status: 'queued',
+    status_details: { lifecycle_status: 'queued' },
+    reply_state: 'pending',
+  }
+  const forbidden: ConsoleCallLogDetail = {
+    ...queued,
+    call_id: 'denied',
+    status: 'not_executed',
+    status_details: { lifecycle_status: 'not_executed', reason: 'forbidden' },
+  }
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_id: 'agent-node',
+    node_type: BlockEnum.Agent,
+    title: 'Research agent',
+  })
+  const screen = await renderTracing({
+    list: [agent],
+    previewTracing: [{ ...agent, subagentCalls: [queued, forbidden] }],
+  })
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*2/i }).click()
+  const row = screen.getByRole('button', { name: /Original analyst.*Queued/i })
+  await expect.element(row).toMatchTextContent(/🦊/)
+  const denied = screen.getByRole('button', { name: /Agent.*Not executed/i })
+  await expect.element(denied).toBeVisible()
+  await expect.element(denied).not.toMatchTextContent(/🦊/)
+  expect(fake.console.agent.byAgentId.get).not.toHaveBeenCalled()
+})
+
 it('keeps concurrent Chatflow tasks and continuations separate and truncates long labels visually', async () => {
   const longName = '📦核对报价和交货期'.repeat(7)
   const task: ConsoleCallLogDetail = {

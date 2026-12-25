@@ -108,7 +108,7 @@
   "agentDetail.configure.callAgents.description": "Tapşırıqları həvalə edin və qaytarılan nəticələrdən istifadə edin.",
   "agentDetail.configure.callAgents.empty.description": "«Agent əlavə et» düyməsindən istifadə edin və ya «Təlimat» sahəsinə @ yazın.",
   "agentDetail.configure.callAgents.empty.title": "Hələ agent yoxdur",
-  "agentDetail.configure.callAgents.remove": "{{name}} faylını çıxar",
+  "agentDetail.configure.callAgents.remove": "{{name}} agentini siyahıdan çıxar",
   "agentDetail.configure.callAgents.selectAgent": "Agent seçin",
   "agentDetail.configure.callAgents.status.deleted": "Silinib",
   "agentDetail.configure.callAgents.status.forbidden": "Giriş yoxdur",

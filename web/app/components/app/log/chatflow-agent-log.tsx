@@ -15,7 +15,9 @@ import {
 import { useCallList } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { RecordedCall } from '@/features/logs/recorded-call'
 import { useVisibleAnswer } from '@/features/logs/use-visible-answer'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
+import { isTransientHttpError } from '@/service/http-error'
 
 function RecordedCalls({ source }: { source: CallLogSource }) {
   const { t } = useTranslation(['agentRoster'])
@@ -47,7 +49,7 @@ function RecordedCalls({ source }: { source: CallLogSource }) {
 export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatItem }) {
   const runId = item.workflow_run_id
   const { visible, observe } = useVisibleAnswer()
-  const { data: callNodes } = useQuery(
+  const callIndex = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get.queryOptions(
       {
         input: visible && runId ? { params: { app_id: appId, workflow_run_id: runId } } : skipToken,
@@ -57,7 +59,7 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
       },
     ),
   )
-  const { data: toolNodes } = useQuery(
+  const toolIndex = useQuery(
     consoleQuery.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get.queryOptions({
       input: visible && runId ? { params: { app_id: appId, run_id: runId } } : skipToken,
       select: ({ data }) =>
@@ -73,6 +75,11 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
       retry: false,
     }),
   )
+  const failedIndexes = [callIndex, toolIndex].filter(
+    ({ error }) => isTransientHttpError(error) || isUnansweredRequest(error),
+  )
+  const callNodes = callIndex.isSuccess ? callIndex.data : undefined
+  const toolNodes = toolIndex.isSuccess ? toolIndex.data : undefined
   const activityIds = new Set([...(toolNodes?.keys() ?? []), ...(callNodes ?? [])])
   const activity =
     runId &&
@@ -97,6 +104,15 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
     })
   return (
     <div ref={observe}>
+      {failedIndexes.length > 0 && (
+        <Suspense fallback={<CallLogLoading />}>
+          <CallLogLoadError
+            onRetry={() => {
+              for (const index of failedIndexes) void index.refetch()
+            }}
+          />
+        </Suspense>
+      )}
       {activity?.length || item.agent_thoughts?.length ? (
         <AgentRosterResponseContent
           item={item}

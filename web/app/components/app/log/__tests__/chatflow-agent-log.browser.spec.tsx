@@ -18,7 +18,7 @@ import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createChatThoughtFixture } from '@/test/fixtures/chat'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -219,6 +219,36 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 
+it.each(['calls', 'tools', 'both'])(
+  'retries only the failed activity indexes for %s without hiding the answer',
+  async (failed) => {
+    const calls = getRunLog().agentCallNodeExecutions.get
+    const tools = fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get
+    if (failed !== 'tools') {
+      calls.mockImplementationOnce(() => {
+        throw apiError({ status: 503, message: 'Activity unavailable' })
+      })
+    }
+    if (failed !== 'calls') {
+      tools.mockImplementationOnce(() => {
+        throw networkError()
+      })
+    }
+    const { thinking, agent } = await renderAnswer()
+    const retry = page.getByRole('button', { name: 'Retry' })
+    await expect.element(retry).toBeVisible()
+    await expect.element(page.getByText(answer.content)).toBeVisible()
+    await retry.click()
+    await expect.element(retry).not.toBeInTheDocument()
+    await thinking.click()
+    await expect.element(agent).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
+    await expect.element(page.getByText(answer.content)).toBeVisible()
+    expect(calls).toHaveBeenCalledTimes(failed === 'tools' ? 1 : 2)
+    expect(tools).toHaveBeenCalledTimes(failed === 'calls' ? 1 : 2)
+  },
+)
+
 // spec: agent-v2-workflow-execution/keep-chatflow-answers-readable-without-call-access
 // spec: agent-v2-conversation-runtime/keep-target-access-separate
 it('shows a recorded handoff without linking to an unauthorized target log', async () => {
@@ -234,6 +264,7 @@ it('shows a recorded handoff without linking to an unauthorized target log', asy
   await agent.click()
   await expect.element(page.getByText(result)).toBeVisible()
   await expect.element(link).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 

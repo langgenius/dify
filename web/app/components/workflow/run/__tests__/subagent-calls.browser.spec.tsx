@@ -196,6 +196,41 @@ it.each([
   expect((entry.element() as HTMLElement).textContent).toContain(label)
 })
 
+it.each([
+  {
+    name: '  Original analyst  ',
+    icon: '🦊',
+    expectedName: 'Original analyst',
+    expectedIcon: '🦊',
+  },
+  { name: 'Original analyst', icon: null, expectedName: 'Original analyst', expectedIcon: '🗓️' },
+  { name: '   ', icon: '🦊', expectedName: 'Schedule analyst', expectedIcon: '🦊' },
+])(
+  'uses the published call identity with directory fallbacks for name "$name" and icon "$icon"',
+  async ({ name, icon, expectedName, expectedIcon }) => {
+    const calls =
+      fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
+        .agentCalls.get
+    const detail: ConsoleCallLogDetail = {
+      ...successfulCall,
+      target_name: name,
+      target_icon: icon ? { icon_type: 'emoji', icon } : null,
+    }
+    calls
+      .mockImplementationOnce(() => ({ page: { items: [successfulCall] } }))
+      .mockImplementationOnce(() => ({ detail }))
+    const screen = await renderPublishedAgent()
+    await screen.getByRole('button', { name: /Research agent/i }).click()
+    await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+    await screen.getByRole('button', { name: /Schedule analyst.*Success/i }).click()
+    const row = screen.getByRole('button', { name: new RegExp(`${expectedName}.*Success`, 'i') })
+    await expect.element(row).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(row).toMatchTextContent(new RegExp(expectedIcon))
+    await row.click()
+    await expect.element(row).toHaveAttribute('aria-expanded', 'false')
+  },
+)
+
 it('shows published task names per call and uses the detail name for older summaries', async () => {
   const calls =
     fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId

@@ -60,18 +60,18 @@ export function updateDraftCallCache(
   )
 }
 
-export function useCallAgent(call: CallLogSummary) {
-  const { target_id: agentId, target_kind: kind } = call
+export function useCallAgent(call: CallLogSummary | undefined) {
   const { data: nativeAgent } = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
-      input: kind === 'dify' ? { params: { agent_id: agentId } } : skipToken,
+      input: call?.target_kind === 'dify' ? { params: { agent_id: call.target_id } } : skipToken,
       meta: { errorToast: false },
       retry: false,
     }),
   )
   const { data: externalAgent } = useQuery(
     consoleQuery.externalAgents.byAgentId.get.queryOptions({
-      input: kind === 'external' ? { params: { agent_id: agentId } } : skipToken,
+      input:
+        call?.target_kind === 'external' ? { params: { agent_id: call.target_id } } : skipToken,
       select: ({ asset }) => asset,
       meta: { errorToast: false },
       retry: false,
