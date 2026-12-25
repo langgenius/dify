@@ -3078,7 +3078,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/members"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/members"): frozenset({"201", "422", "default"}),
     ("delete", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "default"}),
-    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "422", "default"}),
+    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "403", "422", "default"}),
     ("get", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "default"}),
     ("patch", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/webapp:reset"): frozenset({"200", "default"}),

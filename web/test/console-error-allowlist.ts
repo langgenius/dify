@@ -2,8 +2,7 @@
 // requests that reached the real network. Existing debt only: entries are exact web-relative paths,
 // never globs. Fix the cause, then delete the entry instead of adding new ones.
 export const consoleErrorAllowlist: readonly string[] = [
-  'app/(auth)/forgot-password/ForgotPasswordForm.browser.spec.tsx',
-  'app/(auth)/init/__tests__/InitPasswordPopup.browser.spec.tsx',
+  'app/routes/auth/init/__tests__/InitPasswordPopup.browser.spec.tsx',
   'app/components/app/deploy/__tests__/accessibility.browser.spec.tsx',
   'app/components/base/agent-log-modal/__tests__/detail.browser.spec.tsx',
   'app/components/base/file-uploader/__tests__/pdf-preview.browser.spec.tsx',

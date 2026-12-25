@@ -21,13 +21,9 @@ import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  pricingQueryParamName,
-  pricingQueryParser,
-} from '@/app/components/billing/pricing/query-params'
+import { UpgradeBanner } from '@/app/components/billing/upgrade-banner'
 import { toast } from '@/app/notifications'
 import { API_PREFIX } from '@/config'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
@@ -171,7 +167,10 @@ export default function WorkflowLogArchivesPage() {
   if (deploymentEdition !== 'CLOUD' || plan === 'sandbox') {
     return (
       <div className="pb-6">
-        <ArchivedLogsUpgradeBanner />
+        <UpgradeBanner
+          title={t(($) => $['archives.upgradeTip.title'], { ns: 'appLog' })}
+          description={t(($) => $['archives.upgradeTip.description'], { ns: 'appLog' })}
+        />
       </div>
     )
   }
@@ -299,31 +298,6 @@ export default function WorkflowLogArchivesPage() {
           )}
         </div>
       </div>
-    </div>
-  )
-}
-
-function ArchivedLogsUpgradeBanner() {
-  const { t } = useTranslation(['appLog', 'billing'])
-  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-
-  return (
-    <div className="flex flex-col gap-4 rounded-xl bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2 p-4 ps-6 shadow-lg backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
-      <div className="space-y-1 text-text-primary-on-surface">
-        <h4 className="title-xl-semi-bold">
-          {t(($) => $['archives.upgradeTip.title'], { ns: 'appLog' })}
-        </h4>
-        <div className="system-sm-regular">
-          {t(($) => $['archives.upgradeTip.description'], { ns: 'appLog' })}
-        </div>
-      </div>
-      <button
-        type="button"
-        className="flex h-10 w-30 shrink-0 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
-        onClick={() => setPricing('open')}
-      >
-        {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
-      </button>
     </div>
   )
 }

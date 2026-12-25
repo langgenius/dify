@@ -100,10 +100,11 @@ def unlisted_selectors(data: Mapping[str, Any]) -> list[Sequence[str]]:
 
 def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
     node_id = config["id"]
-    data = config["data"].model_dump()
-    if data["type"] == KNOWLEDGE_INDEX_NODE_TYPE:
-        return {f"{node_id}.query": KnowledgeIndexNodeData.model_validate(data).index_chunk_variable_selector}
-    return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in unlisted_selectors(data)}
+    data = config["data"]
+    if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
+        knowledge_index = KnowledgeIndexNodeData.model_validate(data, from_attributes=True)
+        return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
+    return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in unlisted_selectors(data.model_dump())}
 
 
 def load_additional_node_variables(

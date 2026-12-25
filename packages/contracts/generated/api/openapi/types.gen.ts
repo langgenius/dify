@@ -6465,6 +6465,7 @@ export type PatchWorkspacesByWorkspaceIdMembersByMemberIdData = {
 }
 
 export type PatchWorkspacesByWorkspaceIdMembersByMemberIdErrors = {
+  403: PaidPlanRequiredError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }

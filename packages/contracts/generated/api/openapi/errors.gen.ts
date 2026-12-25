@@ -107,3 +107,5 @@ export const post25Errors = {
   internal_server_error: { status: 503, data: zInternalServerError },
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
 }
+
+export const patch17Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }

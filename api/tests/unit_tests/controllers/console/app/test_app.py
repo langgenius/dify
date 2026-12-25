@@ -1144,6 +1144,33 @@ class TestConsoleAppApiCases:
         assert params.published is False
 
     @staticmethod
+    def test_create_forwards_validated_payload_as_create_app_params(app: Flask, boundary: AppBoundary) -> None:
+        payload = {
+            "name": "Created",
+            "description": "Created description",
+            "mode": "chat",
+            "icon_type": "emoji",
+            "icon": "robot",
+            "icon_background": "#FFFFFF",
+        }
+        with app.test_request_context("/", method="POST", json=payload):
+            response = invoke(controller.AppListApi, controller.AppListApi.post)
+        assert isinstance(response, tuple)
+        data, status = response
+        assert status == 201
+        assert isinstance(data, dict)
+        assert data["id"] == str(_CONSOLE_APP_API_APP_ID)
+        assert boundary.calls[0][:2] == ("create", CONTEXT)
+        params = boundary.calls[0][2]
+        assert isinstance(params, CreateAppParams)
+        assert params.name == "Created"
+        assert params.description == "Created description"
+        assert params.mode == "chat"
+        assert params.icon_type == IconType.EMOJI
+        assert params.icon == "robot"
+        assert params.icon_background == "#FFFFFF"
+
+    @staticmethod
     @pytest.mark.parametrize("configured", [True, False])
     def test_detail_resolves_urls_at_the_http_boundary(
         app: Flask, boundary: AppBoundary, config_overrides: Callable[..., None], configured: bool

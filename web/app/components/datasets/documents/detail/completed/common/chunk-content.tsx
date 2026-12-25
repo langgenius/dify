@@ -41,15 +41,6 @@ const AutoResizeTextArea = memo(
     }, [focusOnMount, disabled])
 
     useEffect(() => {
-      const textarea = textareaRef.current
-      if (!textarea) return
-      textarea.style.height = 'auto'
-      const lineHeight = Number.parseInt(getComputedStyle(textarea).lineHeight)
-      const textareaHeight = Math.max(textarea.scrollHeight, lineHeight)
-      textarea.style.height = `${textareaHeight}px`
-    }, [value])
-
-    useEffect(() => {
       const container = containerRef.current
       const label = labelRef.current
       if (!container || !label) return
@@ -72,7 +63,12 @@ const AutoResizeTextArea = memo(
     return (
       <textarea
         ref={textareaRef}
-        className={cn(bareTextareaClassName, className)}
+        rows={2}
+        className={cn(
+          bareTextareaClassName,
+          'block field-sizing-content min-h-5 min-w-0',
+          className,
+        )}
         style={{
           maxHeight,
         }}

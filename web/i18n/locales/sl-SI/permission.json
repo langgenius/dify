@@ -109,6 +109,8 @@
   "role.ownerOnly": "Samo lastnik lahko prenese delovni prostor.",
   "role.searchPlaceholder": "Išči vloge...",
   "role.tab": "Vloge",
+  "role.upgradeTip.description": "Nadgradite svoj paket za ustvarjanje vlog po meri in konfiguriranje dovoljenj delovnega prostora.",
+  "role.upgradeTip.title": "Nadgradite za upravljanje vlog in dovoljenj",
   "role.workspaceRoles.description": "Ustvarite vloge in določite, kaj lahko vsaka vloga počne v tem delovnem prostoru.",
   "role.workspaceRoles.title": "Vloge delovnega prostora",
   "startFrom.permissionSet": "Začni z obstoječim naborom",

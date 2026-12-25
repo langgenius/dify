@@ -1,8 +1,9 @@
 import type { MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
-import { GET as handleAuthRefresh } from '@/app/auth/refresh/route'
-import { GET as handleLogExportDownload } from '@/app/log-exports/[workspaceId]/[kind]/[appId]/[taskId]/route'
 import { env } from '@/env'
+import { handleAuthRefresh } from './handlers/auth-refresh'
+import { handleLogExportDownload } from './handlers/log-export-download'
+import { SERVER_ROUTE_PATHS } from './route-segments'
 
 const passThrough: MiddlewareHandler = (_c, next) => next()
 
@@ -14,9 +15,11 @@ export function createServerRoutesApp(
   const app = new Hono()
 
   for (const base of basePath ? [basePath, ''] : ['']) {
-    app.get(`${base}/auth/refresh`, middleware, (c) => handleAuthRefresh(c.req.raw))
-    app.get(`${base}/log-exports/:workspaceId/:kind/:appId/:taskId`, middleware, (c) =>
-      handleLogExportDownload(c.req.raw, { params: Promise.resolve(c.req.param()) }),
+    app.get(`${base}${SERVER_ROUTE_PATHS.authRefresh}`, middleware, (c) =>
+      handleAuthRefresh(c.req.raw),
+    )
+    app.get(`${base}${SERVER_ROUTE_PATHS.logExportDownload}`, middleware, (c) =>
+      handleLogExportDownload(c.req.raw, c.req.param()),
     )
   }
 

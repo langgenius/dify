@@ -109,6 +109,8 @@
   "role.ownerOnly": "Seul le propriétaire peut transférer l’espace de travail.",
   "role.searchPlaceholder": "Rechercher des rôles...",
   "role.tab": "Rôles",
+  "role.upgradeTip.description": "Mettez à niveau votre offre pour créer des rôles personnalisés et configurer les autorisations de l’espace de travail.",
+  "role.upgradeTip.title": "Passez à une offre supérieure pour gérer les rôles et les autorisations",
   "role.workspaceRoles.description": "Créez des rôles et définissez ce que chaque rôle peut faire dans cet espace de travail.",
   "role.workspaceRoles.title": "Rôles de l'espace de travail",
   "startFrom.permissionSet": "Partir d’un ensemble existant",

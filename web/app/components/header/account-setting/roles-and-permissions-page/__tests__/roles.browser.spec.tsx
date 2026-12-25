@@ -1,10 +1,17 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createWorkspaceData, customRole, renderPage, workspaceApi } from './page-fixture'
 
 let data: ReturnType<typeof createWorkspaceData>
 const fake = setupFakeApi(() => ({
-  console: { workspaces: { current: workspaceApi(() => data) } },
+  console: {
+    features: {
+      get: async () =>
+        createFeaturesFixture({ billing: { subscription: { plan: 'professional' } } }),
+    },
+    workspaces: { current: workspaceApi(() => data) },
+  },
 }))
 const roles = () => fake.console.workspaces.current.rbac.roles
 beforeEach(() => {
@@ -179,6 +186,12 @@ it('makes way for the list when a system role is duplicated in a narrow window',
 it('keeps IP policy grants that Enterprise does not show when saving a role', async () => {
   data.roles = [{ ...customRole, permission_keys: ['workspace.member.manage', 'ip_policy.view'] }]
   const { screen } = await renderPage({ systemFeatures: { deployment_edition: 'ENTERPRISE' } })
+  await expect
+    .element(screen.getByRole('link', { name: /permission\.permissionSet\.learnMore/ }))
+    .toHaveAttribute(
+      'href',
+      'https://enterprise-docs.dify.ai/en/use/workspace/permission-reference',
+    )
   const sheet = await openRole(screen, 'Support')
   await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
   await expect
@@ -367,4 +380,67 @@ it('keeps the list usable beside a system role and hands over to the editor', as
   await expect.element(editor).toBeVisible()
   await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).not.toBeInTheDocument()
   await expect.poll(() => editor.element().contains(document.activeElement)).toBe(true)
+})
+
+it('shows the upgrade banner, disables mutations, and keeps roles read-only on Cloud Sandbox', async () => {
+  const { screen, onUrlUpdate } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+    features: { billing: { subscription: { plan: 'sandbox' } } },
+  })
+
+  await expect.element(screen.getByText('permission.role.upgradeTip.title')).toBeVisible()
+  await expect.element(screen.getByText('permission.role.upgradeTip.description')).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: /permission\.permissionSet\.learnMore/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/cloud/use-dify/workspace/permission-reference',
+    )
+  await expect
+    .element(screen.getByRole('button', { name: 'permission.role.addRole' }))
+    .toBeDisabled()
+
+  await screen.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' }).click()
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+
+  const sheet = await openRole(screen, 'Support')
+  await expect.element(sheet.getByText('permission.role.upgradeTip.description')).toBeVisible()
+  await expect.element(sheet.getByRole('checkbox')).not.toBeInTheDocument()
+  await expect
+    .element(sheet.getByRole('button', { name: 'common.operation.save' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(sheet.getByRole('button', { name: 'permission.common.duplicateAction' }))
+    .toBeDisabled()
+  await sheet.getByRole('button', { name: 'common.operation.close' }).click()
+
+  await screen.getByRole('button', { name: 'common.operation.moreActions Support' }).click()
+  await expect
+    .element(screen.getByRole('menuitem', { name: 'common.operation.view' }))
+    .toBeVisible()
+  await expect
+    .element(screen.getByRole('menuitem', { name: 'permission.common.duplicateAction' }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await expect
+    .element(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+    .not.toBeInTheDocument()
+
+  expect(roles().post).not.toHaveBeenCalled()
+  expect(roles().byRoleId.copy.post).not.toHaveBeenCalled()
+})
+
+it('recovers from a failed workspace plan check on Cloud', async () => {
+  fake.console.features.get.mockRejectedValueOnce(apiError({ status: 500, message: 'Unavailable' }))
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+    features: null,
+  })
+  const retry = screen.getByRole('button', { name: 'common.operation.retry' })
+  await expect.element(retry).toBeVisible()
+  await retry.click()
+  await expect
+    .element(screen.getByRole('button', { name: 'permission.role.addRole' }))
+    .toBeEnabled()
+  const sheet = await openRole(screen, 'Support')
+  await expect.element(sheet.getByRole('button', { name: 'common.operation.save' })).toBeVisible()
 })

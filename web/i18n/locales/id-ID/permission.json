@@ -109,6 +109,8 @@
   "role.ownerOnly": "Hanya pemilik yang dapat mengalihkan ruang kerja.",
   "role.searchPlaceholder": "Cari peran...",
   "role.tab": "Peran",
+  "role.upgradeTip.description": "Upgrade paket Anda untuk membuat peran kustom dan mengonfigurasi izin ruang kerja.",
+  "role.upgradeTip.title": "Upgrade untuk mengelola peran dan izin",
   "role.workspaceRoles.description": "Buat peran dan tentukan apa yang dapat dilakukan setiap peran di ruang kerja ini.",
   "role.workspaceRoles.title": "Peran Ruang Kerja",
   "startFrom.permissionSet": "Mulai dari set yang ada",

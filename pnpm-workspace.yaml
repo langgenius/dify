@@ -192,7 +192,6 @@ catalog:
   react-pdf-highlighter: 8.0.0-rc.0
   react-router: 8.5.5
   react-sortablejs: 6.1.4
-  react-textarea-autosize: 8.5.9
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0

@@ -2,6 +2,7 @@ import type {
   MemberInviteResponse,
   PendingWorkspaceInvitationResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
@@ -142,7 +143,9 @@ it('lists everyone who has not joined yet as invited in the members table', asyn
   const queryClient = setup([{ status: 'success', email, url: 'https://example.com/invite' }])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   const members = screen.getByRole('table')
@@ -168,7 +171,9 @@ it('keeps unsent recipients in the invite dialog with their reasons', async () =
   ])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
 
@@ -192,7 +197,9 @@ it('revokes both kinds of invited people through the same row menu', async () =>
   const queryClient = setup([{ status: 'success', email, url: 'https://example.com/invite' }])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   await sendInvite(screen, email)
@@ -220,7 +227,9 @@ it('closes the revoke dialog and refreshes when the invitation was accepted mean
   )
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   await sendInvite(screen, email)
@@ -247,7 +256,9 @@ it('keeps the revoke dialog open with the action failure when revoking fails', a
   )
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   await sendInvite(screen, email)
@@ -272,7 +283,9 @@ it('shows the new invitation link after a resend without email delivery', async 
   )
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   await sendInvite(screen, email)
@@ -299,7 +312,9 @@ it('reports the action failure when a resend fails', async () => {
   )
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   await sendInvite(screen, email)
