@@ -293,11 +293,6 @@ def _agent_console_app() -> Flask:
     workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
     snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
     api.add_resource(WorkflowAgentComposerApi, workflow_composer)
-    api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
-    api.add_resource(PublishedWorkflowApi, "/apps/<uuid:app_id>/workflows/publish")
-    api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
-    api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
-    api.add_resource(WorkflowCallTargetCardApi, f"{workflow_composer}/call-agents/<string:kind>/<uuid:target_id>/card")
     api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
     api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
     api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
@@ -334,10 +329,6 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
     api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
     api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
-    agent_targets = "/agent/<uuid:agent_id>/composer/call-agents"
-    api.add_resource(AgentCallTargetListApi, agent_targets)
-    api.add_resource(AgentCallTargetReferencesApi, f"{agent_targets}/references")
-    api.add_resource(AgentCallTargetCardApi, f"{agent_targets}/<string:kind>/<uuid:target_id>/card")
     api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
     api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
     agent_targets = "/agent/<uuid:agent_id>/composer/call-agents"

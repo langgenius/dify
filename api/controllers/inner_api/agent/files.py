@@ -9,10 +9,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
-from controllers.common.schema import (
-    register_response_schema_models,
-    register_schema_models,
-)
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required
 from controllers.files.agent_call_files import file_http_error
 from controllers.inner_api import inner_api_ns
@@ -23,10 +20,7 @@ from controllers.inner_api.agent.errors import (
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
-from core.plugin.entities.request import (
-    RequestDownloadFileMapping,
-    RequestRequestUploadFile,
-)
+from core.plugin.entities.request import RequestDownloadFileMapping, RequestRequestUploadFile
 from core.tools.signature import bind_file_uri
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -229,7 +223,6 @@ class AgentFileDownloadRequestApi(Resource):
                 "size": result.size,
                 "download_uri": download_uri,
             },
-            exclude={"allow_model_media"},
         )
 
 

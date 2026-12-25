@@ -108,7 +108,6 @@ class WorkflowAgentToolLayers:
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
     inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
-    inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
 
     def exposed_tool_names(self) -> list[str]:
         names: list[str] = []
@@ -341,7 +340,6 @@ class WorkflowAgentDifyToolsBuilder:
             tool_labels=tool_labels,
             inherited_tool_grants=tuple(inherited_tool_grants),
             tool_icons=tool_icons,
-            inherited_tool_grants=tuple(inherited_tool_grants),
         )
 
     def _expand_provider_entries(

@@ -182,7 +182,6 @@ class WorkflowAgentRuntimeRequest:
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
     delegation: AgentCallLaunch | None = None
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
-    delegation: AgentCallLaunch | None = None
     # Only the workflow execution record uses these diagnostics.
     input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
 

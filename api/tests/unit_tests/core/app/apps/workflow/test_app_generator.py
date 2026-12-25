@@ -581,7 +581,6 @@ class TestWorkflowAppGeneratorCases:
                 root_node_id,
                 graph_engine_layers,
                 pause_state_config,
-                restore_file_access,
             )
             restore_file_access()
             captured_entity = application_generate_entity
