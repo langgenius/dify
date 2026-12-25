@@ -48,6 +48,7 @@ from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprec
 from graphon.enums import BuiltinNodeTypes, NodeType, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
+from graphon.variable_loader import DUMMY_VARIABLE_LOADER
 from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
@@ -975,7 +976,7 @@ def _build_runner() -> _RecordingWorkflowAppRunner:
         application_generate_entity=app_entity,  # pyrefly: ignore[bad-argument-type]
         queue_manager=queue_manager,  # pyrefly: ignore[bad-argument-type]
         knowledge_retrieval=make_knowledge_retriever(),
-        variable_loader=MagicMock(),
+        variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id="sys-user",
         root_node_id=None,
@@ -1141,7 +1142,15 @@ class TestWorkflowPauseEventsCases:
             node_id="node-human",
             node_title="Human Step",
         )
-        monkeypatch.setattr("core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task", MagicMock())
+
+        class _NoOpDeliveryTask:
+            def apply_async(self, *_args: object, **_kwargs: object) -> None:
+                return None
+
+        monkeypatch.setattr(
+            "core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task",
+            _NoOpDeliveryTask(),
+        )
 
         runner.handle_event(workflow_entry, event, pause_reasons=[enriched_reason])
 
