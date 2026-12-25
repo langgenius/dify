@@ -36,16 +36,20 @@ export function stripBasePath(pathname: string, basePath: string): string {
   return tryStripBasePath(pathname, basePath) ?? pathname
 }
 
+/** Whether `length` is a valid base-path boundary in `pathname`, as `tryStripBasePath` accepts. */
+function isBasePathBoundary(pathname: string, length: number): boolean {
+  if (pathname.length === length) return true
+  const next = pathname[length]
+  return next === '/' || next === '?' || next === '#'
+}
+
 /** The pathname the client router matches: decoded, and without the base path in any case. */
 export function getRouterPathname(pathname: string, basePath: string): string {
   const decoded = decodePathname(pathname)
   const start = decoded.slice(0, basePath.length)
-  return stripBasePath(
-    start.toLowerCase() === basePath.toLowerCase()
-      ? `${basePath}${decoded.slice(basePath.length)}`
-      : decoded,
-    basePath,
-  )
+  const matchesBasePath =
+    start.toLowerCase() === basePath.toLowerCase() && isBasePathBoundary(decoded, basePath.length)
+  return stripBasePath(matchesBasePath ? `${basePath}${decoded.slice(basePath.length)}` : decoded, basePath)
 }
 
 /** Splits the `*` param of a splat route into its path segments. */
