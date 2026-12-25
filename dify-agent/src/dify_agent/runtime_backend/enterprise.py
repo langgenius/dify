@@ -20,9 +20,8 @@ from urllib.parse import quote
 
 import httpx2 as httpx
 
-from dify_agent.adapters.shell.protocols import ShellCommandProtocol, ShellProviderError
+from dify_agent.adapters.shell.protocols import ShellProviderError
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol, ShellctlCommands
-from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCreateError,
@@ -33,6 +32,7 @@ from dify_agent.runtime_backend.errors import (
     SharedWorkspaceUnsupportedError,
     WorkspacePreservationUnsupportedError,
 )
+from dify_agent.runtime_backend.leases import _RuntimeLeaseDataPlaneMixin
 from dify_agent.runtime_backend.protocols import (
     ExecutionBindingAllocation,
     ExecutionBindingCreateSpec,
@@ -368,27 +368,11 @@ class EnterpriseExecutionBindingBackend:
 
 
 @dataclass(slots=True)
-class EnterpriseRuntimeLease:
+class EnterpriseRuntimeLease(_RuntimeLeaseDataPlaneMixin):
     """Invocation-local Enterprise shellctl connection and canonical layout."""
 
     data_plane: ShellctlRuntimeLease
     keepalive_task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
-
-    @property
-    def handle(self) -> str:
-        return self.data_plane.handle
-
-    @property
-    def layout(self) -> RuntimeLayout:
-        return self.data_plane.layout
-
-    @property
-    def commands(self) -> ShellCommandProtocol:
-        return self.data_plane.commands
-
-    @property
-    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
-        return self.data_plane.agent_stub_tunnel_target
 
 
 def _is_missing_sandbox(exc: ShellctlClientError | ShellProviderError) -> bool:
