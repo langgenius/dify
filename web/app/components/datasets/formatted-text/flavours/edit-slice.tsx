@@ -87,7 +87,7 @@ export const EditSlice = (props: EditSliceProps) => {
         onKeyDown?.(e)
       }}
     >
-      <span className="line-clamp-4 block">
+      <span className="line-clamp-4">
         <SliceLabel
           className={cn(
             isDestructive && 'bg-state-destructive-solid! text-text-primary-on-surface!',

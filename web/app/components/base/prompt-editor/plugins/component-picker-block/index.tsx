@@ -1,5 +1,5 @@
 import type { PopoverChangeEventDetails, PopoverPositionerProps } from '@langgenius/dify-ui/popover'
-import type { MenuRenderFn } from '@lexical/react/LexicalTypeaheadMenuPlugin'
+import type { MenuRenderFn, MenuResolution } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import type { LexicalEditor, TextNode } from 'lexical'
 import type {
   AgentOutputBlockType,
@@ -28,7 +28,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
-import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
@@ -65,6 +65,26 @@ const PICKER_COLLISION_AVOIDANCE = {
   fallbackAxisSide: 'none',
 } as const satisfies PopoverPositionerProps['collisionAvoidance']
 
+function getLiveCaretRect(root: HTMLElement | null, resolution: MenuResolution | null): DOMRect {
+  const selection = root?.ownerDocument.getSelection()
+  if (
+    root &&
+    selection &&
+    selection.rangeCount > 0 &&
+    selection.anchorNode &&
+    root.contains(selection.anchorNode)
+  ) {
+    const range = selection.getRangeAt(0)
+    const rect = range.getBoundingClientRect()
+    if (rect.width > 0 || rect.height > 0) return rect
+  }
+  if (resolution) {
+    const rect = resolution.getRect()
+    if (rect.width > 0 || rect.height > 0) return rect
+  }
+  return root?.getBoundingClientRect() ?? new DOMRect()
+}
+
 const ComponentPicker = ({
   triggerString,
   contextBlock,
@@ -81,9 +101,22 @@ const ComponentPicker = ({
   isSupportFileVar,
 }: ComponentPickerProps) => {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
+  const pickerId = useId()
   const [editor] = useLexicalComposerContext()
   const [keyboardTarget, setKeyboardTarget] = useState<HTMLElement | null>(null)
+  const [resolution, setResolution] = useState<MenuResolution | null>(null)
   useEffect(() => editor.registerRootListener(setKeyboardTarget), [editor])
+
+  const virtualAnchor = useMemo(
+    () =>
+      keyboardTarget
+        ? {
+            contextElement: keyboardTarget,
+            getBoundingClientRect: () => getLiveCaretRect(keyboardTarget, resolution),
+          }
+        : null,
+    [keyboardTarget, resolution],
+  )
   const triggerMatchRef = useRef<MenuTextMatch | null>(null)
   const baseCheckForTriggerMatch = useBasicTypeaheadTriggerMatch(triggerString, {
     minLength: 0,
@@ -235,6 +268,31 @@ const ComponentPicker = ({
   const showWorkflowVariables = workflowVariableBlock?.show
   const showManageInputField = workflowVariableBlock?.showManageInputField
   const onManageInputField = workflowVariableBlock?.onManageInputField
+  const hasVisibleMenu = Boolean(
+    resolution &&
+    !blurHidden &&
+    (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction),
+  )
+
+  useEffect(() => {
+    if (!keyboardTarget || !hasVisibleMenu) return
+
+    const syncAriaControls = () => {
+      if (keyboardTarget.getAttribute('aria-controls') !== pickerId)
+        keyboardTarget.setAttribute('aria-controls', pickerId)
+    }
+
+    syncAriaControls()
+    const observer = new MutationObserver(syncAriaControls)
+    observer.observe(keyboardTarget, { attributes: true, attributeFilter: ['aria-controls'] })
+
+    return () => {
+      observer.disconnect()
+      if (keyboardTarget.getAttribute('aria-controls') === pickerId)
+        keyboardTarget.removeAttribute('aria-controls')
+    }
+  }, [keyboardTarget, hasVisibleMenu, pickerId])
+
   const renderMenu = useCallback<MenuRenderFn<PickerBlockMenuOption>>(
     (anchorElementRef, { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) => {
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
@@ -245,13 +303,11 @@ const ComponentPicker = ({
         (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction),
       )
 
-      const pickerLabel = t(($) => $['common.searchVar'], { ns: 'workflow' })
-
       return (
         <Popover open={isMenuOpen} modal={false} onOpenChange={handleOpenChange}>
           <PopoverPortal>
             <PopoverPositioner
-              anchor={anchorElementRef.current}
+              anchor={virtualAnchor}
               side="bottom"
               align="start"
               sideOffset={0}
@@ -259,9 +315,11 @@ const ComponentPicker = ({
               collisionAvoidance={PICKER_COLLISION_AVOIDANCE}
             >
               <PopoverPopup
+                id={pickerId}
+                role="listbox"
+                aria-label="Typeahead menu"
                 initialFocus={false}
                 finalFocus={false}
-                aria-label={pickerLabel}
                 className="w-65 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg transition-none"
               >
                 {showWorkflowVariables && (
@@ -292,16 +350,13 @@ const ComponentPicker = ({
                   <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
                 )}
                 {!!options.length && (
-                  <div role="listbox" aria-label={pickerLabel}>
+                  <div>
                     {options.map((option, index) => (
                       <Fragment key={option.key}>
                         {
                           // Divider
                           index !== 0 && options.at(index - 1)?.group !== option.group && (
-                            <div
-                              role="separator"
-                              className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"
-                            ></div>
+                            <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
                           )
                         }
                         {option.renderMenuOption({
@@ -360,6 +415,8 @@ const ComponentPicker = ({
       showWorkflowVariables,
       showAgentOutputAction,
       handleOpenChange,
+      pickerId,
+      virtualAnchor,
       workflowVariableOptions,
       isSupportFileVar,
       handleClose,
@@ -378,14 +435,19 @@ const ComponentPicker = ({
     ],
   )
 
+  const handleMenuClose = useCallback(() => {
+    setResolution(null)
+  }, [])
+
   return (
     <LexicalTypeaheadMenuPlugin
       options={allFlattenOptions}
       onQueryChange={setQueryString}
       onSelectOption={onSelectOption}
-      // Lexical offsets `anchorElementRef` below the trigger line; shift it back onto the trigger range
-      // so PopoverPositioner anchors directly to the caret/trigger text bounds without blocking clicks.
-      anchorClassName="pointer-events-none translate-y-[calc(-100%-3px)]"
+      onOpen={setResolution}
+      onClose={handleMenuClose}
+      // Base UI PopoverPortal owns the rendered listbox surface; hide Lexical's empty legacy anchor container.
+      anchorClassName="hidden!"
       menuRenderFn={renderMenu}
       triggerFn={checkForTriggerMatch}
     />

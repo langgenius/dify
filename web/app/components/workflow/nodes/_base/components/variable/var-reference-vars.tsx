@@ -75,6 +75,7 @@ type ItemProps = {
   objPath: string[]
   itemData: Var
   onChange: (value: ValueSelector, item: Var) => void
+  onClose?: () => void
   onHovering?: (value: boolean) => void
   itemWidth?: number
   isSupportFileVar?: boolean
@@ -95,6 +96,7 @@ const Item = ({
   objPath,
   itemData,
   onChange,
+  onClose,
   onHovering,
   isSupportFileVar,
   isException,
@@ -306,12 +308,23 @@ const Item = ({
   )
 
   return (
-    <Popover open={open} onOpenChange={noop}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason === 'escape-key') {
+          setIsItemHovering(false)
+          setIsChildrenHovering(false)
+          onClose?.()
+        }
+      }}
+    >
       <PopoverTrigger render={itemTrigger} />
       <PopoverContent
         side="left"
         align="start"
         sideOffset={0}
+        initialFocus={false}
+        finalFocus={false}
         className={cn(
           VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
           'border-none bg-transparent p-0 shadow-none backdrop-blur-none',
@@ -601,6 +614,7 @@ const VarReferenceVars = ({
                   objPath={[]}
                   itemData={variable}
                   onChange={onChange}
+                  onClose={onClose}
                   itemWidth={itemWidth}
                   isSupportFileVar={isSupportFileVar}
                   isException={variable.isException}

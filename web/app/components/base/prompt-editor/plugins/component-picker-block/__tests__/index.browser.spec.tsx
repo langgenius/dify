@@ -160,7 +160,7 @@ function PickerHarness({
 }
 
 const editor = () => page.getByRole('textbox', { name: 'Prompt editor' })
-const pickerDialog = () => page.getByRole('dialog', { name: pickerLabel })
+const pickerMenu = () => page.getByRole('listbox', { name: 'Typeahead menu', exact: true })
 
 it('escapes overflow-hidden clipping and flips/shifts within the viewport', async () => {
   await page.viewport(640, 480)
@@ -172,12 +172,13 @@ it('escapes overflow-hidden clipping and flips/shifts within the viewport', asyn
     />,
   )
 
-  await editor().click()
+  await editor().click({ position: { x: 10, y: 12 } })
   await userEvent.keyboard('/')
-  await expect.element(pickerDialog()).toBeVisible()
+  const firstVar = pickerMenu().getByText('alpha')
+  await expect.element(firstVar).toBeVisible()
 
   const hostRect = page.getByTestId('clipping-host').element().getBoundingClientRect()
-  const popupRect = pickerDialog().element().getBoundingClientRect()
+  const popupRect = firstVar.element().closest('[data-open]')!.getBoundingClientRect()
 
   // Portalled outside the clipping container, flipped above the bottom-edge caret, and shifted >= 8px from right edge.
   expect(popupRect.top).toBeLessThan(hostRect.top)
@@ -187,7 +188,7 @@ it('escapes overflow-hidden clipping and flips/shifts within the viewport', asyn
   expect(popupRect.right).toBeLessThanOrEqual(window.innerWidth - 8)
 })
 
-it('keeps editor focus while typing slash queries and allows searching in brace mode', async () => {
+it('keeps editor focus while typing slash queries and inserts on Enter', async () => {
   await page.viewport(800, 600)
   const onInsertVar = vi.fn()
   await render(
@@ -200,13 +201,12 @@ it('keeps editor focus while typing slash queries and allows searching in brace 
 
   await editor().click()
   await userEvent.keyboard('/be')
-  await expect.element(pickerDialog()).toBeVisible()
+  await expect.element(pickerMenu().getByText('beta')).toBeVisible()
   await expect.element(editor()).toHaveFocus()
-  await expect.element(pickerDialog().getByText('beta')).toBeVisible()
-  await expect.element(pickerDialog().getByText('alpha')).not.toBeInTheDocument()
+  await expect.element(pickerMenu().getByText('alpha')).not.toBeInTheDocument()
 
   await userEvent.keyboard('{Enter}')
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(pickerMenu().getByText('beta')).not.toBeInTheDocument()
   expect(onInsertVar).toHaveBeenCalledWith(['start-node', 'beta'])
 })
 
@@ -221,23 +221,31 @@ it('focuses the variable search input in brace mode and dismisses cleanly on out
 
   await editor().click()
   await userEvent.keyboard('{{')
-  await expect.element(pickerDialog()).toBeVisible()
+  const search = pickerMenu().getByRole('searchbox', { name: pickerLabel })
+  await expect.element(search).toBeVisible()
 
   // Clicking back on the first line after `{` keeps the trigger matched and the picker open.
   await editor().click({ position: { x: 40, y: 14 } })
-  await expect.element(pickerDialog()).toBeVisible()
+  await expect.element(search).toBeVisible()
 
-  const search = pickerDialog().getByRole('searchbox', { name: pickerLabel })
+  // Clicking outside while focus is still in the editor exercises Base UI outside-press dismissal without stealing focus.
+  const outside = page.getByRole('button', { name: 'Outside action' })
+  await outside.click()
+  await expect.element(search).not.toBeInTheDocument()
+  await expect.element(outside).toHaveFocus()
+
+  // Re-open, focus searchbox, filter variables, and dismiss via outside click.
+  await editor().click({ position: { x: 40, y: 14 } })
+  await userEvent.keyboard('{Backspace}{{')
+  await expect.element(search).toBeVisible()
   await search.click()
   await expect.element(search).toHaveFocus()
   await search.fill('alpha')
-  await expect.element(pickerDialog().getByText('alpha')).toBeVisible()
-  await expect.element(pickerDialog().getByText('beta')).not.toBeInTheDocument()
+  await expect.element(pickerMenu().getByText('alpha')).toBeVisible()
+  await expect.element(pickerMenu().getByText('beta')).not.toBeInTheDocument()
 
-  // Clicking outside closes the picker and lets focus remain on the clicked outside button.
-  const outside = page.getByRole('button', { name: 'Outside action' })
   await outside.click()
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(search).not.toBeInTheDocument()
   await expect.element(outside).toHaveFocus()
 })
 
@@ -255,24 +263,32 @@ it('supports keyboard navigation on listbox options and closes on Escape', async
     />,
   )
 
-  await editor().click()
+  await editor().click({ position: { x: 10, y: 12 } })
   await userEvent.keyboard('/')
-  await expect.element(pickerDialog()).toBeVisible()
-  const listbox = pickerDialog().getByRole('listbox', { name: pickerLabel })
-  await expect.element(listbox).toBeVisible()
+  const options = pickerMenu().getByRole('option')
+  await expect.element(options.first()).toHaveAttribute('aria-selected', 'true')
   await expect.element(editor()).toHaveFocus()
+  await expect
+    .poll(() => {
+      const controlledId = editor().element().getAttribute('aria-controls')
+      return controlledId
+        ? document.getElementById(controlledId)?.contains(options.first().element())
+        : false
+    })
+    .toBe(true)
 
   await userEvent.keyboard('{ArrowDown}')
+  await expect.element(options.nth(1)).toHaveAttribute('aria-selected', 'true')
   await userEvent.keyboard('{Enter}')
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(options.first()).not.toBeInTheDocument()
   expect(onInsertQuery).toHaveBeenCalledOnce()
   expect(onInsertContext).not.toHaveBeenCalled()
 
   // Re-open and dismiss with Escape.
   await userEvent.keyboard(' /')
-  await expect.element(pickerDialog()).toBeVisible()
+  await expect.element(options.first()).toBeVisible()
   await userEvent.keyboard('{Escape}')
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(options.first()).not.toBeInTheDocument()
 })
 
 it('keeps the picker open when interacting with a nested object-variable popover and inserts allowed child vars', async () => {
@@ -291,24 +307,61 @@ it('keeps the picker open when interacting with a nested object-variable popover
     />,
   )
 
-  await editor().click()
+  await editor().click({ position: { x: 10, y: 12 } })
   await userEvent.keyboard('/')
-  await expect.element(pickerDialog()).toBeVisible()
+  await expect.element(pickerMenu().getByText('payload')).toBeVisible()
 
-  await pickerDialog().getByText('payload').hover()
+  await pickerMenu().getByText('payload').hover()
   const allowedField = page.getByText('allowedField', { exact: true })
   await expect.element(allowedField).toBeVisible()
 
-  // Clicking a filtered-out child keeps the parent picker open.
+  // Clicking a filtered-out child keeps the parent picker open, and Escape still dismisses both popovers.
   const blockedField = page.getByText('blockedField', { exact: true })
   await blockedField.click()
   expect(onInsertVar).not.toHaveBeenCalled()
-  await expect.element(pickerDialog()).toBeVisible()
+  await expect.element(pickerMenu().getByText('payload')).toBeVisible()
 
-  // Clicking an allowed child inserts its full selector and closes the picker.
+  await userEvent.keyboard('{Escape}')
+  await expect.element(pickerMenu().getByText('payload')).not.toBeInTheDocument()
+  await expect.element(allowedField).not.toBeInTheDocument()
+
+  // Re-open, hover object var, and click an allowed child to insert its full selector.
+  await editor().click({ position: { x: 40, y: 14 } })
+  await userEvent.keyboard('{Backspace}/')
+  await expect.element(pickerMenu().getByText('payload')).toBeVisible()
+  await pickerMenu().getByText('payload').hover()
+  await expect.element(allowedField).toBeVisible()
   await allowedField.click()
   expect(onInsertVar).toHaveBeenCalledWith(['start-node', 'payload', 'allowedField'])
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(pickerMenu().getByText('payload')).not.toBeInTheDocument()
+})
+
+it('tracks the caret when an overflow-y scroll container scrolls while the picker is open', async () => {
+  await page.viewport(800, 600)
+  await render(
+    <PickerHarness
+      triggerString="/"
+      workflowVariableBlock={{ show: true, variables: defaultWorkflowVars }}
+      containerStyle={{ height: 120, overflowY: 'auto' }}
+    />,
+  )
+
+  await editor().click()
+  await userEvent.keyboard(
+    'line 1{Enter}line 2{Enter}line 3{Enter}line 4{Enter}line 5{Enter}line 6{Enter}line 7{Enter}line 8',
+  )
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp} /')
+  const firstAlpha = pickerMenu().getByText('alpha')
+  await expect.element(firstAlpha).toBeVisible()
+
+  const host = page.getByTestId('clipping-host').element()
+  const beforeTop = firstAlpha.element().getBoundingClientRect().top
+  host.scrollTop = Math.min(host.scrollHeight, host.scrollTop + 28)
+  host.dispatchEvent(new Event('scroll'))
+
+  await expect
+    .poll(() => firstAlpha.element().getBoundingClientRect().top)
+    .toBeLessThan(beforeTop - 10)
 })
 
 it('repositions visibly when re-opened on a lower line in the editor', async () => {
@@ -321,17 +374,18 @@ it('repositions visibly when re-opened on a lower line in the editor', async () 
     />,
   )
 
-  await editor().click()
+  await editor().click({ position: { x: 10, y: 12 } })
   await userEvent.keyboard('/')
-  await expect.element(pickerDialog()).toBeVisible()
-  const firstTop = pickerDialog().element().getBoundingClientRect().top
+  const firstAlpha = pickerMenu().getByText('alpha')
+  await expect.element(firstAlpha).toBeVisible()
+  const firstTop = firstAlpha.element().getBoundingClientRect().top
 
   await userEvent.keyboard('{Escape}')
-  await expect.element(pickerDialog()).not.toBeInTheDocument()
+  await expect.element(firstAlpha).not.toBeInTheDocument()
 
   await userEvent.keyboard('{Backspace}{Enter}{Enter}{Enter}/')
-  await expect.element(pickerDialog()).toBeVisible()
-  const secondTop = pickerDialog().element().getBoundingClientRect().top
+  await expect.element(firstAlpha).toBeVisible()
+  const secondTop = firstAlpha.element().getBoundingClientRect().top
 
   expect(secondTop).toBeGreaterThan(firstTop + 20)
 })
