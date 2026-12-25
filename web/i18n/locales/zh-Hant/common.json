@@ -208,7 +208,7 @@
   "operation.retry": "重試",
   "operation.save": "儲存",
   "operation.saveAndEnable": "儲存並啟用",
-  "operation.saveAndRegenerate": "保存並重新生成子塊",
+  "operation.saveAndRegenerate": "儲存並重新生成子塊",
   "operation.saving": "儲存中...",
   "operation.search": "搜尋",
   "operation.searchCount": "找到 {{count}} {{content}}",

@@ -27,7 +27,7 @@
   "account.deleteLabel": "要確認，請在下方輸入您的電子郵件",
   "account.deletePlaceholder": "請輸入您的電子郵件",
   "account.deletePrivacyLink": "隱私策略。",
-  "account.deletePrivacyLinkTip": "有關我們如何處理您的數據的更多資訊，請參閱我們的",
+  "account.deletePrivacyLinkTip": "有關我們如何處理您的資料的更多資訊，請參閱我們的",
   "account.deleteSuccessTip": "您的帳戶需要時間才能完成刪除。完成後，我們會給您發送電子郵件。",
   "account.deleteTip": "刪除您的帳戶將永久刪除您的所有資料並且無法恢復。",
   "account.editName": "編輯名字",
