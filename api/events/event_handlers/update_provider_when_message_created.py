@@ -7,7 +7,7 @@ from typing import Any, TypedDict, cast
 from pydantic import BaseModel
 from sqlalchemy import update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import (
@@ -17,10 +17,10 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
+from core.db.session_factory import session_factory
 from core.entities.provider_entities import QuotaUnit, SystemConfiguration
 from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import datetime_utils
@@ -94,7 +94,12 @@ class _CreditDeductionContext(TypedDict, total=False):
 
 
 @message_was_created.connect
-def handle(sender: Message, **kwargs):
+def handle(
+    sender: Message,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+    **kwargs: Any,
+) -> None:
     """
     Consolidated handler for Provider updates when a message is created.
 
@@ -201,7 +206,10 @@ def handle(sender: Message, **kwargs):
     # Execute all updates
     start_time = time_module.perf_counter()
     try:
-        _execute_provider_updates(updates_to_perform)
+        if session_maker is None:
+            _execute_provider_updates(updates_to_perform)
+        else:
+            _execute_provider_updates(updates_to_perform, session_maker=session_maker)
 
         # Log successful completion with timing
         duration = time_module.perf_counter() - start_time
@@ -286,16 +294,21 @@ def _calculate_quota_usage(
         return None
 
 
-def _execute_provider_updates(updates_to_perform: list[_ProviderUpdateOperation]):
+def _execute_provider_updates(
+    updates_to_perform: list[_ProviderUpdateOperation],
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> None:
     """Execute all Provider updates in a single transaction."""
     if not updates_to_perform:
         return
 
     updates_to_perform = sorted(updates_to_perform, key=lambda i: (i.filters.tenant_id, i.filters.provider_name))
+    resolved_session_maker = session_maker or session_factory.get_session_maker()
 
     # Use SQLAlchemy's context manager for transaction management
     # This automatically handles commit/rollback
-    with Session(db.engine) as session, session.begin():
+    with resolved_session_maker() as session, session.begin():
         # Use a single transaction for all updates
         for update_operation in updates_to_perform:
             filters = update_operation.filters

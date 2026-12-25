@@ -2,6 +2,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     EasyUIBasedAppConfig,
@@ -19,7 +20,8 @@ from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, Syste
 from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created
 from models import AppMode, Message
-from models.provider import ProviderType
+from models.provider import Provider, ProviderType
+from models.provider_ids import ModelProviderID
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 
@@ -159,3 +161,178 @@ def test_capped_credit_pool_accounting_skips_exhaustion_warning_when_full_amount
         metadata=None,
     )
     assert "Credit pool exhausted during message-created accounting" not in caplog.text
+
+
+def test_handle_updates_provider_last_used_and_free_quota_via_configured_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Given a configured global session_factory, handle commits last_used and FREE quota updates."""
+    tenant_id = str(uuid4())
+    system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.FREE,
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_used=10,
+                is_valid=True,
+                quota_type=ProviderQuotaType.FREE,
+                quota_unit=QuotaUnit.TOKENS,
+                quota_limit=100,
+            )
+        ],
+    )
+    model_conf = _model_config(system_configuration)
+    provider_name = ModelProviderID(model_conf.provider).provider_name
+    with sqlite_session_factory() as session, session.begin():
+        provider = Provider(
+            tenant_id=tenant_id,
+            provider_name=provider_name,
+            provider_type=ProviderType.SYSTEM,
+            is_valid=True,
+            quota_type=ProviderQuotaType.FREE,
+            quota_limit=100,
+            quota_used=10,
+        )
+        session.add(provider)
+        session.flush()
+        provider_id = provider.id
+
+    application_generate_entity = ChatAppGenerateEntity(
+        task_id="task-free-1",
+        inputs={},
+        files=[],
+        user_id="user-1",
+        stream=False,
+        invoke_from=InvokeFrom.DEBUGGER,
+        app_config=_app_config(tenant_id, AppMode.CHAT),
+        model_conf=model_conf,
+    )
+    message = Message(message_tokens=4, answer_tokens=6)
+    message.id = "message-free-1"
+
+    update_provider_when_message_created.handle(
+        sender=message,
+        application_generate_entity=application_generate_entity,
+    )
+
+    with sqlite_session_factory() as session:
+        updated = session.get(Provider, provider_id)
+        assert updated is not None
+        assert updated.last_used is not None
+        assert updated.quota_used == 20
+
+
+def test_handle_uses_injected_session_maker_over_global_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+    unbound_session_factory: sessionmaker[Session],
+) -> None:
+    """Given an explicit session_maker, handle uses it instead of the global session_factory."""
+    assert unbound_session_factory is not sqlite_session_factory
+    tenant_id = str(uuid4())
+    model_conf = make_model_config(provider="openai", model="gpt-4o", mode="chat")
+    model_conf.provider_model_bundle.configuration.using_provider_type = ProviderType.CUSTOM
+    with sqlite_session_factory() as session, session.begin():
+        provider = Provider(
+            tenant_id=tenant_id,
+            provider_name=model_conf.provider,
+            provider_type=ProviderType.CUSTOM,
+            is_valid=True,
+        )
+        session.add(provider)
+        session.flush()
+        provider_id = provider.id
+
+    application_generate_entity = ChatAppGenerateEntity(
+        task_id="task-custom-1",
+        inputs={},
+        files=[],
+        user_id="user-1",
+        stream=False,
+        invoke_from=InvokeFrom.DEBUGGER,
+        app_config=_app_config(tenant_id, AppMode.CHAT),
+        model_conf=model_conf,
+    )
+    message = Message(message_tokens=2, answer_tokens=3)
+    message.id = "message-custom-1"
+
+    update_provider_when_message_created.handle(
+        sender=message,
+        application_generate_entity=application_generate_entity,
+        session_maker=sqlite_session_factory,
+    )
+
+    with sqlite_session_factory() as session:
+        updated = session.get(Provider, provider_id)
+        assert updated is not None
+        assert updated.last_used is not None
+
+
+def test_handle_skips_free_quota_deduction_and_warns_when_quota_limit_reached(
+    sqlite_session_factory: sessionmaker[Session],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Given an exhausted FREE quota row, keep quota_used unchanged and log a warning."""
+    tenant_id = str(uuid4())
+    system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.FREE,
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_used=10,
+                is_valid=True,
+                quota_type=ProviderQuotaType.FREE,
+                quota_unit=QuotaUnit.TOKENS,
+                quota_limit=10,
+            )
+        ],
+    )
+    model_conf = _model_config(system_configuration)
+    provider_name = ModelProviderID(model_conf.provider).provider_name
+    with sqlite_session_factory() as session, session.begin():
+        provider = Provider(
+            tenant_id=tenant_id,
+            provider_name=provider_name,
+            provider_type=ProviderType.SYSTEM,
+            is_valid=True,
+            quota_type=ProviderQuotaType.FREE,
+            quota_limit=10,
+            quota_used=10,
+        )
+        session.add(provider)
+        session.flush()
+        provider_id = provider.id
+
+    application_generate_entity = ChatAppGenerateEntity(
+        task_id="task-free-exhausted",
+        inputs={},
+        files=[],
+        user_id="user-1",
+        stream=False,
+        invoke_from=InvokeFrom.DEBUGGER,
+        app_config=_app_config(tenant_id, AppMode.CHAT),
+        model_conf=model_conf,
+    )
+    message = Message(message_tokens=3, answer_tokens=2)
+    message.id = "message-free-exhausted"
+
+    update_provider_when_message_created.handle(
+        sender=message,
+        application_generate_entity=application_generate_entity,
+    )
+
+    with sqlite_session_factory() as session:
+        updated = session.get(Provider, provider_id)
+        assert updated is not None
+        assert updated.quota_used == 10
+        assert updated.last_used is not None
+    assert "No Provider rows updated for quota deduction" in caplog.text
+
+
+def test_execute_provider_updates_skips_session_when_updates_empty(
+    unbound_session_factory: sessionmaker[Session],
+) -> None:
+    """Given no update operations, _execute_provider_updates returns without opening a session."""
+    update_provider_when_message_created._execute_provider_updates(
+        [],
+        session_maker=unbound_session_factory,
+    )
