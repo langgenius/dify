@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { isDefinedError } from '@orpc/client'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -49,6 +49,7 @@ export function KnowledgeUpgradeDialog({
   const describeRequestError = useRequestErrorDescriber()
   const docLink = useDocLink()
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const startRef = useRef<HTMLButtonElement>(null)
   const modelCostNoticeId = useId()
   // Network retries of the same model choice reuse the key; any model change starts a new intent.
   const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | undefined>(undefined)
@@ -97,6 +98,18 @@ export function KnowledgeUpgradeDialog({
     idempotencyKeyRef.current = undefined
     onCancel()
   }
+
+  const sourceBlocked = unsupportedSources !== undefined
+  useLayoutEffect(() => {
+    if (!dataset || !sourceBlocked || !startMutation.isError) return
+    const cancel = cancelRef.current
+    if (!cancel) return
+    const activeElement = cancel.ownerDocument.activeElement
+    // Refreshed eligibility can disable the focused Start button or remove the model controls.
+    // Restore focus inside the dialog without taking it from another active control.
+    if (activeElement === startRef.current || activeElement === cancel.ownerDocument.body)
+      cancel.focus()
+  }, [dataset, sourceBlocked, startMutation.isError])
 
   const startUpgrade = () => {
     if (
@@ -257,6 +270,7 @@ export function KnowledgeUpgradeDialog({
             {tCommon(($) => $['operation.cancel'])}
           </AlertDialogCancelButton>
           <AlertDialogConfirmButton
+            ref={startRef}
             tone="default"
             aria-describedby={modelCostNoticeId}
             loading={discoveryQuery.isFetching || startMutation.isPending}
