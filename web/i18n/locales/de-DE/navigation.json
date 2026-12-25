@@ -30,7 +30,7 @@
   "menus.tools": "Werkzeuge",
   "settings.accessToken": "Zugriffstoken",
   "settings.accessTokenDescription": "Erstellen Sie Service-API-Token, die nur Zugriff auf ausgewählte Anwendungen und Wissensdatenbanken gewähren.",
-  "settings.agentStrategy": "Agent strategy",
+  "settings.agentStrategy": "Agenten-Strategie",
   "settings.billing": "Abrechnung",
   "settings.customEndpoint": "Benutzerdefinierter Endpunkt",
   "settings.dataSource": "Datenquelle",

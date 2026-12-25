@@ -195,5 +195,5 @@
   "skillManagement.referenceCount_other": "{{count}} 個の Agent",
   "skillManagement.searchLabel": "スキルを検索",
   "skillManagement.searchPlaceholder": "名前または説明で検索",
-  "skillManagement.title": "Skills"
+  "skillManagement.title": "スキル"
 }

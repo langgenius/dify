@@ -54,7 +54,7 @@
   "agentDetail.configure.advancedSettings.envEditor.scopePlain": "ທຳມະດາ",
   "agentDetail.configure.advancedSettings.envEditor.scopeSecret": "ຄວາມລັບ",
   "agentDetail.configure.advancedSettings.envEditor.scopeSelector": "ເລືອກຂອບເຂດຂອງຕົວປ່ຽນສະພາບແວດລ້ອມ",
-  "agentDetail.configure.advancedSettings.envEditor.shortLabel": "Env",
+  "agentDetail.configure.advancedSettings.envEditor.shortLabel": "ຕົວປ່ຽນສະພາບແວດລ້ອມ",
   "agentDetail.configure.advancedSettings.envEditor.valueColumn": "ຄ່າ (Value)",
   "agentDetail.configure.advancedSettings.envEditor.valuePlaceholder": "ຄ່າ (Value)",
   "agentDetail.configure.advancedSettings.label": "ການຕັ້ງຄ່າຂັ້ນສູງ",

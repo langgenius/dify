@@ -55,7 +55,7 @@
   "agentDetail.configure.advancedSettings.envEditor.scopePlain": "Platte tekst",
   "agentDetail.configure.advancedSettings.envEditor.scopeSecret": "Geheim",
   "agentDetail.configure.advancedSettings.envEditor.scopeSelector": "Selecteer scope van omgevingsvariabele",
-  "agentDetail.configure.advancedSettings.envEditor.shortLabel": "Env",
+  "agentDetail.configure.advancedSettings.envEditor.shortLabel": "Omgevingsvariabelen",
   "agentDetail.configure.advancedSettings.envEditor.valueColumn": "Waarde",
   "agentDetail.configure.advancedSettings.envEditor.valuePlaceholder": "Waarde",
   "agentDetail.configure.advancedSettings.label": "Geavanceerde instellingen",

@@ -38,7 +38,7 @@
   "nodes.ifElse.comparisonOperator.not in": "ليس في",
   "nodes.ifElse.comparisonOperator.start with": "يبدأ بـ",
   "nodes.ifElse.conditionNotSetup": "لم يتم إعداد الشرط",
-  "nodes.ifElse.else": "Else",
+  "nodes.ifElse.else": "وإلا",
   "nodes.ifElse.elseDescription": "يستخدم لتحديد المنطق الذي ينبغي تنفيذه عندما لا يتم استيفاء شرط if.",
   "nodes.ifElse.enterValue": "أدخل قيمة",
   "nodes.ifElse.optionName.audio": "صوت",

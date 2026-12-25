@@ -21,7 +21,7 @@
   "apiBasedExtension.add": "Добавить API Extension",
   "apiBasedExtension.link": "Узнайте, как разработать собственное API-расширение.",
   "apiBasedExtension.modal.apiEndpoint.placeholder": "Пожалуйста, введите конечную точку API",
-  "apiBasedExtension.modal.apiEndpoint.title": "API Endpoint",
+  "apiBasedExtension.modal.apiEndpoint.title": "Конечная точка API",
   "apiBasedExtension.modal.apiKey.lengthError": "Длина API-ключа не может быть меньше 5 символов",
   "apiBasedExtension.modal.apiKey.placeholder": "Пожалуйста, введите API-ключ",
   "apiBasedExtension.modal.apiKey.title": "API-ключ",

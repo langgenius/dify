@@ -21,7 +21,7 @@
   "apiBasedExtension.add": "ເພີ່ມຈຸດເຊື່ອມຕໍ່ແບບກຳນົດເອງ",
   "apiBasedExtension.link": "ຮຽນຮູ້ວິທີພັດທະນາຈຸດເຊື່ອມຕໍ່ແບບກຳນົດເອງຂອງທ່ານເອງ",
   "apiBasedExtension.modal.apiEndpoint.placeholder": "ກະລຸນາປ້ອນ API endpoint",
-  "apiBasedExtension.modal.apiEndpoint.title": "API Endpoint",
+  "apiBasedExtension.modal.apiEndpoint.title": "ຈຸດເຊື່ອມຕໍ່ API",
   "apiBasedExtension.modal.apiKey.lengthError": "ຄວາມຍາວຂອງ API-key ຕ້ອງບໍ່ໜ້ອຍກວ່າ 5 ຕົວອັກສອນ",
   "apiBasedExtension.modal.apiKey.placeholder": "ກະລຸນາປ້ອນ API-key",
   "apiBasedExtension.modal.apiKey.title": "API-key",
