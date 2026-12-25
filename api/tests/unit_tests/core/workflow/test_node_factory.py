@@ -651,6 +651,39 @@ class TestNodeFactoryCasesWorkflow:
 
             assert factory.validate_node(node_config) == NodeExecutionType.BRANCH
 
+        def test_validate_node_preserves_human_input_v2_legacy_delivery_validation(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            base_v2_data: dict[str, object] = {
+                "type": BuiltinNodeTypes.HUMAN_INPUT,
+                "version": "2",
+                "title": "Approval",
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                "form_content": "Please approve",
+                "inputs": [],
+                "user_actions": [{"id": "approve", "title": "Approve"}],
+            }
+            clean_v2 = NodeConfigDictAdapter.validate_python({"id": "n0", "data": base_v2_data})
+            assert factory.validate_node(clean_v2) == NodeExecutionType.BRANCH
+
+            legacy_v2 = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n0",
+                    "data": {
+                        **base_v2_data,
+                        "delivery_methods": [{"type": "webapp", "enabled": True, "id": "webapp"}],
+                    },
+                }
+            )
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                factory.validate_node(legacy_v2)
+
+            assert str(exc_info.value) == "Node 'Approval' (n0) requires a valid UUID for delivery_methods[0].id."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+
         def test_validate_node_formats_runtime_schema_errors_for_other_nodes(
             self,
             factory: DifyNodeFactory,

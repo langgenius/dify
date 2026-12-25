@@ -1561,7 +1561,11 @@ class WorkflowService:
                     workflow=draft_workflow,
                 )
                 if node_type == BuiltinNodeTypes.START:
-                    start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    try:
+                        start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    except ValidationError as exc:
+                        raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
+                        raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                     user_inputs = _rebuild_file_for_user_inputs_in_start_node(
                         tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
                     )

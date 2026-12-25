@@ -11,7 +11,7 @@ from core.workflow.human_input_adapter import (
     adapt_node_config_for_graph,
     parse_human_input_delivery_methods,
 )
-from core.workflow.node_validation_error import format_node_validation_error
+from core.workflow.node_validation_error import format_node_validation_error, raw_node_data_from_graph
 from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
@@ -39,72 +39,82 @@ def get_human_input_form_variable_mapping(node_id: str, node_data: HumanInputNod
     return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in selectors}
 
 
-def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
+def _input_mappings(
+    config: NodeConfigDict,
+    *,
+    raw_data: Mapping[str, Any] | None = None,
+) -> Mapping[str, Sequence[str]]:
     node_id = config["id"]
     data = config["data"]
+    adapted_data = data.model_dump(mode="python")
+    effective_raw_data = raw_data if raw_data is not None else adapted_data
     selectors: list[Sequence[str]] = []
-    match data.type:
-        case BuiltinNodeTypes.END:
-            end = EndNodeData.model_validate(data.model_dump())
-            selectors.extend(output.value_selector for output in end.outputs)
-        case BuiltinNodeTypes.VARIABLE_AGGREGATOR:
-            aggregator = VariableAggregatorNodeData.model_validate(data.model_dump())
-            if aggregator.advanced_settings and aggregator.advanced_settings.group_enabled:
-                selectors.extend(
-                    selector for group in aggregator.advanced_settings.groups for selector in group.variables
-                )
-            else:
-                selectors.extend(aggregator.variables)
-        case BuiltinNodeTypes.LIST_OPERATOR:
-            operator = ListOperatorNodeData.model_validate(data.model_dump())
-            selectors.append(operator.variable)
-            templates = []
-            if operator.filter_by.enabled:
-                templates.extend(
-                    condition.value
-                    for condition in operator.filter_by.conditions
-                    if condition.comparison_operator not in (FilterOperator.EMPTY, FilterOperator.NOT_EMPTY)
-                    and isinstance(condition.value, str)
-                )
-            if operator.extract_by.enabled:
-                templates.append(operator.extract_by.serial)
-            selectors.extend(
-                selector.value_selector
-                for template in templates
-                for selector in VariableTemplateParser(template=template).extract_variable_selectors()
-            )
-        case BuiltinNodeTypes.HUMAN_INPUT:
-            raw_data = data.model_dump(mode="python")
-            try:
-                human_input = HumanInputNodeData.model_validate(raw_data)
-            except (ValidationError, HumanInputInvalidConfigError) as exc:
-                raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
-            mapping = dict(get_human_input_form_variable_mapping(node_id, human_input))
-            try:
-                methods = parse_human_input_delivery_methods(data)
-            except ValidationError as exc:
-                raise format_node_validation_error(
-                    node_id=node_id,
-                    raw_data=raw_data,
-                    adapted_data=adapt_human_input_node_data_for_graph(raw_data),
-                    error=exc,
-                    loc_prefix=("delivery_methods",),
-                ) from exc
-            for method in methods:
-                if method.enabled and isinstance(method, EmailDeliveryMethod):
-                    mapping.update(
-                        {
-                            f"{node_id}.#{'.'.join(selector.value_selector)}#": selector.value_selector
-                            for selector in VariableTemplateParser(
-                                template=method.config.body
-                            ).extract_variable_selectors()
-                            if len(selector.value_selector) >= 2
-                        }
+    try:
+        match data.type:
+            case BuiltinNodeTypes.END:
+                end = EndNodeData.model_validate(adapted_data)
+                selectors.extend(output.value_selector for output in end.outputs)
+            case BuiltinNodeTypes.VARIABLE_AGGREGATOR:
+                aggregator = VariableAggregatorNodeData.model_validate(adapted_data)
+                if aggregator.advanced_settings and aggregator.advanced_settings.group_enabled:
+                    selectors.extend(
+                        selector for group in aggregator.advanced_settings.groups for selector in group.variables
                     )
-            return mapping
-        case _ if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
-            knowledge_index = KnowledgeIndexNodeData.model_validate(data.model_dump())
-            return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
+                else:
+                    selectors.extend(aggregator.variables)
+            case BuiltinNodeTypes.LIST_OPERATOR:
+                operator = ListOperatorNodeData.model_validate(adapted_data)
+                selectors.append(operator.variable)
+                templates = []
+                if operator.filter_by.enabled:
+                    templates.extend(
+                        condition.value
+                        for condition in operator.filter_by.conditions
+                        if condition.comparison_operator not in (FilterOperator.EMPTY, FilterOperator.NOT_EMPTY)
+                        and isinstance(condition.value, str)
+                    )
+                if operator.extract_by.enabled:
+                    templates.append(operator.extract_by.serial)
+                selectors.extend(
+                    selector.value_selector
+                    for template in templates
+                    for selector in VariableTemplateParser(template=template).extract_variable_selectors()
+                )
+            case BuiltinNodeTypes.HUMAN_INPUT:
+                human_input = HumanInputNodeData.model_validate(adapted_data)
+                mapping = dict(get_human_input_form_variable_mapping(node_id, human_input))
+                try:
+                    methods = parse_human_input_delivery_methods(data)
+                except ValidationError as exc:
+                    raise format_node_validation_error(
+                        node_id=node_id,
+                        raw_data=effective_raw_data,
+                        adapted_data=adapt_human_input_node_data_for_graph(adapted_data),
+                        error=exc,
+                        loc_prefix=("delivery_methods",),
+                    ) from exc
+                for method in methods:
+                    if method.enabled and isinstance(method, EmailDeliveryMethod):
+                        mapping.update(
+                            {
+                                f"{node_id}.#{'.'.join(selector.value_selector)}#": selector.value_selector
+                                for selector in VariableTemplateParser(
+                                    template=method.config.body
+                                ).extract_variable_selectors()
+                                if len(selector.value_selector) >= 2
+                            }
+                        )
+                return mapping
+            case _ if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
+                knowledge_index = KnowledgeIndexNodeData.model_validate(adapted_data)
+                return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
+    except (ValidationError, HumanInputInvalidConfigError) as exc:
+        raise format_node_validation_error(
+            node_id=node_id,
+            raw_data=effective_raw_data,
+            adapted_data=adapted_data,
+            error=exc,
+        ) from exc
     return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in selectors}
 
 
@@ -133,7 +143,8 @@ def load_additional_node_variables(
     optional_keys: set[str] = set()
     for config in configs:
         prefix = f"{config['id']}." if config["id"] != node_config["id"] else ""
-        for key, selector in _input_mappings(config).items():
+        raw_node_data = raw_node_data_from_graph(graph_config, config["id"], config["data"].model_dump(mode="python"))
+        for key, selector in _input_mappings(config, raw_data=raw_node_data).items():
             key = prefix + key
             if key in variable_mapping or (selector and selector[0] in internal_ids):
                 continue

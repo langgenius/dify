@@ -217,6 +217,31 @@ def test_human_input_invalid_delivery_id_reports_clean_dsl_path() -> None:
     assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
 
 
+def test_end_node_invalid_config_reports_clean_dsl_path() -> None:
+    config = NodeConfigDictAdapter.validate_python(
+        {
+            "id": "end-1",
+            "data": {
+                "type": "end",
+                "title": "Output",
+                "outputs": [{"variable": 123, "value_selector": ["start", "x"]}],
+            },
+        }
+    )
+
+    with pytest.raises(NodeConfigValidationError) as exc_info:
+        load_additional_node_variables(
+            node_config=config,
+            graph_config={"nodes": [config]},
+            variable_mapping={},
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            variable_pool=VariablePool(),
+            user_inputs={},
+        )
+
+    assert str(exc_info.value) == "Node 'Output' (end-1) requires text for outputs[0].variable."
+
+
 def test_missing_end_input_loads_saved_draft_value(
     monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
 ) -> None:

@@ -750,7 +750,7 @@ class DifyNodeFactory(NodeFactory):
             )
             adapted_candidate = adapted_node_config.get("data")
             adapted_data = adapted_candidate if isinstance(adapted_candidate, Mapping) else None
-            if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT and node_class is not HumanInputV2Node:
+            if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
                 dify_human_input = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
                 try:
                     parse_human_input_delivery_methods(dify_human_input)

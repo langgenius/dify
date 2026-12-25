@@ -179,9 +179,26 @@ def format_node_validation_error(
     return NodeConfigValidationError(f"{label} has invalid settings.", node_id=node_id)
 
 
+def raw_node_data_from_graph(
+    graph_config: Mapping[str, Any],
+    node_id: str,
+    fallback: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    """Return the unadapted node ``data`` mapping from ``graph_config`` when present."""
+    nodes = graph_config.get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if isinstance(node, Mapping) and node.get("id") == node_id:
+                node_data = node.get("data")
+                if isinstance(node_data, Mapping):
+                    return node_data
+    return fallback
+
+
 __all__ = [
     "NodeConfigValidationError",
     "format_dsl_path",
     "format_node_validation_error",
+    "raw_node_data_from_graph",
     "resolve_dsl_loc",
 ]
