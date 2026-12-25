@@ -28,6 +28,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from libs.datetime_utils import Timing, measure_time
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
+    KnowledgeRetrievalError,
     ModelCredentialsNotInitializedError,
     ModelNotExistError,
     ModelNotSupportedError,
@@ -333,6 +334,8 @@ class CandidateSearch:
         Preconditions: dataset snapshots and document filters share the request tenant. Postconditions: weighted
         reranking receives a fresh canonical configuration with the active embedding route, caller inputs remain
         unmodified, and the returned candidates carry the aggregate usage and timing data.
+        When requested, raise KnowledgeRetrievalError if every attempted text or attachment
+        search failed. An empty successful search or no eligible datasets is not a failure.
         """
         if not datasets:
             return self._result([], request.top_k, (), None, LLMUsage.empty_usage())
@@ -375,6 +378,8 @@ class CandidateSearch:
                 )
 
         all_documents: list[Document] = []
+        # Each attempted search appends one outcome. Read them only after both levels of workers join.
+        search_outcomes: list[bool] = []
         threads: list[threading.Thread] = []
         exceptions: list[Exception] = []
         cancel = threading.Event()
@@ -395,6 +400,7 @@ class CandidateSearch:
                         "attachment_id": attachment_id,
                         "cancel_event": cancel,
                         "exceptions": exceptions,
+                        "search_outcomes": search_outcomes,
                     },
                 )
                 threads.append(thread)
@@ -402,6 +408,8 @@ class CandidateSearch:
             self._join_threads(threads, cancel, exceptions)
         if exceptions:
             raise exceptions[0]
+        if request.fail_on_all_dataset_errors and search_outcomes and not any(search_outcomes):
+            raise KnowledgeRetrievalError("All dataset searches failed.")
 
         deduplicated: list[Document] = []
         keys: set[tuple[str | None, str]] = set()
@@ -451,6 +459,7 @@ class CandidateSearch:
         document_filters: Mapping[str, DatasetDocumentFilter],
         metadata_condition: MetadataFilteringCondition | None,
         all_documents: list[Document],
+        search_outcomes: list[bool],
         request: KnowledgeRetrievalRequest,
         weights: WeightsDict | None,
         query: str | None,
@@ -458,6 +467,7 @@ class CandidateSearch:
         cancel_event: threading.Event,
         exceptions: list[Exception],
     ) -> None:
+        """Run one query and collect fatal errors separately from dataset outcomes."""
         try:
             self._search_across_datasets(
                 flask_app=flask_app,
@@ -465,6 +475,7 @@ class CandidateSearch:
                 document_filters=document_filters,
                 metadata_condition=metadata_condition,
                 all_documents=all_documents,
+                search_outcomes=search_outcomes,
                 request=request,
                 weights=weights,
                 query=query,
@@ -484,12 +495,14 @@ class CandidateSearch:
         document_filters: Mapping[str, DatasetDocumentFilter],
         metadata_condition: MetadataFilteringCondition | None,
         all_documents: list[Document],
+        search_outcomes: list[bool],
         request: KnowledgeRetrievalRequest,
         weights: WeightsDict | None,
         query: str | None,
         attachment_id: str | None,
         cancel_event: threading.Event,
     ) -> None:
+        """Join the eligible dataset searches for one input before reranking their documents."""
         with flask_app.app_context():
             documents: list[Document] = []
             filter_scope: dict[str, tuple[str, ...] | None] = {}
@@ -513,6 +526,7 @@ class CandidateSearch:
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
                         "all_documents": documents,
+                        "search_outcomes": search_outcomes,
                     },
                 )
                 threads.append(thread)
@@ -559,7 +573,12 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        search_outcomes: list[bool],
     ) -> None:
+        """Record one outcome for an attempted search, including success with no matches."""
+        # A skipped search must not mask a failed one in another query.
+        if (dataset.provider == "external" and not query) or (dataset.provider != "external" and top_k <= 0):
+            return
         try:
             with flask_app.app_context():
                 all_documents.extend(
@@ -573,6 +592,7 @@ class CandidateSearch:
                     )
                 )
         except Exception as exc:
+            search_outcomes.append(False)
             logger.warning(
                 "Skipping dataset retrieval because retriever failed, dataset_id=%s, error_type=%s, error=%s",
                 dataset.id,
@@ -585,6 +605,8 @@ class CandidateSearch:
                     "dataset_retrieval.skipped",
                     attributes={"dataset_id": dataset.id, "error.type": type(exc).__name__, "error.message": str(exc)},
                 )
+        else:
+            search_outcomes.append(True)
 
     def _retrieve_dataset(
         self,

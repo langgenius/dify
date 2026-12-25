@@ -171,6 +171,9 @@ class KnowledgeRetrievalRequest(BaseModel):
     reranking_model: RerankingModelDict | None = Field(default=None, description="Reranking model configuration")
     weights: WeightsDict | None = Field(default=None, description="Weights for weighted score reranking")
     reranking_enable: bool = Field(default=True, description="Whether reranking is enabled")
+    fail_on_all_dataset_errors: bool = Field(
+        default=False, description="Report a failure when all attempted searches in multiple retrieval raise errors"
+    )
     attachment_ids: list[str] | None = Field(default=None, description="List of attachment file IDs for retrieval")
     metadata_inputs: dict[str, str] = Field(
         default_factory=dict, description="Values used in metadata filter templates"
