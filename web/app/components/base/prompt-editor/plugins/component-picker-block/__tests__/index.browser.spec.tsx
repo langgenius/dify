@@ -97,6 +97,7 @@ function CommandRecorder({
 
 function PickerHarness({
   triggerString = '/',
+  extraTriggerString,
   workflowVariableBlock,
   contextBlock,
   queryBlock,
@@ -106,6 +107,7 @@ function PickerHarness({
   onInsertQuery,
 }: {
   triggerString?: string
+  extraTriggerString?: string
   workflowVariableBlock?: WorkflowVariableBlockType
   contextBlock?: ContextBlockType
   queryBlock?: QueryBlockType
@@ -154,6 +156,14 @@ function PickerHarness({
           contextBlock={contextBlock}
           queryBlock={queryBlock}
         />
+        {extraTriggerString && (
+          <ComponentPicker
+            triggerString={extraTriggerString}
+            workflowVariableBlock={workflowVariableBlock}
+            contextBlock={contextBlock}
+            queryBlock={queryBlock}
+          />
+        )}
       </div>
     </TestLexicalComposer>
   )
@@ -388,4 +398,30 @@ it('repositions visibly when re-opened on a lower line in the editor', async () 
   const secondTop = firstAlpha.element().getBoundingClientRect().top
 
   expect(secondTop).toBeGreaterThan(firstTop + 20)
+})
+
+it('does not loop aria-controls when both slash and brace pickers open simultaneously', async () => {
+  await page.viewport(800, 600)
+  await render(
+    <PickerHarness
+      triggerString="/"
+      extraTriggerString="{"
+      contextBlock={{ show: true }}
+      workflowVariableBlock={{ show: true, variables: defaultWorkflowVars }}
+    />,
+  )
+
+  await editor().click({ position: { x: 10, y: 12 } })
+  await userEvent.keyboard('/{{')
+
+  await expect.element(page.getByRole('searchbox', { name: pickerLabel })).toBeVisible()
+
+  const controlledId = editor().element().getAttribute('aria-controls')
+  expect(controlledId).toBeTruthy()
+  expect(controlledId).not.toBe('typeahead-menu')
+  const controlledListbox = controlledId ? document.getElementById(controlledId) : null
+  expect(controlledListbox).not.toBeNull()
+  expect(controlledListbox).toHaveAttribute('role', 'listbox')
+
+  await userEvent.keyboard('{Escape}')
 })

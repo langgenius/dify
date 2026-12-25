@@ -65,7 +65,11 @@ const PICKER_COLLISION_AVOIDANCE = {
   fallbackAxisSide: 'none',
 } as const satisfies PopoverPositionerProps['collisionAvoidance']
 
-function getLiveCaretRect(root: HTMLElement | null, resolution: MenuResolution | null): DOMRect {
+function getTriggerRect(root: HTMLElement | null, resolution: MenuResolution | null): DOMRect {
+  if (resolution) {
+    const rect = resolution.getRect()
+    if (rect.width > 0 || rect.height > 0) return rect
+  }
   const selection = root?.ownerDocument.getSelection()
   if (
     root &&
@@ -74,12 +78,7 @@ function getLiveCaretRect(root: HTMLElement | null, resolution: MenuResolution |
     selection.anchorNode &&
     root.contains(selection.anchorNode)
   ) {
-    const range = selection.getRangeAt(0)
-    const rect = range.getBoundingClientRect()
-    if (rect.width > 0 || rect.height > 0) return rect
-  }
-  if (resolution) {
-    const rect = resolution.getRect()
+    const rect = selection.getRangeAt(0).getBoundingClientRect()
     if (rect.width > 0 || rect.height > 0) return rect
   }
   return root?.getBoundingClientRect() ?? new DOMRect()
@@ -112,7 +111,7 @@ const ComponentPicker = ({
       keyboardTarget
         ? {
             contextElement: keyboardTarget,
-            getBoundingClientRect: () => getLiveCaretRect(keyboardTarget, resolution),
+            getBoundingClientRect: () => getTriggerRect(keyboardTarget, resolution),
           }
         : null,
     [keyboardTarget, resolution],
@@ -278,7 +277,8 @@ const ComponentPicker = ({
     if (!keyboardTarget || !hasVisibleMenu) return
 
     const syncAriaControls = () => {
-      if (keyboardTarget.getAttribute('aria-controls') !== pickerId)
+      const current = keyboardTarget.getAttribute('aria-controls')
+      if (!current || current === 'typeahead-menu')
         keyboardTarget.setAttribute('aria-controls', pickerId)
     }
 

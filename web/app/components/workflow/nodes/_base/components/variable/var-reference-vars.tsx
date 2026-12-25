@@ -9,7 +9,6 @@ import {
   InputGroupInput,
 } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -76,7 +75,6 @@ type ItemProps = {
   itemData: Var
   onChange: (value: ValueSelector, item: Var) => void
   onClose?: () => void
-  onHovering?: (value: boolean) => void
   itemWidth?: number
   isSupportFileVar?: boolean
   isException?: boolean
@@ -97,7 +95,6 @@ const Item = ({
   itemData,
   onChange,
   onClose,
-  onHovering,
   isSupportFileVar,
   isException,
   isLoopVar,
@@ -182,31 +179,7 @@ const Item = ({
     return objStructuredOutput
   })()
 
-  const leaveTimeout = useTimeout()
-  const [isItemHovering, setIsItemHovering] = useState(false)
-
-  const handleMouseEnter = () => {
-    leaveTimeout.clear()
-    setIsItemHovering(true)
-    onActivate?.()
-  }
-
-  const handleMouseLeave = () => {
-    if (isObj || isStructureOutput) {
-      leaveTimeout.start(100, () => {
-        setIsItemHovering(false)
-      })
-    } else {
-      leaveTimeout.clear()
-      setIsItemHovering(false)
-    }
-  }
-  const [isChildrenHovering, setIsChildrenHovering] = useState(false)
-  const isHovering = isItemHovering || isChildrenHovering
-  const open = (isObj || isStructureOutput) && isHovering
-  useEffect(() => {
-    onHovering?.(isHovering)
-  }, [isHovering, onHovering])
+  const hasChildren = Boolean(isObj || isStructureOutput)
   const handleChosen = (e: MouseEvent) => {
     e.stopPropagation()
     e.nativeEvent.stopImmediatePropagation()
@@ -226,23 +199,21 @@ const Item = ({
     [isEnv, isChatVar, isLoopVar, isRagVariable],
   )
 
-  const itemTrigger = (
+  const itemButton = (
     <button
       type="button"
       className={cn(
-        isObj || isStructureOutput ? 'pe-1' : 'pe-4.5',
-        isHovering || isSelected
-          ? isObj || isStructureOutput
-            ? 'bg-components-panel-on-panel-item-bg-hover'
-            : 'bg-state-base-hover'
-          : 'bg-transparent',
-        'relative flex h-6 w-full items-center rounded-md border-0 ps-3 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'relative flex h-6 w-full items-center rounded-md border-0 bg-transparent ps-3 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        hasChildren
+          ? 'group pe-1 hover:bg-components-panel-on-panel-item-bg-hover data-popup-open:bg-components-panel-on-panel-item-bg-hover'
+          : 'pe-4.5 hover:bg-state-base-hover',
+        isSelected &&
+          (hasChildren ? 'bg-components-panel-on-panel-item-bg-hover' : 'bg-state-base-hover'),
         className,
       )}
       data-selected={isSelected ? 'true' : 'false'}
       onClick={handleChosen}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onMouseEnter={onActivate}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -295,61 +266,61 @@ const Item = ({
       <span className="ms-1 shrink-0 text-xs font-normal text-text-tertiary capitalize">
         {preferSchemaType && itemData.schemaType ? itemData.schemaType : itemData.type}
       </span>
-      {(isObj || isStructureOutput) && (
+      {hasChildren && (
         <span
           aria-hidden
-          className={cn(
-            'ms-0.5 i-custom-vender-line-arrows-chevron-right size-3 text-text-quaternary',
-            isHovering && 'text-text-tertiary',
-          )}
+          className="ms-0.5 i-custom-vender-line-arrows-chevron-right size-3 text-text-quaternary group-hover:text-text-tertiary group-data-popup-open:text-text-tertiary"
         />
       )}
     </button>
   )
 
+  if (!hasChildren) return itemButton
+
   return (
     <Popover
-      open={open}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason === 'escape-key') {
-          setIsItemHovering(false)
-          setIsChildrenHovering(false)
-          onClose?.()
+        if (details.reason === 'trigger-press') {
+          details.cancel()
+          return
         }
+        if (!nextOpen && details.reason === 'escape-key') onClose?.()
       }}
     >
-      <PopoverTrigger render={itemTrigger} />
+      <PopoverTrigger
+        openOnHover
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Dense variable picker row opens nested object fields immediately on hover.
+        delay={0}
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Dense variable picker row keeps a brief close grace window when crossing to the child panel.
+        closeDelay={100}
+        render={itemButton}
+      />
       <PopoverContent
         side="left"
         align="start"
         sideOffset={0}
-        initialFocus={false}
-        finalFocus={false}
         className={cn(
           VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
           'border-none bg-transparent p-0 shadow-none backdrop-blur-none',
         )}
       >
-        {(isStructureOutput || isObj) && (
-          <PickerStructurePanel
-            root={{
-              nodeId,
-              nodeName: title,
-              attrName: itemData.variable,
-              attrAlias: itemData.schemaType,
-            }}
-            payload={structuredOutput!}
-            onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector, field) => {
-              const selector = filterVar
-                ? normalizeSpecialVariableSelector(valueSelector)
-                : valueSelector
-              const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
-              if (filterVar && !filterVar(selectedItem, selector)) return
-              onChange(selector, selectedItem)
-            }}
-          />
-        )}
+        <PickerStructurePanel
+          root={{
+            nodeId,
+            nodeName: title,
+            attrName: itemData.variable,
+            attrAlias: itemData.schemaType,
+          }}
+          payload={structuredOutput!}
+          onSelect={(valueSelector, field) => {
+            const selector = filterVar
+              ? normalizeSpecialVariableSelector(valueSelector)
+              : valueSelector
+            const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+            if (filterVar && !filterVar(selectedItem, selector)) return
+            onChange(selector, selectedItem)
+          }}
+        />
       </PopoverContent>
     </Popover>
   )
