@@ -13,7 +13,6 @@ import httpx
 import pytest
 from flask import Flask
 from pytest_mock import MockerFixture
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.message as explore_message_module
@@ -40,17 +39,16 @@ from controllers.web.error import (
 from controllers.web.error import (
     AppDeploymentSuspensionUnavailableError as WebSuspensionUnavailableError,
 )
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.mcp import types as mcp_types
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import TriggerInvokeEventResponse
 from core.trigger.entities.entities import Subscription
 from enums import DeploymentEdition
 from graphon.entities.base_node_data import BaseNodeData
-from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
-from models.enums import AppTriggerStatus, CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
+from graphon.enums import BuiltinNodeTypes
+from models.enums import AppTriggerStatus, CreatorUserRole, WorkflowTriggerStatus
 from models.model import App, AppMCPServer, AppMode, EndUser
-from models.workflow import WorkflowRun, WorkflowType
 from services.app.mcp_server_service import AppMCPServerStatus
 from services.enterprise.app_deploy_suspension import (
     complete_app_deletion,
@@ -81,7 +79,7 @@ from services.trigger.webhook_service import WebhookContext, WebhookService
 from services.trigger.workflow_dispatch_service import PluginTriggerWorkflowDispatchService
 from services.workflow.entities import AsyncTriggerResponse, TriggerActor, TriggerData, TriggerWorkflowSnapshot
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_app, make_end_user, make_tenant, make_workflow
+from tests.helpers.unit.model_factories import make_app, make_tenant
 
 
 class _StubNodeData(BaseNodeData):
@@ -130,59 +128,6 @@ class _UnusedKnowledgeRetriever:
     ) -> KnowledgeRetrievalResult:
         del request, request_metadata
         raise AssertionError("unexpected knowledge retrieval")
-
-
-class _RecordingPublisher:
-    def __init__(self) -> None:
-        self.published: list[bytes] = []
-
-    def publish(self, data: bytes) -> None:
-        self.published.append(data)
-
-
-class _FinishResponse:
-    def model_dump_json(self) -> str:
-        return "{}"
-
-
-class _WorkflowPause:
-    def __init__(self, *, pause_id: str, state: bytes) -> None:
-        self.id = pause_id
-        self._state = state
-
-    def get_state(self) -> bytes:
-        return self._state
-
-
-class _ResumptionContext:
-    def __init__(self, *, serialized_graph_runtime_state: str, generate_entity: WorkflowAppGenerateEntity) -> None:
-        self.serialized_graph_runtime_state = serialized_graph_runtime_state
-        self._generate_entity = generate_entity
-
-    def get_response_stream_filter(self) -> None:
-        return None
-
-    def get_generate_entity(self) -> WorkflowAppGenerateEntity:
-        return self._generate_entity
-
-
-class _WorkflowRunRepository:
-    def __init__(self, *, pause: _WorkflowPause, failed_run: WorkflowRun) -> None:
-        self._pause = pause
-        self._failed_run = failed_run
-        self.fail_calls: list[dict[str, object]] = []
-        self.delete_calls: list[_WorkflowPause] = []
-
-    def get_workflow_pause(self, workflow_run_id: str) -> _WorkflowPause:
-        del workflow_run_id
-        return self._pause
-
-    def fail_workflow_pause(self, **kwargs: object) -> WorkflowRun:
-        self.fail_calls.append(kwargs)
-        return self._failed_run
-
-    def delete_workflow_pause(self, pause: _WorkflowPause) -> None:
-        self.delete_calls.append(pause)
 
 
 class _StaticWebhookQuery:
@@ -1067,97 +1012,3 @@ def test_workflow_tool_container_handler_blocks_when_suspended(mocker: MockerFix
         )
 
     check.assert_called_once_with(tenant_id="tenant-1", app_id="child-app")
-
-
-def test_resume_app_execution_blocks_suspended_served_run_and_skips_debugger(
-    mocker: MockerFixture,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    import tasks.app_generate.workflow_execute_task as execute_task_module
-
-    app_model = make_app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-    workflow = make_workflow(workflow_id="wf-1", tenant_id="tenant-1", app_id="app-1")
-    user = make_end_user(end_user_id="user-1", tenant_id="tenant-1", app_id="app-1")
-    workflow_run = WorkflowRun(
-        id="run-1",
-        task_id="task-1",
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_id="wf-1",
-        type=WorkflowType.WORKFLOW,
-        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        version=workflow.version,
-        graph="{}",
-        inputs="{}",
-        status=WorkflowExecutionStatus.RUNNING,
-        created_by_role=CreatorUserRole.END_USER,
-        created_by=user.id,
-    )
-    with sqlite_session_factory.begin() as session:
-        session.add_all([make_tenant(tenant_id="tenant-1"), app_model, workflow, user, workflow_run])
-
-    generate_entity = WorkflowAppGenerateEntity(
-        task_id="task-1",
-        inputs={},
-        files=[],
-        user_id="user-1",
-        stream=False,
-        invoke_from=InvokeFrom.SERVICE_API,
-        user_from=UserFrom.END_USER,
-        workflow_execution_id="exec-1",
-    )
-
-    @dataclass(frozen=True, slots=True)
-    class _DbHolder:
-        engine: Engine
-
-    mocker.patch.object(execute_task_module, "db", _DbHolder(engine=sqlite_engine))
-    topic = _RecordingPublisher()
-    mocker.patch.object(execute_task_module.MessageBasedAppGenerator, "get_response_topic", return_value=topic)
-    mocker.patch.object(
-        execute_task_module.WorkflowResponseConverter,
-        "workflow_run_result_to_finish_response",
-        return_value=_FinishResponse(),
-    )
-    check = mocker.patch.object(
-        execute_task_module,
-        "ensure_built_in_not_suspended",
-        side_effect=AppDeploymentSuspendedError("App is paused"),
-    )
-
-    pause_entity = _WorkflowPause(pause_id="pause-1", state=b"{}")
-    mocker.patch.object(
-        execute_task_module.WorkflowResumptionContext,
-        "loads",
-        return_value=_ResumptionContext(
-            serialized_graph_runtime_state="{}",
-            generate_entity=generate_entity,
-        ),
-    )
-    mocker.patch.object(execute_task_module.RuntimeState, "from_snapshot", return_value=object())
-
-    workflow_run_repo = _WorkflowRunRepository(pause=pause_entity, failed_run=workflow_run)
-    mocker.patch.object(
-        execute_task_module.WorkflowRepositoryFactory,
-        "create_api_workflow_run_repository",
-        return_value=workflow_run_repo,
-    )
-
-    execute_task_module._resume_app_execution(
-        {"workflow_run_id": "run-1"},
-        knowledge_retrieval=_UnusedKnowledgeRetriever(),
-    )
-
-    check.assert_called_once_with(tenant_id="tenant-1", app_id="app-1")
-    assert workflow_run_repo.fail_calls == [
-        {
-            "tenant_id": "tenant-1",
-            "app_id": "app-1",
-            "workflow_run_id": "run-1",
-            "pause_id": "pause-1",
-            "error": "App is paused",
-        }
-    ]
-    assert workflow_run_repo.delete_calls == [pause_entity]
-    assert topic.published == [b"{}"]

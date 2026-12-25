@@ -1520,6 +1520,26 @@ def test_resume_app_execution_abandons_advanced_chat_without_conversation_id(
     assert calls == []
 
 
+def test_suspending_app_does_not_block_an_admitted_run_from_resuming(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+) -> None:
+    import httpx
+
+    from services.enterprise import app_deploy_suspension
+
+    _pause_run(monkeypatch, sqlite_engine, sqlite_session_factory, _build_workflow_generate_entity(stream=False))
+    monkeypatch.setattr(app_deploy_suspension, "supports_built_in_suspension", lambda: True)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"suspended": True}))
+    with httpx.Client(base_url="https://enterprise.test", transport=transport) as client:
+        monkeypatch.setattr(app_deploy_suspension, "_get_client", lambda: client)
+        _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
+
+    _assert_run_claimed(sqlite_session_factory, claimed=True)
+
+
 def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,

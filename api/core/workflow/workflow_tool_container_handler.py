@@ -351,7 +351,8 @@ class WorkflowToolContainerHandler:
         source = self._sources.get(payload.source_workflow_id)
         if source is None or source.app_id != payload.source_app_id:
             raise ValueError("Workflow Tool source was not found")
-        ensure_built_in_not_suspended(tenant_id=run_context.tenant_id, app_id=source.app_id)
+        if runtime_data is None:
+            ensure_built_in_not_suspended(tenant_id=run_context.tenant_id, app_id=source.app_id)
         graph_config = source.graph_config
         root_node_id = get_default_root_node_id(graph_config)
 

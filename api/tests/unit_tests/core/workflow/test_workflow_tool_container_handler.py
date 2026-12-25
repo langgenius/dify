@@ -1194,6 +1194,13 @@ class TestWorkflowToolContainerCases:
         if outcome == "paused":
             return
 
+        # Suspending the tool after admission must not block restoring its saved frame.
+        from services.errors.app import AppDeploymentSuspendedError
+
+        mocker.patch(
+            "core.workflow.workflow_tool_container_handler.ensure_built_in_not_suspended",
+            side_effect=AppDeploymentSuspendedError(),
+        )
         restored_state = RuntimeState.from_snapshot(initial_state.dumps())
         assert (
             resolve_human_input_node_id(
