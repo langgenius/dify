@@ -621,7 +621,7 @@ def _tables_to_reset(conn: Connection, tables: list[Table]) -> list[Table]:
     return [table for index, table in enumerate(tables) if index in with_rows or table.autoincrement_column is not None]
 
 
-def _truncate_container_database(app: Flask, *, lock_timeout: str = "5s") -> None:
+def _truncate_container_database(app: Flask, *, lock_timeout_seconds: int = 5) -> None:
     """
     Reset application tables after a container integration test.
 
@@ -633,7 +633,9 @@ def _truncate_container_database(app: Flask, *, lock_timeout: str = "5s") -> Non
     object storage and custom ad hoc metadata still need their own cleanup.
 
     TRUNCATE costs about the same for an empty table as for a used one, and most tests
-    write to few tables or none, so only tables that hold rows are truncated.
+    write to few tables or none, so only tables that hold rows are truncated. Every table is
+    locked first, so a transaction that a test left open fails the cleanup instead of hiding
+    its uncommitted rows from that check.
     """
     with app.app_context():
         db.session.remove()
@@ -655,25 +657,26 @@ def _truncate_container_database(app: Flask, *, lock_timeout: str = "5s") -> Non
 
         preparer = db.engine.dialect.identifier_preparer
 
+        table_names = [preparer.format_table(table) for table in tables]
+
         if db.engine.dialect.name == "postgresql":
-            all_names = ", ".join(preparer.format_table(table) for table in tables)
             with db.engine.begin() as conn:
-                conn.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout}'"))
-                # Lock every table, so a transaction that a test left open still fails here
-                # instead of hiding its uncommitted rows from the check below.
-                conn.execute(text(f"LOCK TABLE {all_names} IN ACCESS EXCLUSIVE MODE"))
+                conn.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout_seconds}s'"))
+                conn.execute(text(f"LOCK TABLE {', '.join(table_names)} IN ACCESS EXCLUSIVE MODE"))
                 used_names = ", ".join(preparer.format_table(table) for table in _tables_to_reset(conn, tables))
                 if used_names:
                     conn.execute(text(f"TRUNCATE TABLE {used_names} RESTART IDENTITY CASCADE"))
         else:
             with db.engine.begin() as conn:
-                used_tables = _tables_to_reset(conn, tables)
-                conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+                conn.execute(text(f"SET lock_wait_timeout = {lock_timeout_seconds}, FOREIGN_KEY_CHECKS = 0"))
                 try:
-                    for table in used_tables:
+                    conn.execute(text(f"LOCK TABLES {', '.join(f'{name} WRITE' for name in table_names)}"))
+                    for table in _tables_to_reset(conn, tables):
                         conn.execute(text(f"TRUNCATE TABLE {preparer.format_table(table)}"))
                 finally:
-                    conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+                    # These outlive the transaction, and the connection returns to the pool.
+                    conn.execute(text("UNLOCK TABLES"))
+                    conn.execute(text("SET lock_wait_timeout = DEFAULT, FOREIGN_KEY_CHECKS = 1"))
 
         db.session.remove()
 

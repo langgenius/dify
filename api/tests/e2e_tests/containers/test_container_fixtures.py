@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from extensions.ext_database import db
 from models.account import Account, InvitationCode, Tenant
 from tests.e2e_tests.containers import conftest as container_conftest
-from tests.helpers.db_containers import is_lock_timeout_error, skip_on_mysql
+from tests.helpers.db_containers import is_lock_timeout_error
 
 
 class _FakePostgresContainer:
@@ -202,7 +202,6 @@ def test_database_cleanup_restarts_ids_after_rows_were_deleted(flask_app_with_co
         assert insert_and_delete_code() == first_id
 
 
-@skip_on_mysql("The MySQL cleanup sets no lock timeout")
 def test_database_cleanup_fails_when_a_test_left_a_transaction_open(flask_app_with_containers: Flask) -> None:
     with flask_app_with_containers.app_context():
         with Session(db.engine) as session:
@@ -210,7 +209,7 @@ def test_database_cleanup_fails_when_a_test_left_a_transaction_open(flask_app_wi
             session.flush()
 
             with pytest.raises(OperationalError) as error:
-                container_conftest._truncate_container_database(flask_app_with_containers, lock_timeout="100ms")
+                container_conftest._truncate_container_database(flask_app_with_containers, lock_timeout_seconds=1)
 
             assert is_lock_timeout_error(error.value)
             session.rollback()
