@@ -311,6 +311,8 @@ class SnippetPublishedWorkflowApi(Resource):
         snippet_service = _snippet_service()
 
         snippet = session.merge(snippet)
+        # Rollback expires the snippet. Keep permission lookups from reopening the failed transaction.
+        tenant_id, account_id = snippet.tenant_id, current_user.id
         try:
             workflow = snippet_service.publish_workflow(
                 session=session,
@@ -320,7 +322,7 @@ class SnippetPublishedWorkflowApi(Resource):
             workflow_created_at = TimestampField().format(workflow.created_at)
         except CallAgentPublicationError as exc:
             session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release locks before RBAC HTTP checks
-            context = publication_request_context(tenant_id=snippet.tenant_id, account_id=current_user.id)
+            context = publication_request_context(tenant_id=tenant_id, account_id=account_id)
             raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as e:
             # This domain validation remains a 400 response, so it cannot escape to

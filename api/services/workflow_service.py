@@ -99,6 +99,7 @@ from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
+from machinery.context import RequestContext
 from models import Account
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
@@ -111,6 +112,7 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.app.console_repository import require_console_app
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -121,6 +123,7 @@ from repositories.workflow.version_repository import (
 )
 from services.agent_call_publication import PublicationCheckResult, incomplete_publication_check
 from services.app.access import AppRunAccessFilter
+from services.app.console_service import ConsoleAppNotFoundError
 from services.app.initial_access import start_like_source
 from services.errors.app import (
     IsDraftWorkflowError,
@@ -273,19 +276,21 @@ class WorkflowService:
         """
         return find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
-    def call_agent_checklist(self, *, app_model: App) -> PublicationCheckResult:
-        """Read one admitted draft using the same direct-reference check as publication."""
+    @staticmethod
+    def call_agent_checklist(*, context: RequestContext, app_id: str, session: Session) -> PublicationCheckResult:
+        """Read the admitted draft in its owner's session. Do not publish or open another transaction."""
         from sqlalchemy.exc import SQLAlchemyError
 
-        from core.db.session_factory import get_session_maker
         from services.agent.workflow_publish_service import WorkflowAgentPublishService
 
+        app_model = require_console_app(session, context, app_id)
+        if app_model.mode not in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+            raise ConsoleAppNotFoundError("Unsupported app mode.")
         try:
-            with get_session_maker()() as session:
-                draft = self.get_draft_workflow(app_model, session=session)
-                if draft is None:
-                    raise WorkflowNotFoundError("No workflow draft found.")
-                return WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=draft)
+            draft = WorkflowService.get_draft_workflow(app_model, session=session)
+            if draft is None:
+                raise WorkflowNotFoundError("No workflow draft found.")
+            return WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=draft)
         except SQLAlchemyError:
             return incomplete_publication_check()
 

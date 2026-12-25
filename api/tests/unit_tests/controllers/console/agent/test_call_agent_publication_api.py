@@ -7,8 +7,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
+from controllers.console.agent import call_agent_checklist
 from core.rbac import RBACPermission
+from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
@@ -19,7 +22,9 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.model import App
 from models.workflow import Workflow
+from services.agent_call_publication import PublicationCheckResult
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent import test_api_access as api_access_tests
 from tests.unit_tests.controllers.console.agent.test_api_access import ComposerBackends, Harness, NodeComposerTarget
@@ -161,6 +166,45 @@ def test_workflow_checklist_reports_inline_fix_location(
     assert finding["reason"] == "deleted"
     assert finding["fix"]["kind"] == "workflow_node"
     assert finding["fix"]["node_id"] == "node-1"
+
+
+@pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
+def test_checklist_releases_one_read_session_before_rendering(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    invalid_inline_reference: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """App admission, draft and references share a session, closed before permission-aware rendering."""
+    reads: dict[type, set[Session]] = {}
+
+    def observe(session: Session, instance: object) -> None:
+        if isinstance(instance, (App, Workflow, WorkflowAgentNodeBinding, AgentConfigSnapshot)):
+            reads.setdefault(type(instance), set()).add(session)
+
+    original = call_agent_checklist.render_call_agent_check
+
+    def render(
+        context: RequestContext, report: PublicationCheckResult, *, inline_edit_allowed: bool
+    ) -> dict[str, object]:
+        [session] = reads[App]
+        assert reads[Workflow] == reads[WorkflowAgentNodeBinding] == reads[AgentConfigSnapshot] == {session}
+        assert not session.in_transaction()
+        assert not session.identity_map
+        return original(context, report, inline_edit_allowed=inline_edit_allowed)
+
+    monkeypatch.setattr(call_agent_checklist, "render_call_agent_check", render)
+    event.listen(Session, "loaded_as_persistent", observe)
+    try:
+        response = harness.client.get(
+            f"/console/api/apps/{node_composer_target.app_id}/workflows/draft/call-agent-checklist",
+            headers=harness.headers,
+        )
+    finally:
+        event.remove(Session, "loaded_as_persistent", observe)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json()["findings"][0]["reference"]["id"] == invalid_inline_reference[1]
 
 
 @pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
