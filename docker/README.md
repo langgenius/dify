@@ -117,6 +117,10 @@ current origin and explicitly override the localhost defaults in Docker images.
 `CONSOLE_WEB_URL`, `SERVICE_API_URL`, `APP_API_URL`, and `APP_WEB_URL` are configured
 in the same file, with separate values when those public endpoints differ.
 
+A custom reverse proxy must route both `/console/api` and `/files` on the
+`CONSOLE_API_URL` origin to the API. The browser downloads log exports from there,
+even when `FILES_URL` points to another origin. The bundled nginx already does this.
+
 Explicit values in `urls.env` override URL settings in `web.env`, `api-worker.env`,
 and other service files. Root `.env` overrides both. Existing service URL overrides
 remain supported when `urls.env` is absent or copied without edits. Run

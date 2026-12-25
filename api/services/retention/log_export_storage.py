@@ -135,7 +135,7 @@ def verify_log_export_file_signature(
         nonce=nonce,
     )
     expected = _compute_log_export_signature(payload, secret_key)
-    if not hmac.compare_digest(sign, expected):
+    if not hmac.compare_digest(sign.encode(), expected.encode()):
         return False
     return expires_ts >= int(utc_now().timestamp())
 

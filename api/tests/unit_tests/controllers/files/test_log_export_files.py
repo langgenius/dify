@@ -201,6 +201,7 @@ def test_sign_and_verify_log_export_file_url_prefix_and_tamper_checks(
     assert check(expires="not-a-number") is False
     assert check(nonce="tampered") is False
     assert check(sign="tampered") is False
+    assert check(sign="é") is False
 
     # Domain isolation: a signature generated with another endpoint's prefix must fail.
     other_domain_sign = log_export_storage._compute_log_export_signature(
