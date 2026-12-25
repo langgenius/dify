@@ -21,7 +21,7 @@ describe('locale resource loading', () => {
     ['zh_Hans', '取消'],
     ['ja_JP', 'キャンセル'],
     ['fr-FR', 'Annuler'],
-    ['az-AZ', 'Ləğv et'],
+    ['tr-TR', 'İptal'],
   ])('loads Contacts translations for %s', async (locale, expected) => {
     const resource = await loadI18nResource(locale, 'contacts')
 

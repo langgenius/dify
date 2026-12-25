@@ -16,7 +16,6 @@ import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { basePath } from '@/utils/var'
 import { navigateAfterWebAppLogin, resolveWebAppLoginRedirect } from './login-redirect'
 
@@ -43,44 +42,39 @@ export function Component() {
       replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (!code.trim()) {
-            toast.error(t(($) => $['checkCode.emptyCode'], { ns: 'login' }))
-            return
-          }
-          if (!/\d{6}/.test(code)) {
-            toast.error(t(($) => $['checkCode.invalidCode'], { ns: 'login' }))
-            return
-          }
-          setLoading(true)
-          const ret = await webAppClient.emailCodeLogin.validity.post({
-            body: {
-              email,
-              code: encryptVerificationCode(code),
-              token,
-            },
-          })
-          if (ret.result === 'success') {
-            if (ret?.data?.access_token) {
-              setWebAppAccessToken(ret.data.access_token)
-            }
-            const { access_token } = await fetchAccessToken({
-              appCode: loginRedirect.appCode,
-              userId: embeddedUserId || undefined,
-            })
-            setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
-            navigateAfterWebAppLogin(loginRedirect, navigate, basePath)
-          }
-        } catch (error) {
-          reportRequestError(error)
+    try {
+      if (!code.trim()) {
+        toast.error(t(($) => $['checkCode.emptyCode'], { ns: 'login' }))
+        return
+      }
+      if (!/\d{6}/.test(code)) {
+        toast.error(t(($) => $['checkCode.invalidCode'], { ns: 'login' }))
+        return
+      }
+      setLoading(true)
+      const ret = await webAppClient.emailCodeLogin.validity.post({
+        body: {
+          email,
+          code: encryptVerificationCode(code),
+          token,
+        },
+      })
+      if (ret.result === 'success') {
+        if (ret?.data?.access_token) {
+          setWebAppAccessToken(ret.data.access_token)
         }
-      },
-      () => {
-        setLoading(false)
-      },
-    )
+        const { access_token } = await fetchAccessToken({
+          appCode: loginRedirect.appCode,
+          userId: embeddedUserId || undefined,
+        })
+        setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
+        navigateAfterWebAppLogin(loginRedirect, navigate, basePath)
+      }
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {

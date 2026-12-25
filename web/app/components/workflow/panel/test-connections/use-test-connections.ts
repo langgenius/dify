@@ -6,7 +6,6 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNodes, useReactFlow } from 'reactflow'
 import { consoleQuery } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { workflowAppIdentityAtom } from '../../editor-resource/state'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
@@ -63,31 +62,26 @@ export function useTestConnections() {
     setError(false)
     const key = getSelectionKey(graph.getNodes())
     const generation = generationRef.current
-    return await runWithCleanup(
-      async () => {
-        try {
-          // Preflight reads the saved draft, including selections just changed in the picker.
-          const saved = await doSyncWorkflowDraft(true)
-          if (generation !== generationRef.current) return false
-          if (!saved) {
-            setError(true)
-            return false
-          }
-          const data = await preflight.mutateAsync({ params: { app_id: appId } })
-          if (generation !== generationRef.current || key !== getSelectionKey(graph.getNodes()))
-            return false
-          setResult({ key, data })
-          return data.ready
-        } catch {
-          setError(true)
-          return false
-        }
-      },
-      () => {
-        checkingRef.current = false
-        setChecking(false)
-      },
-    )
+    try {
+      // Preflight reads the saved draft, including selections just changed in the picker.
+      const saved = await doSyncWorkflowDraft(true)
+      if (generation !== generationRef.current) return false
+      if (!saved) {
+        setError(true)
+        return false
+      }
+      const data = await preflight.mutateAsync({ params: { app_id: appId } })
+      if (generation !== generationRef.current || key !== getSelectionKey(graph.getNodes()))
+        return false
+      setResult({ key, data })
+      return data.ready
+    } catch {
+      setError(true)
+      return false
+    } finally {
+      checkingRef.current = false
+      setChecking(false)
+    }
   }
 
   const onSelect = (nodeId: string, credentialId: string) => {

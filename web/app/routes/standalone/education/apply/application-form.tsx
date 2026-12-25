@@ -34,7 +34,6 @@ import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import UserInfo from '../user-info'
 import AppliedEducationContent from './applied-education-content'
 import InstitutionField from './institution-field'
@@ -156,26 +155,23 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     if (isOpeningBillingPortal) return
 
     setIsOpeningBillingPortal(true)
-    await runWithCleanup(
-      async () => {
-        await openAsyncWindow(
-          async () => {
-            const res = await consoleClient.billing.invoices.get()
-            if (res.url) return res.url
+    try {
+      await openAsyncWindow(
+        async () => {
+          const res = await consoleClient.billing.invoices.get()
+          if (res.url) return res.url
 
-            throw new Error('Failed to open billing page')
+          throw new Error('Failed to open billing page')
+        },
+        {
+          onError: (error) => {
+            toast.error(getBillingErrorMessage(error, t, describeRequestError))
           },
-          {
-            onError: (error) => {
-              toast.error(getBillingErrorMessage(error, t, describeRequestError))
-            },
-          },
-        )
-      },
-      () => {
-        setIsOpeningBillingPortal(false)
-      },
-    )
+        },
+      )
+    } finally {
+      setIsOpeningBillingPortal(false)
+    }
   }
   const renderBackToDifyButton = () => (
     <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">

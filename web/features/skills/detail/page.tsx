@@ -18,7 +18,6 @@ import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useSkillPermissions } from '../permissions'
 import { SkillBuilderPanel } from './builder/panel'
 import { deriveSkillDetailFromDraftFiles, haveSameDraftFiles } from './draft'
@@ -48,15 +47,12 @@ function SaveConflictDialogContent({
     if (reloading) return
 
     setReloading(true)
-    await runWithCleanup(
-      async () => {
-        await onConfirm()
-        onConfirmed()
-      },
-      () => {
-        setReloading(false)
-      },
-    )
+    try {
+      await onConfirm()
+      onConfirmed()
+    } finally {
+      setReloading(false)
+    }
   }
 
   return (

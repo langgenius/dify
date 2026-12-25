@@ -24,7 +24,6 @@ import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -344,60 +343,55 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
     setPending(true)
     setActionFailure(undefined)
     let failed = false
-    return await runWithCleanup(
-      async () => {
-        try {
-          const input = {
-            params: {
-              control_space_id: knowledgeSpaceId,
-              task_id: task.id,
-              task_kind: task.taskKind,
-            },
-          }
-          const updated = backgroundTaskFromApi(
-            action === 'cancel'
-              ? await cancelTask.mutateAsync(input)
-              : await retryTask.mutateAsync(input),
-          )
-          if (
-            !mountedRef.current ||
-            !canReadRef.current ||
-            taskLifecycleRef.current !== actionLifecycle
-          )
-            return
-          if (updated.documentId && updated.documentRevision)
-            onTaskUpdated(updated as DocumentProcessingTask)
-          if (document.activeElement === focusTarget) closeButton?.focus()
-        } catch (error) {
-          failed = true
-          const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-          // A 403 is also how a knowledge rate limit fails, so the failure stays recorded while write
-          // access is rechecked; it is shown only if that access holds.
-          if (getHttpErrorStatus(error) === 403) {
-            closeButton?.focus()
-            void denyWrite()
-          }
-          if (
-            mountedRef.current &&
-            canReadRef.current &&
-            taskLifecycleRef.current === actionLifecycle
-          ) {
-            setActionFailure({
-              lifecycle: actionLifecycle,
-              error,
-              messageKey,
-            })
-          }
-        }
-      },
-      () => {
-        pendingActionRef.current = false
-        if (mountedRef.current) {
-          setPending(false)
-          if (failed && canReadRef.current) refreshDocumentsAndTasks()
-        }
-      },
-    )
+    try {
+      const input = {
+        params: {
+          control_space_id: knowledgeSpaceId,
+          task_id: task.id,
+          task_kind: task.taskKind,
+        },
+      }
+      const updated = backgroundTaskFromApi(
+        action === 'cancel'
+          ? await cancelTask.mutateAsync(input)
+          : await retryTask.mutateAsync(input),
+      )
+      if (
+        !mountedRef.current ||
+        !canReadRef.current ||
+        taskLifecycleRef.current !== actionLifecycle
+      )
+        return
+      if (updated.documentId && updated.documentRevision)
+        onTaskUpdated(updated as DocumentProcessingTask)
+      if (document.activeElement === focusTarget) closeButton?.focus()
+    } catch (error) {
+      failed = true
+      const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+      // A 403 is also how a knowledge rate limit fails, so the failure stays recorded while write
+      // access is rechecked; it is shown only if that access holds.
+      if (getHttpErrorStatus(error) === 403) {
+        closeButton?.focus()
+        void denyWrite()
+      }
+      if (
+        mountedRef.current &&
+        canReadRef.current &&
+        taskLifecycleRef.current === actionLifecycle
+      ) {
+        setActionFailure({
+          lifecycle: actionLifecycle,
+          error,
+          messageKey,
+        })
+      }
+    } finally {
+      pendingActionRef.current = false
+      if (mountedRef.current) {
+        setPending(false)
+        if (failed && canReadRef.current) refreshDocumentsAndTasks()
+      }
+    }
   }
 
   const recoveryFailure = taskGraphIsIncomplete(task)

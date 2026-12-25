@@ -11,7 +11,6 @@ import { emailRegex } from '@/config'
 import { webAppClient } from '@/service/webapp'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { basePath } from '@/utils/var'
 import { resolveWebAppLoginRedirect } from '../login-redirect'
 
@@ -40,38 +39,33 @@ export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAut
       replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (!email) {
-            toast.error(t(($) => $['error.emailEmpty'], { ns: 'login' }))
-            return
-          }
+    try {
+      if (!email) {
+        toast.error(t(($) => $['error.emailEmpty'], { ns: 'login' }))
+        return
+      }
 
-          if (!emailRegex.test(email)) {
-            toast.error(t(($) => $['error.emailInValid'], { ns: 'login' }))
-            return
-          }
-          setLoading(true)
-          const ret = await webAppClient.emailCodeLogin.post({
-            body: { email, language: locale },
-          })
-          if (ret.result === 'success') {
-            setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
-            const params = new URLSearchParams(searchParams)
-            params.set('email', encodeURIComponent(email))
-            params.set('token', encodeURIComponent(ret.data))
-            params.set('redirect_url', loginRedirect.target.href)
-            void navigate(`/webapp-signin/check-code?${params.toString()}`)
-          }
-        } catch (error) {
-          reportRequestError(error)
-        }
-      },
-      () => {
-        setLoading(false)
-      },
-    )
+      if (!emailRegex.test(email)) {
+        toast.error(t(($) => $['error.emailInValid'], { ns: 'login' }))
+        return
+      }
+      setLoading(true)
+      const ret = await webAppClient.emailCodeLogin.post({
+        body: { email, language: locale },
+      })
+      if (ret.result === 'success') {
+        setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
+        const params = new URLSearchParams(searchParams)
+        params.set('email', encodeURIComponent(email))
+        params.set('token', encodeURIComponent(ret.data))
+        params.set('redirect_url', loginRedirect.target.href)
+        void navigate(`/webapp-signin/check-code?${params.toString()}`)
+      }
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
