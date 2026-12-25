@@ -20,7 +20,7 @@ import {
   serializeDocumentListQuery,
 } from '@/app/components/datasets/documents/route-query'
 import StatusItem from '@/app/components/datasets/documents/status-item'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import useTimestamp from '@/hooks/use-timestamp'
 import { DataSourceType, isDocumentDisplayStatus } from '@/models/datasets'
@@ -69,7 +69,7 @@ const DocumentTableRow = memo(
     const [listQuery] = useQueryStates(documentListParsers)
     const rowRef = useRef<HTMLTableRowElement>(null)
     const documentNameId = useId()
-    const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+    const { dataset } = useDatasetDetailContext()
     const permissionContext = useAtomValue(permissionContextAtom)
     const datasetACLCapabilities = useMemo(
       () => getDatasetACLCapabilities(dataset, permissionContext),

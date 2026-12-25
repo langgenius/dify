@@ -35,8 +35,7 @@ vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   submitHumanInputForm: mocks.submitWorkflow,
 }))
-const renderItem = (ui: ReactElement) =>
-  render(<ChatContextProvider chatList={[]}>{ui}</ChatContextProvider>)
+const renderItem = (ui: ReactElement) => render(<ChatContextProvider>{ui}</ChatContextProvider>)
 
 const reachableForm = (formVersion?: '1' | '2') =>
   createHumanInputFormFixture({

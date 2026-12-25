@@ -7,7 +7,6 @@ import {
 } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import RunMode from '../run-mode'
 
 const workflowHookMocks = vi.hoisted(() => ({
@@ -18,9 +17,9 @@ const workflowHookMocks = vi.hoisted(() => ({
 const renderRunMode = (text?: string, workflowRunningData?: ReturnType<typeof baseRunningData>) => {
   const eventEmitter = new EventEmitter<EventEmitterValue>()
   const view = renderWorkflowComponent(
-    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+    <EventEmitterContext value={{ eventEmitter }}>
       <RunMode text={text} />
-    </ContextSelectorProvider>,
+    </EventEmitterContext>,
     {
       initialStoreState: { workflowRunningData },
       // Start and stop come from the snippet hooks through the hooks store.

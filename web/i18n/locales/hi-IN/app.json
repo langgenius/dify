@@ -132,6 +132,7 @@
   "gotoAnything.noResults": "कोई परिणाम नहीं मिले",
   "gotoAnything.quickAction": "त्वरित कार्रवाई",
   "gotoAnything.resultCount": "{{count}} परिणाम",
+  "gotoAnything.resultCount_one": "{{count}} परिणाम",
   "gotoAnything.resultCount_other": "{{count}} परिणाम",
   "gotoAnything.searchFailed": "खोज विफल रहा",
   "gotoAnything.searchHint": "संसाधन या कार्रवाइयाँ खोजें। तीर कुंजियों से आइटम चुनें और खोलने के लिए Enter दबाएँ।",

@@ -66,7 +66,6 @@ vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
 }))
 
 const mockContextValue: ChatContextValue = {
-  chatList: [],
   config: makeChatConfig({ supportFeedback: true }),
   onFeedback: vi.fn().mockResolvedValue(undefined),
   onRegenerate: vi.fn(),

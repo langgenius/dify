@@ -35,6 +35,7 @@ const WorkflowPanelOnLeft = ({ appId }: { appId: string }) => {
   return hasOpenedMessageLog ? (
     <Suspense fallback={null}>
       <MessageLogModal
+        source="preview"
         open={Boolean(messageLogItem)}
         appId={appId}
         fixedWidth

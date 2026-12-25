@@ -41,7 +41,6 @@ export type RouteManifestNode = {
 }
 
 export type RouteManifest = {
-  readonly serverRouteSegments: readonly string[]
   readonly routes: readonly RouteManifestNode[]
 }
 

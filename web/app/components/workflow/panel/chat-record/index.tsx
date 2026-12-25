@@ -15,6 +15,13 @@ import { useStore, useWorkflowStore } from '../../store/workflow'
 import { formatWorkflowRunIdentifier } from '../../utils/common'
 import UserInput from './user-input'
 
+const CHAT_RECORD_CONFIG = {
+  supportCitationHitInfo: true,
+  questionEditEnable: false,
+} as any
+
+const canOpenWorkflowRunLog = (item: IChatItem) => !!item.workflow_run_id
+
 function getFormattedChatList(messages: any[]) {
   const res: ChatItem[] = []
   messages.forEach((item: any) => {
@@ -113,12 +120,7 @@ const ChatRecord = () => {
           </div>
           <div className="h-0 grow">
             <Chat
-              config={
-                {
-                  supportCitationHitInfo: true,
-                  questionEditEnable: false,
-                } as any
-              }
+              config={CHAT_RECORD_CONFIG}
               chatList={threadChatItems}
               chatContainerClassName="px-3"
               chatContainerInnerClassName="pt-6 w-full max-w-full mx-auto"
@@ -128,7 +130,7 @@ const ChatRecord = () => {
               noChatInput
               allToolIcons={{}}
               onOpenLog={setMessageLogItem}
-              canOpenLog={(item) => !!item.workflow_run_id}
+              canOpenLog={canOpenWorkflowRunLog}
               switchSibling={(messageId) =>
                 setSelectedMessage({ appId, conversationId: currentConversationID, messageId })
               }

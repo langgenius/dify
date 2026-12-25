@@ -1,162 +1,31 @@
 import type {
-  AgentLogConversationItemResponse,
   AgentLogListResponse,
-  AgentLogMessageItemResponse,
-  AgentLogMessageListResponse,
   AgentLogSourceListResponse,
-  AgentThought,
   AgentToolActivity,
 } from '@dify/contracts/api/console/agent/types.gen'
-import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
-import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
-import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
-import appAnnotation from '@/i18n/locales/en-US/app-annotation.json'
-import appLog from '@/i18n/locales/en-US/app-log.json'
-import common from '@/i18n/locales/en-US/common.json'
-import tools from '@/i18n/locales/en-US/tools.json'
-import workflow from '@/i18n/locales/en-US/workflow.json'
-import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
+import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { AgentLogDetailPanel } from '../components/log-detail-panel'
+import { render } from '@/test/render-with-router'
 import { AgentLogsPage } from '../page'
+import {
+  createLogMessage,
+  createMessageList,
+  createTestI18n,
+  createThought,
+  expectConversationHeader,
+  MESSAGE_ID_1,
+  MESSAGE_ID_2,
+  MESSAGE_ID_3,
+  renderDetailPanel,
+  webappLog,
+} from './log-detail-fixtures'
 
 vi.unmock('react-i18next')
-
-const CONVERSATION_ID = '019a0000-0000-7000-8000-000000000101'
-const MESSAGE_ID_1 = '019a0000-0000-7000-8000-000000000201'
-const MESSAGE_ID_2 = '019a0000-0000-7000-8000-000000000202'
-const MESSAGE_ID_3 = '019a0000-0000-7000-8000-000000000203'
-
-const webappLog: AgentLogConversationItemResponse = {
-  conversation_id: CONVERSATION_ID,
-  id: CONVERSATION_ID,
-  is_sub_agent: false,
-  message_count: 1,
-  source: {
-    app_id: TEST_APP_ID,
-    app_name: 'Agent WebApp',
-    id: `webapp:${TEST_APP_ID}`,
-    type: 'webapp',
-  },
-  status: 'success',
-  title: 'Thinking log conversation',
-  unread: false,
-}
-
-function createThought(
-  overrides: Partial<AgentThought> & Pick<AgentThought, 'id' | 'position'>,
-): AgentThought {
-  return {
-    message_id: MESSAGE_ID_1,
-    thought: '',
-    tool: '',
-    tool_input: '',
-    observation: '',
-    tool_labels: {},
-    files: [],
-    ...overrides,
-  }
-}
-
-function createLogMessage(
-  overrides: Partial<AgentLogMessageItemResponse> & Pick<AgentLogMessageItemResponse, 'id'>,
-): AgentLogMessageItemResponse {
-  return {
-    message_id: overrides.id,
-    conversation_id: CONVERSATION_ID,
-    query: 'Question',
-    answer: 'Answer',
-    status: 'success',
-    answer_tokens: 5,
-    message_tokens: 5,
-    total_tokens: 10,
-    total_price: '0',
-    currency: 'USD',
-    latency: 1,
-    feedback_enabled: false,
-    feedbacks: [],
-    agent_thoughts: [],
-    ...overrides,
-  }
-}
-
-function createMessageList(data: AgentLogMessageItemResponse[]): AgentLogMessageListResponse {
-  return {
-    data,
-    has_more: false,
-    limit: 100,
-    page: 1,
-    total: data.length,
-  }
-}
-
-async function createTestI18n() {
-  const i18n = createInstance()
-  await i18n.init({
-    lng: 'en-US',
-    fallbackLng: 'en-US',
-    keySeparator: false,
-    interpolation: { escapeValue: false },
-    resources: {
-      'en-US': { agentRoster, agentV2, appAnnotation, appLog, common, tools, workflow },
-    },
-  })
-  return i18n
-}
-
-async function renderDetailPanel(messages: AgentLogMessageListResponse) {
-  await page.viewport(1000, 800)
-  onTestFinished(
-    installFakeApi({
-      console: {
-        agent: {
-          byAgentId: {
-            logs: {
-              byConversationId: {
-                messages: {
-                  get: () => messages,
-                },
-              },
-            },
-            traceRuns: {
-              byMessageId: {
-                get: ({ params }) => ({
-                  source_id: params.message_id,
-                  source_kind: 'message',
-                  status: 'not_collected',
-                }),
-              },
-            },
-          },
-        },
-      },
-    }),
-  )
-  const i18n = await createTestI18n()
-  const { queryClient } = createConsoleQueryWrapper()
-  onTestFinished(() => {
-    queryClient.clear()
-  })
-
-  return render(
-    <QueryClientTestProvider queryClient={queryClient}>
-      <I18nextProvider i18n={i18n}>
-        <Sheet open>
-          <SheetContent className="w-150">
-            <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} />
-          </SheetContent>
-        </Sheet>
-      </I18nextProvider>
-    </QueryClientTestProvider>,
-  )
-}
 
 it('shows interleaved thinking paragraphs and tool limit records in position order', async () => {
   const executedActivity: AgentToolActivity = {
@@ -372,7 +241,10 @@ it('shows saved thinking-only content when opening and reopening a historical co
             logs: {
               get: () => logs,
               byConversationId: {
-                messages: { get: () => messages },
+                messages: {
+                  get: () => messages,
+                  byMessageId: { agentCalls: { get: () => ({ page: { items: [] } }) } },
+                },
               },
             },
             traceRuns: {
@@ -411,6 +283,7 @@ it('shows saved thinking-only content when opening and reopening a historical co
 
   await screen.getByText('Thinking log conversation').click()
   await expect.element(screen.getByText('Final explanation')).toBeVisible()
+  await expectConversationHeader(webappLog.title!)
   await screen.getByRole('button', { name: 'Thinking · 1.5s' }).click()
   await expect
     .element(screen.getByText('Saved reasoning visible even when chat Show thinking is off'))

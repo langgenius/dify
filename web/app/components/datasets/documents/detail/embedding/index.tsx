@@ -33,8 +33,7 @@ const EmbeddingDetail = ({
   retrievalMethod,
 }: EmbeddingDetailProps) => {
   const { t } = useTranslation(['common'])
-  const contextDatasetId = useDocumentContext((s) => s.datasetId)
-  const contextDocumentId = useDocumentContext((s) => s.documentId)
+  const { datasetId: contextDatasetId, documentId: contextDocumentId } = useDocumentContext()
   const datasetId = dstId ?? contextDatasetId
   const documentId = docId ?? contextDocumentId
   const {

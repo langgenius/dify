@@ -717,7 +717,10 @@ export type LogExportTaskNotCancelableError = ErrorResponse & {
   status: 409
 }
 
-export type BinaryFileResponse = Blob | File
+export type LogExportDownloadUrlResponse = {
+  download_url: string
+  expires_at: string
+}
 
 export type ConversationLogExportFileNotFoundError = ErrorResponse & {
   code: 'conversation_log_export_file_not_found'
@@ -1271,6 +1274,8 @@ export type WorkflowLogExportIdentitySearchResponse = {
 export type WorkflowAppLogAgentCallNodesResponse = {
   data: Array<WorkflowAppLogAgentCallNodeResponse>
 }
+
+export type BinaryFileResponse = Blob | File
 
 export type ConsoleCallLogsResponse = {
   caller_location?: CallLogLocation | null
@@ -8002,7 +8007,7 @@ export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses = {
 export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponse =
   PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses]
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileData = {
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlData = {
   body?: never
   path: {
     app_id: string
@@ -8011,10 +8016,10 @@ export type GetAppsByAppIdConversationLogExportsByTaskIdFileData = {
   query?: {
     workspace_id?: string
   }
-  url: '/apps/{app_id}/conversation-log-exports/{task_id}/file'
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}/download-url'
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileErrors = {
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors = {
   403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404:
     | AppNotFoundError
@@ -8025,15 +8030,15 @@ export type GetAppsByAppIdConversationLogExportsByTaskIdFileErrors = {
   default: ErrorResponse
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileError =
-  GetAppsByAppIdConversationLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileErrors]
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlError =
+  PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors[keyof PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors]
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponses = {
-  200: BinaryFileResponse
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses = {
+  200: LogExportDownloadUrlResponse
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponse =
-  GetAppsByAppIdConversationLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileResponses]
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponse =
+  PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses[keyof PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses]
 
 export type GetAppsByAppIdConversationVariablesData = {
   body?: never
@@ -9672,7 +9677,7 @@ export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses = {
 export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponse =
   PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses]
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileData = {
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlData = {
   body?: never
   path: {
     app_id: string
@@ -9681,10 +9686,10 @@ export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileData = {
   query?: {
     workspace_id?: string
   }
-  url: '/apps/{app_id}/workflow-log-exports/{task_id}/file'
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}/download-url'
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors = {
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors = {
   403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404:
     | AppNotFoundError
@@ -9695,15 +9700,15 @@ export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors = {
   default: ErrorResponse
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileError =
-  GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors]
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlError =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors]
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses = {
-  200: BinaryFileResponse
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses = {
+  200: LogExportDownloadUrlResponse
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse =
-  GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses]
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponse =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses]
 
 export type GetAppsByAppIdWorkflowRunsData = {
   body?: never

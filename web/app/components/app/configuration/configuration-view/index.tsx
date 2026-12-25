@@ -22,7 +22,7 @@ import {
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 import { produce } from 'immer'
-import { memo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
 import Config from '@/app/components/app/configuration/config'
@@ -36,7 +36,6 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { ModelModeType } from '@/types/app'
 import { LegacyAgentBadge } from './legacy-agent-badge'
@@ -75,6 +74,13 @@ const ConfigurationView = ({
 }: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const [debugSheet] = useState(() => createSheetHandle())
+  const modelParameterParams = useMemo(
+    () => ({
+      setModel: onModelChange,
+      onCompletionParamsChange,
+    }),
+    [onModelChange, onCompletionParamsChange],
+  )
   const debugWithMultipleModel = appPublisherProps.debugWithMultipleModel
   const showLegacyAgentBadge = isAgentV2Enabled() && contextValue.mode === 'agent-chat'
   const handlePluginInstallComplete: InstallBundleCompleteCallback = (plugins, installStatus) => {
@@ -105,7 +111,7 @@ const ConfigurationView = ({
   }
 
   return (
-    <ContextSelectorProvider context={ConfigContext} value={contextValue}>
+    <ConfigContext value={contextValue}>
       <FeaturesProvider features={featuresData}>
         <>
           <div className="flex h-full flex-col">
@@ -182,10 +188,7 @@ const ConfigurationView = ({
                     <Debug
                       onSetting={onOpenAccountSettings}
                       inputs={contextValue.inputs}
-                      modelParameterParams={{
-                        setModel: onModelChange,
-                        onCompletionParamsChange,
-                      }}
+                      modelParameterParams={modelParameterParams}
                       debugWithMultipleModel={!!debugWithMultipleModel}
                       multipleModelConfigs={multipleModelConfigs}
                       onMultipleModelConfigsChange={onMultipleModelConfigsChange}
@@ -252,10 +255,7 @@ const ConfigurationView = ({
                   <Debug
                     onSetting={onOpenAccountSettings}
                     inputs={contextValue.inputs}
-                    modelParameterParams={{
-                      setModel: onModelChange,
-                      onCompletionParamsChange,
-                    }}
+                    modelParameterParams={modelParameterParams}
                     debugWithMultipleModel={!!debugWithMultipleModel}
                     multipleModelConfigs={multipleModelConfigs}
                     onMultipleModelConfigsChange={onMultipleModelConfigsChange}
@@ -279,7 +279,7 @@ const ConfigurationView = ({
           <PluginDependency onInstallComplete={isAgent ? handlePluginInstallComplete : undefined} />
         </>
       </FeaturesProvider>
-    </ContextSelectorProvider>
+    </ConfigContext>
   )
 }
 

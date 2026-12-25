@@ -8,9 +8,11 @@ import { render } from 'vitest-browser-react'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  expectedLogExportDownload,
   logExportAccountId,
   logExportResultDismissHandlers,
+  mockLogExportDownloadHref,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -102,6 +104,10 @@ const fake = setupFakeApi(() => {
                 if (!task) throw new Error('The export must be created before reading its status')
                 task = { ...task, status: 'ready' }
                 return { task_id: taskId, status: 'ready', estimated_rows: task.estimated_rows }
+              },
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('workflow', params.app_id, params.task_id),
               },
             },
           },
@@ -324,11 +330,7 @@ it('disables export when preview has zero matches and submits the selected filte
     .toBeVisible()
   await expect
     .poll(() => downloadRequests)
-    .toEqual([
-      expectedAutoLogExportDownload(
-        `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
-      ),
-    ])
+    .toEqual([expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId))])
 })
 
 it('restores the completed export summary and download link when reopened', async () => {
@@ -353,11 +355,12 @@ it('restores the completed export summary and download link when reopened', asyn
 
   await trigger.click()
   const last = dialog.getByRole('group', { name: 'appLog.export.last' })
-  const download = last.getByRole('link', { name: 'common.operation.download' })
+  const download = last.getByRole('button', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`)
+    .poll(() => downloadRequests.at(-1))
+    .toEqual(expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId)))
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 

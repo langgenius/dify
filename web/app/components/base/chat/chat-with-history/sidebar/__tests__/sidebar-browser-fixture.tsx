@@ -11,7 +11,6 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ConnectionsContext } from '@/app/components/share/connections/use-connections'
 import { WebAppEntryContext } from '@/app/components/share/webapp-entry'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useWebAppStore } from '@/context/web-app-context'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
@@ -140,12 +139,9 @@ export function setupSidebarBrowser() {
     function InstalledOwner({ children, displayProps }: Parameters<typeof Owner>[0]) {
       const value = useChatWithHistory(installedAppInfo)
       return (
-        <ContextSelectorProvider
-          context={ChatWithHistoryContext}
-          value={{ ...value, isBelowSm: false, ...displayProps }}
-        >
+        <ChatWithHistoryContext value={{ ...value, isBelowSm: false, ...displayProps }}>
           {children}
-        </ContextSelectorProvider>
+        </ChatWithHistoryContext>
       )
     }
     const HistoryOwner = installedAppInfo ? InstalledOwner : Owner

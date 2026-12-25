@@ -1,8 +1,11 @@
+import type { AgentCallCandidateRef } from '@dify/contracts/api/console/agent/types.gen'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { AgentPermission } from '@/features/agent-v2/acl'
+import { consoleQuery } from '@/service/console'
+import { createExternalAgentAsset, createExternalAgentDetail } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import {
   api,
@@ -269,6 +272,96 @@ describe('Configure page loading and access', () => {
     },
   )
 
+  async function previewUnstartedCall({
+    kind,
+    reason,
+    edit,
+    cached = false,
+  }: {
+    kind: AgentCallCandidateRef['kind']
+    reason: string
+    edit: boolean
+    cached?: boolean
+  }) {
+    const user = userEvent.setup()
+    const env = createEnvironment({
+      permissions: [
+        AgentPermission.Preview,
+        AgentPermission.TestAndRun,
+        ...(edit ? [AgentPermission.Edit] : []),
+      ],
+    })
+    const asset = createExternalAgentAsset({ enabled: false, name: 'Delivery analyst' })
+    const references = {
+      items: [{ target: { id: asset.id, kind }, name: asset.name, state: 'disabled' as const }],
+    }
+    api.getCallAgentReferences.mockResolvedValue(references)
+    if (cached) {
+      env.queryClient.setQueryData(
+        consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+          input: { params: { agent_id: 'agent-1' } },
+        }),
+        references,
+      )
+    }
+    env.queryClient.setQueryData(
+      consoleQuery.externalAgents.byAgentId.get.queryKey({
+        input: { params: { agent_id: asset.id } },
+      }),
+      createExternalAgentDetail({ asset }),
+    )
+    env.render('?mode=preview')
+    await send(user, 'preview')
+    await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    await act(async () => {
+      ssePost.mock.calls[0]![2].onAgentCall?.({
+        conversation_id: 'preview-1',
+        message_id: 'message-0',
+        task_id: 'task-0',
+        data: {
+          call_id: 'call-1',
+          target_kind: kind,
+          target_id: asset.id,
+          status: 'not_executed',
+          status_details: { lifecycle_status: 'not_executed', reason },
+          reply_state: 'no_reply',
+          created_at: '2026-12-18T02:55:37Z',
+        },
+      })
+    })
+    const trigger = await screen.findByRole('button', { name: /toolCallLimit.notExecuted/ })
+    await user.click(trigger)
+    return { asset, trigger }
+  }
+
+  it.each([
+    { kind: 'dify', reason: 'deleted', edit: false, cached: false },
+    { kind: 'external', reason: 'disabled', edit: false, cached: true },
+    { kind: 'dify', reason: 'forbidden', edit: true, cached: false },
+    { kind: 'external', reason: 'forbidden', edit: true, cached: false },
+  ] as const)(
+    'skips preview directory lookups for $kind $reason (edit: $edit, cached: $cached)',
+    async (options) => {
+      const { asset, trigger } = await previewUnstartedCall(options)
+      expect(api.getCallAgentReferences).not.toHaveBeenCalled()
+      expect(screen.queryByText(asset.name)).not.toBeInTheDocument()
+      expect(trigger).not.toHaveTextContent(asset.id)
+      expect(screen.getByRole('note')).not.toHaveTextContent(asset.name)
+    },
+  )
+
+  it('shows a disabled target by its readable name in Preview', async () => {
+    const { asset, trigger } = await previewUnstartedCall({
+      kind: 'external',
+      reason: 'disabled',
+      edit: true,
+    })
+    expect(await within(trigger).findByText(asset.name)).toBeVisible()
+    expect(api.getCallAgentReferences).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+    })
+  })
+
   it('keeps the normal draft editable when the build draft is missing despite existing chat history', async () => {
     createEnvironment().render()
     expect(
@@ -277,6 +370,79 @@ describe('Configure page loading and access', () => {
     expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'agentV2.agentDetail.publish' })).toBeEnabled()
+  })
+
+  it('saves Create agents as needed from the editable shared draft', async () => {
+    const user = userEvent.setup()
+    createEnvironment().render('?mode=preview')
+    api.saveComposer.mockImplementation(async ({ body }) => {
+      const saved = createComposer(body.agent_soul)
+      api.getComposer.mockResolvedValue(saved)
+      return saved
+    })
+    const toggle = await screen.findByRole('switch', {
+      name: `${prefix}.callAgents.temporaryAgents.title`,
+    })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(api.saveComposer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: { agent_id: 'agent-1' },
+        body: expect.objectContaining({
+          agent_soul: expect.objectContaining({ allow_temporary_agents: true }),
+        }),
+      }),
+    )
+  })
+
+  it('shows the current Call agent status in a read-only Build draft', async () => {
+    const asset = createExternalAgentAsset({ enabled: false })
+    const candidate: AgentCallCandidateRef = { agent_id: asset.id, kind: 'external' }
+    const deletedCandidate: AgentCallCandidateRef = {
+      agent_id: '66666666-6666-4666-8666-666666666666',
+      kind: 'dify',
+    }
+    const savedCalls = { call_agents: [candidate, deletedCandidate] }
+    const env = createEnvironment({
+      composer: createComposer(createSoul('Draft instructions', savedCalls)),
+      buildDraft: createBuildDraft(
+        createSoul('Built instructions', { ...savedCalls, allow_temporary_agents: true }),
+      ),
+    })
+    api.getCallAgentReferences.mockResolvedValue({
+      items: [
+        { target: { id: asset.id, kind: 'external' }, name: asset.name, state: 'disabled' },
+        { target: { id: deletedCandidate.agent_id, kind: 'dify' }, state: 'deleted' },
+      ],
+    })
+    env.queryClient.setQueryData(
+      consoleQuery.externalAgents.byAgentId.get.queryKey({
+        input: { params: { agent_id: asset.id } },
+      }),
+      createExternalAgentDetail({ asset }),
+    )
+
+    env.render()
+
+    expect(promptEditor()).toHaveAttribute('contenteditable', 'false')
+    const details = await screen.findByRole('button', { name: new RegExp(asset.name) })
+    expect(within(details).getByText('agentRoster.external.filters.disabled')).toBeVisible()
+    expect(screen.getByText(`${prefix}.callAgents.status.deleted`)).toBeVisible()
+    expect(api.getCallAgentReferences).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+    })
+    expect(
+      screen.queryByRole('button', { name: `${prefix}.callAgents.add` }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: `${prefix}.callAgents.selectAgent` }),
+    ).not.toBeInTheDocument()
+    const toggle = screen.getByRole('switch', {
+      name: `${prefix}.callAgents.temporaryAgents.title`,
+    })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('does not refresh a stale build draft on window focus or reconnect', async () => {

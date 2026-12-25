@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "एजेंट का रखरखाव करने वाले व्यक्ति से संपर्क करें।",
+  "nodes.agent.checklist.incomplete": "एजेंट संदर्भों की जाँच पूरी नहीं हो सकी। प्रकाशित करने से पहले फिर से प्रयास करें।",
   "nodes.agent.clickToViewParameterSchema": "पैरामीटर स्कीमा देखने के लिए क्लिक करें",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> में {{original}} वर्ण हैं, जो हर वैरिएबल के लिए तय {{limit}} वर्णों की सीमा से ज़्यादा हैं। एजेंट को केवल शुरुआती {{sent}} वर्ण मिले।",
   "nodes.agent.installPlugin.cancel": "रद्द करें",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "एक एकल सेटअप जो केवल इस नोड में रहता है",
   "nodes.agent.roster.inlineSetup.name": "इनलाइन सेटअप",
   "nodes.agent.roster.inlineSetup.type": "केवल इस नोड में",
+  "nodes.agent.roster.loadFailed": "एजेंट का विवरण लोड नहीं हो सका",
   "nodes.agent.roster.makeCopy": "एक प्रति बनाएँ",
   "nodes.agent.roster.openPanel": "{{name}} विवरण खोलें",
   "nodes.agent.roster.panelLabel": "{{name}} विवरण",
+  "nodes.agent.roster.unavailable": "एजेंट उपलब्ध नहीं है",
   "nodes.agent.sessionContinuity.description": "चालू होने पर, एजेंट इस चैट में अपना इतिहास बनाए रखता है। बंद होने पर, यह प्रत्येक उपयोगकर्ता संदेश के लिए एक नया सत्र शुरू करता है।",
   "nodes.agent.sessionContinuity.title": "एजेंट सत्र जारी रखें",
   "nodes.agent.strategy.configureTip": "कृपया एजेंटिक रणनीति को कॉन्फ़िगर करें।",

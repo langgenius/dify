@@ -78,10 +78,7 @@ export const useSegmentListData = (
   const { pathname } = useLocation()
   const { eventEmitter } = useEventEmitterContextContext()
   const queryClient = useQueryClient()
-  const datasetId = useDocumentContext((s) => s.datasetId) || ''
-  const documentId = useDocumentContext((s) => s.documentId) || ''
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
+  const { datasetId = '', documentId = '', docForm, parentMode } = useDocumentContext()
   const segmentListRef = useRef<HTMLDivElement>(null)
   const needScrollToBottom = useRef(false)
   const isFullDocMode = useMemo(() => {
@@ -97,19 +94,22 @@ export const useSegmentListData = (
     }),
     [isFullDocMode, currentPage, limit, searchValue, selectedStatus],
   )
-  const segmentListQuery =
-    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryOptions({
-      input: {
-        params: { dataset_id: datasetId, document_id: documentId },
-        query: { ...queryParams, enabled: String(queryParams.enabled) },
-      },
-      placeholderData: keepPreviousDataForKey(
-        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-          input: { params: { dataset_id: datasetId, document_id: documentId } },
-          type: 'query',
-        }),
-      ),
-    })
+  const segmentListQuery = useMemo(
+    () =>
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryOptions({
+        input: {
+          params: { dataset_id: datasetId, document_id: documentId },
+          query: { ...queryParams, enabled: String(queryParams.enabled) },
+        },
+        placeholderData: keepPreviousDataForKey(
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+            input: { params: { dataset_id: datasetId, document_id: documentId } },
+            type: 'query',
+          }),
+        ),
+      }),
+    [datasetId, documentId, queryParams],
+  )
   // Query key for optimistic updates
   const currentQueryKey = segmentListQuery.queryKey
   const {

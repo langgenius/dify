@@ -78,7 +78,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const WorkflowEventProvider = EventEmitterContext.Provider
 const nodes = [
   createNode({
     id: 'code',
@@ -166,7 +165,7 @@ function renderSubject({
   const saveOnClose = vi.fn<HooksStoreShape['syncWorkflowDraftWhenPageClose']>()
   const subject = (props: Partial<WorkflowProps> = {}) => (
     <NuqsTestingAdapter>
-      <WorkflowEventProvider value={{ eventEmitter }}>
+      <EventEmitterContext value={{ eventEmitter }}>
         <WorkflowWithDefaultContext nodes={graphNodes} edges={edges}>
           <Workflow
             nodes={graphNodes}
@@ -177,7 +176,7 @@ function renderSubject({
             <GraphApi apiRef={graph} />
           </Workflow>
         </WorkflowWithDefaultContext>
-      </WorkflowEventProvider>
+      </EventEmitterContext>
     </NuqsTestingAdapter>
   )
   const view = renderWorkflowComponent(subject(), {

@@ -48,7 +48,6 @@ const { sseGet, ssePost } = vi.hoisted(() => ({
 
 const post = ssePost
 const get = sseGet
-const ContextProvider = EmbeddedChatbotContext.Provider
 
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
 const streams = await vi.hoisted(async () => {
@@ -151,9 +150,9 @@ function renderSubject(
     withChatConnections({
       state: connections,
       children: (
-        <ContextProvider value={context}>
+        <EmbeddedChatbotContext value={context}>
           <ChatWrapper />
-        </ContextProvider>
+        </EmbeddedChatbotContext>
       ),
     })
   const view = renderWithConsoleQuery(tree())
