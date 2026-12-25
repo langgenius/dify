@@ -12,6 +12,7 @@ from uuid import UUID
 import pytest
 from dify_trace_sdk.testing import RecordingEgress
 from flask import Flask
+from flask_restx import Api
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
@@ -490,6 +491,37 @@ def test_trace_app_config_delete_returns_exact_204_response(
 
     assert result == ("", 204)
     assert tracing_configs.calls == [TracingConfigCall("delete", _request_context(), APP_ID, PROVIDER)]
+
+
+def test_trace_app_config_api_accepts_flask_restx_positional_api(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    tracing_configs: RecordingAppTracingConfigService,
+) -> None:
+    api = Api()
+    tracing_configs.errors["get"] = AppTracingConfigAppNotFoundError()
+    monkeypatch.setattr(
+        ops_trace_module,
+        "application_services",
+        lambda: SimpleNamespace(app_tracing_configs=tracing_configs),
+    )
+
+    resource = ops_trace_module.TraceAppConfigApi(api)
+
+    assert resource.api is api
+    with app.test_request_context(f"/?tracing_provider={PROVIDER}"):
+        resource.validate_payload(resource.get)
+        with pytest.raises(AppNotFoundError) as exc_info:
+            _original(ops_trace_module.TraceAppConfigApi.get)(
+                resource,
+                ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER),
+                _request_context(),
+                UUID(APP_ID),
+            )
+
+    assert exc_info.value.code == 404
+    assert exc_info.value.error_code == "app_not_found"
+    assert tracing_configs.calls == [TracingConfigCall("get", _request_context(), APP_ID, PROVIDER)]
 
 
 @pytest.mark.parametrize("method_name", ["get", "post", "patch", "delete"])

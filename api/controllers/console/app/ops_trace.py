@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from uuid import UUID
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -120,15 +120,17 @@ class TraceAppConfigApi(Resource):
 
     def __init__(
         self,
+        api: Api | None = None,
+        *,
         app_tracing_config_service_factory: Callable[[], AppTracingConfigService] = _default_app_tracing_config_service,
     ) -> None:
         """Initialize the API with its request-time tracing-service factory.
 
         Preconditions: the factory returns a configured app tracing config service.
-        Postconditions: store the factory and evaluate it once per request; no service
-        operation runs during initialization.
+        Postconditions: forward api to Resource, store the factory, and evaluate it once
+        per request; no service operation runs during initialization.
         """
-        super().__init__()
+        super().__init__(api=api)
         self._app_tracing_config_service_factory = app_tracing_config_service_factory
 
     @error_responses(
