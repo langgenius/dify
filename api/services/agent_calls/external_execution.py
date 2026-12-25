@@ -10,10 +10,15 @@ from libs.datetime_utils import naive_utc_now
 
 from .contracts import AgentCallError, CallStatus, DispatchInput, MessageKind, TerminalResult
 from .external_contracts import (
+    ExternalAction,
+    ExternalActionMessage,
+    ExternalAuthorizationRequired,
     ExternalCallSnapshot,
     ExternalCallState,
     ExternalCallTransport,
     ExternalCallUnavailableError,
+    ExternalInputRequired,
+    ExternalInputUnavailable,
 )
 from .scheduling import TERMINAL_GRACE, CallWork, NativeCallScheduling
 from .service import AgentCallService
@@ -24,6 +29,15 @@ _TERMINALS = {
     ExternalCallState.FAILED: CallStatus.FAILED,
     ExternalCallState.CANCELLED: CallStatus.STOPPED,
 }
+
+
+def _action_message(action: ExternalAction, *, authorization: bool, unavailable: bool) -> ExternalActionMessage:
+    """Tag a sanitized provider action for the ledger. Input actions never convey an authorization path."""
+    if authorization:
+        return ExternalAuthorizationRequired.model_validate({"kind": "authorization_required", **action})
+    if unavailable:
+        return ExternalInputUnavailable(kind="input_unavailable", question=action["question"])
+    return ExternalInputRequired(kind="input_required", question=action["question"])
 
 
 class ExternalWorkReader(Protocol):
@@ -224,17 +238,14 @@ class ExternalAgentCallWorker:
             ExternalCallState.INPUT_REQUIRED,
             ExternalCallState.AUTH_REQUIRED,
         ):
-            payload = dict(snapshot.action)
-            payload["kind"] = (
-                "authorization_required" if authorization else "input_unavailable" if unavailable else "input_required"
-            )
+            action = _action_message(snapshot.action, authorization=authorization, unavailable=unavailable)
             self._calls.append_child_message(
                 scope,
                 permit.call_id,
                 permit.dispatch_token,
                 f"external-action:{snapshot.version}",
                 MessageKind.NEEDS_INPUT,
-                payload,
+                action.model_dump(mode="json", exclude_unset=True),
             )
         if authorization or unavailable:
             reason = "external_auth_required" if authorization else "external_input_unsupported"

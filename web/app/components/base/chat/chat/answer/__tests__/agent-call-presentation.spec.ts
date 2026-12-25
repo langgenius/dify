@@ -1,7 +1,7 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import { callIcon } from '../agent-call-presentation'
 
-function iconFor(targetIcon: unknown) {
+function iconFor(targetIcon: ConsoleCallLogDetail['target_icon']) {
   const call = {
     call_id: 'call-1',
     target_kind: 'dify',

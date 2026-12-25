@@ -42,7 +42,8 @@ from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import REGISTRY, load_modules, create_modules, snapshot_modules
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
-from dify_agent.layers import history as history_module
+from dify_agent.layers import agent_call_child, history as history_module
+from dify_agent.layers.agent_call import layer as agent_call_module
 from dify_agent.layers.prompt import layer as prompt_module
 from dify_agent.layers.dify_plugin import llm_layer as llm_module
 from dify_agent.layers.output import output_layer as output_module
@@ -54,6 +55,7 @@ from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_
 from dify_agent.layers.read_media.history import without_historical_read_media_content
 from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
 from dify_agent.protocol.schemas import (
+    AgentCallInputGapReason,
     AgentRunUsage,
     CreateRunRequest,
     DIFY_AGENT_MODEL_LAYER_ID,
@@ -197,6 +199,7 @@ class RunSuccessOutcome:
     output: JsonValue | None
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = None
 
 
 class AgentRunRunner:
@@ -353,6 +356,7 @@ class AgentRunRunner:
             output=outcome.output,
             session_snapshot=outcome.session_snapshot,
             usage=outcome.usage,
+            agent_call_input_gap_reason=outcome.agent_call_input_gap_reason,
             tool_call_limits=self._tool_call_limit_store.seal(),
         )
         if finalization.applied:
@@ -463,6 +467,19 @@ class AgentRunRunner:
         except (KeyError, TypeError, ValueError) as exc:
             raise AgentRunValidationError(str(exc)) from exc
 
+        delegation = modules.get("agent_call")
+        child = modules.get("agent_call_child")
+        candidate = delegation.candidate if isinstance(delegation, agent_call_module.Capability) else None
+        if candidate is None and isinstance(child, agent_call_child.Capability):
+            candidate = child.candidate
+
+        async def publish(event: AgentStreamEvent) -> None:
+            if self.is_cancelled() or timeout.expired():
+                raise asyncio.CancelledError
+            await emit_pydantic_ai_event(
+                self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
+            )
+
         async def handle_events(_ctx: object, events: AsyncIterable[AgentStreamEvent]) -> None:
             published_events = coalesce_agent_stream_events(
                 events,
@@ -473,9 +490,8 @@ class AgentRunRunner:
             async for event in published_events:
                 if self.is_cancelled() or timeout.expired():
                     raise asyncio.CancelledError
-                await emit_pydantic_ai_event(
-                    self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
-                )
+                if candidate is None or not candidate.hold(event):
+                    await publish(event)
 
         timeout = asyncio.timeout(self.run_timeout_seconds)
         try:
@@ -497,6 +513,9 @@ class AgentRunRunner:
                                 event_stream_handler=handle_events,
                                 usage_limits=UsageLimits(request_limit=_MAX_AGENT_STEPS_PER_RUN),
                             )
+                            if candidate is not None:
+                                for event in candidate.events:
+                                    await publish(event)
                         finally:
                             close_admission.cancel()
                     if timeout.expired():
@@ -526,7 +545,12 @@ class AgentRunRunner:
                 if usage is not None:
                     self._terminal_usage = usage
         return RunSuccessOutcome(
-            output=final_output, session_snapshot=self._terminal_session_snapshot, usage=self._terminal_usage
+            output=final_output,
+            session_snapshot=self._terminal_session_snapshot,
+            usage=self._terminal_usage,
+            agent_call_input_gap_reason=child.input_gap_reason
+            if isinstance(child, agent_call_child.Capability)
+            else None,
         )
 
 

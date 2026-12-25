@@ -37,8 +37,19 @@ from services.external_agents.protocol import (
     VerificationResult,
 )
 
+from .receipts import ReceiptStatus, ReceiptStatusMessage
 from .transport import BoundedTransport, HTTPReply, TransportDiagnostic, TransportError
-from .types import AgentCardV1, MessageRoleV1, MessageV1, ResponseV1, SecurityRequirementV1, TaskV1, strict_json
+from .types import (
+    AgentCardV1,
+    MessageRoleV1,
+    MessageV1,
+    PartV1,
+    ResponseV1,
+    SecurityRequirementV1,
+    TaskStateV1,
+    TaskV1,
+    strict_json,
+)
 from .verification import card_field_errors, invalid_bearer_challenge
 
 _TERMINAL = frozenset({"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"})
@@ -645,12 +656,19 @@ class A2AGateway:
         return scrubbed
 
     @staticmethod
+    def _scrub_text(value: str, secret: str | None) -> str:
+        """Keep validated public text, redacting both literal and URL-encoded credential matches."""
+        if not secret:
+            return value
+        return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+
+    @staticmethod
     def _scrub(value: JsonValue, secret: str | None) -> JsonValue:
         """Remove credential reflection recursively; never silently rewrite file bytes."""
         if not secret:
             return value
         if isinstance(value, str):
-            return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+            return A2AGateway._scrub_text(value, secret)
         if isinstance(value, list):
             return [A2AGateway._scrub(item, secret) for item in value]
         if isinstance(value, dict):
@@ -670,28 +688,24 @@ class A2AGateway:
         return value
 
     @staticmethod
-    def _safe_task_status(receipt: GatewayReceipt, secret: str | None) -> JsonObject:
-        """Retain only authoritative state and correlated, scrubbed authorization text."""
-        status: JsonObject = {"state": receipt.state}
-        raw_status = receipt.payload.get("status")
-        message = raw_status.get("message") if isinstance(raw_status, dict) else None
+    def _safe_task_status(task: TaskV1, secret: str | None) -> ReceiptStatus:
+        """Retain only the verified state and correlated, scrubbed authorization text after rejection."""
+        state, message = task.status.state, task.status.message
         if (
-            receipt.state != "TASK_STATE_AUTH_REQUIRED"
-            or not isinstance(message, dict)
-            or message.get("role") != "ROLE_AGENT"
-            or message.get("taskId") not in (None, receipt.task_id)
-            or message.get("contextId") not in (None, receipt.context_id)
-            or not isinstance(parts := message.get("parts"), list)
+            state == TaskStateV1.AUTH_REQUIRED
+            and message is not None
+            and message.role == MessageRoleV1.AGENT
+            and message.taskId in (None, task.id)
+            and message.contextId in (None, task.contextId)
         ):
-            return status
-        texts: list[JsonValue] = [
-            {"text": A2AGateway._scrub(value, secret)}
-            for part in parts
-            if isinstance(part, dict) and isinstance(value := part.get("text"), str) and value.strip()
-        ]
-        if texts:
-            status["message"] = {"role": "ROLE_AGENT", "parts": texts}
-        return status
+            parts = [
+                PartV1(text=A2AGateway._scrub_text(part.text, secret))
+                for part in message.parts
+                if part.text is not None and part.text.strip()
+            ]
+            if parts:
+                return ReceiptStatus(state=state, message=ReceiptStatusMessage(role=message.role, parts=parts))
+        return ReceiptStatus(state=state)
 
     def _scrub_receipt(self, receipt: GatewayReceipt, connection: ConnectionSpec) -> GatewayReceipt:
         secret = self._secret(connection)
@@ -713,13 +727,14 @@ class A2AGateway:
             )
         except GatewayError as error:
             known = None
-            if receipt.kind == "task":
+            if receipt.kind == GatewayReceiptKind.TASK:
+                safe_status = self._safe_task_status(TaskV1.model_validate(receipt.payload), secret)
                 known = replace(
                     receipt,
                     payload={
                         "id": receipt.task_id,
                         "contextId": receipt.context_id,
-                        "status": self._safe_task_status(receipt, secret),
+                        "status": safe_status.model_dump(mode="json", exclude_unset=True),
                     },
                     usage_carrier=None,
                 )

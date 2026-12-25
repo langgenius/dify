@@ -70,7 +70,12 @@ from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
     PromptMessageContentUnionTypes,
 )
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
+from models.agent_config_entities import (
+    AgentCallCandidateKind,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulToolsConfig,
+)
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import (
     KnowledgeModelFactoryProvider,
@@ -214,6 +219,9 @@ class AgentAppRuntimeRequestBuilder:
         """Prepare one admitted turn's native input and detached display labels.
 
         Tool/provider resolution keeps its existing validation and error paths.
+        Local images stay visible to vision models. When native delegation is
+        configured, the Parent also gets the file reference for explicit selection.
+        The child still receives only the materials authorized for its own Call.
         Successful results freeze labels by exposed name for the API recorder;
         those labels never enter SDK configuration or request metadata.
         """
@@ -285,8 +293,12 @@ class AgentAppRuntimeRequestBuilder:
             files=context.files,
             supports_vision="vision" in model_profile.supported_modalities,
             image_detail_config=context.image_detail_config,
-            include_image_references=knowledge_fs_config is not None,
             prompt_message_content_builder=self._prompt_message_content_builder,
+            include_image_references=(
+                knowledge_fs_config is not None
+                or agent_soul.allow_temporary_agents
+                or any(candidate.kind == AgentCallCandidateKind.DIFY for candidate in agent_soul.call_agents)
+            ),
         )
 
         shell_config = build_shell_layer_config(
@@ -423,8 +435,8 @@ class AgentAppRuntimeRequestBuilder:
                         prompt_message_content_builder=prompt_message_content_builder,
                     )
                 )
-                # KnowledgeFS image search needs the upload reference even when
-                # the model also receives the image as native vision content.
+                # KnowledgeFS and native delegation both need an opaque locator.
+                # Never duplicate a remote URL or an unrelated tool file here.
                 if not include_image_references or file.transfer_method != FileTransferMethod.LOCAL_FILE:
                     continue
             user_files.append(_build_user_download(file))

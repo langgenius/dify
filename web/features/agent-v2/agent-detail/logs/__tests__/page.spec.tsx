@@ -372,7 +372,9 @@ describe('AgentLogsPage', () => {
       await waitFor(() =>
         expect(mocks.logsQueryFn).toHaveBeenCalledTimes(denied === 'lookup' ? 2 : 1),
       )
-      expect(await dialog.findByText('agentV2.agentDetail.logs.table.subagent')).toBeVisible()
+      const genericCaller = 'agentV2.agentDetail.logs.table.subagent'
+      expect(dialog.getByRole('heading', { name: genericCaller })).toBeInTheDocument()
+      expect(await dialog.findByText(genericCaller, { ignore: 'h2' })).toBeVisible()
       expect(dialog.queryByRole('link')).not.toBeInTheDocument()
     },
   )

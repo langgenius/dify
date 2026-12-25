@@ -26,6 +26,7 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
+import { getAgentLogTitle } from '../log-title'
 import { useLinkedAgentLog } from '../use-linked-agent-log'
 import { useLogMessages } from '../use-log-messages'
 import { AgentLogAnswer } from './log-answer'
@@ -197,7 +198,7 @@ export function AgentLogDetailPanel({
   const metadata = linkedPage?.log ?? lookup.row ?? log
   const canLinkCaller = verified && (!linked || (linkedPage && !lookup.unavailable))
   const panelTitle =
-    metadata.title ||
+    getAgentLogTitle(metadata, tAgentV2) ||
     (!checkPreview && log.conversation_id) ||
     tAgentV2(($) => $['agentDetail.logs.title'])
 

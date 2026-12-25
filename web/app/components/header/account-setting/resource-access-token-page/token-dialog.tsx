@@ -117,7 +117,7 @@ export default function ResourceAccessTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="w-168 overflow-hidden">
+      <DialogContent className="w-2xl overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEdit

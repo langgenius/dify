@@ -1,8 +1,10 @@
 """Scope a Workflow Agent node's file outputs to the original runtime and delivery grants."""
 
-from collections.abc import Mapping
-from typing import Any, Protocol
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, Protocol
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.file_access import FileAccessScope, get_current_file_access_scope
@@ -13,29 +15,44 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment
 from services.agent_calls.contracts import ParentScope
 from services.agent_calls.files import RunFileOwner
 
-from .file_tenant_validator import legacy_output_grants
+type LegacyOutputGrants = Callable[[str, frozenset[str]], frozenset[str]]
 
 
 class WorkflowOutputFileAuthority(Protocol):
     def __call__(self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]) -> frozenset[str]: ...
 
 
-def _tool_id(value: Any) -> str | None:
-    """Read an untrusted output as a candidate ID using supported file shapes."""
+class _BareFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    id: str
+
+
+class _ToolFileReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    transfer_method: Literal[FileTransferMethod.TOOL_FILE]
+    reference: str
+
+
+_OUTPUT_FILE = TypeAdapter(_BareFile | _ToolFileReference)
+
+
+def _tool_id(value: object) -> str | None:
+    """Validate exact output file shapes. Invalid values never produce a candidate grant."""
     if not isinstance(value, Mapping):
         return None
-    if set(value) == {"id"}:
-        file_id = value["id"]
-    elif set(value) == {"transfer_method", "reference"} and value["transfer_method"] == FileTransferMethod.TOOL_FILE:
-        reference = value["reference"]
-        file_id = (
-            resolve_file_record_id(reference)
-            if isinstance(reference, str) and is_canonical_file_reference(reference)
-            else None
-        )
+    try:
+        file = _OUTPUT_FILE.validate_python(value)
+    except ValidationError:
+        return None
+    if isinstance(file, _BareFile):
+        file_id = file.id
+    elif is_canonical_file_reference(file.reference):
+        file_id = resolve_file_record_id(file.reference)
     else:
         return None
-    if not isinstance(file_id, str):
+    if file_id is None:
         return None
     try:
         return str(UUID(file_id))
@@ -45,10 +62,11 @@ def _tool_id(value: Any) -> str | None:
 
 def workflow_output_file_scope(
     context: DifyRunContext,
-    output: Any,
+    output: object,
     parent: ParentScope | None,
     native_run_id: str,
     authority: WorkflowOutputFileAuthority | None,
+    legacy_output_grants: LegacyOutputGrants,
 ) -> tuple[FileAccessScope, frozenset[str]]:
     """Compute temporary output grants from the admitted Parent and the run's actual output candidates."""
     values = output.values() if isinstance(output, Mapping) else ()

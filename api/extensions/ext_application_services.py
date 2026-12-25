@@ -1421,6 +1421,7 @@ def build_application_services(
         message_queries=MessageQueryService(
             messages=messages,
             files=message_files,
+            reply_files=call_files,
             extra_contents=ExecutionExtraContentReader(
                 repository=SQLAlchemyExecutionExtraContentRepository(session_maker=database_client),
                 session_factory=database_client,

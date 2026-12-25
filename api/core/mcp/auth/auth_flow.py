@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import urllib.parse
+from typing import Protocol, overload
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -27,6 +28,35 @@ from extensions.ext_redis import redis_client
 
 OAUTH_STATE_EXPIRY_SECONDS = 5 * 60  # 5 minutes expiry
 OAUTH_STATE_REDIS_KEY_PREFIX = "oauth_state:"
+
+
+class _HttpGet(Protocol):
+    """The HTTP GET boundary used by OAuth discovery; ssrf_proxy.get and httpx.Client.get satisfy it."""
+
+    def __call__(self, url: str, *, headers: dict[str, str]) -> httpx.Response: ...
+
+
+class _HttpPost(Protocol):
+    """OAuth HTTP POST boundary for token exchange and dynamic client registration."""
+
+    @overload
+    def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
+
+    @overload
+    def __call__(self, url: str, *, data: dict[str, str], headers: dict[str, str]) -> httpx.Response: ...
+
+    @overload
+    def __call__(self, url: str, *, json: dict[str, str | list[str]], headers: dict[str, str]) -> httpx.Response: ...
+
+
+class _RedisStateClient(Protocol):
+    """The Redis commands the OAuth state helpers need; RedisClientWrapper satisfies it."""
+
+    def setex(self, name: str, time: int, value: str) -> bool: ...
+
+    def get(self, name: str) -> bytes | str | None: ...
+
+    def delete(self, *names: str | bytes) -> int: ...
 
 
 def generate_pkce_challenge() -> tuple[str, str]:
@@ -138,15 +168,20 @@ def build_oauth_authorization_server_metadata_discovery_urls(auth_server_url: st
 
 
 def discover_protected_resource_metadata(
-    prm_url: str | None, server_url: str, protocol_version: str | None = None
+    prm_url: str | None,
+    server_url: str,
+    protocol_version: str | None = None,
+    *,
+    http_get: _HttpGet | None = None,
 ) -> ProtectedResourceMetadata | None:
     """Discover OAuth 2.0 Protected Resource Metadata (RFC 9470)."""
     urls = build_protected_resource_metadata_discovery_urls(prm_url, server_url)
     headers = {"MCP-Protocol-Version": protocol_version or LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
+    get = ssrf_proxy.get if http_get is None else http_get
 
     for url in urls:
         try:
-            response = ssrf_proxy.get(url, headers=headers)
+            response = get(url, headers=headers)
             if response.status_code == 200:
                 return ProtectedResourceMetadata.model_validate(response.json())
             elif response.status_code == 404:
@@ -158,15 +193,20 @@ def discover_protected_resource_metadata(
 
 
 def discover_oauth_authorization_server_metadata(
-    auth_server_url: str | None, server_url: str, protocol_version: str | None = None
+    auth_server_url: str | None,
+    server_url: str,
+    protocol_version: str | None = None,
+    *,
+    http_get: _HttpGet | None = None,
 ) -> OAuthMetadata | None:
     """Discover OAuth 2.0 Authorization Server Metadata (RFC 8414)."""
     urls = build_oauth_authorization_server_metadata_discovery_urls(auth_server_url, server_url)
     headers = {"MCP-Protocol-Version": protocol_version or LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
+    get = ssrf_proxy.get if http_get is None else http_get
 
     for url in urls:
         try:
-            response = ssrf_proxy.get(url, headers=headers)
+            response = get(url, headers=headers)
             if response.status_code == 200:
                 return OAuthMetadata.model_validate(response.json())
             elif response.status_code == 404:
@@ -204,30 +244,52 @@ def get_effective_scope(
     return client_scope
 
 
-def _create_secure_redis_state(state_data: OAuthCallbackState) -> str:
-    """Create a secure state parameter by storing state data in Redis and returning a random state key."""
+def _create_secure_redis_state(
+    state_data: OAuthCallbackState,
+    redis: _RedisStateClient | None = None,
+) -> str:
+    """Create a secure state parameter by storing state data in Redis and returning a random state key.
+
+    Precondition: `state_data` is a validated callback state and `redis` is a state
+    store implementing `_RedisStateClient`; `None` selects the application Redis client.
+    Postcondition: the returned random key maps to the serialized state with the OAuth
+    state expiry in the selected store, and no other key is touched.
+    """
+    state_client = redis if redis is not None else redis_client
     # Generate a secure random state key
     state_key = secrets.token_urlsafe(32)
 
     # Store the state data in Redis with expiration
     redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"
-    redis_client.setex(redis_key, OAUTH_STATE_EXPIRY_SECONDS, state_data.model_dump_json())
+    state_client.setex(redis_key, OAUTH_STATE_EXPIRY_SECONDS, state_data.model_dump_json())
 
     return state_key
 
 
-def _retrieve_redis_state(state_key: str) -> OAuthCallbackState:
-    """Retrieve and decode OAuth state data from Redis using the state key, then delete it."""
+def _retrieve_redis_state(
+    state_key: str,
+    redis: _RedisStateClient | None = None,
+) -> OAuthCallbackState:
+    """Retrieve and decode OAuth state data from Redis using the state key, then delete it.
+
+    Precondition: `state_key` is the key portion issued by `_create_secure_redis_state`
+    and `redis` is a state store implementing `_RedisStateClient`; `None` selects
+    the application Redis client.
+    Postcondition: on success the decoded state is returned and the key no longer exists
+    in the store. When the key is absent or the payload fails validation, ValueError is
+    raised; a present key is deleted before the payload is validated.
+    """
+    state_client = redis if redis is not None else redis_client
     redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"
 
     # Get state data from Redis
-    state_data = redis_client.get(redis_key)
+    state_data = state_client.get(redis_key)
 
     if not state_data:
         raise ValueError("State parameter has expired or does not exist")
 
     # Delete the state data from Redis immediately after retrieval to prevent reuse
-    redis_client.delete(redis_key)
+    state_client.delete(redis_key)
 
     try:
         # Parse and validate the state data
@@ -238,15 +300,28 @@ def _retrieve_redis_state(state_key: str) -> OAuthCallbackState:
         raise ValueError(f"Invalid state parameter: {str(e)}") from e
 
 
-def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]:
-    """
-    Handle the callback from the OAuth provider.
+def handle_callback(
+    state_key: str,
+    authorization_code: str,
+    *,
+    redis_state: _RedisStateClient | None = None,
+    http_post: _HttpPost | None = None,
+) -> tuple[OAuthCallbackState, OAuthTokens]:
+    """Consume OAuth state and exchange its authorization code.
 
-    Returns:
-        A tuple of (callback_state, tokens) that can be used by the caller to save data.
+    Args:
+        state_key: Key for an unexpired OAuth state record.
+        authorization_code: Authorization code returned by the provider.
+        redis_state: Optional state store; omitted selects the application Redis client.
+        http_post: Optional token-request dependency; omitted selects the SSRF-safe proxy.
+
+    Preconditions: state_key identifies a valid state record in the selected Redis store.
+    Postconditions: the state is consumed before the token request, and the validated state
+    and tokens are returned without persisting the tokens.
+    Failure behavior: missing or invalid state and unsuccessful token responses raise
+    ValueError; transport failures propagate to the caller.
     """
-    # Retrieve state data from Redis (state is automatically deleted after retrieval)
-    full_state_data = _retrieve_redis_state(state_key)
+    full_state_data = _retrieve_redis_state(state_key, redis=redis_state)
 
     tokens = exchange_authorization(
         full_state_data.server_url,
@@ -255,13 +330,24 @@ def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallb
         authorization_code,
         full_state_data.code_verifier,
         full_state_data.redirect_uri,
+        http_post=http_post,
     )
 
     return full_state_data, tokens
 
 
-def check_support_resource_discovery(server_url: str) -> tuple[bool, str]:
-    """Check if the server supports OAuth 2.0 Resource Discovery."""
+def check_support_resource_discovery(
+    server_url: str,
+    *,
+    http_get: _HttpGet | None = None,
+) -> tuple[bool, str]:
+    """Check if the server supports OAuth 2.0 Resource Discovery.
+
+    Args:
+        server_url: URL of the MCP server to probe.
+        http_get: Optional HTTP GET callable; defaults to ``core.helper.ssrf_proxy.get``
+            so production requests keep using the SSRF-safe client.
+    """
     b_scheme, b_netloc, _, _, b_query, b_fragment = urlparse(server_url, "", True)
     url_for_resource_discovery = f"{b_scheme}://{b_netloc}/.well-known/oauth-protected-resource"
     if b_query:
@@ -270,7 +356,8 @@ def check_support_resource_discovery(server_url: str) -> tuple[bool, str]:
         url_for_resource_discovery += f"#{b_fragment}"
     try:
         headers = {"MCP-Protocol-Version": LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
-        response = ssrf_proxy.get(url_for_resource_discovery, headers=headers)
+        get = ssrf_proxy.get if http_get is None else http_get
+        response = get(url_for_resource_discovery, headers=headers)
         if 200 <= response.status_code < 300:
             body = response.json()
             # Support both singular and plural forms
@@ -291,6 +378,8 @@ def discover_oauth_metadata(
     resource_metadata_url: str | None = None,
     scope_hint: str | None = None,
     protocol_version: str | None = None,
+    *,
+    http_get: _HttpGet | None = None,
 ) -> tuple[OAuthMetadata | None, ProtectedResourceMetadata | None, str | None]:
     """
     Discover OAuth metadata using RFC 8414/9470 standards.
@@ -305,7 +394,7 @@ def discover_oauth_metadata(
         (oauth_metadata, protected_resource_metadata, scope_hint)
     """
     # Discover Protected Resource Metadata
-    prm = discover_protected_resource_metadata(resource_metadata_url, server_url, protocol_version)
+    prm = discover_protected_resource_metadata(resource_metadata_url, server_url, protocol_version, http_get=http_get)
 
     # Get authorization server URL from PRM or use server URL
     auth_server_url = None
@@ -313,7 +402,7 @@ def discover_oauth_metadata(
         auth_server_url = prm.authorization_servers[0]
 
     # Discover OAuth Authorization Server Metadata
-    asm = discover_oauth_authorization_server_metadata(auth_server_url, server_url, protocol_version)
+    asm = discover_oauth_authorization_server_metadata(auth_server_url, server_url, protocol_version, http_get=http_get)
 
     return asm, prm, scope_hint
 
@@ -326,8 +415,14 @@ def start_authorization(
     provider_id: str,
     tenant_id: str,
     scope: str | None = None,
+    redis_state: _RedisStateClient | None = None,
 ) -> tuple[str, str]:
-    """Begins the authorization flow with secure Redis state storage."""
+    """Begins the authorization flow with secure Redis state storage.
+
+    Precondition: `redis_state` is a state store implementing `_RedisStateClient`; `None` selects the
+    application Redis client.
+    Postcondition: the returned authorization URL carries the state key stored in `redis_state`.
+    """
     response_type = "code"
     code_challenge_method = "S256"
 
@@ -352,7 +447,7 @@ def start_authorization(
     )
 
     # Store state data in Redis and generate secure state key
-    state_key = _create_secure_redis_state(state_data)
+    state_key = _create_secure_redis_state(state_data, redis=redis_state)
 
     params = {
         "response_type": response_type,
@@ -413,8 +508,15 @@ def exchange_authorization(
     authorization_code: str,
     code_verifier: str,
     redirect_uri: str,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Exchanges an authorization code for an access token."""
+    """Exchange an authorization code for an access token.
+
+    Sends one form-encoded token request and returns parsed tokens. Unsupported
+    grants or unsuccessful responses raise ValueError. By default, requests use
+    the SSRF-safe ssrf_proxy.post; callers may inject another HTTP dependency.
+    """
     grant_type = MCPSupportGrantType.AUTHORIZATION_CODE.value
 
     if metadata:
@@ -435,7 +537,8 @@ def exchange_authorization(
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
 
-    response = ssrf_proxy.post(token_url, data=params)
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(token_url, data=params)
     if not response.is_success:
         raise ValueError(f"Token exchange failed: HTTP {response.status_code}")
     return _parse_token_response(response)
@@ -446,8 +549,17 @@ def refresh_authorization(
     metadata: OAuthMetadata | None,
     client_information: OAuthClientInformation,
     refresh_token: str,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Exchange a refresh token for an updated access token."""
+    """Exchange a refresh token for an updated access token.
+
+    Preconditions: If metadata lists supported grants, it includes refresh_token.
+    Postconditions: Successful responses are parsed as OAuthTokens; the default HTTP client
+    remains the SSRF-safe proxy. Tests may inject a transport-backed client.
+    Raises: ValueError for unsupported grants or unsuccessful responses, and
+    MCPRefreshTokenError when the SSRF proxy exhausts retries.
+    """
     grant_type = MCPSupportGrantType.REFRESH_TOKEN.value
 
     if metadata:
@@ -465,8 +577,9 @@ def refresh_authorization(
 
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
+    post = ssrf_proxy.post if http_post is None else http_post
     try:
-        response = ssrf_proxy.post(token_url, data=params)
+        response = post(token_url, data=params)
     except ssrf_proxy.MaxRetriesExceededError as e:
         raise MCPRefreshTokenError(e) from e
     if not response.is_success:
@@ -479,8 +592,16 @@ def client_credentials_flow(
     metadata: OAuthMetadata | None,
     client_information: OAuthClientInformation,
     scope: str | None = None,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Execute Client Credentials Flow to get access token."""
+    """Execute Client Credentials Flow to get access token.
+
+    Precondition: metadata, when supplied, advertises the client_credentials grant.
+    Postcondition: a successful token response is parsed as OAuthTokens. http_post
+    defaults to the SSRF-safe ssrf_proxy.post. Raises ValueError for unsupported
+    grants or unsuccessful responses.
+    """
     grant_type = MCPSupportGrantType.CLIENT_CREDENTIALS.value
 
     if metadata:
@@ -508,7 +629,8 @@ def client_credentials_flow(
         if client_information.client_secret:
             data["client_secret"] = client_information.client_secret
 
-    response = ssrf_proxy.post(token_url, headers=headers, data=data)
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(token_url, headers=headers, data=data)
     if not response.is_success:
         raise ValueError(
             f"Client credentials token request failed: HTTP {response.status_code}, Response: {response.text}"
@@ -521,8 +643,19 @@ def register_client(
     server_url: str,
     metadata: OAuthMetadata | None,
     client_metadata: OAuthClientMetadata,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthClientInformationFull:
-    """Performs OAuth 2.0 Dynamic Client Registration."""
+    """Register OAuth client metadata with the authorization server.
+
+    If metadata provides a registration endpoint, use it; otherwise resolve
+    /register relative to server_url. Send client_metadata and return validated
+    client information on success. Raise ValueError when no registration endpoint
+    is available or the response is unsuccessful; propagate transport errors.
+    Use the SSRF-safe ssrf_proxy.post by default, or the supplied http_post
+    callable when provided. Existing callers may keep using the original three
+    positional arguments.
+    """
     if metadata:
         if not metadata.registration_endpoint:
             raise ValueError("Incompatible auth server: does not support dynamic client registration")
@@ -530,7 +663,8 @@ def register_client(
     else:
         registration_url = urljoin(server_url, "/register")
 
-    response = ssrf_proxy.post(
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(
         registration_url,
         json=client_metadata.model_dump(exclude_none=True),
         headers={"Content-Type": "application/json"},
@@ -548,6 +682,10 @@ def auth(
     state_param: str | None = None,
     resource_metadata_url: str | None = None,
     scope_hint: str | None = None,
+    *,
+    http_get: _HttpGet | None = None,
+    http_post: _HttpPost | None = None,
+    redis_state: _RedisStateClient | None = None,
 ) -> AuthResult:
     """
     Orchestrates the full auth flow with a server using secure Redis state storage.
@@ -561,6 +699,12 @@ def auth(
         state_param: Optional state parameter from OAuth callback
         resource_metadata_url: Optional Protected Resource Metadata URL from WWW-Authenticate
         scope_hint: Optional scope hint from WWW-Authenticate header
+        http_get: Optional HTTP GET dependency for metadata discovery; omitted
+            selects the SSRF-safe proxy.
+        http_post: Optional HTTP POST dependency for token and registration
+            requests; omitted selects the SSRF-safe proxy.
+        redis_state: Optional OAuth state store; omitted selects the application
+            Redis client.
 
     Returns:
         AuthResult containing actions to be performed and response data
@@ -570,7 +714,7 @@ def auth(
 
     # Discover OAuth metadata using RFC 8414/9470 standards
     server_metadata, prm, scope_from_www_auth = discover_oauth_metadata(
-        server_url, resource_metadata_url, scope_hint, LATEST_PROTOCOL_VERSION
+        server_url, resource_metadata_url, scope_hint, LATEST_PROTOCOL_VERSION, http_get=http_get
     )
 
     client_metadata = provider.client_metadata
@@ -609,7 +753,7 @@ def auth(
             raise ValueError("Client credentials flow requires client_id and client_secret to be provided")
 
         try:
-            full_information = register_client(server_url, server_metadata, client_metadata)
+            full_information = register_client(server_url, server_metadata, client_metadata, http_post=http_post)
         except RequestError as e:
             raise ValueError(f"Could not register OAuth client: {e}") from e
 
@@ -634,6 +778,7 @@ def auth(
                 server_metadata,
                 client_information,
                 effective_scope,
+                http_post=http_post,
             )
 
             # Return action to save tokens and grant type
@@ -663,7 +808,7 @@ def auth(
 
         try:
             # Retrieve state data from Redis using state key
-            full_state_data = _retrieve_redis_state(state_param)
+            full_state_data = _retrieve_redis_state(state_param, redis=redis_state)
 
             code_verifier = full_state_data.code_verifier
             redirect_uri = full_state_data.redirect_uri
@@ -681,6 +826,7 @@ def auth(
             authorization_code,
             code_verifier,
             redirect_uri,
+            http_post=http_post,
         )
 
         # Return action to save tokens
@@ -701,7 +847,11 @@ def auth(
     if provider_tokens and provider_tokens.refresh_token:
         try:
             new_tokens = refresh_authorization(
-                server_url, server_metadata, client_information, provider_tokens.refresh_token
+                server_url,
+                server_metadata,
+                client_information,
+                provider_tokens.refresh_token,
+                http_post=http_post,
             )
 
             # Return action to save new tokens
@@ -730,6 +880,7 @@ def auth(
         provider_id,
         tenant_id,
         effective_scope,
+        redis_state=redis_state,
     )
 
     # Return action to save code verifier

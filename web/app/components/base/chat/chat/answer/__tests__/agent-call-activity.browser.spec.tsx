@@ -1,4 +1,7 @@
-import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  CallInputGap,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/agent/types.gen'
 import { page } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { chatItem, renderChatOwner } from '../../__tests__/chat-owner-preset'
@@ -23,7 +26,7 @@ const snapshot = {
   ...call,
   target_name: 'Stock checker',
   target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
-}
+} satisfies ConsoleCallLogDetail
 
 it('shows a queued WebApp call as running only after dispatch starts', async () => {
   const answer = (status: 'queued' | 'dispatching') => {
@@ -41,6 +44,20 @@ it('shows a queued WebApp call as running only after dispatch starts', async () 
   await screen.rerender(answer('dispatching'))
   await expect.element(trigger.getByText('Running')).toBeVisible()
   await expect.element(trigger.getByText('Queued')).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
+it('uses the original task title for a temporary call without a name', async () => {
+  const task = {
+    ...call,
+    target_kind: 'temporary',
+    task_name: '  ',
+    task_title: 'Compare quotes',
+  } satisfies ConsoleCallLogDetail
+  const screen = await renderChatOwner(<AgentCallActivity calls={[task]} />)
+  await expect.element(page.getByRole('button', { name: 'Compare quotes' })).toBeVisible()
+  await screen.rerender(<AgentCallActivity calls={[{ ...task, task_name: 'Price check' }]} />)
+  await expect.element(page.getByRole('button', { name: 'Price check' })).toBeVisible()
 })
 
 it('explains an unstarted preview call using the visible target and the latest reason', async () => {
@@ -189,7 +206,7 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
     missing_input: 'Delivery address',
     completed_work: 'Confirmed that all items are in stock.',
     artifacts: [],
-  }
+  } satisfies CallInputGap
   const stock = {
     ...snapshot,
     input: { task: 'Check stock for `PO-2048`.' },
@@ -205,7 +222,7 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
     input: { task: 'Estimate shipping time.' },
     input_gap: gap,
     output: JSON.stringify(gap),
-  }
+  } satisfies ConsoleCallLogDetail
   const item = chatItem({ agent_calls: [stock, shipping], agent_thoughts: [] })
   await renderChatOwner(
     <Chat chatList={[item]} noChatInput renderAgentContent={AgentRosterResponseContent} />,
@@ -232,7 +249,7 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
 })
 
 // spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
-it.each([
+it.each<[CallInputGap['reason'], string]>([
   [
     'parent_input_unavailable',
     'Not completed: the parent agent couldn’t provide the required information',

@@ -1,9 +1,11 @@
+import json
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import JsonValue, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.workspace import AgentWorkspaceNotFoundError
@@ -21,6 +23,7 @@ from models.agent import (
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation
 from models.tools import ToolFile
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.workspace_service import AgentWorkspaceService
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
@@ -287,3 +290,37 @@ def test_snapshot_keeps_known_tool_locators_and_validates_typed_uploads(sqlite_s
     typed_as_upload = SessionSnapshot(layers={"history": {"transfer_method": "local_file", "reference": opaque}})
     with pytest.raises(UploadFileReferenceNotFoundError):
         AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=typed_as_upload)
+
+
+def test_dropped_or_invalid_snapshot_slots_cannot_exempt_a_new_upload(sqlite_session: Session) -> None:
+    binding = _binding()
+    foreign = make_upload_file(tenant_id="tenant-2")
+    sqlite_session.add_all([binding, foreign])
+    sqlite_session.commit()
+    history: dict[str, JsonValue] = {"file_kind": "upload_file", "file_id": foreign.id}
+    current = SessionSnapshot(layers={"history": history})
+    for previous in (
+        {"schema_version": 1, "layers": [{"name": "history", "lifecycle_state": "closed", "runtime_state": history}]},
+        {"schema_version": 3, "layers": {"history": history}},
+    ):
+        binding.session_snapshot = json.dumps(previous)
+        sqlite_session.commit()
+        with pytest.raises(UploadFileReferenceNotFoundError):
+            AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=current)
+        sqlite_session.refresh(binding)
+        assert binding.session_snapshot == json.dumps(previous)
+
+
+def test_invalid_current_snapshot_cannot_replace_saved_state(sqlite_session: Session) -> None:
+    binding = _binding()
+    previous = SessionSnapshot(layers={"history": {"turn": 2}}).model_dump_json()
+    binding.session_snapshot = previous
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+    with pytest.raises(ValidationError):
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot='{"schema_version":2,"layers":"broken"}',
+        )
+    assert binding.session_snapshot == previous

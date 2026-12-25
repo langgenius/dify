@@ -180,6 +180,7 @@ class WorkflowAgentRuntimeRequest:
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
     # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    delegation: AgentCallLaunch | None = None
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
     delegation: AgentCallLaunch | None = None
     # Only the workflow execution record uses these diagnostics.

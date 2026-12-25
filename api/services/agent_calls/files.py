@@ -5,8 +5,16 @@ from enum import StrEnum
 from typing import Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from typing_extensions import TypedDict
 
 from .contracts import AgentCallError, DispatchInput, ParentScope
+
+
+class Attachment(TypedDict):
+    """Canonical material delivered to a child with its transfer method."""
+
+    transfer_method: str
+    reference: str
 
 
 class CallFileVariableType(StrEnum):

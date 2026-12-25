@@ -162,7 +162,7 @@ export function LogTitleButton({
         {indicator?.icon}
       </TooltipTrigger>
       <TooltipContent>
-        {indicator && <div>{indicator.label}</div>}
+        {indicator && indicator.label !== value && <div>{indicator.label}</div>}
         <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
       </TooltipContent>
     </Tooltip>

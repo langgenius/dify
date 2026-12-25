@@ -14,18 +14,16 @@ class _Bucket:
         self.id = id
         self.name = name
         self.objects: dict[str, bytes] = {}
-        self.denied: set[str] = set()
         self.listings: dict[str, Sequence[Mapping[str, str]]] = {}
 
-    def download(self, path: str) -> bytes:
-        return self.objects[path]
-
-    def info(self, path: str) -> Mapping[str, str]:
-        if path in self.denied:
+    def info(self, path: str) -> None:
+        if path == "forbidden":
             raise StorageApiError("Access denied", "AccessDenied", 403)
         if path not in self.objects:
             raise StorageApiError("Not found", "NotFound", "404")
-        return {"name": path}
+
+    def download(self, path: str) -> bytes:
+        return self.objects[path]
 
     def list(self, *, path: str) -> Sequence[Mapping[str, str]]:
         return self.listings.get(path, ())
@@ -140,14 +138,9 @@ def test_exists_depends_on_the_listing_for_the_path(storage: SupabaseStorage, bu
 
 
 def test_read_probe_uses_exact_object(storage: SupabaseStorage, bucket: _Bucket) -> None:
-    key = "logs/report.csv"
-    bucket.objects[key] = b"report"
-    assert storage.exists_for_read(key)
-
-    del bucket.objects[key]
-    bucket.listings[key] = [{"name": "unrelated.csv"}]
-    assert not storage.exists_for_read(key)
-
-    bucket.denied.add(key)
+    """Look up the exact object and distinguish missing from access denied."""
+    bucket.objects["logs/report.csv"] = b""
+    assert storage.exists_for_read("logs/report.csv")
+    assert not storage.exists_for_read("missing")
     with pytest.raises(StorageApiError):
-        storage.exists_for_read(key)
+        storage.exists_for_read("forbidden")

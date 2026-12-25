@@ -82,7 +82,7 @@ function useMissingTestConnections(
   })
 }
 
-export const ChecklistView = ({
+const ChecklistView = ({
   disabled,
   showGoTo = true,
   onItemClick,

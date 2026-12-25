@@ -1,4 +1,5 @@
 import type {
+  CallInputGap,
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
@@ -13,7 +14,6 @@ import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
-import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import runLog from '@/i18n/locales/en-US/run-log.json'
 import share from '@/i18n/locales/en-US/share.json'
 import workflowLogic from '@/i18n/locales/en-US/workflow-logic.json'
@@ -163,7 +163,6 @@ async function renderWithProviders(ui: ReactNode, language = 'en-US') {
         agentV2,
         appLog,
         common,
-        difyBuilder,
         runLog,
         share,
         workflow,
@@ -594,8 +593,14 @@ it('shows published task names per call and uses the detail name for older summa
     ...failedCall,
     target_kind: 'temporary',
     task_name: '  Quote comparison  ',
+    task_title: 'Compare vendor quotes',
   }
-  const unnamed = { ...temporary, call_id: inventoryCall.call_id, task_name: null }
+  const unnamed = {
+    ...temporary,
+    call_id: inventoryCall.call_id,
+    task_name: null,
+    task_title: 'Estimate delivery',
+  }
   calls.mockImplementationOnce(() => ({
     page: { items: [temporary, unnamed, { ...successfulCall, task_name: 'Ignored' }] },
   }))
@@ -605,7 +610,7 @@ it('shows published task names per call and uses the detail name for older summa
   await expect.element(screen.getByText('Temporary agent: Quote comparison')).toBeVisible()
   await expect.element(screen.getByText('Schedule analyst')).toBeVisible()
   calls.mockImplementationOnce(() => ({ detail: { ...unnamed, task_name: 'Delivery estimates' } }))
-  await screen.getByText('Temporary agent').click()
+  await screen.getByText('Temporary agent: Estimate delivery').click()
   await expect.element(screen.getByText('Temporary agent: Delivery estimates')).toBeVisible()
 })
 
@@ -935,7 +940,7 @@ it('preserves the original Workflow output of a call with an input gap', async (
     completed_work: 'Checked stock',
     missing_input: 'Batch',
     artifacts: [],
-  }
+  } satisfies CallInputGap
   const detail = { ...successfulCall, input_gap: gap, output: [gap] }
   const screen = await renderWithProviders(<SubagentCallDetail detail={detail} />)
   await expect

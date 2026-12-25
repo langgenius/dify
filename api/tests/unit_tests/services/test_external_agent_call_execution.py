@@ -1,6 +1,6 @@
 """Exercise worker orchestration against the real Call and Invocation ledgers."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -19,6 +19,7 @@ from services.agent_calls.contracts import (
     CallStatus,
     DeliveryKind,
     DispatchInput,
+    MessageKind,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -65,7 +66,7 @@ class ConnectedRevision:
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
         assert scope.tenant_id
-        assert queued.target.kind == TargetKind.EXTERNAL
+        assert queued.target.kind in (TargetKind.EXTERNAL, TargetKind.DIFY)
         return PolicyDecision(True, self.revision)
 
 
@@ -189,7 +190,7 @@ class Execution:
 def execution(sqlite_session_factory: sessionmaker[Session]) -> Execution:
     repository = SqlAlchemyAgentCallRepository(
         sqlite_session_factory,
-        dispatch_limits=lambda _: DispatchLimits(5, frozenset({TargetKind.EXTERNAL})),
+        dispatch_limits=lambda _: DispatchLimits(8, frozenset(TargetKind)),
         call_timeout=timedelta(seconds=30),
     )
     clock = Clock(naive_utc_now())
@@ -247,6 +248,8 @@ def test_matching_wait_delivers_input_before_terminal_and_answers_original_task(
     assert calls.peek_delivery(scope, second).kind == DeliveryKind.TERMINAL
     task = execution.provider.snapshots[first].task_id
 
+    assert calls.parent_delivery(scope).questions == (action,)
+
     reply = calls.append_supplement(scope, first, "answer", "Shanghai")
     assert execution.tick(first)
     assert execution.provider.supplements == [(first, task, reply.sequence, "Shanghai")]
@@ -254,7 +257,9 @@ def test_matching_wait_delivers_input_before_terminal_and_answers_original_task(
     execution.provider.input_progress = {"text": "Later progress"}
     assert execution.tick(first)
     assert len(execution.provider.supplements) == 1
-    assert calls.peek_delivery(scope, first).message == action.message
+    assert calls.peek_delivery(scope, first).kind == DeliveryKind.PENDING
+    assert not calls.parent_delivery(scope).questions
+    assert any(event.kind == MessageKind.NEEDS_INPUT for event in calls.read_events(scope, first).items)
     assert [event.payload for event in calls.read_events(scope, first).items][-1] == {"text": "Later progress"}
 
     execution.provider.next_state = ExternalCallState.SUCCEEDED
@@ -342,6 +347,49 @@ def test_cancel_observes_authoritative_terminal_without_replaying_committed_ques
     assert execution.provider.submitted == [call_id]
     assert execution.provider.cancels == [(call_id, first_task)]
     assert execution.provider.supplements == []
+
+
+# spec: agent-v2-conversation-runtime/release-capacity-on-uncertain-outcomes
+def test_unconfirmed_remote_tasks_release_shared_workspace_slots_before_reconciliation(execution: Execution) -> None:
+    calls, scope, worker = execution.calls, execution.scope, execution.worker
+    execution.provider.initial.extend([ExternalCallState.WORKING] * 8)
+    tasks = [calls.admit(scope, AdmissionRequest(_id(), execution.target, "task")).call_id for _ in range(8)]
+    for call_id in tasks:
+        assert worker.run_once(call_id)
+    for call_id in tasks[4:]:
+        calls.request_stop(scope, call_id)
+
+    run = _id()
+    other = replace(
+        scope, root_run_id=run, parent_run_id=run, app_id=_id(), parent_agent_id=_id(), conversation_id=_id()
+    )
+    calls.register_parent(ParentRegistration(other, execution.clock.now + timedelta(minutes=5)))
+    queued = calls.admit(other, AdmissionRequest(_id(), Target(TargetKind.DIFY, _id()), "native"))
+    # A stop request alone leaves the running Task in the shared budget.
+    assert calls.dispatch(other, queued.call_id) is None
+
+    execution.provider.next_state = ExternalCallState.UNKNOWN
+    for call_id in tasks:
+        assert worker.run_once(call_id)
+    assert [calls.get_call(scope, call_id).status for call_id in tasks] == (
+        [CallStatus.OUTCOME_UNKNOWN] * 4 + [CallStatus.STOP_UNCONFIRMED] * 4
+    )
+    # No clock advance. All eight permits can now go to independent work.
+    assert calls.dispatch(other, queued.call_id) is not None
+    for _ in range(7):
+        receipt = calls.admit(other, AdmissionRequest(_id(), Target(TargetKind.DIFY, _id()), "native"))
+        assert calls.dispatch(other, receipt.call_id) is not None
+    blocked = calls.admit(other, AdmissionRequest(_id(), Target(TargetKind.DIFY, _id()), "blocked"))
+    assert calls.dispatch(other, blocked.call_id) is None
+
+    execution.provider.next_state = ExternalCallState.CANCELLED
+    execution.clock.now += timedelta(seconds=6)
+    for call_id in tasks:
+        assert not worker.run_once(call_id)
+        assert calls.get_call(scope, call_id).status == CallStatus.STOPPED
+    assert execution.provider.submitted == tasks
+    assert [call_id for call_id, _ in execution.provider.cancels] == tasks[4:]
+    assert calls.dispatch(other, blocked.call_id) is None
 
 
 def test_lost_receipt_uses_original_invocation_and_never_submits_again(execution: Execution) -> None:

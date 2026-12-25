@@ -1,5 +1,6 @@
 """Workflow publication uses direct dependencies from its actual immutable source releases."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -7,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -14,12 +16,15 @@ from models.agent import (
     AgentConfigSnapshot,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.model import App, AppMode
 from models.workflow import Workflow
-from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
+from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.agent_call_publication import (
     CallAgentFindingReason,
@@ -27,7 +32,8 @@ from services.agent_call_publication import (
     PublicationCheckStatus,
 )
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
-from tests.helpers.unit.model_factories import make_workflow
+from services.workflow_service import WorkflowService
+from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
 
 def _id() -> str:
@@ -127,7 +133,7 @@ def _target(session: Session, *, tenant: str, identifier: str, soul: AgentSoulCo
     agent = Agent(
         id=identifier,
         tenant_id=tenant,
-        name="Published direct target",
+        name=f"Published target {identifier}",
         scope=AgentScope.ROSTER,
         source=AgentSource.ROSTER,
         active_config_snapshot_id=snapshot.id,
@@ -136,6 +142,153 @@ def _target(session: Session, *, tenant: str, identifier: str, soul: AgentSoulCo
     session.add(agent)
     session.flush()
     return agent
+
+
+def _roster_node(node_id: str, agent_id: str) -> dict[str, object]:
+    return {
+        "id": node_id,
+        "data": {
+            "title": f"Task {node_id}",
+            "type": "agent",
+            "version": "2",
+            "agent_node_kind": "dify_agent",
+            "agent_task": f"Process {node_id}",
+            "agent_binding": {"binding_type": "roster_agent", "agent_id": agent_id},
+        },
+    }
+
+
+def _save_graph(session: Session, workflow: Workflow, graph: Mapping[str, object]) -> None:
+    """Save an admitted draft edit through normal graph sync and commit it for a fresh read."""
+    app = session.get_one(App, workflow.app_id)
+    WorkflowService(sessionmaker(bind=session.get_bind())).sync_draft_workflow(
+        app_model=app,
+        graph=dict(graph),
+        features={},
+        unique_hash=workflow.unique_hash,
+        account=make_account(),
+        environment_variables=[],
+        conversation_variables=[],
+        session=session,
+        graph_only=True,
+        commit=False,
+    )
+    session.commit()
+    session.expire_all()
+
+
+@pytest.mark.parametrize("failure", ["archive", "delete", "unpublish"])
+# spec: agent-v2-workflow-execution/save-other-nodes-around-an-unavailable-reference
+def test_save_other_nodes_around_an_unavailable_reference(sqlite_session: Session, failure: str) -> None:
+    """A broken reference on A cannot block saving B or adding C, and cannot pass publication."""
+    session = sqlite_session
+    workflow = make_workflow(workflow_id=_id())
+    session.add_all([workflow, make_app(mode=AppMode.WORKFLOW)])
+    old = _target(session, tenant=workflow.tenant_id, identifier=_id())
+    first_id = old.id
+    old_snapshot_id = old.active_config_snapshot_id
+    assert old_snapshot_id is not None
+    previous = _target(session, tenant=workflow.tenant_id, identifier=_id())
+    replacement = _target(session, tenant=workflow.tenant_id, identifier=_id(), soul=_soul(prompt="Published B"))
+    session.commit()
+    _save_graph(session, workflow, {"nodes": [_roster_node("A", old.id), _roster_node("B", previous.id)], "edges": []})
+    graph = WorkflowAgentPublishService.project_draft_bindings_to_graph(session=session, draft_workflow=workflow)
+    if failure == "archive":
+        old.status = AgentStatus.ARCHIVED
+    elif failure == "delete":
+        session.delete(old)
+    else:
+        old.active_config_snapshot_id = None
+    session.commit()
+    graph["nodes"][1] = _roster_node("B", replacement.id)
+    graph["nodes"].append(_roster_node("C", replacement.id))
+    _save_graph(session, workflow, graph)
+    restored = WorkflowAgentPublishService.project_draft_bindings_to_graph(session=session, draft_workflow=workflow)
+    nodes = {node["id"]: node["data"] for node in restored["nodes"]}
+    assert nodes["A"]["agent_binding"]["agent_id"] == first_id
+    assert nodes["A"]["agent_binding"]["is_unavailable"] is True
+    assert nodes["A"]["agent_task"] == "Process A"
+    assert "is_unavailable" not in workflow.graph
+    invalid = read_workflow_composer_state(
+        session=session, tenant_id=workflow.tenant_id, app_id=workflow.app_id, node_id="A"
+    )
+    assert invalid.agent is None
+    assert invalid.active_config_snapshot is None
+    assert invalid.node_job["workflow_prompt"] == "Process A"
+    with pytest.raises(AgentComposerSnapshotMissingError):
+        read_workflow_composer_state(
+            session=session,
+            tenant_id=workflow.tenant_id,
+            app_id=workflow.app_id,
+            node_id="A",
+            snapshot_id=old_snapshot_id,
+        )
+    for node_id in ("B", "C"):
+        assert "is_unavailable" not in nodes[node_id]["agent_binding"]
+        state = read_workflow_composer_state(
+            session=session, tenant_id=workflow.tenant_id, app_id=workflow.app_id, node_id=node_id
+        )
+        assert state.binding is not None
+        assert state.binding.agent_id == replacement.id
+        assert state.binding.current_snapshot_id == replacement.active_config_snapshot_id
+        assert AgentSoulConfig.model_validate(state.agent_soul).prompt.system_prompt == "Published B"
+    _save_graph(session, workflow, restored)
+    assert "is_unavailable" not in workflow.graph
+    with pytest.raises(WorkflowAgentNodeValidationError, match="node A .*unavailable"):
+        WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=session, draft_workflow=workflow)
+    report = WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=workflow)
+    assert report.status == PublicationCheckStatus.INVALID
+    assert [item.source.node_id for item in report.findings] == ["A"]
+    assert report.findings[0].source.node_title == "Task A"
+    assert report.findings[0].reason == (
+        CallAgentFindingReason.UNPUBLISHED if failure == "unpublish" else CallAgentFindingReason.DELETED
+    )
+    restored["nodes"][0] = _roster_node("A", previous.id)
+    _save_graph(session, workflow, restored)
+    WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=session, draft_workflow=workflow)
+
+
+@pytest.mark.parametrize("case", ["removed", "copy", "rebind", "snapshot", "external", "version", "app", "job"])
+def test_unavailable_draft_exception_cannot_authorize_other_bindings(sqlite_session: Session, case: str) -> None:
+    """Require persisted identity, even when the graph claims an unavailable node is allowed."""
+    session = sqlite_session
+    subject = _subject(session, roster=True)
+    workflow, binding = subject.workflow, subject.binding
+    session.add(make_app(app_id=workflow.app_id, tenant_id=workflow.tenant_id, mode=AppMode.WORKFLOW))
+    graph = WorkflowAgentPublishService.project_draft_bindings_to_graph(session=session, draft_workflow=workflow)
+    subject.agent.status = AgentStatus.ARCHIVED
+    session.commit()
+
+    node = graph["nodes"][0]
+    source = node["data"]["agent_binding"]
+    source["is_unavailable"] = True
+    if case == "removed":
+        _save_graph(session, workflow, {"nodes": [], "edges": []})
+        assert session.scalar(sa.select(WorkflowAgentNodeBinding.id)) is None
+    elif case == "copy":
+        node["id"] = "copied"
+    elif case == "rebind":
+        source["agent_id"] = _id()
+        source.pop("current_snapshot_id")
+    elif case == "snapshot":
+        source["current_snapshot_id"] = _id()
+    elif case == "external":
+        binding.current_snapshot_id = None
+        binding.binding_epoch = _id()
+    elif case == "version":
+        binding.workflow_version = "published"
+    elif case == "app":
+        binding.app_id = _id()
+    else:
+        node["data"]["agent_declared_outputs"] = [{"name": "x", "type": "string"}] * 2
+    session.commit()
+    prior_graph = workflow.graph
+    with pytest.raises(
+        ValueError, match="unavailable or unpublished roster agent|duplicate output name|invalid agent_declared_outputs"
+    ):
+        _save_graph(session, workflow, graph)
+    session.rollback()
+    assert workflow.graph == prior_graph
 
 
 @pytest.mark.parametrize("roster", [False, True])

@@ -113,8 +113,59 @@ To deliver an array, call the tool once per member with the same name,
 from 0 to 9999. Names are trimmed and limited to 128 characters. Omit all
 three fields for an unnamed file. The returned receipt is unchanged.
 
-Only matching waits receive actionable questions. Ready terminals enter the
-next natural model request, sharing one delivery ledger with explicit waits.
+Questions and ready results enter the next model request, sharing one delivery
+ledger with explicit waits. A question is counted as seen only after its
+trusted update or wait result reached a successful model request. If that
+question is still open, `wait_agent_call` returns `already_in_context` on the
+first check without repeating its text. A new question or a terminal result
+takes precedence. After an answer, refusal or expiry the same wait can receive
+the next update. A proactive
+supplement can carry new information or files. To answer a particular question,
+pass its `question_sequence` to `supplement_agent_call`. Set `unavailable=true`
+when the Parent cannot answer a Dify or temporary child's question. External
+Agents use their original Task's supported input. After the user supplies
+missing information, `continue_agent_call` can resume the context of a
+finished or confirmed stopped Call. If stop confirmation is still pending,
+the runtime allows up to three seconds for the previous Call to finish.
+It reuses the original continuation key only after a definite refusal.
+Expired input requests are informational and cannot accept a supplement.
+
+A Dify or temporary child checks for unread supplements before submitting its
+answer. When new input is waiting, the same Call reviews that input in order
+and discards the provisional answer without repeating completed tools. If the
+child seals its input first, the Parent receives a refusal even while the
+terminal result is still in transit. An accepted supplement confirms admission
+to that Call. It does not guarantee a successful answer if execution is
+cancelled, times out or exceeds its limits. A child can perform at most eight
+additional reviews.
+
+Dify and temporary children can use `request_parent_input` with a question,
+`completed_work` and any partial artifacts. Use `deliver_agent_call_file` for
+actual file delivery. A reply to this question resumes the same Call. A
+timeout (30 seconds by default, 60 maximum) or an explicit refusal ends the
+child with the known work, missing input, artifacts and reason. It does not
+run a model to infer an answer. Declared output formats still apply.
+
+When this tool supplies the final result, the native `run_succeeded` event
+also includes `data.agent_call_input_gap_reason`. Its values distinguish a
+confirmed timeout (`parent_input_timeout`), an explicit refusal
+(`parent_input_unavailable`) and an unconfirmed response
+(`parent_input_unconfirmed`). The output retains the work, missing input,
+artifacts and reason. Ordinary replies omit this marker even if they contain
+identical JSON. Continuing a child starts a fresh run without the marker.
+
+When the child has committed to this outcome, the Parent allows up to five
+seconds for the terminal result to arrive before closing the remaining work.
+
+When a Parent has delegated work, it checks for unseen questions before
+publishing a final answer. While it decides, prospective answer text and
+structured output stay private. Ordinary tool activity continues to stream.
+A pending question redirects the same run to another model request, keeping
+completed tool results and discarding the draft. The run fails if the check
+cannot be completed or eight additional reviews do not suffice. The original
+run deadline, cancellation and step limits apply throughout. A late question
+cannot reopen a committed answer.
+
 A wait timeout leaves the Call running. An execution deadline returns an
 `ended` observation for that Call so the Parent can keep working while stop
 confirmation is pending. A closed Parent cancels the native run

@@ -1,4 +1,8 @@
-import type { MessageDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  CallInputGap,
+  CallLogExchange,
+  MessageDetailResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { getFormattedAgentDebugChatTree } from '../chat-history'
 
@@ -87,7 +91,7 @@ describe('Agent preview call history', () => {
     status_details: { lifecycle_status: 'succeeded' },
     created_at: '2026-12-18T02:55:37Z',
     reply_state: 'received',
-  }
+  } satisfies CallLogExchange
 
   it('restores a call-only answer with the recorded target and input gap', () => {
     const input_gap = {
@@ -95,7 +99,7 @@ describe('Agent preview call history', () => {
       completed_work: 'Confirmed stock',
       missing_input: 'Delivery address',
       artifacts: [],
-    }
+    } satisfies CallInputGap
     const delivery = { ...call, input_gap, output: JSON.stringify(input_gap) }
     const recorded = { ...message, agent_calls: [delivery] }
     const [question] = getFormattedAgentDebugChatTree([recorded])
@@ -115,13 +119,12 @@ describe('Agent preview call history', () => {
       status_details: { lifecycle_status: 'stopped' },
       status_message: 'Stopped because the parent run ended.',
       output: 'Partial result',
-    }
-    const recorded = {
-      ...message,
-      answer: 'Partial answer',
-      status: 'stopped',
+    } satisfies CallLogExchange
+    const recorded = { ...message, answer: 'Partial answer', status: 'stopped' }
+    // Simulate malformed history at the wire boundary without weakening the valid fixtures.
+    Object.assign(recorded, {
       agent_calls: [null, { ...stopped, private_trace: 'private' }, { ...call, status: 'invalid' }],
-    }
+    })
     const answer = getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]
     expect(answer).toMatchObject({
       content: 'Partial answer',
@@ -134,7 +137,8 @@ describe('Agent preview call history', () => {
   it.each([undefined, [], 'invalid', [null]])(
     'leaves no activity for missing or invalid calls (%j)',
     (agent_calls) => {
-      const recorded = { ...message, answer: 'Ordinary answer', agent_calls }
+      const recorded = { ...message, answer: 'Ordinary answer' }
+      Object.assign(recorded, { agent_calls })
       expect(getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]).toMatchObject({
         content: 'Ordinary answer',
         agent_calls: [],

@@ -12,6 +12,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from flask.testing import FlaskClient
 from itsdangerous import TimestampSigner
+from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
@@ -45,6 +46,7 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
     MessageKind,
+    OutputFormat,
     ParentScope,
     PolicyDecision,
     QueuedCall,
@@ -295,6 +297,9 @@ def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_chec
     }
     query = transport.post(launch, run, "query", call_id=call_id).get_json()
     assert query["input"] == "original"
+    assert "files" not in query
+    assert "stop_requested_at" not in query.get("status_details", {})
+    assert "stop_confirmed_at" not in query.get("status_details", {})
     assert not query["consumed"]
     assert "delivery_token" not in query
     snapshot = SessionSnapshot(
@@ -473,7 +478,56 @@ def test_current_parent_opt_out_refuses_temporary_continuation_without_changing_
         assert session.scalar(select(func.count()).select_from(AgentCall)) == 1
 
 
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+# spec: agent-v2-conversation-runtime/review-supplements-before-finishing-a-child
+def test_child_finalization_serializes_accepted_input_and_closes_late_writes(
+    transport: _Transport, kind: TargetKind
+) -> None:
+    """Both native child kinds must review winning input or explicitly reject a new write after sealing."""
+    transport.policy.allow_native = True
+    launch = transport.launch()
+    parent = launch.scope
+    calls = transport.services.agent_calls
+    call_id = calls.admit(parent, AdmissionRequest("child", Target(kind, _id()), "83 * 89")).call_id
+    permit = calls.dispatch(parent, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(parent, call_id, permit.dispatch_token, run_id)
+    credentials = {"call_id": call_id, "dispatch_token": permit.dispatch_token, "run_id": run_id}
+
+    def child(after: int, **fields: object) -> TestResponse:
+        """Send a scoped seal or read over the real mailbox transport."""
+        return transport.client.post(
+            "/inner/api/agent-call/child-runtime",
+            headers=_HEADERS,
+            json={**credentials, "action": "try_finalize", "after_sequence": after, **fields},
+        )
+
+    first = calls.append_supplement(parent, call_id, "first", "add 5")
+    assert child(0, action="read").get_json()["next_sequence"] == first.sequence
+    second = calls.append_supplement(parent, call_id, "second", "multiply by 2")
+    assert child(first.sequence).get_json() == {"kind": "review"}
+    assert child(first.sequence, action="read").get_json()["messages"] == [
+        {"sequence": second.sequence, "payload": "multiply by 2"}
+    ]
+    assert child(second.sequence, run_id=_id()).status_code == 404
+    assert child(second.sequence, dispatch_token=_id()).status_code == 404
+    assert child(second.sequence + 1).get_json() == {"kind": "closed"}
+    assert not calls.read_events(parent, call_id).closed
+    assert child(second.sequence).get_json() == {"kind": "sealed"}
+    assert child(second.sequence).get_json() == {"kind": "sealed"}
+    assert calls.read_events(parent, call_id).closed
+    assert calls.append_supplement(parent, call_id, "second", "multiply by 2") == second
+    late = transport.post(launch, uuid4().hex, "supplement", call_id=call_id, input="too late", idempotency_key="third")
+    assert late.get_json() == {"kind": "error", "reason": "call_no_longer_active"}
+    assert calls.list_messages(parent, call_id) == (first, second)
+    calls.finish_call(parent, call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "14784"))
+    assert child(second.sequence).get_json() == {"kind": "closed"}
+
+
+# spec: agent-v2-conversation-runtime/keep-late-questions-in-history
 def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:
+    """Only the original dispatch can ask a question, including when it races with Parent closure."""
     transport.policy.allow_native = True
     parent = transport.launch().scope
     calls = transport.services.agent_calls
@@ -521,13 +575,95 @@ def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _T
     ).get_json()
     assert delivered == {
         "kind": "ready",
-        "messages": [{"sequence": 2, "payload": {"unit": "kg"}}],
+        "messages": [{"sequence": 2, "payload": {"unit": "kg"}, "question_sequence": 1}],
         "next_sequence": 2,
         "has_more": False,
     }
     assert calls.get_call(parent, receipt.call_id).input_data == "original"
     calls.close_parent(parent)
     assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "closed"}
+    late = {**question, "message_key": "late", "question": "Any other units?"}
+    assert transport.client.post(path, headers=_HEADERS, json={**late, "run_id": _id()}).status_code == 404
+    for _ in range(2):
+        assert transport.client.post(path, headers=_HEADERS, json=late).get_json() == {"kind": "closed"}
+    assert [message.message_key for message in calls.list_messages(parent, receipt.call_id)] == [
+        "question",
+        "answer",
+        "late",
+    ]
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("outcome", ["timeout", "answered", "unavailable"])
+# spec: agent-v2-conversation-runtime/finish-with-missing-information
+def test_native_question_expiry_returns_the_winning_decision(
+    transport: _Transport, kind: TargetKind, outcome: str
+) -> None:
+    """An authenticated expiry can only close the selected question or return the answer that won the race."""
+    transport.policy.allow_native = True
+    parent = transport.launch().scope
+    calls = transport.services.agent_calls
+    request = AdmissionRequest("child", Target(kind, _id()), "PO-2048", output_format=OutputFormat.JSON_ARRAY)
+    call_id = calls.admit(parent, request).call_id
+    permit = calls.dispatch(parent, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(parent, call_id, permit.dispatch_token, run_id)
+    credentials = {"call_id": call_id, "dispatch_token": permit.dispatch_token, "run_id": run_id}
+
+    def child(action: str, **data: object) -> TestResponse:
+        """Send a request on the established run, returning the actual inner API response."""
+        return transport.client.post(
+            "/inner/api/agent-call/child-runtime",
+            headers=_HEADERS,
+            json={**credentials, "action": action, **data},
+        )
+
+    question = {"message_key": "pick", "question": "Which batch?", "completed_work": "Found PO-2048"}
+    assert child("request_input", **question).get_json() == {
+        "kind": "accepted",
+        "sequence": 1,
+        "output_format": "json_array",
+    }
+    assert calls.list_messages(parent, call_id)[0].payload == {
+        "question": "Which batch?",
+        "completed_work": "Found PO-2048",
+        "artifacts": [],
+    }
+    assert child("expire_input").status_code == 400
+    assert child("expire_input", question_sequence=1, run_id=_id()).status_code == 404
+    if outcome != "timeout":
+        calls.append_supplement(
+            parent,
+            call_id,
+            "answer",
+            "A" if outcome == "answered" else "Unknown",
+            question_sequence=1,
+            unavailable=outcome == "unavailable",
+        )
+    result = child("expire_input", question_sequence=1, after_sequence=0).get_json()
+    if outcome == "timeout":
+        assert result == {"kind": "expired"}
+        assert child("expire_input", question_sequence=1).get_json() == result
+        assert calls.read_events(parent, call_id).closed
+        assert calls.get_call(parent, call_id).status == CallStatus.RUNNING
+    else:
+        assert result["kind"] == "ready"
+        [reply] = result["messages"]
+        assert reply["sequence"] == 2
+        assert reply["question_sequence"] == 1
+        assert reply.get("unavailable", False) == (outcome == "unavailable")
+        assert reply["payload"] == ("A" if outcome == "answered" else "Unknown")
+    if outcome == "unavailable":
+        # The original response may have raced ahead of the child's acceptance receipt.
+        assert child("request_input", **question).get_json()["sequence"] == 1
+    if outcome != "answered":
+        for _ in range(2):
+            late = child("request_input", message_key="late", question="Should I guess?")
+            assert late.get_json() == {"kind": "closed"}
+        history = calls.list_messages(parent, call_id)
+        assert [item.message_key for item in history].count("late") == 1
+        assert all(item.sequence == 1 for item in calls.parent_delivery(parent).questions)
 
 
 def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoked(
@@ -719,6 +855,10 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     assert uploaded.status_code == 201
     uploaded_body = uploaded.get_json()
     assert isinstance(uploaded_body, dict)
+    assert set(uploaded_body) == {"id", "reference", "name", "mime_type", "size", "source_url"}
+    assert uploaded_body["name"] == "report.txt"
+    assert uploaded_body["size"] == 4
+    assert uploaded_body["source_url"] is None
     mapping = {"transfer_method": "tool_file", "reference": uploaded_body["reference"]}
     args = {**identity, "invoke_from": "debugger", "for_frontend": False, "file": mapping}
     action = "/inner/api/agent/files/download-request"
@@ -730,6 +870,14 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     response = transport.client.get(download_url)
     assert response.get_data() == b"good"
     assert response.headers["Cache-Control"] == "private, no-store"
+    for query in ("", "?ticket="):
+        assert transport.client.get(f"/files/agent-call/download{query}").status_code == 403
+        assert (
+            transport.client.post(
+                f"/files/agent-call/upload{query}", data={"file": (BytesIO(b"good"), "report.txt", "text/plain")}
+            ).status_code
+            == 400
+        )
     assert transport.client.get("/files/agent-call/download?ticket=invalid").status_code == 403
     transport.policy.denied_parents.add(launch.scope.parent_run_id)
     assert transport.client.get(download_url).status_code == 403
@@ -1018,3 +1166,122 @@ def test_datasource_file_cannot_bypass_agent_call_authority_and_parent_keeps_mod
             },
         )
         assert denied.status_code == 403, (method, denied.get_json())
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+def test_review_consumes_only_the_admitted_parents_observed_questions(transport: _Transport, kind: TargetKind) -> None:
+    transport.policy.allow_native = True
+    launch, run = transport.launch(), uuid4().hex
+    calls, scope = transport.services.agent_calls, launch.scope
+    cid = calls.admit(scope, AdmissionRequest("batch", Target(kind, _id()), "Find the delivery date")).call_id
+    permit = calls.dispatch(scope, cid)
+    assert permit is not None
+    calls.record_started(scope, cid, permit.dispatch_token, _id())
+    assert transport.post(launch, run, "pending").get_json() == {"has_calls": True, "results": []}
+    question: dict[str, JsonValue] = {"question": "Which batch?", "completed_work": "Found two batches"}
+    calls.append_child_message(scope, cid, permit.dispatch_token, "select", MessageKind.NEEDS_INPUT, question)
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    receipt = {"call_id": cid, "sequence": 1}
+    pending = transport.post(launch, run, "pending").get_json()
+    assert pending["results"] == [{"kind": "actionable", **receipt, "payload": question}]
+    assert transport.post(launch, run, "wait", call_id=cid).get_json() == pending["results"][0]
+    assert transport.post(launch, uuid4().hex, "try_finalize", seen_questions=[receipt]).status_code == 404
+    foreign = transport.launch(tenant_id=scope.tenant_id)
+    denied = transport.post(foreign, uuid4().hex, "pending", seen_questions=[receipt])
+    assert denied.get_json() == {"kind": "error", "reason": "call_unavailable"}
+    assert (
+        transport.post(launch, run, "pending", after_call_id=cid, after_question_id=cid).get_json()["kind"] == "error"
+    )
+    assert transport.post(launch, run, "try_finalize", after_question_id=cid).get_json()["kind"] == "error"
+    proactive = transport.post(
+        launch, run, "supplement", call_id=cid, idempotency_key="other", proactive=True, input={"stock": 12}
+    )
+    assert proactive.get_json()["kind"] == "accepted"
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    # Waiting can occur before the next model hook confirms delivery. The
+    # receipt is a read hint, not permission to consume the pending question.
+    wait = {"call_id": cid, "after_sequence": 1, "seen_questions": [receipt]}
+    unrelated = {**wait, "seen_questions": [{"call_id": _id(), "sequence": 1}]}
+    assert transport.post(launch, run, "wait", **unrelated).get_json()["kind"] == "pending"
+    assert transport.post(launch, run, "wait", **wait).get_json() == {"kind": "already_in_context", "call_id": cid}
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "pending", seen_questions=[receipt]).get_json()["results"] == []
+    assert transport.post(launch, run, "wait", **wait).get_json() == {"kind": "already_in_context", "call_id": cid}
+    answer = transport.post(
+        launch, run, "supplement", call_id=cid, idempotency_key="reply", question_sequence=1, input="B-120"
+    )
+    assert answer.get_json()["kind"] == "accepted"
+    assert transport.post(launch, run, "wait", **wait).get_json()["kind"] == "pending"
+    calls.append_child_message(
+        scope, cid, permit.dispatch_token, "new", MessageKind.NEEDS_INPUT, {"question": "Which date?"}
+    )
+    assert transport.post(launch, run, "try_finalize", seen_questions=[receipt]).get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "wait", **wait).get_json()["sequence"] == 4
+    [last] = transport.post(launch, run, "pending").get_json()["results"]
+    assert last["sequence"] == 4
+    assert transport.post(launch, run, "try_finalize", seen_questions=[{"call_id": cid, "sequence": 4}]).get_json() == {
+        "kind": "sealed"
+    }
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "sealed"}
+    assert transport.post(launch, run, "pending").get_json() == {"kind": "closed"}
+    assert transport.post(launch, run, "close").get_json() == {"kind": "closed"}
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+def test_missing_answer_requires_a_model_receipt_before_submission(transport: _Transport) -> None:
+    launch, run = transport.launch(), uuid4().hex
+    calls, scope = transport.services.agent_calls, launch.scope
+    cid = calls.admit(scope, AdmissionRequest("batch", Target(TargetKind.TEMPORARY, _id()), "Check date")).call_id
+    permit = calls.dispatch(scope, cid)
+    assert permit is not None
+    calls.record_started(scope, cid, permit.dispatch_token, _id())
+    calls.append_child_message(
+        scope, cid, permit.dispatch_token, "ask", MessageKind.NEEDS_INPUT, {"question": "Batch?"}
+    )
+    calls.expire_child_input(scope, cid, permit.dispatch_token, question_sequence=1, after_sequence=0)
+    calls.finish_call(scope, cid, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "Missing batch"))
+    [lost] = transport.post(launch, run, "pending").get_json()["results"]
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "wait", call_id=cid).get_json() == lost
+    receipt = {"call_id": cid, "delivery_token": lost["delivery_token"]}
+    assert transport.post(launch, run, "try_finalize", seen_results=[receipt]).get_json() == {"kind": "sealed"}
+    assert calls.get_call(scope, cid).delivery_consumed_at is None
+
+
+# spec: agent-v2-agent-stub/reject-an-invalid-configuration-file-download
+def test_signed_upload_rejects_login_page_before_issuing_image_reference(
+    transport: _Transport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Old CLI uploads with a valid claim still need actual image bytes."""
+    import base64
+
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    capability = launch.layer.config["capability"]
+    assert isinstance(capability, str)
+    files = transport.services.agent_call_files
+    owner = files.open(FileAuthority(_id(), capability))
+    uri = files.upload_uri(owner, "fixture.png", "image/png", 1024)
+    for invalid in (b"<!doctype html><title>Sign in</title>private-marker", b"GIF89a", b"\x89PNG"):
+        response = transport.client.post(uri, data={"file": (BytesIO(invalid), "fixture.png", "image/png")})
+        assert response.status_code == 415
+        assert b"private-marker" not in response.data
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalar(select(func.count()).select_from(ToolFile).where(ToolFile.agent_run_id == owner.run_id)) == 0
+        )
+
+    valid = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    response = transport.client.post(uri, data={"file": (BytesIO(valid), "fixture.png", "image/png")})
+    assert response.status_code == 201
+    uploaded = response.get_json()
+    assert isinstance(uploaded, dict)
+    _, location = files.download_uri(owner, uploaded["reference"], local_file=False)
+    _, content = files.download(parse_qs(urlsplit(location).query)["ticket"][0])
+    assert b"".join(content) == valid

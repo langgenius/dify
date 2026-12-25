@@ -14,7 +14,6 @@ import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appAnnotation from '@/i18n/locales/en-US/app-annotation.json'
@@ -28,6 +27,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi, route } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
 import { AgentLogsPage } from '../page'
 
@@ -678,7 +678,10 @@ it('opens a bookmarked conversation outside the list and scrolls to its delegate
   await expect
     .element(screen.getByRole('button', { name: /Thinking/ }))
     .toHaveAttribute('aria-expanded', 'false')
-  await expect.element(screen.getByText('Subagent conversation')).toBeVisible()
+  const dialog = screen.getByRole('dialog', { name: 'Subagent conversation' })
+  await expect.element(dialog).toBeVisible()
+  // The visible caller follows the sheet's screen-reader title.
+  await expect.element(dialog.getByText('Subagent conversation').nth(1)).toBeVisible()
   await screen.getByRole('button', { name: 'Close' }).click()
   await expect.element(answer).not.toBeInTheDocument()
   await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].queryString).toBe('')

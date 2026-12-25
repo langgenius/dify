@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Mantén pulsado para hablar",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Edición rechazada. Revise el bloqueo de edición e inténtelo de nuevo.",
+  "pointAndTalk.maxLength": "Usa {{limit}} caracteres o menos.",
   "pointAndTalk.readOnly": "El lienzo es de solo lectura. Active la edición y vuelva a intentarlo.",
   "pointAndTalk.renderFailed": "No se pudieron mostrar los cambios del borrador.",
   "pointAndTalk.repair": "Enviar error al agente para corregirlo",

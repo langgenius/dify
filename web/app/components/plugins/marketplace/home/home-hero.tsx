@@ -52,7 +52,7 @@ const HeroDecorations = () => (
           width: HERO_ICON_SIZE_PX,
         }}
       >
-        <span className="relative size-[24px] overflow-hidden">
+        <span className="relative size-6 overflow-hidden">
           <img alt="" aria-hidden className="size-full" height={24} src={icon.src} width={24} />
         </span>
       </span>
@@ -72,7 +72,7 @@ const HomeHero = ({ isMarketplacePlatform, subtitle, title }: HomeHeroProps) => 
     >
       <HeroDecorations />
       <div
-        className={cn('relative flex w-full max-w-[726px] flex-col items-center', styles.frame)}
+        className={cn('relative flex w-full max-w-181.5 flex-col items-center', styles.frame)}
         style={{ paddingTop: HERO_GRID_PITCH_PX }}
       >
         <div

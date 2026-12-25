@@ -1,27 +1,58 @@
 """Read and project durable Call exchanges without exposing their private execution inputs."""
 
+import json
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
-from dify_agent.protocol import RunFailedEvent, RunFailedEventData, RunFailureType
+from dify_agent.protocol import (
+    AgentCallInputGapReason,
+    RunFailedEvent,
+    RunFailedEventData,
+    RunFailureType,
+    RunSucceededEvent,
+    RunSucceededEventData,
+)
+from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import JsonValue
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.entities.task_entities import AgentCallStreamResponse
 from core.workflow.file_reference import build_file_reference
+from fields.message_fields import WebMessageInfiniteScrollPagination
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
-from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from models.agent import (
+    Agent,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentIconType,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
+from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentCallParentRun
+from models.agent_config_entities import AgentSoulConfig
+from models.enums import ConversationFromSource
 from models.external_agent import ExternalAgentInvocation
+from models.model import AppMode
+from repositories.agent.agent_observability_repository import AgentObservabilityQueries
 from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
+from repositories.message_repository import MessageRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
     CallStatus,
     InvalidAgentCallError,
     MessageKind,
+    OutputFormat,
+    ParentCallConfig,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -30,9 +61,15 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
-from services.agent_calls.log_privacy import partial_log_output, sanitize_log_payload
+from services.agent_calls.log_privacy import (
+    native_log_progress,
+    native_log_text,
+    partial_log_output,
+    sanitize_log_payload,
+)
 from services.agent_calls.logs import (
     AgentCallLogs,
     AgentCallThinking,
@@ -43,6 +80,14 @@ from services.agent_calls.logs import (
 )
 from services.agent_calls.native_execution import _terminal
 from services.agent_calls.service import AgentCallService
+from services.entities.message_entities import MessageEndUser, MessagePage
+from tests.helpers.unit.model_factories import (
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
 
 
 def _id() -> str:
@@ -85,6 +130,139 @@ def logs(sqlite_session_factory: sessionmaker[Session]) -> _Logs:
     )
     writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3)))
     return _Logs(writer, AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)), sqlite_session_factory, scope)
+
+
+@pytest.fixture
+def configured_target(logs: _Logs) -> Target:
+    """Publish a Dify target with private metadata and a public display identity."""
+    target = Target(TargetKind.DIFY, _id())
+    tenant_id = logs.scope.tenant_id
+    with logs.sessions.begin() as session:
+        snapshot = AgentConfigSnapshot(
+            tenant_id=tenant_id, agent_id=target.id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.add(snapshot)
+        session.add(
+            Agent(
+                id=target.id,
+                tenant_id=tenant_id,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                name="Delivery",
+                icon_type=AgentIconType.EMOJI,
+                icon="📦",
+                icon_background="#FFEAD5",
+                role="private-role",
+                description="private-description",
+                active_config_snapshot_id=snapshot.id,
+                active_config_has_model=True,
+            )
+        )
+        session.add(
+            AgentConfigRevision(
+                tenant_id=tenant_id,
+                agent_id=target.id,
+                current_snapshot_id=snapshot.id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            )
+        )
+    return target
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_configured_target_identity_follows_the_actual_call(logs: _Logs, configured_target: Target) -> None:
+    """Expose the same display fields for every changed event and replay, without changing the result."""
+    call_id = logs.start(target=configured_target)
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    (queued,) = observer.changes(force=True)
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    (running,) = observer.changes(force=True)
+    logs.writer.finish_call(
+        logs.scope, call_id, permit.dispatch_token, TerminalResult("ok", CallStatus.SUCCEEDED, "OK")
+    )
+    (finished,) = observer.changes(force=True)
+    assert finished.output == "OK"
+    for detail in (queued, running, finished, logs.reader.detail(logs.scope, call_id)):
+        assert detail.target_name == "Delivery"
+        assert detail.target_icon is not None
+        assert detail.target_icon.model_dump(exclude_none=True) == {
+            "icon_type": "emoji",
+            "icon": "📦",
+            "icon_background": "#FFEAD5",
+        }
+        assert "private-" not in detail.model_dump_json()
+    with logs.sessions.begin() as session:
+        session.get_one(Agent, configured_target.id).status = AgentStatus.ARCHIVED
+    assert logs.reader.detail(logs.scope, call_id).target_name is None
+    assert logs.reader.detail(logs.scope, call_id).target_icon is None
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_visible_target_image_is_signed_only_for_its_own_workspace(logs: _Logs, configured_target: Target) -> None:
+    """An uploaded icon is a scoped preview URL, and a refreshed signature cannot trigger duplicate events."""
+    with logs.sessions.begin() as session:
+        image = make_upload_file(tenant_id=logs.scope.tenant_id, mime_type="image/png", extension="png")
+        session.add(image)
+        agent = session.get_one(Agent, configured_target.id)
+        agent.icon_type, agent.icon = AgentIconType.IMAGE, image.id
+        image_id = image.id
+    call_id = logs.start(target=configured_target)
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    (detail,) = observer.changes(force=True)
+    assert detail.target_icon is not None
+    assert detail.target_icon.icon is None
+    assert detail.target_icon.icon_url
+    url = urlsplit(detail.target_icon.icon_url)
+    assert url.path == f"/files/{image_id}/file-preview"
+    query = parse_qs(url.query)
+    assert file_helpers.verify_file_signature(
+        upload_file_id=image_id,
+        timestamp=query["timestamp"][0],
+        nonce=query["nonce"][0],
+        sign=query["sign"][0],
+    )
+    assert observer.changes(force=True) == ()
+    with logs.sessions.begin() as session:
+        foreign = make_upload_file(tenant_id=_id(), mime_type="image/png", extension="png")
+        session.add(foreign)
+        session.get_one(Agent, configured_target.id).icon = foreign.id
+    invalid = logs.reader.detail(logs.scope, call_id)
+    assert invalid.target_name == "Delivery"
+    assert invalid.target_icon is None
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_display_follows_published_visible_dependencies_only(logs: _Logs, configured_target: Target) -> None:
+    """Neither a rejected Call nor an untrusted target reference may expose a name or icon."""
+    call_id = logs.start(target=configured_target)
+    with logs.sessions.begin() as session:
+        agent = session.get_one(Agent, configured_target.id)
+        agent.icon_type = AgentIconType.LINK
+        agent.icon = "https://example.org/delivery.png"
+    valid = logs.reader.detail(logs.scope, call_id)
+    assert valid.target_icon
+    assert valid.target_icon.icon == "https://example.org/delivery.png"
+    with logs.sessions.begin() as session:
+        session.get_one(Agent, configured_target.id).icon = "https://example.org/delivery.png?signature=private-key"
+    assert logs.reader.detail(logs.scope, call_id).target_icon is None
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.reject_dispatch(logs.scope, call_id, permit.dispatch_token, "target_access_denied")
+    rejected = logs.reader.detail(logs.scope, call_id)
+    assert rejected.status == CallLogStatus.NOT_EXECUTED
+    assert rejected.target_name is None
+    assert rejected.target_icon is None
+    with logs.sessions.begin() as session:
+        session.delete(session.scalars(select(AgentConfigRevision)).one())
+    hidden = logs.reader.detail(logs.scope, logs.start(target=configured_target))
+    assert hidden.target_name is None
+    assert hidden.target_icon is None
+    external = logs.reader.detail(logs.scope, logs.start(target=Target(TargetKind.EXTERNAL, configured_target.id)))
+    assert external.target_name is None
+    assert external.target_icon is None
 
 
 @pytest.mark.parametrize(
@@ -130,6 +308,229 @@ def test_readable_failure_uses_only_known_native_codes(
         assert phrase in message
         assert "private-marker" not in message
         assert "Traceback" not in message
+
+
+def _native_logs(logs: _Logs, kind: TargetKind) -> _Logs:
+    """Enable temporary delegation for tests exercising either native target kind."""
+    if kind == TargetKind.TEMPORARY:
+        scope = replace(logs.scope, parent_run_id=_id(), root_run_id=_id())
+        writer = AgentCallService(SqlAlchemyAgentCallRepository(logs.sessions), _Policy(scope.parent_run_id))
+        source = _id()
+        config = ParentCallConfig(
+            source,
+            frozenset(),
+            True,
+            temporary_configuration=TemporaryCallConfiguration(source, "draft", {"model": "draft"}),
+        )
+        writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3), config))
+        logs = replace(logs, scope=scope, writer=writer)
+    return logs
+
+
+# spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
+def test_temporary_titles_use_only_the_original_log_projection_across_pages(logs: _Logs) -> None:
+    """A page of follow-ups retrieves the first sanitized tasks once, independently of live Thinking."""
+    logs = _native_logs(logs, TargetKind.TEMPORARY)
+    target = Target(TargetKind.TEMPORARY, _id())
+    expected = ["Review " + "文" * 320, "Check Bearer [redacted]"]
+    initial = []
+    for task in (expected[0], "Check Bearer secret-value"):
+        request = AdmissionRequest(_id(), target, {"task": f"  {task}\r\nDetails", "other": "private-field"})
+        call_id = logs.start(request=request)
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        logs.writer.finish_call(
+            logs.scope, call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "OK")
+        )
+        initial.append(call_id)
+    following = [
+        logs.start(request=AdmissionRequest(_id(), target, "follow up", previous_call_id=call_id))
+        for call_id in initial
+    ]
+    first = logs.reader.list_direct(logs.scope, limit=2, historical=False)
+    assert [item.task_title for item in first.items] == expected
+    assert first.next_call_id == initial[-1]
+    with logs.sessions.begin() as session:
+        # Never fall back to the raw, private execution input to construct a title.
+        session.get_one(AgentCall, initial[0]).input_data = "unprojected"
+        bind = session.get_bind()
+    reads: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if "agent_call_contexts" in statement:
+            reads.append(statement)
+
+    event.listen(bind, "before_cursor_execute", capture)
+    try:
+        page = logs.reader.list_direct(logs.scope, after_call_id=first.next_call_id, historical=False)
+    finally:
+        event.remove(bind, "before_cursor_execute", capture)
+    assert len(reads) == 1
+    assert [item.call_id for item in page.items] == following
+    assert [item.task_title for item in page.items] == expected
+    assert "private-field" not in page.model_dump_json()
+    assert "secret-value" not in page.model_dump_json()
+    assert "task_name" not in page.model_dump_json()
+    for call_id, title in zip(following, expected, strict=True):
+        detail = logs.reader.detail(logs.scope, call_id)
+        assert detail.task_title == title
+        assert detail.input == "follow up"
+    thinking = AgentCallThinking(logs.reader, logs.scope).changes(force=True)
+    assert len(thinking) == 4
+    assert all("task_title" not in change.model_dump() for change in thinking)
+    with logs.sessions.begin() as session:
+        session.get_one(AgentCall, initial[0]).log_input = None
+    assert "task_title" not in logs.reader.detail(logs.scope, following[0]).model_dump()
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("terminal", [CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED])
+# spec: agent-v2-conversation-runtime/show-child-output-once-without-transfer-credentials
+def test_native_ticket_is_never_visible_in_live_deltas_or_paged_logs(
+    logs: _Logs, terminal: CallStatus, kind: TargetKind
+) -> None:
+    """Concatenating incremental native progress must produce the exact display text of a completed reply."""
+    logs = _native_logs(logs, kind)
+    call_id = logs.start(target=Target(kind, _id()))
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    token = permit.dispatch_token
+    logs.writer.record_started(logs.scope, call_id, token, _id())
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    fragments = (
+        "CSV: /files/agent-call/download?ti",
+        "cket",
+        "=",
+        "private-head.",
+        "private-tail",
+        "tail-secret",
+        " ready",
+    )
+    expected = "CSV: /files/agent-call/download?ticket=[redacted] ready"
+    streamed = []
+    delivered: list[str] = []
+    for sequence, chunk in enumerate(fragments, 1):
+        logs.writer.append_native_progress(logs.scope, call_id, token, ((f"{sequence}-0", chunk),))
+        (update,) = observer.changes(force=True)
+        assert update.next_sequence == sequence
+        wire = AgentCallStreamResponse(task_id="task", data=update).model_dump_json()
+        assert "private-" not in wire
+        assert "tail-secret" not in wire
+        (message,) = update.messages
+        assert isinstance(message.payload, dict)
+        assert set(message.payload) == {"text"}
+        assert isinstance(message.payload["text"], str)
+        delivered.append(message.payload["text"])
+        streamed.extend(update.messages)
+        assert observer.changes(force=True) == ()
+
+    original = "".join(fragments)
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        token,
+        TerminalResult("done", terminal, original if terminal == CallStatus.SUCCEEDED else None),
+    )
+    (final,) = observer.changes(force=True)
+    assert not final.messages
+    assert "private-" not in final.model_dump_json()
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert streamed == detail.messages
+    assert "".join(delivered) == expected
+    if terminal == CallStatus.SUCCEEDED:
+        assert final.output == expected
+        assert logs.writer.get_call(logs.scope, call_id).output_data == original
+    if terminal == CallStatus.FAILED:
+        assert final.output == {"text": expected}
+    for offset in range(len(fragments)):
+        item = logs.reader.detail(logs.scope, call_id, after_sequence=offset, limit=1)
+        assert item.messages == [streamed[offset]]
+        assert item.next_sequence == offset + 1
+    with logs.sessions() as session:
+        stored = list(
+            session.scalars(
+                select(AgentCallMessage).where(AgentCallMessage.call_id == call_id).order_by(AgentCallMessage.sequence)
+            )
+        )
+        assert [m.payload for m in stored] == [{"text": text} for text in fragments]
+        assert "private-" not in json.dumps([m.log_payload for m in stored])
+
+
+def test_native_log_ticket_projection_is_independent_of_split_and_bounded() -> None:
+    """Any split, including inside a key or a long value, produces one identical public reply."""
+    link = "[csv](https://files.example/files/agent-call/download?ticket=.prefix-" + "ab_CD.7-" * 32 + "&format=csv)"
+    original = link + " and " + link + " done"
+    expected = sanitize_log_payload(original)
+    assert isinstance(expected, str)
+    assert expected.count("[redacted]") == 2
+    for offset in range(len(original) + 1):
+        first = native_log_progress(None, original[:offset])
+        second = native_log_progress(first, original[offset:])
+        assert (native_log_text(first) or "") + (native_log_text(second) or "") == expected
+    boundary = native_log_progress(None, "x" * 16_384)
+    overflow = native_log_progress(boundary, "?ticket=secret")
+    assert native_log_text(overflow) == "[truncated]"
+    assert native_log_text(native_log_progress(overflow, "unseen")) == ""
+
+
+def test_native_ticket_context_is_per_call_and_survives_other_messages(logs: _Logs) -> None:
+    """Separate sibling calls with identical event IDs must never share stream context."""
+    first, other = logs.start(), logs.start()
+    for call_id in (first, other):
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        text = "ticket=secret" if call_id == first else "Useful "
+        logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("1-0", text),))
+        logs.writer.append_supplement(logs.scope, call_id, "extra", "Keep going")
+        logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("2-0", "suffix"),))
+
+    resumed = AgentCallThinking(logs.reader, logs.scope)
+    details = {call.call_id: call for call in resumed.changes(force=True)}
+    assert details[first].messages[-1].payload == {"text": ""}
+    assert details[first].messages[1].payload == "Keep going"
+    assert details[other].messages[-1].payload == {"text": "suffix"}
+    assert "secret" not in details[first].model_dump_json()
+
+
+@pytest.mark.parametrize("damaged_cursor", [False, True])
+def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Logs, damaged_cursor: bool) -> None:
+    """Existing fragment-local redactions must not leak a suffix when a request skips the prefix page."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    for index, fragment in enumerate(("Report ?ticket=private", "suffix"), 1):
+        logs.writer.append_child_message(
+            logs.scope,
+            call_id,
+            permit.dispatch_token,
+            f"native-progress:{index}",
+            MessageKind.PROGRESS,
+            {"text": fragment},
+        )
+    if damaged_cursor:
+        with logs.sessions.begin() as session:
+            row = session.scalars(
+                select(AgentCallMessage).where(AgentCallMessage.call_id == call_id, AgentCallMessage.sequence == 2)
+            ).one()
+            row.log_payload = {"text": "private suffix", "_native_log_tail": 42, "_native_log_remaining": 100}
+    assert logs.reader.detail(logs.scope, call_id, after_sequence=1, limit=1).messages[0].payload == {"text": ""}
+    logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("3-0", "-after-upgrade ready"),))
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED, "Report ?ticket=privatesuffix-after-upgrade ready"),
+    )
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.output == "Report ?ticket=[redacted] ready"
+    assert [message.payload for message in detail.messages] == [
+        {"text": "Report ?ticket=[redacted]"},
+        {"text": ""},
+        {"text": "" if damaged_cursor else " ready"},
+    ]
 
 
 # spec: agent-v2-conversation-runtime/keep-partial-results-visible-on-failure
@@ -494,3 +895,263 @@ def test_log_redaction_bounds_partial_json_and_legacy_nested_values() -> None:
         None,
         {"set-cookie": "[redacted]", "kept": 0},
     ]
+
+
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("fmt", [OutputFormat.TEXT, OutputFormat.JSON_OBJECT, OutputFormat.JSON_ARRAY])
+@pytest.mark.parametrize("reason", ["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"])
+def test_input_gap_is_a_trusted_per_call_projection(
+    logs: _Logs, kind: TargetKind, fmt: OutputFormat, reason: AgentCallInputGapReason
+) -> None:
+    """Keep normal replies intact even when identical to the previous call's incomplete result."""
+    logs = _native_logs(logs, kind)
+    target = Target(kind, _id())
+    gap: dict[str, JsonValue] = {
+        "completed_work": "Checked stock",
+        "missing_input": "Which batch?",
+        "artifacts": [{"result": "pending", "token": "private"}],
+        "reason": reason,
+    }
+    raw = json.dumps([gap] if fmt == OutputFormat.JSON_ARRAY else gap)
+    thinking = AgentCallThinking(logs.reader, logs.scope)
+    previous = None
+    for marker in (reason, None):
+        request = AdmissionRequest(_id(), target, None, previous_call_id=previous, output_format=fmt)
+        call_id = logs.start(request=request)
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        run_id = _id()
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, run_id)
+        event = RunSucceededEvent(
+            id="terminal",
+            run_id=run_id,
+            data=RunSucceededEventData(
+                output=raw, session_snapshot=SessionSnapshot(layers={}), agent_call_input_gap_reason=marker
+            ),
+        )
+        terminal = _terminal(event, expected_output_format=fmt)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        (detail,) = thinking.changes(force=True)
+        assert detail == logs.reader.detail(logs.scope, call_id)
+        assert detail.status == CallLogStatus.SUCCEEDED
+        assert detail.output == sanitize_log_payload(terminal.output_data)
+        wire = AgentCallStreamResponse(task_id="task", data=detail).model_dump(mode="json")["data"]
+        assert "private" not in json.dumps(wire)
+        if marker:
+            assert wire["input_gap"] == {**gap, "artifacts": [{"result": "pending", "token": "[redacted]"}]}
+        else:
+            assert "input_gap" not in wire
+            assert previous is not None
+            assert logs.reader.detail(logs.scope, previous).input_gap is not None
+        previous = call_id
+
+
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
+def test_gap_display_survives_log_truncation_and_rejects_inconsistent_data(logs: _Logs) -> None:
+    """Validate the trusted envelope before truncation, redact artifacts and preserve format errors."""
+    reason = "parent_input_timeout"
+    gap: dict[str, JsonValue] = {
+        "completed_work": "Checked stock",
+        "missing_input": "Which batch?",
+        "artifacts": ["x" * 17000],
+        "reason": reason,
+    }
+    outputs: list[JsonValue] = [
+        json.dumps(gap),
+        "malformed",
+        [gap, gap],
+        {**gap, "reason": "parent_input_unavailable"},
+        {},
+    ]
+    for output in outputs:
+        call_id = logs.start()
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        terminal = TerminalResult("ok", CallStatus.SUCCEEDED, output, reason=reason)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        detail = logs.reader.detail(logs.scope, call_id)
+        if output == json.dumps(gap):
+            assert isinstance(detail.output, str)
+            assert detail.output.endswith("[truncated]")
+            assert detail.input_gap is not None
+            assert detail.input_gap.missing_input == "Which batch?"
+            assert detail.input_gap.artifacts == ["x" * 16384 + "[truncated]"]
+        else:
+            assert detail.input_gap is None
+
+
+# spec: agent-v2-conversation-runtime/restore-direct-calls-for-an-owned-message
+def test_history_scopes_direct_calls_to_the_message_and_principal(logs: _Logs, configured_target: Target) -> None:
+    """Reopening an owned message projects the admitted exchange without operational records."""
+    scope = logs.scope
+    conv_id, sender, message_id, other_id = _id(), _id(), _id(), _id()
+    root = agent_app_call_root_id(scope.app_id, message_id)
+    parent = replace(
+        scope,
+        conversation_id=conv_id,
+        root_run_id=root,
+        parent_run_id=root,
+        principal_kind=PrincipalKind.END_USER,
+        principal_id=sender,
+    )
+    with logs.sessions.begin() as session:
+        session.add(make_app(app_id=scope.app_id, tenant_id=scope.tenant_id, mode=AppMode.AGENT))
+        session.add(make_end_user(end_user_id=sender, app_id=scope.app_id, tenant_id=scope.tenant_id))
+        session.add(
+            make_conversation(
+                app_id=scope.app_id,
+                conversation_id=conv_id,
+                mode=AppMode.AGENT,
+                inputs={},
+                from_source=ConversationFromSource.API,
+                from_end_user_id=sender,
+            )
+        )
+        for mid in (message_id, other_id):
+            session.add(
+                make_message(
+                    message_id=mid,
+                    app_id=scope.app_id,
+                    conversation_id=conv_id,
+                    inputs={},
+                    message={},
+                    query="hello",
+                    answer="answer",
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=sender,
+                )
+            )
+    logs.writer.register_parent(
+        ParentRegistration(parent, naive_utc_now() + timedelta(minutes=2), source_message_id=message_id)
+    )
+    call = logs.writer.admit(
+        parent, AdmissionRequest(_id(), configured_target, {"token": "secret-value", "task": "check"})
+    )
+    permit = logs.writer.dispatch(parent, call.call_id)
+    assert permit is not None
+    logs.writer.record_started(parent, call.call_id, permit.dispatch_token, _id())
+    logs.writer.append_supplement(parent, call.call_id, "extra", "also check dates")
+    for index, fragment in enumerate(("Output?ticket=private", "suffix", " done"), 1):
+        logs.writer.append_native_progress(parent, call.call_id, permit.dispatch_token, ((f"{index}-0", fragment),))
+    logs.writer.finish_call(
+        parent,
+        call.call_id,
+        permit.dispatch_token,
+        TerminalResult("ok", CallStatus.SUCCEEDED, "Output?ticket=privatesuffix done"),
+    )
+
+    def read(*, web: bool = True) -> dict[str, list[str]]:
+        page = MessageRepository(session_factory=logs.sessions).get_message_page(
+            app_id=scope.app_id,
+            app_owner_tenant_id=scope.tenant_id,
+            actor=MessageEndUser(sender, is_web_app=web),
+            conversation_id=conv_id,
+            first_id=None,
+            limit=10,
+            installed_app=None,
+        )
+        data = WebMessageInfiniteScrollPagination.model_validate(
+            MessagePage(limit=page.limit, has_more=page.has_more, data=tuple(src.record for src in page.data)),
+            from_attributes=True,
+        )
+        encoded = data.model_dump_json()
+        assert "secret-value" not in encoded
+        assert "suffix" not in encoded
+        assert "_native_log" not in encoded
+        for item in data.data:
+            for entry in item.agent_calls:
+                assert entry.output == "Output?ticket=[redacted] done"
+                assert [m.payload for m in entry.messages[1:]] == [
+                    {"text": "Output?ticket=[redacted]"},
+                    {"text": ""},
+                    {"text": " done"},
+                ]
+        assert permit.dispatch_token not in encoded
+        assert "internal_trace" not in encoded
+        return {item.id: [entry.call_id for entry in item.agent_calls] for item in data.data}
+
+    assert read() == {message_id: [call.call_id], other_id: []}
+    # Before rolling projection was introduced, the suffix survived in the next stored delta.
+    with logs.sessions.begin() as session:
+        for event in session.scalars(select(AgentCallMessage).where(AgentCallMessage.call_id == call.call_id)):
+            event.log_payload = sanitize_log_payload(event.payload)
+    assert read() == {message_id: [call.call_id], other_id: []}
+    assert read(web=False) == {message_id: [], other_id: []}
+    with logs.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, root).principal_id = _id()
+    assert read() == {message_id: [], other_id: []}
+
+
+# spec: agent-v2-conversation-runtime/explain-stopped-executions-in-history
+def test_stop_display_keeps_partial_work_and_distinguishes_an_unconfirmed_request(logs: _Logs) -> None:
+    """An issued stop cannot overwrite the pending call or a partial business answer."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    logs.writer.close_parent(logs.scope)
+    assert logs.reader.detail(logs.scope, call_id).status_message is None
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult("done", CallStatus.STOPPED, reason="native_cancelled", confirmation_source="native_run_event"),
+    )
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.status_message == "Stopped because the parent run ended."
+    assert detail.status == CallLogStatus.STOPPED
+    message = make_message(query="task", answer="partial", inputs={}, message={})
+    message.message_metadata = json.dumps({"agent_stop_requested": True})
+    view = AgentObservabilityQueries._webapp_message(message, (), ())
+    assert view.answer == "partial"
+    assert view.status != "stopped"
+    assert view.error is not None
+    assert "requested" in view.error
+    message.message_metadata = json.dumps({"agent_stop_confirmed": True})
+    view = AgentObservabilityQueries._webapp_message(message, (), ())
+    assert view.status == "stopped"
+    assert view.answer == "partial"
+    for code, expected in (("native_run_stopped", "stopped"), ("native_run_failed", "failed")):
+        message.message_metadata = "{}"
+        message.error = code
+        message.answer = ""
+        view = AgentObservabilityQueries._webapp_message(message, (), ())
+        assert view.status == expected
+        assert view.error is not None
+        assert expected in view.error
+        assert code not in view.error
+
+
+def test_malformed_external_actions_cannot_expose_authorization_data(logs: _Logs) -> None:
+    call_id = logs.start(target=Target(TargetKind.EXTERNAL, _id()))
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    with logs.sessions.begin() as session:
+        for sequence, kind in enumerate(("input_unavailable", "authorization_required"), 1):
+            session.add(
+                AgentCallMessage(
+                    id=_id(),
+                    tenant_id=logs.scope.tenant_id,
+                    call_id=call_id,
+                    sequence=sequence,
+                    message_key=f"provider-action-{sequence}",
+                    message_key_digest=_id(),
+                    fingerprint=_id(),
+                    kind=MessageKind.NEEDS_INPUT.value,
+                    payload={
+                        "kind": kind,
+                        "question": "Please help",
+                        "path_available": "true",
+                        "authorization_url": "https://provider.example/private-metadata",
+                    },
+                )
+            )
+    read = logs.reader.detail(logs.scope, call_id)
+    assert read.status_details.authorization is None
+    assert read.messages[0].type == CallLogMessageType.INPUT_UNAVAILABLE
+    assert read.messages[0].payload == {"kind": "input_unavailable", "question": "Please help"}
+    assert read.messages[1].type == CallLogMessageType.NEEDS_INPUT
+    assert "private-metadata" not in read.model_dump_json()

@@ -106,6 +106,7 @@ class WorkflowAgentToolLayers:
     core_tools: DifyCoreToolsLayerConfig | None = None
     # API-owned display snapshots; never sent in credential-bearing runtime configs.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
     inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
 
@@ -338,6 +339,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
             tool_labels=tool_labels,
+            inherited_tool_grants=tuple(inherited_tool_grants),
             tool_icons=tool_icons,
             inherited_tool_grants=tuple(inherited_tool_grants),
         )

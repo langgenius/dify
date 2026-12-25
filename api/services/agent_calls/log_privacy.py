@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from os.path import commonprefix
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 _MAX_TEXT = 16_384
 _MAX_DEPTH = 12
@@ -76,10 +76,15 @@ def _safe_text(value: str, depth: int) -> str:
         else:
             if isinstance(parsed, (dict, list)):
                 return json.dumps(sanitize_log_payload(parsed, depth=depth + 1), ensure_ascii=False)
+    return _redact_text(bounded) + ("[truncated]" if len(value) > _MAX_TEXT else "")
+
+
+def _redact_text(bounded: str) -> str:
+    """Apply the same credential patterns to a complete reply and streaming text."""
     result = _URL_USERINFO.sub(r"\1\2:[redacted]@", bounded)
     result = _BEARER.sub(r"\1 [redacted]", result)
     result = _KEY_VALUE.sub(r"\1[redacted]", result)
-    return result + ("[truncated]" if len(value) > _MAX_TEXT else "")
+    return result
 
 
 def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
@@ -100,6 +105,98 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+# The longest supported credential name is shorter than 32 characters. Keep
+# bounded, already-public context across native event pages, never secret bytes.
+_TAIL_LIMIT = 96
+
+
+class NativeLogCursor(BaseModel):
+    """A stored safe delta plus private lookbehind. The aliases preserve the existing on-disk format."""
+
+    model_config = ConfigDict(
+        strict=True, extra="forbid", frozen=True, populate_by_name=True, hide_input_in_errors=True
+    )
+
+    text: str
+    tail: str = Field(
+        validation_alias="_native_log_tail", serialization_alias="_native_log_tail", max_length=_TAIL_LIMIT
+    )
+    remaining: int = Field(
+        validation_alias="_native_log_remaining", serialization_alias="_native_log_remaining", ge=0, le=_MAX_TEXT + 1
+    )
+
+    @classmethod
+    def read(cls, value: JsonValue) -> "NativeLogCursor | None":
+        """Reject incomplete legacy cursors so the caller replays the admitted history."""
+        if value is None:
+            return None
+        try:
+            return cls.model_validate(value, by_alias=True, by_name=False)
+        except ValidationError:
+            return None
+
+
+class _ProgressDelta(BaseModel):
+    """The pre-cursor format contains only text. A broken cursor cannot fall back to it."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+
+    text: str
+
+
+def native_log_progress(previous: NativeLogCursor | None, fragment: str) -> NativeLogCursor:
+    """Project a delta under the Call lock, preserving redaction across empty pages."""
+    remaining = previous.remaining if previous is not None else _MAX_TEXT + 1
+    tail = previous.tail if previous is not None else ""
+    if remaining == 0:
+        return NativeLogCursor(text="", tail="", remaining=0)
+    part = _safe_text(fragment[: remaining - 1], 0)
+    safe = _redact_text(tail + part) if tail else part
+    safe = _MASKED_CREDENTIAL_TAIL.sub(r"\1", safe)
+    # Never emit the overlap twice. Redactors that replace an existing
+    # prefix (e.g. incomplete userinfo) cannot safely publish a new suffix.
+    text = safe.removeprefix(tail) if safe.startswith(tail) else _REDACTED
+    if len(fragment) >= remaining:
+        text += "[truncated]"
+    return NativeLogCursor(
+        text=text,
+        tail=re.sub(r"\s+", " ", safe)[-_TAIL_LIMIT:],
+        remaining=max(0, remaining - len(fragment)),
+    )
+
+
+def native_log_text(payload: NativeLogCursor | None) -> str | None:
+    """Only the delta, never the internal lookbehind, is public on the wire."""
+    return payload.text if payload is not None else None
+
+
+def replay_native_log_progress(
+    progress: Iterable[tuple[int, JsonValue]], wanted: set[int]
+) -> tuple[dict[int, str], NativeLogCursor | None]:
+    """Rebuild a legacy page and its last public cursor without disclosing private payloads.
+
+    The input starts at the first native delta of one admitted Call. A missing
+    projection or an exhausted display budget must not expose an unverified suffix.
+    """
+    projected = dict.fromkeys(wanted, "")
+    state: NativeLogCursor | None = None
+    for sequence, payload in progress:
+        cursor = NativeLogCursor.read(payload)
+        if cursor is not None:
+            state = cursor
+        else:
+            try:
+                delta = _ProgressDelta.model_validate(payload)
+            except ValidationError:
+                return projected, NativeLogCursor(text="", tail="", remaining=0)
+            state = native_log_progress(state, delta.text)
+        if sequence in wanted:
+            projected[sequence] = state.text
+        if state.remaining == 0:
+            return projected, state
+    return projected, state
 
 
 def partial_log_output(progress: Iterable[tuple[int, JsonValue]]) -> tuple[JsonValue, frozenset[int]]:
@@ -132,6 +229,36 @@ def _redact_partial(chunks: dict[int, str]) -> tuple[JsonValue, frozenset[int]]:
                 hidden.add(sequence)
             offset = end
     return {"text": protected}, frozenset(hidden)
+
+
+# Conversation.name is varchar(255). Log readers can recover a longer line
+# from the initial Call's redacted log input without changing the schema.
+CALL_CONVERSATION_NAME_LIMIT = 255
+
+
+def call_task_title(value: JsonValue) -> str:
+    """Return only a redacted task line, never arbitrary structured inputs or a caller's identity."""
+    if isinstance(value, dict):
+        value = value.get("task")
+    if not isinstance(value, str):
+        return ""
+    text = value.replace("\x00", "").strip()
+    if not text:
+        return ""
+    if text.startswith(("{", "[")):
+        # A serialized task object must not surface sibling fields in a title.
+        if len(text) > _MAX_TEXT:
+            return ""
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError):
+            pass
+        else:
+            if not isinstance(payload, dict) or not isinstance(payload.get("task"), str):
+                return ""
+            text = payload["task"].replace("\x00", "").strip()
+    safe = _safe_text(text, 0).strip()
+    return safe.splitlines()[0].rstrip().encode("utf-8", errors="replace").decode("utf-8") if safe else ""
 
 
 def temporary_task_name(value: str) -> str | None:

@@ -32,7 +32,9 @@ from services.agent_calls.contracts import (
     IdempotencyConflictError,
     InvalidAgentCallError,
     InvalidCallStateError,
+    MessageKind,
     ParentCallConfig,
+    ParentDeliveryState,
     ParentNotActiveError,
     ParentRegistration,
     ParentScope,
@@ -635,6 +637,16 @@ def test_workflow_stop_fences_new_nodes_and_closes_only_the_verified_run(lifecyc
     # closing existing Call Parents. A new node cannot enter in that gap.
     with lifecycle.sessions.begin() as session:
         session.get_one(WorkflowRun, task).stop_requested_at = _NOW
+    question = service.append_child_message(
+        node, first.call_id, permit.dispatch_token, "late", MessageKind.NEEDS_INPUT, {"question": "Which batch?"}
+    )
+    assert service.read_events(node, first.call_id).closed
+    assert service.read_supplements(node, first.call_id, permit.dispatch_token).closed
+    assert service.peek_delivery(node, first.call_id).kind == DeliveryKind.CLOSED
+    assert service.parent_delivery(node, finalize=True).state == ParentDeliveryState.CLOSED
+    assert service.list_messages(node, first.call_id) == (question,)
+    with pytest.raises(ParentNotActiveError):
+        service.append_supplement(node, first.call_id, "too-late", "B-120")
     too_late = replace(node, parent_run_id=_uid(), parent_node_execution_id=_uid())
     with pytest.raises(ParentNotActiveError):
         service.register_parent(ParentRegistration(too_late, lifecycle.deadline))

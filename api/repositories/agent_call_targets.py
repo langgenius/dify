@@ -3,15 +3,24 @@
 The consumer supplies separately authorized cohorts. These reads never grant
 permission, contact a peer, read a draft, or return raw configuration/credentials.
 Native names are current display metadata; capability fields come from the
-identified immutable configuration. External Cards use approved stored revisions.
+identified immutable configuration. External Cards keep the workspace name
+and take provider metadata from approved revisions.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Annotated
 from uuid import UUID
 
 import sqlalchemy as sa
-from pydantic import ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    OnErrorOmit,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+)
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -53,16 +62,6 @@ class _NativeVersion:
     payload: str | None
 
 
-@dataclass(frozen=True, slots=True)
-class _ExternalVersion:
-    id: str
-    agent_id: str
-    card: object
-    secret_cleared: bool
-    auth_type: str
-    has_credential: bool
-
-
 def _uuid(value: str) -> str | None:
     try:
         return str(UUID(value))
@@ -70,44 +69,93 @@ def _uuid(value: str) -> str | None:
         return None
 
 
-def _strings(value: object) -> tuple[str, ...]:
-    """Copy only a flat string list; custom nested metadata cannot enter the Card."""
-    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-        return ()
-    return tuple(dict.fromkeys(item for item in value if isinstance(item, str)))
+def _optional_card_value(value: object, handler: ValidatorFunctionWrapHandler) -> object:
+    """Retain valid legacy fields independently. A malformed optional field supplies no display value."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return None
 
 
-def _text(value: object) -> str:
-    return value if isinstance(value, str) else ""
+type _CardValue[T] = Annotated[T | None, WrapValidator(_optional_card_value)]
+
+
+class _StoredSkill(BaseModel):
+    """Only skills with a valid identity are eligible for the public catalog."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    id: str
+    name: str
+    description: _CardValue[str] = None
+    examples: _CardValue[list[str]] = None
+    input_modes: _CardValue[list[str]] = Field(None, alias="inputModes")
+    output_modes: _CardValue[list[str]] = Field(None, alias="outputModes")
+
+
+class _StoredCard(BaseModel):
+    """Read the approved revision's display fields without requiring modern wire-only fields."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    name: _CardValue[str] = None
+    description: _CardValue[str] = None
+    version: _CardValue[str] = None
+    input_modes: _CardValue[list[str]] = Field(None, alias="defaultInputModes")
+    output_modes: _CardValue[list[str]] = Field(None, alias="defaultOutputModes")
+    skills: _CardValue[list[OnErrorOmit[_StoredSkill]]] = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ExternalVersion:
+    id: str
+    agent_id: str
+    card: _StoredCard | None
+    secret_cleared: bool
+    auth_type: str
+    has_credential: bool
+
+
+def _read_card(value: object) -> _StoredCard | None:
+    """Validate untrusted revision JSON once before handing it to the catalog."""
+    try:
+        return _StoredCard.model_validate(value)
+    except ValidationError:
+        return None
+
+
+def _strings(value: list[str] | None) -> tuple[str, ...]:
+    """Deduplicate a validated flat list in provider order, treating an omitted field as empty."""
+    return tuple(dict.fromkeys(value or ()))
 
 
 def _external_card(name: str, version: _ExternalVersion) -> CallAgentCard | None:
-    """Project a deep allowlist, excluding interfaces, auth, extension params and arbitrary metadata."""
-    raw = version.card
-    if not isinstance(raw, Mapping):
+    """Project the scoped stored Card. Invalid envelopes are unavailable and cannot expose raw fields."""
+    card = version.card
+    if card is None:
         return None
-    skills: list[CallAgentSkill] = []
-    rows = raw.get("skills")
-    for item in rows if isinstance(rows, list) else ():
-        if isinstance(item, Mapping) and isinstance(item.get("id"), str) and isinstance(item.get("name"), str):
-            skills.append(
-                CallAgentSkill(
-                    id=item["id"],
-                    name=item["name"],
-                    description=_text(item.get("description")),
-                    examples=_strings(item.get("examples")),
-                    input_modes=_strings(item.get("inputModes")),
-                    output_modes=_strings(item.get("outputModes")),
-                )
-            )
+    provider_name = (card.name or "").strip()
+    description = card.description or ""
+    if provider_name:
+        description = "\n".join(filter(None, (description, f"Provider name: {provider_name}")))
     return CallAgentCard(
-        name=_text(raw.get("name")) or name,
-        description=_text(raw.get("description")),
+        name=name,
+        description=description,
         version_id=version.id,
-        version=_text(raw.get("version")) or None,
-        input_modes=_strings(raw.get("defaultInputModes")),
-        output_modes=_strings(raw.get("defaultOutputModes")),
-        skills=tuple(skills),
+        version=card.version or None,
+        input_modes=_strings(card.input_modes),
+        output_modes=_strings(card.output_modes),
+        skills=tuple(
+            CallAgentSkill(
+                id=skill.id,
+                name=skill.name,
+                description=skill.description or "",
+                examples=_strings(skill.examples),
+                input_modes=_strings(skill.input_modes),
+                output_modes=_strings(skill.output_modes),
+            )
+            for skill in card.skills or ()
+        ),
     )
 
 
@@ -369,7 +417,7 @@ class SQLAlchemyAgentCallTargetStore:
                 heads[head.agent_id] = head
                 if identifier is not None:
                     revisions[head.agent_id] = _ExternalVersion(
-                        identifier, head.agent_id, card, cleared is not None, auth_type, credential
+                        identifier, head.agent_id, _read_card(card), cleared is not None, auth_type, credential
                     )
             return tuple(
                 cls._target(

@@ -35,7 +35,7 @@ function CallStatus({
   stopRequested?: boolean
   preview: boolean
 }) {
-  const { t, i18n } = useTranslation(['workflow', 'agentV2', 'agentRoster', 'difyBuilder'])
+  const { t, i18n } = useTranslation(['workflow', 'agentV2', 'agentRoster'])
   const status =
     stopRequested &&
     (call.status === 'queued' ||
@@ -56,7 +56,8 @@ function CallStatus({
     input_required: () =>
       t(($) => $['agentDetail.configure.answer.call.inputRequired'], { ns: 'agentV2' }),
     not_executed: () => t(($) => $['toolCallLimit.notExecuted'], { ns: 'agentV2' }),
-    outcome_unknown: () => t(($) => $['testResult.executionUnknown'], { ns: 'difyBuilder' }),
+    outcome_unknown: () =>
+      t(($) => $['agentDetail.configure.answer.call.outcomeUnknown'], { ns: 'agentV2' }),
     stop_unconfirmed: () =>
       t(($) => $['agentDetail.configure.answer.call.stopUnconfirmed'], { ns: 'agentV2' }),
     stopped: () => t(($) => $['tracing.status.stopped']),
@@ -155,7 +156,12 @@ function SubagentCallRow({
   const checking = Boolean(source && loadingDetail && !detail)
   const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
   const taskName =
-    savedDetail?.task_name?.trim() || call.task_name?.trim() || liveDetail?.task_name?.trim()
+    savedDetail?.task_name?.trim() ||
+    call.task_name?.trim() ||
+    liveDetail?.task_name?.trim() ||
+    savedDetail?.task_title?.trim() ||
+    call.task_title?.trim() ||
+    liveDetail?.task_title?.trim()
   const agentName =
     kind === 'temporary'
       ? taskName

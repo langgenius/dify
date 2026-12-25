@@ -13,7 +13,7 @@ from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, RBACPermission
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppNotFoundError
@@ -64,7 +64,9 @@ class AgentLogCallFileApi(Resource):
     @console_ns.response(200, "Delivered Agent Call file", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(403, "Insufficient permission or file outside the requested log")
     @console_ns.response(404, "Delivered file deleted")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),)
+    )
     def get(
         self,
         context: RequestContext,
@@ -105,7 +107,9 @@ class WorkflowLogCallFileApi(Resource):
     @console_ns.response(200, "Delivered Agent Call file", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(403, "Insufficient permission or file outside the requested log")
     @console_ns.response(404, "Delivered file deleted")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),)
+    )
     def get(
         self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, call_id: UUID, file_id: UUID
     ) -> Response:
@@ -136,7 +140,9 @@ class WorkflowLastRunCallFileApi(Resource):
     )
     @console_ns.response(403, "Insufficient layout or independent file permission")
     @console_ns.response(404, "Draft execution unavailable or delivered file deleted")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(
         self,
         context: RequestContext,
@@ -176,7 +182,9 @@ class NativeTargetCallFileApi(Resource):
     )
     @console_ns.response(403, "Insufficient log or independent file permission")
     @console_ns.response(404, "Target execution unavailable or delivered file deleted")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),)
+    )
     def get(
         self, context: RequestContext, agent_id: UUID, source_call_id: UUID, call_id: UUID, file_id: UUID
     ) -> Response:

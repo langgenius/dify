@@ -768,21 +768,6 @@ export type AppImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
-export type DifyBuilderAvailabilityResponse = {
-  available: boolean
-  default_model_id: string | null
-  enabled: boolean
-  fallback_model_ids: Array<string>
-  models: Array<CognitionModelResponse>
-  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
-  revision: number
-  source: 'explicit' | 'workspace_default'
-}
-
-export type DifyBuilderFeatureUnavailableResponse = {
-  code: 'feature_unavailable'
-}
-
 export type AppExportResponse = {
   data: string
 }
@@ -816,6 +801,7 @@ export type AppIconPayload = {
 }
 
 export type MessageDetailResponse = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   annotation?: ConversationAnnotation | null
   annotation_hit_history?: ConversationAnnotationHitHistory | null
@@ -1287,6 +1273,7 @@ export type WorkflowAppLogAgentCallNodesResponse = {
 }
 
 export type ConsoleCallLogsResponse = {
+  caller_location?: CallLogLocation | null
   detail?: ConsoleCallLogDetail | null
   page?: CallLogPage | null
   raw?: ExternalTraceRawResponse | null
@@ -2387,6 +2374,7 @@ export type Conversation = {
 }
 
 export type MessageDetail = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   annotation?: ConversationAnnotation | null
   annotation_hit_history?: ConversationAnnotationHitHistory | null
@@ -2455,17 +2443,6 @@ export type ConversationVariableResponse = {
   value_type: string
 }
 
-export type CognitionModelResponse = {
-  completion_params: {
-    [key: string]: unknown
-  }
-  health: 'configured' | 'unavailable' | 'unknown'
-  id: string
-  mode: string
-  name: string
-  provider: string
-}
-
 export type ExternalTraceTargetCaptureResponse = {
   capture_content: boolean
   capture_policy: ExternalTraceCapturePolicy | null
@@ -2477,6 +2454,30 @@ export type ExternalTraceTargetCaptureResponse = {
   status: ExternalTraceCaptureStatus
   target_id: string
   target_kind: ExternalTraceTargetKind
+}
+
+export type CallLogExchange = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  has_more?: boolean
+  input?: JsonValue
+  input_gap?: CallInputGap | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  status_message?: string | null
+  target_icon?: CallTargetIcon | null
+  target_id: string
+  target_kind: TargetKind
+  target_name?: string | null
+  task_name?: string | null
+  task_title?: string | null
 }
 
 export type AgentThought = {
@@ -2873,6 +2874,19 @@ export type WorkflowAppLogAgentCallNodeResponse = {
   title: string
 }
 
+export type CallLogLocation = {
+  agent_id?: string | null
+  app_id?: string | null
+  call_id?: string | null
+  conversation_id?: string | null
+  message_id?: string | null
+  node_execution_id?: string | null
+  node_id?: string | null
+  source_call_id?: string | null
+  surface: CallLogSurface
+  workflow_run_id?: string | null
+}
+
 export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
@@ -2881,6 +2895,7 @@ export type ConsoleCallLogDetail = {
   files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
+  input_gap?: CallInputGap | null
   internal_trace?: CallLogTraceResponse | null
   last_sequence?: number
   messages?: Array<CallLogMessage>
@@ -2891,10 +2906,14 @@ export type ConsoleCallLogDetail = {
   reply_state: CallReplyState
   status: CallLogStatus
   status_details: CallLogStatusDetails
+  status_message?: string | null
   target_execution?: NativeCallLogResponse | null
+  target_icon?: CallTargetIcon | null
   target_id: string
   target_kind: TargetKind
+  target_name?: string | null
   task_name?: string | null
+  task_title?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -3903,6 +3922,61 @@ export type ExternalTraceCaptureStatus =
 
 export type ExternalTraceTargetKind = 'app' | 'asset'
 
+export type CallInputGap = {
+  artifacts: Array<JsonValue>
+  completed_work: string
+  missing_input: string
+  reason: 'parent_input_timeout' | 'parent_input_unavailable' | 'parent_input_unconfirmed'
+}
+
+export type CallLogMessage = {
+  created_at: string
+  payload?: JsonValue
+  role: CallLogMessageRole
+  sequence: number
+  type: CallLogMessageType
+}
+
+export type CallReplyState = 'no_reply' | 'pending' | 'received'
+
+export type CallLogStatus =
+  | 'authorization_required'
+  | 'dispatching'
+  | 'failed'
+  | 'input_required'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type CallLogStatusDetails = {
+  authorization?: CallLogAuthorization | null
+  cancel_dispatched_at?: string | null
+  deadline_at?: string | null
+  last_execution_state?: string | null
+  lifecycle_status: CallStatus
+  reason?: string | null
+  stop_confirmed_at?: string | null
+  stop_confirmed_source?: string | null
+  stop_requested_at?: string | null
+  stop_requested_reason?: string | null
+  terminal_at?: string | null
+  wait_ended_at?: string | null
+  wait_ended_reason?: string | null
+}
+
+export type CallTargetIcon = {
+  icon?: string | null
+  icon_background?: string | null
+  icon_type: IconType
+  icon_url?: string | null
+}
+
+export type TargetKind = 'dify' | 'external' | 'temporary'
+
 export type AgentToolActivity = {
   call_limit?: ToolCallLimitMetadata | null
   error?: string | null
@@ -4219,6 +4293,8 @@ export type WorkflowRunForLogResponse = {
   version?: string | null
 }
 
+export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
+
 export type ConsoleCallLogFile = {
   availability: CallLogFileAvailability
   download_url?: string | null
@@ -4235,60 +4311,6 @@ export type CallLogTraceResponse = {
   reason?: string | null
   state: string
 }
-
-export type CallLogMessage = {
-  created_at: string
-  payload?: JsonValue
-  role: CallLogMessageRole
-  sequence: number
-  type: CallLogMessageType
-}
-
-export type CallLogLocation = {
-  agent_id?: string | null
-  app_id?: string | null
-  call_id?: string | null
-  conversation_id?: string | null
-  message_id?: string | null
-  node_execution_id?: string | null
-  node_id?: string | null
-  source_call_id?: string | null
-  surface: CallLogSurface
-  workflow_run_id?: string | null
-}
-
-export type CallReplyState = 'no_reply' | 'pending' | 'received'
-
-export type CallLogStatus =
-  | 'authorization_required'
-  | 'dispatching'
-  | 'failed'
-  | 'input_required'
-  | 'not_executed'
-  | 'outcome_unknown'
-  | 'queued'
-  | 'running'
-  | 'stop_unconfirmed'
-  | 'stopped'
-  | 'succeeded'
-
-export type CallLogStatusDetails = {
-  authorization?: CallLogAuthorization | null
-  cancel_dispatched_at?: string | null
-  deadline_at?: string | null
-  last_execution_state?: string | null
-  lifecycle_status: CallStatus
-  reason?: string | null
-  stop_confirmed_at?: string | null
-  stop_confirmed_source?: string | null
-  stop_requested_at?: string | null
-  stop_requested_reason?: string | null
-  terminal_at?: string | null
-  wait_ended_at?: string | null
-  wait_ended_reason?: string | null
-}
-
-export type TargetKind = 'dify' | 'external' | 'temporary'
 
 export type AgentCallTraceLink = {
   span_id: string
@@ -4317,6 +4339,7 @@ export type CallLogSummary = {
   target_id: string
   target_kind: TargetKind
   task_name?: string | null
+  task_title?: string | null
 }
 
 export type CallStatus =
@@ -4898,6 +4921,22 @@ export type ConversationAnnotationStatus = 'all' | 'annotated' | 'not_annotated'
 
 export type ConversationSort = '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
 
+export type CallLogMessageRole = 'parent' | 'subagent'
+
+export type CallLogMessageType =
+  | 'authorization_required'
+  | 'input_required'
+  | 'input_unavailable'
+  | 'needs_input'
+  | 'progress'
+  | 'supplement'
+
+export type CallLogAuthorization = {
+  path?: string | null
+  path_available: boolean
+  reason?: string | null
+}
+
 export type ToolCallLimitMetadata = {
   execution_status: 'executed' | 'not_executed' | 'unconfirmed'
   limit: number
@@ -5145,24 +5184,6 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
 export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
 
 export type CallFileVariableType = 'array[file]' | 'file'
-
-export type CallLogMessageRole = 'parent' | 'subagent'
-
-export type CallLogMessageType =
-  | 'authorization_required'
-  | 'input_required'
-  | 'input_unavailable'
-  | 'needs_input'
-  | 'progress'
-  | 'supplement'
-
-export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
-
-export type CallLogAuthorization = {
-  path?: string | null
-  path_available: boolean
-  reason?: string | null
-}
 
 export type GraphChanges = {
   conversation_variables?: Array<DraftVariable>
@@ -8090,30 +8111,6 @@ export type PostAppsByAppIdCopyResponses = {
 
 export type PostAppsByAppIdCopyResponse =
   PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
-
-export type GetAppsByAppIdDifyBuilderAvailabilityData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/dify-builder/availability'
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityErrors = {
-  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
-  default: ErrorResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityError =
-  GetAppsByAppIdDifyBuilderAvailabilityErrors[keyof GetAppsByAppIdDifyBuilderAvailabilityErrors]
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponses = {
-  200: DifyBuilderAvailabilityResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponse =
-  GetAppsByAppIdDifyBuilderAvailabilityResponses[keyof GetAppsByAppIdDifyBuilderAvailabilityResponses]
 
 export type GetAppsByAppIdExportData = {
   body?: never

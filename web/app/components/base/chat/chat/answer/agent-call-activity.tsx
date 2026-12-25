@@ -238,7 +238,7 @@ export function AgentCallActivity({
   messageSource,
   children,
 }: AgentCallActivityProps) {
-  const { t } = useTranslation(['agentV2', 'agentRoster', 'workflow', 'difyBuilder'])
+  const { t } = useTranslation(['agentV2', 'agentRoster', 'workflow'])
   const firstCall = calls[0]
   const latestCall = calls.at(-1)
 
@@ -255,7 +255,9 @@ export function AgentCallActivity({
   const targetName = hasSnapshot && readTextField(firstCall, 'target_name')?.trim()
   const targetIcon = hasSnapshot ? callIcon(firstCall) : undefined
   const displayName = isTemporary
-    ? firstCall.task_name?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+    ? firstCall.task_name?.trim() ||
+      firstCall.task_title?.trim() ||
+      t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : targetName || visibleName || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
   const isRunning = status === 'dispatching' || status === 'running'
@@ -267,7 +269,7 @@ export function AgentCallActivity({
     failed: () => t(($) => $['tracing.status.failed'], { ns: 'workflow' }),
     input_required: () => t(($) => $['agentDetail.configure.answer.call.inputRequired']),
     not_executed: () => t(($) => $['toolCallLimit.notExecuted']),
-    outcome_unknown: () => t(($) => $['testResult.executionUnknown'], { ns: 'difyBuilder' }),
+    outcome_unknown: () => t(($) => $['agentDetail.configure.answer.call.outcomeUnknown']),
     stop_unconfirmed: () => t(($) => $['agentDetail.configure.answer.call.stopUnconfirmed']),
     stopped: () => t(($) => $['tracing.status.stopped'], { ns: 'workflow' }),
     dispatching: runningLabel,

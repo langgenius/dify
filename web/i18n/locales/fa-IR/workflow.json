@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "برای صحبت نگه دارید",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "ویرایش رد شد. قفل ویرایش را بررسی کنید و دوباره تلاش کنید.",
+  "pointAndTalk.maxLength": "حداکثر {{limit}} نویسه وارد کنید.",
   "pointAndTalk.readOnly": "بوم فقط خواندنی است. ویرایش را فعال کنید و دوباره تلاش کنید.",
   "pointAndTalk.renderFailed": "نمایش تغییرات پیش‌نویس ممکن نیست.",
   "pointAndTalk.repair": "ارسال خطا به عامل برای اصلاح",

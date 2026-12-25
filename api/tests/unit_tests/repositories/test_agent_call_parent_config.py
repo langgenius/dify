@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_parent import parent_call_config_from_soul
@@ -15,6 +16,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.base import TypeBase
 from models.workflow import WorkflowRun
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.parent_config import StoredParentConfig
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
@@ -255,6 +257,50 @@ def test_legacy_registration_and_malformed_stored_config_fail_closed(store: _Sto
     with store.sessions.begin() as session:
         session.get_one(AgentCallParentRun, scope.parent_run_id).config = {"configuration_id": "orphan"}
     assert store.repository.get_parent_config(scope) is None
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"allow_temporary": 1},
+        {"configured_targets": [{"kind": "unknown", "id": _id()}]},
+        {"granted_upload_ids": ["broken"]},
+        {"entry_point": "unknown"},
+        {"temporary_configuration": {"configuration_id": "another", "configuration_kind": "snapshot", "data": {}}},
+    ],
+)
+def test_invalid_stored_authority_never_restores_partial_grants(store: _Store, damage: dict[str, JsonValue]) -> None:
+    scope, config = _scope(ParentSurface.AGENT_APP), _captured(_config())
+    registration = ParentRegistration(scope, _DEADLINE, config)
+    store.repository.register_parent(registration)
+    with store.sessions.begin() as session:
+        parent = session.get_one(AgentCallParentRun, scope.parent_run_id)
+        assert parent.config is not None
+        # Python considers True and 1 equal. Force an actual JSON write for the malformed boolean.
+        session.execute(
+            sa.update(AgentCallParentRun)
+            .where(AgentCallParentRun.id == scope.parent_run_id)
+            .values(config={**parent.config, **damage})
+        )
+    assert store.repository.get_parent_config(scope) is None
+    with pytest.raises(IdempotencyConflictError):
+        store.repository.register_parent(registration)
+
+
+def test_runtime_registration_requires_typed_grants_before_persistence(store: _Store) -> None:
+    scope, config = _scope(ParentSurface.AGENT_APP), _config()
+    # A JSON round trip loses the target enum and nested dataclass. Neither can authorize a new run.
+    stored = StoredParentConfig.from_config(_captured(config)).model_dump(mode="json")
+    raw_target = Target(**stored["configured_targets"][0])
+    raw_capture = stored["temporary_configuration"]
+    for invalid in (
+        replace(config, configured_targets=frozenset({raw_target})),
+        replace(config, temporary_configuration=raw_capture),
+    ):
+        with pytest.raises(InvalidAgentCallError, match="invalid_parent_config"):
+            store.repository.register_parent(ParentRegistration(scope, _DEADLINE, invalid))
+    with store.sessions() as session:
+        assert session.get(AgentCallParentRun, scope.parent_run_id) is None
 
 
 def test_legacy_absent_entry_point_replays_as_none_without_inventing_an_origin(store: _Store) -> None:

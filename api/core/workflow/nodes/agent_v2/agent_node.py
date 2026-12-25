@@ -79,6 +79,7 @@ from .output_failure_orchestrator import (
     OutputFailureOrchestrator,
 )
 from .output_file_access import (
+    LegacyOutputGrants,
     WorkflowOutputFileAuthority,
     grant_published_tool_files,
     workflow_output_file_scope,
@@ -141,6 +142,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         type_checker: PerOutputTypeChecker,
         failure_orchestrator: OutputFailureOrchestrator,
         session_store: WorkflowAgentWorkspaceStore,
+        legacy_output_grants: LegacyOutputGrants,
         root_runtime_state: RuntimeState | None = None,
         root_graph_config: Mapping[str, Any] | None = None,
         output_file_authority: WorkflowOutputFileAuthority | None = None,
@@ -162,6 +164,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._output_adapter = output_adapter
         self._type_checker = type_checker
         self._output_file_authority = output_file_authority
+        self._legacy_output_grants = legacy_output_grants
         self._failure_orchestrator = failure_orchestrator
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
@@ -599,6 +602,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 parent_scope,
                 create_response.run_id,
                 self._output_file_authority,
+                self._legacy_output_grants,
             )
             if custom_outputs:
                 # ──── Stage 4: per-output type check ────

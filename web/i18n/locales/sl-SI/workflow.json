@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Pridržite za govor",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Urejanje zavrnjeno. Preverite zaklep urejanja in poskusite znova.",
+  "pointAndTalk.maxLength": "Uporabite največ {{limit}} znakov.",
   "pointAndTalk.readOnly": "Platno je samo za branje. Omogočite urejanje in poskusite znova.",
   "pointAndTalk.renderFailed": "Sprememb osnutka ni mogoče prikazati.",
   "pointAndTalk.repair": "Pošlji napako agentu v odpravo",

@@ -16,6 +16,8 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models import ModelRequestContext
 import pytest
 
+from dify_agent.layers.agent_call import layer as parent_layer
+from dify_agent.layers.agent_call.client import AgentCallClientError
 from dify_agent.layers.agent_call.configs import AgentCallLayerConfig
 from dify_agent.layers.agent_call.layer import Capability, State
 from dify_agent.protocol.schemas import CreateRunRequest, RunComposition, RunLayerSpec
@@ -69,6 +71,8 @@ class Gateway:
             assert body["capability"] == _CAPABILITY and body["run_id"] == _NATIVE_RUN
             self.requests.append(body)
             action = body["action"]
+            if action == "try_finalize":
+                return {"kind": "sealed"}
             if action == "pending":
                 if self.closed:
                     return {"kind": "closed"}
@@ -90,7 +94,7 @@ class Gateway:
                                 "kind": "actionable",
                                 "call_id": _CALL,
                                 "sequence": 1,
-                                "payload": {"question": "Not proactive"},
+                                "payload": {"question": "Which SKU?"},
                             }
                         ]
                     }
@@ -263,6 +267,61 @@ def test_actual_model_hooks_deduplicate_wait_and_only_record_successful_request_
     asyncio.run(exercise())
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("lost_confirmation", [False, True])
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+async def test_wait_for_automatic_question_during_other_calls_returns_once(lost_confirmation):
+    """Wait for X, receive Y automatically, wait for Z's result, then ask about Y."""
+    z = str(uuid4())
+    waits = []
+    turn = 0
+    receipt = {"call_id": _OTHER, "sequence": 4}
+    question = {"kind": "actionable", **receipt, "payload": {"question": "Which item for Y?"}}
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "pending":
+            if turn == 2:
+                assert receipt in args["seen_questions"]
+                if lost_confirmation:
+                    raise httpx.ReadTimeout("confirmation lost")
+            return httpx.Response(200, json={"results": [question] if turn in (1, 3) else []})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "wait"
+        cid = args["call_id"]
+        waits.append(cid)
+        if cid == _CALL:
+            return httpx.Response(
+                200, json={"kind": "actionable", "call_id": cid, "sequence": 1, "payload": {"question": "X?"}}
+            )
+        if cid == z:
+            assert "seen_questions" not in args
+            return httpx.Response(200, json=_terminal(z))
+        assert cid == _OTHER and args["after_sequence"] == 4
+        assert args.get("seen_questions") == [receipt]
+        return httpx.Response(200, json={"kind": "already_in_context", "call_id": cid})
+
+    async def respond(messages, _info):
+        nonlocal turn
+        turn += 1
+        if turn > 1:
+            assert repr(messages).count("Which item for Y?") == 1
+        if turn == 4:
+            assert _contents(messages)[-1] == {"kind": "already_in_context", "call_id": _OTHER}
+            return ModelResponse(parts=[TextPart("Y needs an answer")])
+        cid = (_CALL, z, _OTHER)[turn - 1]
+        return ModelResponse(
+            parts=[ToolCallPart("wait_agent_call", {"call_id": cid, "timeout_seconds": 60}, tool_call_id=f"w{turn}")]
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        agent = Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")])
+        result = await asyncio.wait_for(agent.run("Wait X, Z, Y", deps=_deps(http)), timeout=5)
+    assert result.output == "Y needs an answer"
+    assert waits == [_CALL, z, _OTHER]
+
+
 def test_actionable_question_then_supplement_stays_on_original_call_and_terminal_is_independent():
     async def exercise():
         gateway, turns = Gateway(automatic=False, actionable=True), 0
@@ -303,8 +362,11 @@ def test_actionable_question_then_supplement_stays_on_original_call_and_terminal
             waits = [body for body in gateway.requests if body["action"] == "wait"]
             assert [body["call_id"] for body in waits] == [_CALL, _CALL]
             assert [body["after_sequence"] for body in waits] == [0, 1]
+            assert all("seen_questions" not in body for body in waits)
             feed = next(body for body in gateway.requests if body["action"] == "supplement")
             assert feed["input"] == {"answer": "SKU-4"} and feed["idempotency_key"]
+            assert feed["question_sequence"] == 1
+            assert "proactive" not in feed
             assert not any(body["action"] in {"start", "continue", "ack", "close"} for body in gateway.requests)
             assert len(State.model_validate(deps.layers["agent_call"]["state"]).receipts) == 1
 
@@ -421,6 +483,8 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
             async def respond(messages, info):
                 nonlocal turn
                 assert _TOKEN not in repr(messages) and _CAPABILITY not in repr(messages)
+                assert "Match named targets by their configured name" in info.instructions
+                assert "Child display label" in info.instructions and _TARGET in info.instructions
                 names = {tool.name for tool in info.function_tools}
                 assert names == {
                     "call_agent",
@@ -635,19 +699,23 @@ def test_closed_wait_cancels_native_run_before_another_model_request_even_withou
     asyncio.run(exercise())
 
 
-def test_pending_does_not_proactively_inject_actionable_events():
+# spec: agent-v2-conversation-runtime/deliver-a-question-on-the-next-model-request
+def test_pending_delivers_actionable_events():
     async def exercise():
         gateway = Gateway(proactive_actionable=True)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
             deps = _deps(http)
 
             async def respond(messages, _info):
-                assert _contents(messages) == ["Continue ordinary work"]
-                return ModelResponse(parts=[TextPart("No proactive question")])
+                assert len(_contents(messages)) == 2
+                assert "Which SKU?" in _contents(messages)[-1]
+                return ModelResponse(parts=[TextPart("Ask the user")])
 
             await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
                 "Continue ordinary work", deps=deps
             )
+            assert gateway.requests[-1]["action"] == "try_finalize"
+            assert gateway.requests[-1]["seen_questions"] == [{"call_id": _CALL, "sequence": 1}]
             assert State.model_validate(deps.layers["agent_call"]["state"]).receipts == []
 
     asyncio.run(exercise())
@@ -822,3 +890,433 @@ def test_pending_pages_use_seen_cursors_not_uuid_order_and_finish_within_one_nat
             assert len(State.model_validate(deps.layers["agent_call"]["state"]).receipts) == 2
 
     asyncio.run(exercise())
+
+
+# spec: agent-v2-conversation-runtime/deliver-a-question-on-the-next-model-request
+@pytest.mark.anyio
+async def test_overlapping_wait_and_automatic_questions_share_receipts_across_independent_pages():
+    actions = []
+    question_cursor, terminal_cursor = str(uuid4()), str(uuid4())
+    turns = 0
+
+    def question(sequence):
+        return {
+            "kind": "actionable",
+            "call_id": _CALL,
+            "sequence": sequence,
+            "payload": {"question": f"Question {sequence}?"},
+        }
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        actions.append(args)
+        if args["action"] == "wait":
+            return httpx.Response(200, json=question(1))
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "pending"
+        if turns != 1:
+            data = {"results": []}
+        elif "after_question_id" in args:
+            assert args["after_question_id"] == question_cursor and "after_call_id" not in args
+            data = {"results": [question(2), question(3)]}
+        elif "after_call_id" in args:
+            assert args["after_call_id"] == terminal_cursor and "after_question_id" not in args
+            data = {"results": [_terminal(_OTHER)]}
+        else:
+            data = {
+                "results": [question(1), question(2)],
+                "next_call_id": terminal_cursor,
+                "next_question_id": question_cursor,
+            }
+        return httpx.Response(200, json=data)
+
+    async def ordinary_work():
+        return "complete"
+
+    async def respond(messages, _info):
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("ordinary_work", {}, tool_call_id="work"),
+                    ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait"),
+                ]
+            )
+        if turns == 2:
+            assert all(repr(messages).count(f"Question {i}?") == 1 for i in (1, 2, 3))
+            assert len(_delivered(messages)) == 1
+            return ModelResponse(parts=[ToolCallPart("ordinary_work", {}, tool_call_id="next")])
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")], tools=[ordinary_work]
+        ).run("Work", deps=_deps(http))
+    assert turns == 3
+    assert [body["seen_questions"] for body in actions if "seen_questions" in body] == [
+        [{"call_id": _CALL, "sequence": i} for i in (1, 2, 3)]
+    ]
+    assert actions[-1]["action"] == "try_finalize"
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+@pytest.mark.anyio
+@pytest.mark.parametrize("lost", ["pending", "wait", "trimmed", "trimmed_wait"])
+async def test_gap_offer_requires_a_trusted_request_even_after_transport_loss_or_compaction(lost):
+    checks, received = [], []
+    explicit = lost in {"wait", "trimmed_wait"}
+    gap = _terminal(output_data={"missing_input": "Which batch?"})
+
+    class TrimFirstUpdate(AbstractCapability[Deps]):
+        @override
+        async def before_model_request(
+            self, ctx: RunContext[Deps], request_context: ModelRequestContext
+        ) -> ModelRequestContext:
+            if (lost == "trimmed" and not received) or (lost == "trimmed_wait" and len(received) == 1):
+                assert _delivered(request_context.messages)
+                request_context.messages = [
+                    replace(message, parts=[replace(part, content="compacted") for part in message.parts])
+                    if _delivered([message])
+                    else message
+                    for message in request_context.messages
+                ]
+            return request_context
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        action = args["action"]
+        if action == "pending":
+            assert "seen_results" not in args
+            if lost == "pending" and not checks:
+                raise httpx.ReadTimeout("reply lost after reserving the terminal")
+            return httpx.Response(200, json={"has_calls": True, "results": [] if explicit and not received else [gap]})
+        if action == "wait":
+            if lost == "trimmed_wait":
+                return httpx.Response(200, json=gap)
+            raise httpx.ReadTimeout("wait lost after reserving the terminal")
+        assert action == "try_finalize"
+        checks.append(args)
+        return httpx.Response(200, json={"kind": "sealed" if args.get("seen_results") else "review"})
+
+    async def respond(messages, info):
+        assert _TOKEN not in repr(messages)
+        received.append(len(_delivered(messages)))
+        if len(received) == 1 and explicit:
+            return ModelResponse(parts=[ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait")])
+        if not received[-1]:
+            return ModelResponse(parts=[TextPart("discard this")])
+        assert "discard this" not in repr(messages)
+        return ModelResponse(parts=[TextPart("reviewed")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        result = await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call"), TrimFirstUpdate()]
+        ).run("Work", deps=_deps(http))
+    assert result.output == "reviewed"
+    assert received == ([0, 0, 1] if lost == "trimmed_wait" else [0, 1])
+    assert len(checks) == (1 if explicit else 2)
+    assert checks[-1]["seen_results"] == [{"call_id": _CALL, "delivery_token": _TOKEN}]
+    assert _TOKEN not in repr(result.all_messages())
+
+
+@pytest.mark.anyio
+async def test_removed_question_cannot_be_acknowledged_by_an_untrusted_copy():
+    gateway = Gateway(proactive_actionable=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        await Agent(
+            FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("done")])),
+            deps_type=Deps,
+            capabilities=[Capability("agent_call"), RecreateAutoContentAsUntrustedPrompt()],
+        ).run("Work", deps=_deps(http))
+    assert all("seen_questions" not in body for body in gateway.requests)
+
+
+@pytest.mark.anyio
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+async def test_explicit_wait_can_recover_a_question_trimmed_before_model_input():
+    class TrimFirstQuestion(AbstractCapability[Deps]):
+        @override
+        async def before_model_request(
+            self, ctx: RunContext[Deps], request_context: ModelRequestContext
+        ) -> ModelRequestContext:
+            if not gateway.waiter_seen.is_set():
+                assert "Which SKU?" in repr(request_context.messages[-1])
+                request_context.messages = request_context.messages[:-1]
+            return request_context
+
+    gateway = Gateway(proactive_actionable=True, actionable=True)
+
+    async def respond(messages, info):
+        if not gateway.waiter_seen.is_set():
+            assert "Which SKU?" not in repr(messages)
+            return ModelResponse(parts=[ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait")])
+        assert repr(messages).count("Which SKU?") == 1
+        assert _contents(messages)[-1]["kind"] == "actionable"
+        return ModelResponse(parts=[TextPart("Question recovered")])
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call"), TrimFirstQuestion()]
+        ).run("Work", deps=_deps(http))
+    wait = next(call for call in gateway.requests if call["action"] == "wait")
+    assert wait["after_sequence"] == 0 and "seen_questions" not in wait
+    assert gateway.requests[-1]["seen_questions"] == [{"call_id": _CALL, "sequence": 1}]
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+@pytest.mark.anyio
+@pytest.mark.parametrize("outcome", ["review", "sealed", "timeout", "cancel"])
+async def test_settling_child_reuses_receipts_without_new_model_requests(monkeypatch, outcome):
+    checks = []
+    checking = asyncio.Event()
+    turns = 0
+    if outcome == "timeout":
+        monkeypatch.setattr(parent_layer, "_FINALIZE_TIMEOUT_SECONDS", 0.03)
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "close":
+            return httpx.Response(200, json={"kind": "closed"})
+        if args["action"] == "pending":
+            event = (
+                _terminal(output_data={"missing_input": "Which part?"})
+                if checks
+                else {
+                    "kind": "actionable",
+                    "call_id": _CALL,
+                    "sequence": 6,
+                    "payload": {"kind": "input_expired", "reply_available": False, "question": "Which part?"},
+                }
+            )
+            return httpx.Response(200, json={"results": [event]})
+        assert args["action"] == "try_finalize"
+        checks.append(args)
+        checking.set()
+        if len(checks) == 1 or outcome in ("timeout", "cancel"):
+            return httpx.Response(200, json={"kind": "settling"})
+        return httpx.Response(200, json={"kind": outcome if len(checks) == 2 else "sealed"})
+
+    async def respond(messages, info):
+        nonlocal turns
+        turns += 1
+        if turns == 2:
+            assert outcome == "review" and _delivered(messages)[0]["result"]["output_data"] == {
+                "missing_input": "Which part?"
+            }
+            assert "first-draft" not in repr(messages)
+        return ModelResponse(parts=[TextPart("first-draft" if turns == 1 else "reviewed")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        agent = Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")])
+        task = asyncio.create_task(agent.run("Work", deps=_deps(http)))
+        await asyncio.wait_for(checking.wait(), 2)
+        if outcome == "cancel":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        elif outcome == "timeout":
+            with pytest.raises(AgentCallClientError, match="agent_call_finalize_timeout"):
+                await task
+        else:
+            result = await task
+            assert result.output == ("reviewed" if outcome == "review" else "first-draft")
+            assert checks[1] == checks[0]
+    assert checks[0]["seen_questions"] == [{"call_id": _CALL, "sequence": 6}]
+    assert turns == (2 if outcome == "review" else 1)
+    assert len(checks) == {"cancel": 1, "timeout": 1, "review": 3, "sealed": 2}[outcome]
+
+
+@pytest.mark.anyio
+async def test_unavailable_answer_and_proactive_material_use_distinct_supplement_arguments():
+    writes = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "supplement":
+            writes.append(args)
+            return httpx.Response(200, json={"kind": "accepted", "call_id": _CALL})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        return httpx.Response(200, json={"results": [], "has_calls": True})
+
+    async def respond(messages, _info):
+        if not writes:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "supplement_agent_call",
+                        {"call_id": _CALL, "question_sequence": 3, "unavailable": True},
+                        tool_call_id="unavailable",
+                    ),
+                    ToolCallPart(
+                        "supplement_agent_call", {"call_id": _CALL, "input": "some context"}, tool_call_id="material"
+                    ),
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Work", deps=_deps(http)
+        )
+    assert len(writes) == 2
+    answer = next(w for w in writes if w.get("unavailable"))
+    assert answer["question_sequence"] == 3 and "input" not in answer
+    assert "proactive" not in answer
+    material = next(w for w in writes if w.get("input") == "some context")
+    assert "question_sequence" not in material and "unavailable" not in material
+    assert material["proactive"] is True
+
+
+@pytest.mark.anyio
+async def test_material_after_first_answer_cannot_answer_a_second_unseen_question():
+    writes = []
+    turn = 0
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        if args["action"] == "supplement":
+            writes.append(args)
+            return httpx.Response(200, json={"kind": "accepted", "call_id": _CALL})
+        assert args["action"] == "pending"
+        # Q2 arrives during the second provider request, after the model
+        # selected Q1's answer but before its next tools reach the server.
+        events = []
+        if turn in (0, 2):
+            events.append(
+                {
+                    "kind": "actionable",
+                    "call_id": _CALL,
+                    "sequence": turn + 1,
+                    "payload": {"question": f"Batch {turn + 1}?"},
+                }
+            )
+        return httpx.Response(200, json={"results": events, "has_calls": True})
+
+    async def respond(messages, info):
+        nonlocal turn
+        turn += 1
+        if turn == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("supplement_agent_call", {"call_id": _CALL, "input": "Batch A"}, tool_call_id="first")
+                ]
+            )
+        if turn == 2:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "supplement_agent_call", {"call_id": _CALL, "input": "More material"}, tool_call_id="extra"
+                    ),
+                    ToolCallPart(
+                        "supplement_agent_call", {"call_id": _CALL, "unavailable": True}, tool_call_id="blind"
+                    ),
+                ]
+            )
+        if turn == 3:
+            assert "question_sequence_required" in repr(messages) and "Batch 3?" in repr(messages)
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "supplement_agent_call", {"call_id": _CALL, "unavailable": True}, tool_call_id="second"
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Work", deps=_deps(http)
+        )
+    assert len(writes) == 3
+    assert writes[0]["question_sequence"] == 1
+    assert writes[1]["proactive"] is True and "question_sequence" not in writes[1]
+    assert writes[2]["unavailable"] is True and writes[2]["question_sequence"] == 3
+
+
+@pytest.mark.anyio
+async def test_expired_input_is_seen_once_and_cannot_be_reopened():
+    actions = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        actions.append(args)
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "pending"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "kind": "actionable",
+                        "call_id": _CALL,
+                        "sequence": 8,
+                        "payload": {"question": "Which batch?", "kind": "input_expired", "reply_available": False},
+                    }
+                ]
+            },
+        )
+
+    async def respond(messages, info):
+        assert repr(messages).count("Which batch?") == 1
+        if len(actions) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("supplement_agent_call", {"call_id": _CALL, "input": "too late"}, tool_call_id="late")
+                ]
+            )
+        assert _contents(messages)[-1]["kind"] == "input_expired"
+        return ModelResponse(parts=[TextPart("Please specify the batch.")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Work", deps=_deps(http)
+        )
+    assert actions[1]["seen_questions"] == [{"call_id": _CALL, "sequence": 8}]
+    assert [a["action"] for a in actions] == ["pending", "pending", "try_finalize"]
+
+
+# spec: agent-v2-conversation-runtime/continue-a-child-after-the-user-answers
+@pytest.mark.anyio
+@pytest.mark.parametrize("reason", ["previous_call_not_finished", "previous_call_unavailable", "transport"])
+async def test_continue_only_retries_confirmed_unfinished_call_with_original_key(reason):
+    writes = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "pending":
+            return httpx.Response(200, json={"results": []})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        writes.append(args)
+        if reason == "transport":
+            raise httpx.ReadTimeout("uncertain submission")
+        if len(writes) == 1:
+            return httpx.Response(200, json={"kind": "error", "reason": reason})
+        return httpx.Response(200, json={"kind": "accepted", "call_id": _OTHER})
+
+    async def respond(messages, info):
+        if not writes:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "continue_agent_call",
+                        {"previous_call_id": _CALL, "target_id": _TARGET, "input": "Batch B"},
+                        tool_call_id="resume",
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Batch B", deps=_deps(http)
+        )
+    assert len(writes) == (2 if reason == "previous_call_not_finished" else 1)
+    assert writes[0] == writes[-1]
+    assert writes[0]["action"] == "continue" and writes[0]["previous_call_id"] == _CALL

@@ -19,6 +19,7 @@ import {
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { getAgentLogEndUser } from '../log-filters'
+import { getAgentLogTitle } from '../log-title'
 import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
@@ -99,6 +100,7 @@ function AgentLogsTableBody({
       icon: (
         <span
           role="img"
+          aria-hidden={!log.title?.trim()}
           aria-label={label}
           className="i-ri-node-tree size-3.5 shrink-0 text-text-quaternary"
         />
@@ -124,7 +126,7 @@ function AgentLogsTableBody({
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
-              value={log.title}
+              value={getAgentLogTitle(log, t)}
               indicator={getDelegation(log)}
               fallbackId={log.conversation_id}
               render={<SheetTrigger handle={logSheet} payload={log} />}

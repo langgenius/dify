@@ -313,7 +313,9 @@ def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | N
     key = f"native:{event.id or event.type}"
     if isinstance(event, RunSucceededEvent):
         output = coerce_structured_output(event.data.output, expected_output_format)
-        return TerminalResult(key, CallStatus.SUCCEEDED, output)
+        # Only the trusted runtime can identify an unanswered question. A normal
+        # business reply may have exactly the same JSON shape.
+        return TerminalResult(key, CallStatus.SUCCEEDED, output, reason=event.data.agent_call_input_gap_reason)
     if isinstance(event, RunCancelledEvent):
         return TerminalResult(
             key,

@@ -158,7 +158,7 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5',
+  'flex h-29 shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5',
 )
 const focusableRecommendCardClassName = cn(
   recommendCardClassName,
@@ -214,7 +214,7 @@ function TrendingCopy({
       )}
     >
       <div className="flex w-full flex-col items-start gap-2 overflow-hidden">
-        <p className="shrink-0 rounded-sm bg-state-accent-hover-alt px-1.5 py-0.5 text-[10px] leading-3 font-semibold tracking-[-0.2px] text-text-accent">
+        <p className="shrink-0 rounded-sm bg-state-accent-hover-alt px-1.5 py-0.5 text-2xs leading-3 font-semibold tracking-[-0.2px] text-text-accent">
           {banner.title}
         </p>
         <h2 className="shrink-0 text-xl leading-6 font-semibold tracking-[-0.4px] text-text-primary">
@@ -325,7 +325,7 @@ function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
             </p>
           )}
         </div>
-        <span className="shrink-0 rounded-full bg-background-section-burn px-1.5 py-[3px] text-[10px] leading-3 font-normal text-text-primary">
+        <span className="shrink-0 rounded-full bg-background-section-burn px-1.5 py-[3px] text-2xs leading-3 font-normal text-text-primary">
           {t(($) => $['marketplace.home.trendingView'])}
         </span>
       </div>
@@ -546,7 +546,7 @@ function TrendingRecommendationSlide({
   return (
     <div
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body',
+        'flex h-50 w-full overflow-hidden rounded-2xl bg-background-body',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -554,7 +554,7 @@ function TrendingRecommendationSlide({
       <div
         className={cn(
           styles.recommendVisual,
-          'relative h-[200px] shrink-0 overflow-hidden rounded-xl bg-background-body',
+          'relative h-50 shrink-0 overflow-hidden rounded-xl bg-background-body',
           isMarketplacePlatform && styles.stackedVisual,
         )}
       >
@@ -621,7 +621,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'flex h-50 w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -635,14 +635,14 @@ function BlogBannerSlide({
           <div className="flex w-full min-w-0 items-center">
             <p
               className={cn(
-                'max-w-full min-w-0 rounded-sm bg-state-success-hover-alt px-1.5 py-0.5 text-[10px] leading-3 font-semibold tracking-[-0.2px] text-text-success',
+                'max-w-full min-w-0 rounded-sm bg-state-success-hover-alt px-1.5 py-0.5 text-2xs leading-3 font-semibold tracking-[-0.2px] text-text-success',
                 isMarketplacePlatform && styles.blogTag,
               )}
             >
               {banner.title}
             </p>
           </div>
-          <div className="flex min-h-0 w-full max-w-[800px] flex-1 flex-col items-start gap-3">
+          <div className="flex min-h-0 w-full max-w-200 flex-1 flex-col items-start gap-3">
             <h2
               className={cn(
                 'w-full min-w-0 shrink-0 text-xl leading-6 font-semibold tracking-[-0.4px] text-text-primary',
@@ -660,7 +660,7 @@ function BlogBannerSlide({
               {banner.content.subtitle && (
                 <p
                   className={cn(
-                    'w-full min-w-0 shrink-0 text-[15px] leading-[18px] font-normal tracking-[-0.3px] text-text-primary',
+                    'w-full min-w-0 shrink-0 text-[15px] leading-4.5 font-normal tracking-[-0.3px] text-text-primary',
                     isMarketplacePlatform && styles.blogSubtitle,
                   )}
                 >
@@ -701,7 +701,7 @@ function BlogBannerSlide({
           className={cn(
             styles.updatesArt,
             isMarketplacePlatform && styles.stackedVisual,
-            'h-[200px] shrink-0 rounded-2xl object-cover object-left',
+            'h-50 shrink-0 rounded-2xl object-cover object-left',
           )}
         />
       ) : null}
@@ -737,7 +737,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'block h-50 w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

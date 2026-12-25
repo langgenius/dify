@@ -583,6 +583,7 @@ class TestWorkflowAppGeneratorCases:
                 pause_state_config,
                 restore_file_access,
             )
+            restore_file_access()
             captured_entity = application_generate_entity
             captured_workflow_repository = workflow_execution_repository
             captured_node_repository = workflow_node_execution_repository

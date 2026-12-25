@@ -14,7 +14,9 @@ from pydantic import JsonValue, ValidationError
 
 from adapters.external_agents.call_usage import MetadataCallUsageProof
 from adapters.external_agents.gateway import A2AGateway, checked_url
+from adapters.external_agents.receipts import ReceiptStatusMessage, ReceiptTask
 from adapters.external_agents.transport import BoundedTransport, TransportError
+from adapters.external_agents.types import MessageRoleV1, MessageV1, PartV1
 from repositories.external_agents.runtime_repository import (
     CALL_FILES_PENDING,
     AgentCallInvocation,
@@ -22,10 +24,13 @@ from repositories.external_agents.runtime_repository import (
 )
 from services.agent_calls.contracts import DispatchInput, ParentScope
 from services.agent_calls.external_contracts import (
+    ExternalAction,
+    ExternalAuthorizationAction,
     ExternalCallSnapshot,
     ExternalCallState,
     ExternalCallUnavailableError,
     ExternalCancelReceipt,
+    ExternalInputAction,
 )
 from services.agent_calls.files import CallFileError, CallFileSlot, ExternalCallFileWriter
 from services.external_agents.file_profile import (
@@ -38,6 +43,7 @@ from services.external_agents.file_profile import (
 from services.external_agents.io_contracts import ExternalIOError, FileBlob, JsonObject
 from services.external_agents.observability import ExternalObservabilityService
 from services.external_agents.protocol import (
+    TRACEABILITY_URI,
     ConnectionSpec,
     GatewayError,
     GatewayReceipt,
@@ -45,7 +51,7 @@ from services.external_agents.protocol import (
     SendRequest,
 )
 from services.external_agents.runtime_contracts import RuntimeError
-from services.external_agents.traceability import extract_trace_payloads, is_trace_artifact
+from services.external_agents.traceability import extract_trace_payloads
 
 logger = logging.getLogger(__name__)
 
@@ -107,23 +113,20 @@ class _Output:
     files_quarantined: bool = False
 
 
-def _safe_output(parts: list[JsonValue], *, limit: int, handing_off_files: bool = False) -> _Output:
+def _safe_output(parts: list[PartV1], *, limit: int, handing_off_files: bool = False) -> _Output:
     """Keep scoped text and data. A wire file has no local ownership receipt."""
     text: list[str] = []
     values: list[JsonValue] = []
     files = False
     for part in parts:
-        if isinstance(part, dict):
-            if _FILE_FIELDS & part.keys():
-                files = files or not (handing_off_files and ("raw" in part or "url" in part))
-            elif isinstance(content := part.get("text"), str):
-                text.append(content)
-            elif "data" in part:
-                data = part["data"]
-                if _contains_file(data):
-                    files = True
-                else:
-                    values.append(_strip_secret_fields(data))
+        if part.raw is not None or part.url is not None:
+            files = files or not handing_off_files
+        elif part.text is not None:
+            text.append(part.text)
+        elif _contains_file(part.data):
+            files = True
+        else:
+            values.append(_strip_secret_fields(part.data))
     value: JsonValue = None
     if text and not values:
         value = "\n".join(text)
@@ -136,18 +139,47 @@ def _safe_output(parts: list[JsonValue], *, limit: int, handing_off_files: bool 
     return _Output(value, files)
 
 
-def _part_list(value: JsonValue) -> list[JsonValue]:
-    if isinstance(value, dict) and isinstance(parts := value.get("parts"), list):
-        return parts
-    return []
+@dataclass(frozen=True, slots=True)
+class _Receipt:
+    """Keep the typed handoff with the exact scrubbed JSON carrier used for trace and usage evidence."""
+
+    wire: GatewayReceipt = field(repr=False)
+    payload: MessageV1 | ReceiptTask = field(repr=False)
+
+    @classmethod
+    def parse(cls, wire: GatewayReceipt) -> "_Receipt":
+        """Parse the scrubbed payload once. Never return validation details containing provider data."""
+        try:
+            payload = (
+                MessageV1.model_validate(wire.payload)
+                if wire.kind == GatewayReceiptKind.MESSAGE
+                else ReceiptTask.model_validate(wire.payload)
+            )
+        except ValidationError:
+            raise GatewayError("invalid_response", "Invalid external receipt.", submission_unknown=True) from None
+        return cls(wire, payload)
+
+    def status_message(self) -> ReceiptStatusMessage | None:
+        """Expose only an Agent-authored status of this exact Task and context, or reject the receipt."""
+        message = self.payload.status.message if isinstance(self.payload, ReceiptTask) else None
+        if message is not None and (
+            message.role != MessageRoleV1.AGENT
+            or message.task_id not in (None, self.wire.task_id)
+            or message.context_id not in (None, self.wire.context_id)
+        ):
+            raise GatewayError(
+                "task_correlation_failed",
+                "The status Message belongs to another external Task.",
+                submission_unknown=True,
+            )
+        return message
 
 
-def _message_text(message: JsonObject) -> str:
-    return "\n".join(
-        content
-        for part in _part_list(message)
-        if isinstance(part, dict) and isinstance(content := part.get("text"), str)
-    ).strip()[:2_048]
+def _message_text(message: ReceiptStatusMessage | None) -> str:
+    """Use a bounded, text-only question from a correlated Message, or no question if absent."""
+    if message is None:
+        return ""
+    return "\n".join(part.text for part in message.parts if part.text is not None).strip()[:2_048]
 
 
 def _id(value: str | None) -> str | None:
@@ -158,9 +190,9 @@ def _id(value: str | None) -> str | None:
     return value
 
 
-def _action_url(value: JsonValue, endpoint: str) -> str | None:
+def _action_url(value: str | None, endpoint: str) -> str | None:
     """Use an explicit credential-free HTTPS path in the verified provider's origin."""
-    if not isinstance(value, str) or len(value) > 2_048 or "[REDACTED]" in value:
+    if value is None or len(value) > 2_048 or "[REDACTED]" in value:
         return None
     try:
         safe = checked_url(value)
@@ -177,12 +209,12 @@ class _ReceiptFile:
     """Private in-memory file candidate, never part of a detached observation."""
 
     delivery_key: str
-    part: JsonObject = field(repr=False)
+    part: PartV1 = field(repr=False)
 
     def file_slot(self) -> CallFileSlot | None:
         """Read only explicit File Part output metadata. Malformed hints leave the verified file unnamed."""
-        metadata = self.part.get("metadata")
-        if not isinstance(metadata, dict) or "variable_name" not in metadata:
+        metadata = self.part.metadata
+        if "variable_name" not in metadata:
             return None
         try:
             return CallFileSlot.model_validate({k: metadata[k] for k in CallFileSlot.model_fields if k in metadata})
@@ -206,36 +238,29 @@ def _receipt_slots(files: tuple[_ReceiptFile, ...]) -> tuple[CallFileSlot | None
     return tuple(None if slot is not None and slot.variable_name in conflicts else slot for slot in slots)
 
 
-def _receipt_files(receipt: GatewayReceipt) -> tuple[_ReceiptFile, ...]:
-    """Derive stable coordinates only from the gateway-correlated Message or Task fields."""
-    groups: list[tuple[str, list[JsonValue]]] = []
-    if receipt.kind == GatewayReceiptKind.MESSAGE:
-        message_id = receipt.payload.get("messageId")
-        if isinstance(message_id, str) and message_id:
-            groups.append((f"message:{message_id}", _part_list(receipt.payload)))
+def _receipt_files(receipt: _Receipt) -> tuple[_ReceiptFile, ...]:
+    """Derive stable coordinates only from verified Message or Task fields, excluding trace artifacts."""
+    payload, wire = receipt.payload, receipt.wire
+    groups: list[tuple[str, list[PartV1]]] = []
+    if isinstance(payload, MessageV1):
+        groups.append((f"message:{payload.messageId}", payload.parts))
     else:
-        artifacts = receipt.payload.get("artifacts")
-        if isinstance(artifacts, list):
-            groups.extend(
-                (f"artifact:{artifact_id}", _part_list(artifact))
-                for artifact in artifacts
-                if isinstance(artifact, dict)
-                and not is_trace_artifact(artifact)
-                and isinstance(artifact_id := artifact.get("artifactId"), str)
-                and artifact_id
-            )
-        status = receipt.payload.get("status")
-        message = status.get("message") if isinstance(status, dict) else None
-        if isinstance(message, dict) and isinstance(message_id := message.get("messageId"), str) and message_id:
-            groups.append((f"status:{message_id}", _part_list(message)))
+        groups.extend(
+            (f"artifact:{artifact.artifactId}", artifact.parts)
+            for artifact in payload.artifacts
+            if TRACEABILITY_URI not in artifact.extensions
+        )
+        message = payload.status.message
+        if message is not None and message.message_id:
+            groups.append((f"status:{message.message_id}", message.parts))
     return tuple(
         _ReceiptFile(
-            sha256(json.dumps((receipt.task_id, receipt.context_id, group, index)).encode()).hexdigest(),
+            sha256(json.dumps((wire.task_id, wire.context_id, group, index)).encode()).hexdigest(),
             part,
         )
         for group, parts in groups
         for index, part in enumerate(parts)
-        if isinstance(part, dict) and ("raw" in part or "url" in part)
+        if part.raw is not None or part.url is not None
     )
 
 
@@ -323,7 +348,7 @@ class ExternalAgentCallAdapter:
         if owned is None:
             return self._visible_observation(self._existing(attempt))
         connection: ConnectionSpec | None = None
-        wire: GatewayReceipt | None = None
+        receipt: _Receipt | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             streaming = connection.supports_streaming
@@ -337,45 +362,46 @@ class ExternalAgentCallAdapter:
                 streaming=streaming,
                 timeout_seconds=self._submit_timeout(attempt, streaming=streaming),
             )
-            snapshot = self._observation(owned, connection, response)
-            wire = response
+            parsed = _Receipt.parse(response)
+            snapshot = self._observation(owned, connection, parsed)
+            receipt = parsed
         except GatewayError as error:
-            snapshot = self._send_error(owned, connection, error)
-            if error.code != "credential_reflection" and snapshot.state != ExternalCallState.UNKNOWN:
-                wire = error.known_receipt
+            snapshot, receipt = self._send_error(owned, connection, error)
         except RuntimeError as error:
             snapshot = replace(owned.observation, state=ExternalCallState.FAILED, reason=error.code)
         except ExternalCallUnavailableError as error:
             snapshot = replace(owned.observation, state=ExternalCallState.FAILED, reason=str(error))
-        return self._write_observation(attempt, owned, snapshot, wire, connection)
+        return self._write_observation(attempt, owned, snapshot, receipt, connection)
 
     def _known_observation(
         self, owned: AgentCallInvocation, connection: ConnectionSpec | None, error: GatewayError
-    ) -> ExternalCallSnapshot | None:
-        """Keep scrubbed provider facts only after authenticating their Task and context."""
+    ) -> tuple[ExternalCallSnapshot | None, _Receipt | None]:
+        """Retain a scrubbed prefix only after verifying its owner. Unsafe prefixes carry no files or trace."""
         if error.known_receipt is None or connection is None:
-            return None
+            return None, None
         try:
-            known = self._observation(owned, connection, error.known_receipt)
+            receipt = _Receipt.parse(error.known_receipt)
+            known = self._observation(owned, connection, receipt)
         except GatewayError:
-            return None
+            return None, None
         if error.code == "credential_reflection":
             # This receipt can prove state but cannot establish a safe supplement action.
-            return replace(known, reason=error.code, can_supplement=False)
-        return known
+            return replace(known, reason=error.code, can_supplement=False), None
+        return known, receipt
 
     def _send_error(
         self, owned: AgentCallInvocation, connection: ConnectionSpec | None, error: GatewayError
-    ) -> ExternalCallSnapshot:
-        known = self._known_observation(owned, connection, error)
+    ) -> tuple[ExternalCallSnapshot, _Receipt | None]:
+        """Preserve verified Send results. Unknown acceptance never authorizes a second Send."""
+        known, receipt = self._known_observation(owned, connection, error)
         if known is not None:
-            return known
+            return known, receipt
         state = (
             ExternalCallState.UNKNOWN
             if error.submission_unknown or error.known_receipt is not None
             else ExternalCallState.FAILED
         )
-        return replace(owned.observation, state=state, reason=error.code)
+        return replace(owned.observation, state=state, reason=error.code), None
 
     def query(self, attempt: DispatchInput) -> ExternalCallSnapshot:
         """Read only the Task identity already bound by this Invocation."""
@@ -384,20 +410,19 @@ class ExternalAgentCallAdapter:
         if current.task_id is None or current.state in _FINAL:
             return self._visible_observation(owned)
         connection: ConnectionSpec | None = None
-        wire: GatewayReceipt | None = None
+        receipt: _Receipt | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.get_task(connection, current.task_id, timeout_seconds=self._io_timeout)
-            snapshot = self._observation(owned, connection, response)
-            wire = response
+            parsed = _Receipt.parse(response)
+            snapshot = self._observation(owned, connection, parsed)
+            receipt = parsed
         except GatewayError as error:
-            known = self._known_observation(owned, connection, error)
+            known, receipt = self._known_observation(owned, connection, error)
             snapshot = known or replace(current, state=ExternalCallState.UNKNOWN, reason=error.code)
-            if known is not None and error.code != "credential_reflection":
-                wire = error.known_receipt
         except RuntimeError as error:
             snapshot = replace(current, state=ExternalCallState.UNKNOWN, reason=error.code)
-        return self._write_observation(attempt, owned, snapshot, wire, connection)
+        return self._write_observation(attempt, owned, snapshot, receipt, connection)
 
     def supplement(self, attempt: DispatchInput, sequence: int, payload: JsonValue) -> ExternalCallSnapshot:
         """Reject outbound files before reserving a supplement or issuing any business POST."""
@@ -416,7 +441,7 @@ class ExternalAgentCallAdapter:
         current = owned.observation
         if current.task_id is None or current.context_id is None:
             raise ExternalCallUnavailableError("external_task_unavailable")
-        wire: GatewayReceipt | None = None
+        receipt: _Receipt | None = None
         connection: ConnectionSpec | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
@@ -431,24 +456,25 @@ class ExternalAgentCallAdapter:
                 streaming=False,
                 timeout_seconds=self._submit_timeout(attempt, streaming=False),
             )
-            self._assert_identity(owned, response)
+            parsed = _Receipt.parse(response)
+            self._assert_identity(owned, parsed)
             completed = (
-                self._observation(owned, connection, response)
+                self._observation(owned, connection, parsed)
                 if self._call_files is not None and response.state == "TASK_STATE_COMPLETED"
                 else None
             )
             if owned.invocation.tracing_enabled:
-                self._status_message(response)
-            wire = response
+                parsed.status_message()
+            receipt = parsed
         except (GatewayError, RuntimeError) as error:
             snapshot = replace(current, reason=error.code, can_supplement=False)
         except ExternalCallUnavailableError as error:
             snapshot = replace(current, reason=str(error), can_supplement=False)
         else:
             if completed is not None:
-                return self._write_observation(attempt, owned, completed, response, connection)
+                return self._write_observation(attempt, owned, completed, receipt, connection)
             snapshot = replace(current, reason=None)
-        return self._write_observation(attempt, owned, snapshot, wire, connection)
+        return self._write_observation(attempt, owned, snapshot, receipt, connection)
 
     def cancel(self, attempt: DispatchInput) -> ExternalCancelReceipt:
         """Cancel the exact saved Task; a response may acknowledge without confirming a terminal."""
@@ -462,25 +488,24 @@ class ExternalAgentCallAdapter:
             )
         connection: ConnectionSpec | None = None
         failure: str | None = None
-        wire: GatewayReceipt | None = None
+        receipt: _Receipt | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.cancel_task(connection, current.task_id, timeout_seconds=self._io_timeout)
-            snapshot = self._observation(owned, connection, response)
-            wire = response
+            parsed = _Receipt.parse(response)
+            snapshot = self._observation(owned, connection, parsed)
+            receipt = parsed
         except GatewayError as error:
-            known = self._known_observation(owned, connection, error)
+            known, receipt = self._known_observation(owned, connection, error)
             if known is not None:
                 snapshot = known
-                if error.code != "credential_reflection":
-                    wire = error.known_receipt
             else:
                 failure = error.code
                 snapshot = replace(current, reason=failure, can_supplement=False)
         except RuntimeError as error:
             failure = error.code
             snapshot = replace(current, reason=failure, can_supplement=False)
-        saved = self._write_observation(attempt, owned, snapshot, wire, connection)
+        saved = self._write_observation(attempt, owned, snapshot, receipt, connection)
         return ExternalCancelReceipt(failure is None, saved, failure)
 
     def _write_observation(
@@ -488,14 +513,15 @@ class ExternalAgentCallAdapter:
         attempt: DispatchInput,
         owned: AgentCallInvocation,
         snapshot: ExternalCallSnapshot,
-        wire: GatewayReceipt | None,
+        receipt: _Receipt | None,
         connection: ConnectionSpec | None,
     ) -> ExternalCallSnapshot:
         """Keep the confirmed Task ownership durable before fetching or handing off any returned bytes."""
         writer = self._call_files
+        wire = receipt.wire if receipt is not None else None
         files = (
-            _receipt_files(wire)
-            if writer is not None and wire is not None and snapshot.state == ExternalCallState.SUCCEEDED
+            _receipt_files(receipt)
+            if writer is not None and receipt is not None and snapshot.state == ExternalCallState.SUCCEEDED
             else ()
         )
         reported_usage = (
@@ -585,10 +611,10 @@ class ExternalAgentCallAdapter:
                 error = error or "external_file_store_failed"
         return error
 
-    def _file_blob(self, part: JsonObject, remaining: int, deadline: float) -> tuple[FileBlob, str | None]:
+    def _file_blob(self, part: PartV1, remaining: int, deadline: float) -> tuple[FileBlob, str | None]:
         """Honor frozen BYOA media/size rules and never forward the provider's authorization header."""
-        name, mime = part.get("filename"), part.get("mediaType")
-        if not isinstance(name, str) or not isinstance(mime, str):
+        name, mime = part.filename, part.mediaType
+        if name is None or mime is None:
             raise ExternalIOError("invalid_file_part", "File name and media type are required.")
         media_type = normalize_media_type(mime)
         bound = min(remaining, file_byte_limit(media_type, self._file_limits))
@@ -596,16 +622,16 @@ class ExternalAgentCallAdapter:
         timeout = deadline - time.monotonic()
         if timeout <= 0:
             raise ExternalIOError("file_io_deadline_exceeded", "File handoff exceeded its time budget.")
-        raw, url = part.get("raw"), part.get("url")
+        raw, url = part.raw, part.url
         source = None
-        if isinstance(raw, str) and url is None:
+        if raw is not None and url is None:
             if len(raw) > 4 * ((bound + 2) // 3):
                 raise ExternalIOError("file_too_large", "Encoded file exceeded its byte budget.")
             try:
                 content = base64.b64decode(raw, validate=True)
             except ValueError:
                 raise ExternalIOError("invalid_file_part", "File bytes are not valid base64.") from None
-        elif isinstance(url, str) and raw is None:
+        elif url is not None and raw is None:
             content, source = self._read_file_url(url, media_type, bound, timeout)
         else:
             raise ExternalIOError("invalid_file_part", "Exactly one file byte or URL source is required.")
@@ -648,56 +674,36 @@ class ExternalAgentCallAdapter:
         return reply.body, origin
 
     @staticmethod
-    def _assert_identity(owned: AgentCallInvocation, receipt: GatewayReceipt) -> None:
+    def _assert_identity(owned: AgentCallInvocation, receipt: _Receipt) -> None:
+        """Reject any typed receipt that would move the invocation to another Task or context."""
         current = owned.observation
         context = current.context_id or owned.invocation.carried_context_id
-        actual_task = receipt.task_id
-        if receipt.kind == GatewayReceiptKind.MESSAGE:
-            actual_task = receipt.payload.get("taskId") if isinstance(receipt.payload.get("taskId"), str) else None
+        actual_task = receipt.payload.taskId if isinstance(receipt.payload, MessageV1) else receipt.wire.task_id
         if current.task_id and current.task_id != actual_task:
             raise GatewayError(
                 "task_correlation_failed", "The response belongs to another external Task.", submission_unknown=True
             )
-        if context and receipt.context_id != context:
+        if context and receipt.wire.context_id != context:
             raise GatewayError(
                 "context_correlation_failed",
                 "The response belongs to another external context.",
                 submission_unknown=True,
             )
 
-    @staticmethod
-    def _status_message(receipt: GatewayReceipt) -> JsonObject:
-        status = receipt.payload.get("status")
-        message = status.get("message") if isinstance(status, dict) else None
-        if not isinstance(message, dict):
-            return {}
-        if (
-            message.get("role") != "ROLE_AGENT"
-            or message.get("taskId") not in (None, receipt.task_id)
-            or message.get("contextId") not in (None, receipt.context_id)
-        ):
-            raise GatewayError(
-                "task_correlation_failed",
-                "The status Message belongs to another external Task.",
-                submission_unknown=True,
-            )
-        return message
-
     def _observation(
-        self, owned: AgentCallInvocation, connection: ConnectionSpec, receipt: GatewayReceipt
+        self, owned: AgentCallInvocation, connection: ConnectionSpec, receipt: _Receipt
     ) -> ExternalCallSnapshot:
         """Project wire content after verifying that all selected output belongs to this remote owner."""
         self._assert_identity(owned, receipt)
-        task, context = _id(receipt.task_id), _id(receipt.context_id)
+        wire, payload = receipt.wire, receipt.payload
+        task, context = _id(wire.task_id), _id(wire.context_id)
         current = owned.observation
-        if receipt.kind == GatewayReceiptKind.MESSAGE:
-            if receipt.payload.get("taskId") is not None:
+        if isinstance(payload, MessageV1):
+            if payload.taskId is not None:
                 raise GatewayError(
                     "task_correlation_failed", "A direct output cannot assign an unbound Task.", submission_unknown=True
                 )
-            data = _safe_output(
-                _part_list(receipt.payload), limit=self._limit, handing_off_files=self._call_files is not None
-            )
+            data = _safe_output(payload.parts, limit=self._limit, handing_off_files=self._call_files is not None)
             return ExternalCallSnapshot(
                 current.invocation_id,
                 ExternalCallState.SUCCEEDED,
@@ -706,40 +712,39 @@ class ExternalAgentCallAdapter:
                 reason="unowned_file_output" if data.files_quarantined else None,
                 execution_state="completed",
             )
-        if task is None or receipt.state not in _REMOTE_STATES:
+        if task is None or wire.state not in _REMOTE_STATES:
             raise GatewayError(
                 "invalid_response", "The remote Task has no supported identity or state.", submission_unknown=True
             )
-        remote_state, state = _REMOTE_STATES[receipt.state]
-        message = self._status_message(receipt)
-        artifacts = receipt.payload.get("artifacts")
-        parts = (
-            [part for artifact in artifacts if not is_trace_artifact(artifact) for part in _part_list(artifact)]
-            if isinstance(artifacts, list)
-            else []
-        )
+        remote_state, state = _REMOTE_STATES[wire.state]
+        message = receipt.status_message()
+        parts = [
+            part
+            for artifact in payload.artifacts
+            if TRACEABILITY_URI not in artifact.extensions
+            for part in artifact.parts
+        ]
         output = _safe_output(
-            parts or (_part_list(message) if state == ExternalCallState.SUCCEEDED else []),
+            parts or (message.parts if message is not None and state == ExternalCallState.SUCCEEDED else []),
             limit=self._limit,
             handing_off_files=self._call_files is not None and state == ExternalCallState.SUCCEEDED,
         )
         text = _message_text(message)
-        metadata = message.get("metadata")
-        properties = metadata if isinstance(metadata, dict) else {}
+        properties = message.metadata if message is not None else None
         can_supplement = (
             state == ExternalCallState.INPUT_REQUIRED
             and context is not None
-            and properties.get("supplementSupported") is not False
+            and (properties is None or properties.supplement_supported is not False)
         )
-        action: JsonObject | None = None
+        action: ExternalAction | None = None
         if state == ExternalCallState.INPUT_REQUIRED:
-            action = {"question": text or "The external Agent requests more input."}
+            action = ExternalInputAction(question=text or "The external Agent requests more input.")
         elif state == ExternalCallState.AUTH_REQUIRED:
-            path = _action_url(properties.get("authorizationUrl"), connection.endpoint)
-            action = {
-                "question": text or "The external Agent requires authorization.",
-                "path_available": path is not None,
-            }
+            path = _action_url(properties.authorization_url if properties is not None else None, connection.endpoint)
+            action = ExternalAuthorizationAction(
+                question=text or "The external Agent requires authorization.",
+                path_available=path is not None,
+            )
             if path is not None:
                 action["authorization_url"] = path
         value = output.value if output.value is not None else current.output

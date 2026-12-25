@@ -1,16 +1,21 @@
 """Safe handoff history shared by live Thinking and authorized Call log readers."""
 
+import json
 import logging
 from datetime import datetime
 from enum import StrEnum
 from time import monotonic
-from typing import Protocol
+from typing import Protocol, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, Field, JsonValue
+from dify_agent.protocol import AgentCallInputGapReason
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+
+from enums import IconType
 
 from .contracts import CallStatus, InvalidAgentCallError, ParentScope, TargetKind
 from .files import CallFileVariableType
+from .log_privacy import sanitize_log_payload
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +145,11 @@ class CallLogSummary(BaseModel):
         description="Temporary assignment name, limited by the server to 64 Unicode code points.",
         exclude_if=lambda value: value is None,
     )
+    task_title: str | None = Field(
+        default=None,
+        description="First line of the original temporary task for display when no explicit task name was supplied.",
+        exclude_if=lambda value: value is None,
+    )
     context_id: str | None = None
     previous_call_id: str | None = None
     created_at: datetime
@@ -199,9 +209,116 @@ def call_error_message(detail: CallLogSummary) -> str | None:
     return None
 
 
+def call_status_message(summary: CallLogSummary) -> str | None:
+    """Explain only recorded outcomes. A request or a timeout alone cannot confirm a stop."""
+    match summary.status:
+        case CallLogStatus.STOPPED:
+            reason = summary.status_details.stop_requested_reason
+            if reason in {"parent_closed", "app_stopped", "workflow_ended"}:
+                return "Stopped because the parent run ended."
+            if reason == "deadline_exceeded":
+                return "Stopped because the execution deadline was reached."
+            return "The Agent execution was stopped."
+        case CallLogStatus.STOP_UNCONFIRMED:
+            return "A stop was requested, but no confirmation was received."
+        case CallLogStatus.NOT_EXECUTED:
+            return "The Agent did not start."
+        case CallLogStatus.OUTCOME_UNKNOWN:
+            return "The execution outcome could not be confirmed."
+        case CallLogStatus.FAILED:
+            return call_error_message(summary) or "The Agent execution failed."
+        case _:
+            return None
+
+
+class AgentStopMetadata(BaseModel):
+    """Only strict boolean stop flags affect the visible outcome. Ignore unrelated message fields."""
+
+    model_config = ConfigDict(strict=True, frozen=True, hide_input_in_errors=True)
+
+    agent_stop_confirmed: bool = False
+    agent_stop_requested: bool = False
+
+    @classmethod
+    def from_storage(cls, metadata: JsonValue) -> "AgentStopMetadata":
+        """A missing or malformed envelope cannot be treated as positive evidence of a stop."""
+        try:
+            return cls.model_validate(metadata)
+        except ValidationError:
+            return cls()
+
+
+def agent_log_outcome(error: str | None, metadata: AgentStopMetadata) -> tuple[bool, str | None]:
+    """Translate machine-only terminal codes for admitted messages, preserving the original reply."""
+    if error == "native_run_failed":
+        return False, "The Agent execution failed."
+    if error == "native_run_stopped" or metadata.agent_stop_confirmed:
+        return True, "The Agent execution was stopped."
+    if not error and metadata.agent_stop_requested:
+        return False, "A stop was requested for this Agent run."
+    return False, error
+
+
+class CallTargetIcon(BaseModel):
+    """Display-only icon of an admitted target. Uploaded images use a signed URL."""
+
+    icon_type: IconType
+    icon: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
+
+
+class CallInputGap(BaseModel):
+    """Display data for a native child that concluded without the requested input."""
+
+    reason: AgentCallInputGapReason
+    completed_work: str
+    missing_input: str
+    artifacts: list[JsonValue]
+
+
+def call_input_gap(summary: CallLogSummary, output: JsonValue) -> CallInputGap | None:
+    """Project only an authoritative native gap, never a lookalike business reply.
+
+    The terminal reason comes from the child runtime. Decode the original output
+    before bounding individual fields so truncation cannot break a JSON envelope.
+    Malformed or mismatched payloads leave the original log presentation intact.
+    """
+    reason = summary.status_details.reason
+    if (
+        summary.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
+        or summary.status_details.lifecycle_status != CallStatus.SUCCEEDED
+        or reason not in get_args(AgentCallInputGapReason)
+    ):
+        return None
+    try:
+        value = json.loads(output) if isinstance(output, str) else output
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if not isinstance(value, dict) or value.get("reason") != reason:
+            return None
+        return CallInputGap.model_validate(sanitize_log_payload(value), strict=True)
+    except (ValueError, RecursionError):
+        return None
+
+
 class CallLogExchange(CallLogSummary):
     """Handoff fields shared by runtime Thinking and admitted Console Call logs."""
 
+    status_message: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Safe explanation of a recorded abnormal outcome, independent of the business output.",
+    )
+    target_name: str | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Display name of the configured Dify target."
+    )
+    target_icon: CallTargetIcon | None = Field(default=None, exclude_if=lambda value: value is None)
+    input_gap: CallInputGap | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Present only when a native child ended without the requested input. Output stays unchanged.",
+    )
     input: JsonValue = None
     output: JsonValue = None
     messages: list[CallLogMessage] = Field(default_factory=list)
@@ -219,7 +336,11 @@ class CallLogPage(BaseModel):
 
 
 class AgentCallLogStore(Protocol):
-    """Read only handoffs owned by the exact preauthorized Parent scopes."""
+    """Read only handoffs owned by the exact preauthorized Parent scopes.
+
+    Only authorized Console logs may project the original temporary task
+    title. Live Thinking must not pull input from an earlier turn.
+    """
 
     def list_direct(
         self,
@@ -228,16 +349,24 @@ class AgentCallLogStore(Protocol):
         limit: int,
         after_call_id: str | None,
         historical: bool,
+        include_task_titles: bool,
     ) -> CallLogPage: ...
 
-    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail: ...
+    def detail(
+        self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int, include_task_titles: bool
+    ) -> CallLogDetail: ...
 
 
 class AgentCallLogs:
     """Project the exact Parent exchange after the caller admits its surface resource."""
 
-    def __init__(self, store: AgentCallLogStore) -> None:
+    def __init__(self, store: AgentCallLogStore, *, include_task_titles: bool = True) -> None:
         self._store = store
+        self._include_task_titles = include_task_titles
+
+    def for_thinking(self) -> "AgentCallLogs":
+        """Restrict a live stream to the current handoff, leaving the shared Console reader unchanged."""
+        return AgentCallLogs(self._store, include_task_titles=False)
 
     def list_direct(
         self, scope: ParentScope, *, limit: int = 50, after_call_id: str | None = None, historical: bool = True
@@ -260,14 +389,22 @@ class AgentCallLogs:
             _require_id(after_call_id)
         if not scopes:
             return CallLogPage()
-        return self._store.list_direct(scopes, limit=limit, after_call_id=after_call_id, historical=historical)
+        return self._store.list_direct(
+            scopes,
+            limit=limit,
+            after_call_id=after_call_id,
+            historical=historical,
+            include_task_titles=self._include_task_titles,
+        )
 
     def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int = 0, limit: int = 100) -> CallLogDetail:
         """Return one admitted Parent/Call exchange without granting nested or trace access."""
         _require_id(call_id)
         if not 1 <= limit <= 100 or not 0 <= after_sequence <= 2_147_483_647:
             raise InvalidAgentCallError("invalid_call_log_page")
-        return self._store.detail(scope, call_id, after_sequence=after_sequence, limit=limit)
+        return self._store.detail(
+            scope, call_id, after_sequence=after_sequence, limit=limit, include_task_titles=self._include_task_titles
+        )
 
 
 def _require_id(value: str) -> None:
@@ -281,7 +418,7 @@ class AgentCallThinking:
     """Emit changed direct Calls and newly committed exchanges for one live Parent."""
 
     def __init__(self, logs: AgentCallLogs, scope: ParentScope) -> None:
-        self._logs = logs
+        self._logs = logs.for_thinking()
         self._scope = scope
         self._previous: dict[str, tuple[CallLogSummary, int]] = {}
         self._next_refresh = 0.0

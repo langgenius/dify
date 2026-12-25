@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Konuşmak için basılı tutun",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Düzenleme reddedildi. Düzenleme kilidini kontrol edip tekrar deneyin.",
+  "pointAndTalk.maxLength": "En fazla {{limit}} karakter kullanın.",
   "pointAndTalk.readOnly": "Tuval salt okunur. Düzenlemeyi etkinleştirip tekrar deneyin.",
   "pointAndTalk.renderFailed": "Taslak değişiklikleri görüntülenemedi.",
   "pointAndTalk.repair": "Düzeltmesi için hatayı ajana gönder",

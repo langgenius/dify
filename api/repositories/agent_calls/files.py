@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.file_reference import build_file_reference, parse_file_reference
 from libs.datetime_utils import naive_utc_now
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentCallParentRun
+from models.enums import MessageStatus
 from models.model import Conversation, Message, UploadFile
 from models.tools import ToolFile
 from services.agent_calls.contracts import (
+    CallStatus,
     DispatchInput,
     MessageKind,
     ParentScope,
@@ -33,6 +35,7 @@ from .repository import (
     _scope_filters,
     _scope_from_row,
 )
+from .runtime_registration import agent_app_call_root_id
 from .workflow_logs import find_logged_run
 
 
@@ -141,6 +144,92 @@ class AgentCallFileRepository:
 
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self._sessions = sessions
+
+    def reply_deliveries(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        conversation_id: str,
+        principal: PrincipalKind,
+        actor_id: str,
+        message_ids: tuple[str, ...],
+    ) -> list[tuple[str, RunFileOwner, OwnedFileContent]]:
+        """Return only accepted direct handoffs to this sender's live Agent App turns.
+
+        A staged tool file, an input grant or a nested Call cannot establish delivery.
+        Recompute the same ownership chain for history and for each download.
+        """
+        roots = {agent_app_call_root_id(app_id, mid): mid for mid in message_ids}
+        if not roots:
+            return []
+        parent = AgentCallParentRun
+        if principal == PrincipalKind.ACCOUNT:
+            sender = Message.from_account_id
+            owner = Conversation.from_account_id
+        else:
+            sender = Message.from_end_user_id
+            owner = Conversation.from_end_user_id
+        stmt = (
+            select(parent, AgentCallFile, ToolFile.file_key)
+            .select_from(parent)
+            .join(Message, Message.id == parent.source_message_id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .join(AgentCall, AgentCall.parent_run_id == parent.id)
+            .join(AgentCallFile, AgentCallFile.call_id == AgentCall.id)
+            .join(ToolFile, ToolFile.id == AgentCallFile.file_id)
+            .where(
+                parent.tenant_id == tenant_id,
+                parent.app_id == app_id,
+                parent.principal_kind == principal,
+                parent.principal_id == actor_id,
+                parent.surface == ParentSurface.AGENT_APP,
+                parent.parent_call_id.is_(None),
+                parent.id == parent.root_run_id,
+                parent.id.in_(roots),
+                parent.native_run_id.is_not(None),
+                parent.conversation_id == conversation_id,
+                Message.conversation_id == conversation_id,
+                Message.app_id == app_id,
+                Message.status == MessageStatus.NORMAL,
+                Message.error.is_(None),
+                Conversation.app_id == app_id,
+                Conversation.is_deleted.is_(False),
+                sender == actor_id,
+                owner == actor_id,
+                AgentCall.tenant_id == tenant_id,
+                AgentCall.root_run_id == parent.id,
+                AgentCall.status == CallStatus.SUCCEEDED,
+                AgentCall.delivery_consumed_at.is_not(None),
+                AgentCallFile.tenant_id == tenant_id,
+                ToolFile.tenant_id == tenant_id,
+                ToolFile.user_id == actor_id,
+                ToolFile.agent_run_id.is_not(None),
+                # Native IDs may be compact or hyphenated. The External producer
+                # is the durable Call itself, never a remote Task identifier.
+                (
+                    (
+                        AgentCall.target_kind.in_((TargetKind.DIFY, TargetKind.TEMPORARY))
+                        & (
+                            func.replace(cast(ToolFile.agent_run_id, String), "-", "")
+                            == func.replace(AgentCall.execution_ref, "-", "")
+                        )
+                    )
+                    | ((AgentCall.target_kind == TargetKind.EXTERNAL) & (ToolFile.agent_run_id == AgentCall.id))
+                ),
+            )
+            .order_by(AgentCallFile.created_at, AgentCallFile.id)
+        )
+        with self._sessions() as session:
+            return [
+                (
+                    roots[row.id],
+                    RunFileOwner(_scope_from_row(row), row.native_run_id),
+                    OwnedFileContent(describe_delivery(file), key),
+                )
+                for row, file, key in session.execute(stmt)
+                if row.native_run_id and row.source_message_id == roots[row.id]
+            ]
 
     def resolve_owner(self, parent_run_id: str, run_id: str, child_call_id: str | None) -> RunFileOwner:
         """Resolve persisted identity after verification of a signed download/upload ticket."""

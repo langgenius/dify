@@ -65,12 +65,12 @@ def _deadline() -> ColumnElement[datetime]:
 
 
 def _occupied(now: datetime) -> tuple[ColumnElement[bool], ...]:
-    # An ambiguous submission remains a potential execution through its budget
-    # and stop grace. Only an authoritative terminal releases the slot sooner.
+    # Uncertain Calls keep their dispatch and context fences for reconciliation,
+    # but only a live dispatch or run occupies a primary or borrowed slot.
     return (
         AgentCall.dispatch_token.is_not(None),
         AgentCall.terminal_at.is_(None),
-        AgentCall.status.in_((*_LIVE, *_UNCERTAIN)),
+        AgentCall.status.in_(_LIVE),
         _deadline() > now - TERMINAL_GRACE,
     )
 
@@ -99,6 +99,7 @@ def _earlier_queued_count(
             AgentCall.status == CallStatus.QUEUED.value,
             AgentCall.stop_requested_at.is_(None),
             AgentCallParentRun.closed_at.is_(None),
+            AgentCallParentRun.output_sealed_at.is_(None),
             AgentCallParentRun.deadline_at > now,
             _deadline() > now,
             _older(call),
@@ -134,7 +135,6 @@ def _can_borrow(
             AgentCall.tenant_id == call.tenant_id,
             AgentCall.root_run_id == call.root_run_id,
             AgentCall.stop_requested_at.is_(None),
-            AgentCall.status.in_(_LIVE),
             *_occupied(now),
         )
     )

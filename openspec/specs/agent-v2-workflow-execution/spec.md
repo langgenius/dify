@@ -235,21 +235,16 @@ Each output-validation retry within the same node execution SHALL reuse the late
 - **THEN** the next retry receives the latest context and failure feedback and may dispatch at most one additional call to that operation
 - **AND** the node reports the cumulative usage against the original limit
 
-### Requirement: Show Agent activity on Chatflow answers
+### Requirement: Keep a draft editable when a referenced Agent disappears
 
-Chatflow conversation logs SHALL show the recorded Agent activity for each answer in a collapsible Thinking section above the answer. Only activity belonging to that message's retained run in the authorized app and workspace may be shown. The section SHALL preserve available thoughts and tool results and allow individual delegated calls to be inspected.
+An existing draft node whose Dify Agent is unavailable SHALL retain its identity and task until repaired or removed. The editor SHALL identify the unavailable node without revealing its old configuration. A new binding to an unavailable Agent SHALL be rejected. Publication and execution SHALL still require a callable Agent.
 
-#### Scenario: Inspect a Chatflow answer with a delegated call
+#### Scenario: Save other nodes around an unavailable reference
 
-- **WHEN** an authorized reader expands Thinking on a Chatflow answer and opens a delegated call
-- **THEN** the recorded task and reply are shown separately from the final answer
-- **AND** the reader can open the called Agent's logs only when the corresponding execution is accessible to them
-
-#### Scenario: Keep Chatflow answers readable without call access
-
-- **WHEN** the reader can read an answer but no Agent activity is available
-- **THEN** the answer remains readable without an empty Thinking section
-- **AND** a missing, deleted, or unrelated conversation cannot be used to inspect delegated calls or their files
+- **GIVEN** a saved draft node A references a Dify Agent that has since been removed
+- **WHEN** an editor keeps A, rebinds B and adds C with available Agents, saves and reopens the draft
+- **THEN** B and C show their selected published configurations and A is still flagged for repair
+- **AND** the publication check identifies A and publishing remains blocked
 
 ### Requirement: Read child call status after a draft run ends
 

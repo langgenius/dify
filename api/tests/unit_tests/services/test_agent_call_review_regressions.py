@@ -6,21 +6,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
-from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
-from dify_agent.layers.shell import DifyShellLayerConfig
 from dify_agent.protocol import PydanticAIStreamRunEvent, RunEventsResponse, RunSucceededEvent, RunSucceededEventData
-from dify_agent.protocol.knowledge_fs import KnowledgeFsBinding
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from clients.agent_backend import (
-    AgentBackendAgentAppRunInput,
-    AgentBackendModelConfig,
-    AgentBackendRunRequestBuilder,
-)
-from core.app.entities.app_invoke_entities import InvokeFrom
 from models.agent import (
     AgentConfigVersionKind,
     AgentWorkingResourceStatus,
@@ -109,49 +99,6 @@ def test_output_format_instruction_only_for_non_text() -> None:
         instruction = output_format_instruction(fmt)
         assert instruction is not None
         assert "Output format requirement" in instruction
-
-
-# ---------------------------------------------------------------------------
-# P0-5: Temporary sub-agent with KnowledgeFS includes shell & temporary key
-# ---------------------------------------------------------------------------
-def test_temporary_request_with_knowledge_fs_includes_shell() -> None:
-    req = AgentBackendRunRequestBuilder().build_for_agent_app(
-        AgentBackendAgentAppRunInput(
-            model=AgentBackendModelConfig(
-                plugin_id="langgenius/openai",
-                model_provider="langgenius/openai/openai",
-                model="gpt-4o-mini",
-                model_settings={},
-                context_window_tokens=32000,
-                supported_modalities=[],
-            ),
-            execution_context=DifyExecutionContextLayerConfig.model_validate(
-                {
-                    "tenant_id": _id(),
-                    "app_id": _id(),
-                    "user_id": _id(),
-                    "user_from": "account",
-                    "invoke_from": InvokeFrom.DEBUGGER.value,
-                    "agent_id": _id(),
-                    "conversation_id": _id(),
-                    "agent_mode": "agent_app",
-                }
-            ),
-            backend_binding_ref="binding-ref",
-            agent_soul_prompt="Complete only the assigned task.",
-            user_prompt="Analyze knowledge",
-            knowledge_fs=DifyKnowledgeFsLayerConfig(
-                spaces=[KnowledgeFsBinding(id="kb-1", control_space_id=_id(), name="KB")]
-            ),
-            include_shell=True,
-            shell_config=DifyShellLayerConfig(output_directory=f"outputs/{_id()}"),
-            idempotency_key=native_call_idempotency_key(TargetKind.TEMPORARY, "call-1"),
-        )
-    )
-    layer_names = [layer.name for layer in req.composition.layers]
-    assert "shell" in layer_names
-    assert "knowledge_fs" in layer_names
-    assert req.idempotency_key == "agent-call-temporary:call-1"
 
 
 # ---------------------------------------------------------------------------

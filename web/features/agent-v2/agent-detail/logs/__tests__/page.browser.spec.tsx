@@ -5,6 +5,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import appLog from '@/i18n/locales/en-US/app-log.json'
+import agentV2Zh from '@/i18n/locales/zh-Hans/agent-v-2.json'
 import { consoleQuery } from '@/service/console'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -26,7 +27,10 @@ const fake = setupFakeApi({
       byAgentId: {
         get: () => createAgentFixture(),
         logSources: { get: () => emptySources },
-        logs: { get: () => emptyLogs },
+        logs: {
+          get: () => emptyLogs,
+          byConversationId: { messages: { get: () => ({ ...emptyLogs, data: [] }) } },
+        },
       },
     },
   },
@@ -161,6 +165,53 @@ it('marks delegated titles and shows the immediate caller only when available', 
   await userEvent.tab()
   await expect.element(page.getByText('Subagent conversation', { exact: true })).toBeVisible()
   await expect.element(page.getByRole('img', { name: 'Subagent conversation' })).toBeVisible()
+})
+
+// spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
+it('localizes untitled delegations in the list and detail without naming hidden callers', async () => {
+  await page.viewport(1200, 720)
+  const delegated = (
+    id: string,
+    title: string | null,
+    caller: string | null,
+  ): AgentLogConversationItemResponse => ({
+    id,
+    conversation_id: id,
+    title,
+    caller_agent_name: caller,
+    is_sub_agent: true,
+    message_count: 1,
+    status: 'success',
+    unread: false,
+  })
+  const data = [
+    delegated('019a0000-0000-7000-8000-000000000101', '  ', 'Planner'),
+    delegated('019a0000-0000-7000-8000-000000000102', null, null),
+    delegated('019a0000-0000-7000-8000-000000000103', 'Check delivery', 'Planner'),
+  ]
+  fake.console.agent.byAgentId.logs.get.mockReturnValue({ ...emptyLogs, total: data.length, data })
+  const i18n = await createLogsI18n()
+  i18n.addResourceBundle('zh-Hans', 'agentV2', agentV2Zh)
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+  const screen = await render(
+    <Providers>
+      <UrlState>
+        <I18nextProvider i18n={i18n}>
+          <AgentLogsPage agentId={TEST_AGENT_ID} />
+        </I18nextProvider>
+      </UrlState>
+    </Providers>,
+  )
+
+  await expect
+    .element(screen.getByRole('button', { name: 'Check delivery Called by Planner' }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('button', { name: 'Subagent conversation' })).toBeVisible()
+  await screen.getByRole('button', { name: 'Called by Planner', exact: true }).click()
+  await expect.element(screen.getByRole('dialog', { name: 'Called by Planner' })).toBeVisible()
+  await i18n.changeLanguage('zh-Hans')
+  await expect.element(screen.getByRole('dialog', { name: '由 Planner 调用' })).toBeVisible()
 })
 
 function mockPaginatedLogs(titles: string[]) {

@@ -289,6 +289,21 @@ def test_external_supplement_claim_fences_latest_question_and_requires_actual_ta
     assert calls.claim_external_supplement(scope, call_id, token, call_id, action_key="question-2") == second
 
 
+def test_external_answer_cannot_move_to_another_question_on_the_same_task(external: _ExternalFixture) -> None:
+    permit = external.dispatch()
+    external.create_invocation(permit, state="input-required")
+    external.bind(permit)
+    calls, scope, token, cid = external.calls, external.scope, permit.dispatch_token, permit.call_id
+    for key in ("first", "latest"):
+        calls.append_child_message(
+            scope, cid, token, key, MessageKind.NEEDS_INPUT, {"kind": "input_required", "question": key}
+        )
+    calls.append_supplement(scope, cid, "old", "A", question_sequence=1)
+    assert calls.claim_external_supplement(scope, cid, token, cid, action_key="latest") is None
+    reply = calls.append_supplement(scope, cid, "current", "B", question_sequence=2)
+    assert calls.claim_external_supplement(scope, cid, token, cid, action_key="latest") == reply
+
+
 @pytest.mark.parametrize("reason", ["authorization_required", "input_unavailable"])
 def test_blocking_external_action_survives_wait_end_and_fast_confirmed_cancellation(
     external: _ExternalFixture, reason: str

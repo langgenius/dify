@@ -375,13 +375,15 @@ def test_native_versions_require_exact_tenant_agent_and_publish_visibility(catal
     )
 
 
+# spec: agent-v2-conversation-runtime/distinguish-external-targets-by-their-configured-names
 def test_external_card_deep_allowlist_and_current_revision_fence(catalog: _Catalog) -> None:
     target, revision = catalog.external("Local override")
     fact = catalog.store.get_targets(tenant_id=catalog.tenant, targets=(target,), with_card=True)[0]
     assert fact.state == TargetState.AVAILABLE
     assert fact.card is not None
     assert fact.name == "Local override"
-    assert fact.card.name == "Approved peer name"
+    assert fact.card.name == fact.name
+    assert fact.card.description == "Approved task summary\nProvider name: Approved peer name"
     assert fact.card.version_id == revision
     assert fact.card.skills[0].examples == ("Find a record",)
     assert fact.card.skills[0].output_modes == ("application/json",)

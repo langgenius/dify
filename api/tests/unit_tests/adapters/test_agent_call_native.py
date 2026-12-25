@@ -18,6 +18,7 @@ from dify_agent.protocol import (
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
+    DestroyExecutionBindingRequest,
     RunCancelledEvent,
     RunCancelledEventData,
     RunComposition,
@@ -29,9 +30,11 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelRequest, UserPromptPart
-from sqlalchemy import func, literal, select, update
+from sqlalchemy import Engine, func, literal, select, update
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
 from adapters.agent_call_material_access import RuntimeCallMaterialAccess
@@ -46,12 +49,22 @@ from core.app.apps.agent_app.runtime_request_builder import (
 from core.app.file_access.scope import get_current_file_access_scope
 from extensions.application_services import native_agent_calls
 from libs.datetime_utils import naive_utc_now
-from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkspaceBinding
-from models.agent_call import AgentCallParentRun
+from models.agent import (
+    Agent,
+    AgentConfigSnapshot,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+)
+from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from repositories.agent.agent_observability_repository import AgentLogQueryParams, AgentObservabilityQueries
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
@@ -73,6 +86,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
+from services.agent_calls.log_privacy import call_task_title
 from services.agent_calls.native_execution import NativeChildUnavailableError, NativeObservationUnavailableError
 from services.agent_calls.ports import AgentCallPolicy
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
@@ -190,11 +204,14 @@ class _Native:
     child_id: str
     wire_runs: list[CreateRunRequest]
     allocations: list[CreateExecutionBindingRequest]
+    discarded: list[DestroyExecutionBindingRequest]
     before_allocation: list[Callable[[], None]]
 
-    def attempt(self, *, previous: str | None = None, materials: tuple[str, ...] = ()) -> DispatchInput:
+    def attempt(
+        self, *, previous: str | None = None, materials: tuple[str, ...] = (), task: str = "Explicit task"
+    ) -> DispatchInput:
         receipt = self.calls.admit(
-            self.scope, AdmissionRequest(_id(), self.target, {"task": "Explicit task"}, materials, previous)
+            self.scope, AdmissionRequest(_id(), self.target, {"task": task}, materials, previous)
         )
         permit = self.calls.dispatch(self.scope, receipt.call_id)
         assert permit is not None
@@ -285,6 +302,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
     )
     wire_runs: list[CreateRunRequest] = []
     allocations: list[CreateExecutionBindingRequest] = []
+    discarded: list[DestroyExecutionBindingRequest] = []
     before_allocation: list[Callable[[], None]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -301,6 +319,9 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
                     workspace_ref=allocation.existing_workspace_ref or "workspace-" + allocation.workspace_id,
                 ).model_dump(mode="json"),
             )
+        if request.url.path == "/execution-bindings/destroy":
+            discarded.append(DestroyExecutionBindingRequest.model_validate_json(request.content))
+            return httpx.Response(204)
         assert request.url.path == "/runs"
         wire_runs.append(CreateRunRequest.model_validate_json(request.content))
         return httpx.Response(201, json={"run_id": uuid4().hex, "status": "running"})
@@ -316,6 +337,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
             session_factory=sessions,
             client=DifyAgentBackendRunClient(sdk),
             allocate=sdk.create_execution_binding_sync,
+            destroy=sdk.destroy_execution_binding_sync,
             launches=launches,
             policy=policy,
             calls=calls,
@@ -334,6 +356,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
             grandchild,
             wire_runs,
             allocations,
+            discarded,
             before_allocation,
         )
 
@@ -458,6 +481,63 @@ def test_real_sdk_request_uses_own_pinned_resources_explicit_inputs_and_private_
         assert binding.agent_config_version_id == native.snapshot_id
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("  Delivery check\r\nsecond line  ", "Delivery check"),
+        ("\n \n 检查交期\u2028下一行", "检查交期"),
+        ({"task": "检查附件", "customer": "do not show"}, "检查附件"),
+        ('{"task":"检查附件","customer":"do not show"}', "检查附件"),
+        ({"task": "API_KEY=example-secret\nDetails"}, "API_KEY=[redacted]"),
+        ({"task": " \r\n\t"}, ""),
+        ({"private": "no task"}, ""),
+        ({"task": None}, ""),
+        (None, ""),
+        ([], ""),
+    ],
+)
+def test_call_task_title_only_exposes_the_first_safe_task_line(value: JsonValue, expected: str) -> None:
+    assert call_task_title(value) == expected
+
+
+# spec: agent-v2-conversation-runtime/keep-the-original-task-title-across-follow-ups
+@pytest.mark.parametrize("workflow", [False, True])
+def test_delegated_titles_preserve_long_lines_and_ignore_private_inputs(native: _Native, workflow: bool) -> None:
+    if workflow:
+        native = _workflow_parent(native)
+    title = "交付日期 📦" * 60
+    run, attempt = native.start(native.attempt(task=f"{title}\r\nprivate second line"))
+    native.adapter.record_terminal(
+        attempt,
+        RunSucceededEvent(
+            id="1-0", run_id=run, data=RunSucceededEventData(output="ok", session_snapshot=_history("ok"))
+        ),
+    )
+    with native.sessions.begin() as session:
+        stored = session.get_one(Conversation, attempt.permit.context_id)
+        assert stored.name == title[:255]
+        app = session.get_one(App, native.app_id)
+        logs = AgentObservabilityQueries(session)
+        (row,) = logs.list_logs(app=app, agent_id=native.target.id, params=AgentLogQueryParams())["data"]
+        assert row["title"] == title
+        # Older rows can recover a title from the verified terminal's public log input.
+        stored.name = "Agent Call context"
+        call = session.get_one(AgentCall, attempt.permit.call_id)
+        call.log_input = {"task": "Public title\nother input"}
+        session.flush()
+        (legacy,) = logs.list_logs(app=app, agent_id=native.target.id, params=AgentLogQueryParams())["data"]
+        assert legacy["title"] == "Public title"
+        assert stored.name == "Agent Call context"
+
+
+# spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
+def test_empty_title_leaves_localization_to_the_log_reader(native: _Native) -> None:
+    attempt = native.attempt(task="  \n ")
+    native.adapter.start(attempt)
+    with native.sessions() as session:
+        assert session.get_one(Conversation, attempt.permit.context_id).name == ""
+
+
 def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sources(native: _Native) -> None:
     """Only the delegated terminal in a child conversation qualifies for logs with a missing source."""
     run, attempt = native.start(native.attempt())
@@ -490,10 +570,12 @@ def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sou
                 (row,) = listing["data"]
                 assert row["conversation_id"] == conversation_id
                 assert row["is_sub_agent"] is True
+                assert row["title"] == "Explicit task"
                 assert row["message_count"] == 1
                 (message,) = detail.data
-                assert message["message_id"] == call_id
-                assert message["answer"] == "child result"
+                assert message.message_id == call_id
+                assert message.answer == "child result"
+                assert detail.webapp_sources == {"agent_call"}
 
 
 def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(native: _Native) -> None:
@@ -519,9 +601,9 @@ def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(nat
         session.flush()
         session.get_one(Agent, native.target.id).active_config_snapshot_id = v8.id
         v8_id = v8.id
-    independent = native.attempt()
+    independent = native.attempt(task="Independent task")
     native.adapter.start(independent)
-    continuation = native.attempt(previous=first.permit.call_id)
+    continuation = native.attempt(previous=first.permit.call_id, task="A different follow-up")
     native.adapter.start(continuation)
     initial_context, fresh_context, continued_context = native.builder.contexts
     assert initial_context.conversation_id == continued_context.conversation_id != fresh_context.conversation_id
@@ -532,6 +614,8 @@ def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(nat
     assert continued_context.session_snapshot == event.data.session_snapshot
     assert len(native.allocations) == 2
     with native.sessions() as session:
+        assert session.get_one(Conversation, initial_context.conversation_id).name == "Explicit task"
+        assert session.get_one(Conversation, fresh_context.conversation_id).name == "Independent task"
         message = session.get_one(Message, first.permit.call_id)
         assert message.app_id == native.app_id
         assert json.loads(message.answer) == {"answer": "v7"}
@@ -572,6 +656,49 @@ def test_stale_terminal_cannot_overwrite_successor_history_and_conflicting_termi
         binding = session.get_one(AgentWorkspaceBinding, conversation.agent_workspace_binding_id)
         assert SessionSnapshot.model_validate_json(binding.session_snapshot or "{}") == next_event.data.session_snapshot
         assert session.get_one(Message, first.permit.call_id).answer == "first"
+
+
+def test_allocation_holds_no_connection_and_reclaims_a_lost_generation(native: _Native, sqlite_engine: Engine) -> None:
+    attempt = native.attempt()
+
+    def lose_generation() -> None:
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
+        assert pool.checkedout() == 0
+        with native.sessions.begin() as session:
+            assert session.get(Conversation, attempt.permit.context_id) is None
+            session.get_one(AgentCallContext, attempt.permit.context_id).generation += 1
+
+    native.before_allocation.append(lose_generation)
+    with pytest.raises(NativeChildUnavailableError, match="dispatch_not_active"):
+        native.adapter.start(attempt)
+    assert native.wire_runs == []
+    (allocation,) = native.allocations
+    (discarded,) = native.discarded
+    assert discarded.binding_ref == f"binding-{allocation.binding_id}"
+    assert discarded.destroy_workspace
+    assert discarded.workspace_ref == f"workspace-{allocation.workspace_id}"
+    with native.sessions() as session:
+        assert session.get(Conversation, attempt.permit.context_id) is None
+        assert session.get(AgentWorkspaceBinding, allocation.binding_id) is None
+
+
+def test_terminal_replay_rejects_invalid_or_foreign_ownership_metadata(native: _Native) -> None:
+    run, attempt = native.start(native.attempt())
+    event = RunSucceededEvent(
+        id="1-0", run_id=run, data=RunSucceededEventData(output="first", session_snapshot=_history("first"))
+    )
+    native.adapter.record_terminal(attempt, event)
+    with native.sessions() as session:
+        stored = json.loads(session.get_one(Message, attempt.permit.call_id).message_metadata or "{}")
+    stored["agent_call"]["context_id"] = _id()
+    for bad in ("[]", "invalid", json.dumps(stored)):
+        with native.sessions.begin() as session:
+            session.get_one(Message, attempt.permit.call_id).message_metadata = bad
+        with pytest.raises(NativeObservationUnavailableError):
+            native.adapter.record_terminal(attempt, event)
+        with native.sessions() as session:
+            assert session.get_one(Message, attempt.permit.call_id).message_metadata == bad
 
 
 def test_stop_during_slow_preparation_is_confirmed_before_native_create(native: _Native) -> None:
@@ -757,13 +884,62 @@ def test_failed_and_cancelled_runs_preserve_typed_partial_history_before_call_se
         assert native.calls.get_call(native.scope, attempt.permit.call_id).status == CallStatus.RUNNING
 
 
+def _workflow_parent(native: _Native) -> _Native:
+    """Register a separate node-scoped Parent with a real Workflow run identity."""
+    run_id = _id()
+    scope = replace(
+        native.scope,
+        root_run_id=run_id,
+        parent_run_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=run_id,
+        parent_node_execution_id=_id(),
+        conversation_id=None,
+    )
+    native.calls.register_parent(
+        ParentRegistration(
+            scope,
+            naive_utc_now() + timedelta(minutes=10),
+            ParentCallConfig(_id(), frozenset({native.target}), False),
+        )
+    )
+    return replace(native, scope=scope)
+
+
+@pytest.mark.parametrize("case", ["app", "live_workflow", "other_owner"])
+def test_retirement_only_allows_the_exact_closed_workflow_to_skip_a_snapshot(native: _Native, case: str) -> None:
+    """A resumable App, live owner or unrelated retired workspace still requires a durable checkpoint."""
+    if case != "app":
+        native = _workflow_parent(native)
+    run, attempt = native.start(native.attempt())
+    if case != "live_workflow":
+        native.calls.close_parent(native.scope)
+    with native.sessions.begin() as session:
+        binding = session.scalars(select(AgentWorkspaceBinding)).one()
+        AgentWorkspaceRepository(session=session).retire_workspace(
+            tenant_id=native.scope.tenant_id, workspace_id=binding.workspace_id
+        )
+        if case == "other_owner":
+            session.get_one(AgentWorkspace, binding.workspace_id).owner_id = _id()
+    event = RunCancelledEvent(id="1-0", run_id=run, data=RunCancelledEventData(session_snapshot=_history("late")))
+    with pytest.raises(NativeObservationUnavailableError):
+        native.adapter.record_terminal(attempt, event)
+    with native.sessions() as session:
+        assert session.get(Message, attempt.permit.call_id) is None
+
+
+@pytest.mark.parametrize("retired_workflow", [False, True])
+# spec: agent-v2-conversation-runtime/keep-late-questions-in-history
 def test_composed_native_observer_settles_an_existing_execution_without_a_create(
-    native: _Native, monkeypatch: pytest.MonkeyPatch
+    native: _Native, monkeypatch: pytest.MonkeyPatch, retired_workflow: bool
 ) -> None:
     """Rebuild the worker from real composition and resume a durable Native run."""
+    original_scope = native.scope
+    if retired_workflow:
+        native = _workflow_parent(native)
     initial = native.attempt()
     execution_ref, _attempt = native.start(initial)
-    queued = native.calls.admit(native.scope, AdmissionRequest("later", native.target, "later task"))
+    queued = native.calls.admit(original_scope, AdmissionRequest("later", native.target, "later task"))
     repository = SqlAlchemyAgentCallRepository(native.sessions)
     registrations = AgentCallRuntimeRegistration(native.sessions)
     targets = RuntimeTargetResolver(
@@ -785,11 +961,22 @@ def test_composed_native_observer_settles_an_existing_execution_without_a_create
         app_timeout=120,
         workflow_timeout=120,
     )
-    terminal = RunSucceededEvent(
-        id="1-0",
-        run_id=execution_ref,
-        data=RunSucceededEventData(output="original child result", session_snapshot=_history("original history")),
-    )
+    if retired_workflow:
+        native.calls.close_parent(native.scope)
+        with native.sessions.begin() as session:
+            retired = AgentWorkspaceRepository(session=session).retire_workflow_run(
+                tenant_id=native.scope.tenant_id, app_id=native.scope.app_id, workflow_run_id=native.scope.root_run_id
+            )
+            assert len(retired) == 1
+        terminal = RunCancelledEvent(
+            id="1-0", run_id=execution_ref, data=RunCancelledEventData(session_snapshot=_history("late"))
+        )
+    else:
+        terminal = RunSucceededEvent(
+            id="1-0",
+            run_id=execution_ref,
+            data=RunSucceededEventData(output="original child result", session_snapshot=_history("original history")),
+        )
     observed_paths: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -824,7 +1011,17 @@ def test_composed_native_observer_settles_an_existing_execution_without_a_create
 
     result = native.calls.get_call(native.scope, initial.permit.call_id)
     assert observed_paths == [f"/runs/{execution_ref}/events"]
-    assert result.status == CallStatus.SUCCEEDED
-    assert result.output_data == "original child result"
+    if retired_workflow:
+        assert result.status == CallStatus.STOPPED
+        assert result.stop_confirmed_at is not None
+        with native.sessions() as session:
+            assert session.get_one(Message, initial.permit.call_id).error == "native_run_stopped"
+            binding = session.scalars(select(AgentWorkspaceBinding)).one()
+            assert binding.status == AgentWorkingResourceStatus.RETIRED
+            assert binding.session_snapshot is None
+            assert session.get_one(AgentWorkspace, binding.workspace_id).status == AgentWorkingResourceStatus.RETIRED
+    else:
+        assert result.status == CallStatus.SUCCEEDED
+        assert result.output_data == "original child result"
     assert result.execution_ref == execution_ref
     assert len(native.wire_runs) == 1
