@@ -757,22 +757,6 @@ export function MarkdownBodyReferencePreview({
   )
 }
 
-function syncLiveEditorContent(
-  root: HTMLDivElement,
-  body: string,
-  contentRevision: number,
-  renderedBodyRef: RefObject<string | null>,
-  renderedContentRevisionRef: RefObject<number>,
-) {
-  const revisionChanged = renderedContentRevisionRef.current !== contentRevision
-  if (renderedBodyRef.current === body && root.childNodes.length > 0 && !revisionChanged) return
-  if (root.ownerDocument.activeElement === root && !revisionChanged) return
-
-  renderMarkdownLiveEditorContent(root, body)
-  renderedBodyRef.current = body
-  renderedContentRevisionRef.current = contentRevision
-}
-
 export function MarkdownLiveBodyEditor({
   body,
   contentRevision,
@@ -916,15 +900,15 @@ export function MarkdownLiveBodyEditor({
   useLayoutEffect(() => {
     const root = editorRef.current
     if (!root) return
-    syncLiveEditorContent(root, body, contentRevision, renderedBodyRef, renderedContentRevisionRef)
-  }, [body, contentRevision, editorRef])
+    const revisionChanged = renderedContentRevisionRef.current !== contentRevision
+    if (renderedBodyRef.current === body && root.childNodes.length > 0 && !revisionChanged) return
+    // Entering edit mode mounts an empty editor that still needs the body before it gets focus.
+    const isEditing = focused && root.ownerDocument.activeElement === root
+    if (isEditing && !revisionChanged) return
 
-  // Changes to the body are skipped while the editor is active, so apply them when editing ends.
-  useLayoutEffect(() => {
-    if (focused) return
-    const root = editorRef.current
-    if (!root) return
-    syncLiveEditorContent(root, body, contentRevision, renderedBodyRef, renderedContentRevisionRef)
+    renderMarkdownLiveEditorContent(root, body)
+    renderedBodyRef.current = body
+    renderedContentRevisionRef.current = contentRevision
   }, [body, contentRevision, editorRef, focused])
 
   useLayoutEffect(() => {
