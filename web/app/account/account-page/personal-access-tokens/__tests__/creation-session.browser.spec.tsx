@@ -35,9 +35,7 @@ it('clears the one-time secret and name after closing and reopening creation', a
   await expect.element(secret).toHaveValue('dpat_created_secret')
   await expect.element(secret).toHaveAttribute('readonly')
   const docs = dialog.getByRole('link', { name: 'How to use it (opens in new tab)' })
-  await expect
-    .element(docs)
-    .toHaveAttribute('href', expect.stringContaining('/cli/personal-access-tokens'))
+  await expect.element(docs).toHaveAttribute('href', expect.stringContaining('/cli/access-tokens'))
   await expect.element(docs).toHaveAttribute('rel', 'noopener noreferrer')
   expect(fake.console.account.personalAccessTokens.post).toHaveBeenCalledWith(
     expect.objectContaining({

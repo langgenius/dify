@@ -254,7 +254,7 @@
   "newApp.noTemplateFound": "ไม่พบเทมเพลต",
   "newApp.noTemplateFoundTip": "ลองค้นหาโดยใช้คีย์เวิร์ดอื่น",
   "newApp.optimizeFailed": "ไม่สามารถปรับปรุงพรอมต์ได้ โปรดลองอีกครั้ง",
-  "newApp.optimizeModelContactAdmin": "ขอให้ผู้ดูแลพื้นที่ทำงานดำเนินการตั้งค่าให้เสร็จสิ้น",
+  "newApp.optimizeModelContactAdmin": "ขอให้สมาชิกพื้นที่ทำงานที่มีสิทธิ์กำหนดค่าโมเดลตั้งค่าโมเดลภาษาเริ่มต้น",
   "newApp.optimizeModelRequired": "ก่อนปรับปรุงพรอมต์ ให้กำหนดโมเดลภาษาเริ่มต้นของระบบที่พร้อมใช้งานในการตั้งค่าโมเดล",
   "newApp.optimizeNoChange": "ไม่มีการเปลี่ยนแปลงพรอมต์ของคุณ",
   "newApp.optimizeWithAI": "ปรับปรุงด้วย AI",

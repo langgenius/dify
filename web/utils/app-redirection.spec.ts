@@ -3,8 +3,19 @@
  * Tests navigation path generation based on user permissions and app modes
  */
 
+import type { PermissionContext } from './permission'
 import { getRedirectionPath } from './app-redirection'
 import { AppACLPermission } from './permission'
+
+const createPermissionContext = (
+  overrides: Partial<PermissionContext> = {},
+): PermissionContext => ({
+  currentUserId: null,
+  workspacePermissionKeys: [],
+  appDeployEnabled: false,
+  resourceAccessConfigAvailable: false,
+  ...overrides,
+})
 
 describe('app-redirection', () => {
   /**
@@ -20,14 +31,14 @@ describe('app-redirection', () => {
         mode: 'chat' as const,
         permission_keys: [AppACLPermission.AccessPointView],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-123/access-point')
     })
 
     it('returns the app list when no app page is accessible', () => {
       const app = { id: 'app-123', mode: 'chat' as const, permission_keys: [] }
 
-      expect(getRedirectionPath(app)).toBe('/apps')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/apps')
     })
 
     it('does not redirect Access Point managers to a page they cannot view', () => {
@@ -37,7 +48,7 @@ describe('app-redirection', () => {
         permission_keys: [AppACLPermission.AccessPointManage],
       }
 
-      expect(getRedirectionPath(app)).toBe('/apps')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/apps')
     })
 
     it('returns workflow path for workflow mode when app ACL can access layout', () => {
@@ -46,7 +57,7 @@ describe('app-redirection', () => {
         mode: 'workflow' as const,
         permission_keys: [AppACLPermission.ViewLayout],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-123/workflow')
     })
 
@@ -56,7 +67,7 @@ describe('app-redirection', () => {
         mode: 'advanced-chat' as const,
         permission_keys: [AppACLPermission.TestAndRun],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-123/workflow')
     })
 
@@ -66,7 +77,7 @@ describe('app-redirection', () => {
         mode: 'chat' as const,
         permission_keys: [AppACLPermission.Edit],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-123/configuration')
     })
 
@@ -76,7 +87,7 @@ describe('app-redirection', () => {
         mode: 'completion' as const,
         permission_keys: [AppACLPermission.ViewLayout],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-123/configuration')
     })
 
@@ -86,7 +97,7 @@ describe('app-redirection', () => {
         mode: 'agent-chat' as const,
         permission_keys: [AppACLPermission.ViewLayout],
       }
-      const result = getRedirectionPath(app)
+      const result = getRedirectionPath(app, createPermissionContext())
       expect(result).toBe('/app/app-456/configuration')
     })
 
@@ -98,7 +109,7 @@ describe('app-redirection', () => {
         bound_agent_id: 'agent-1',
       }
 
-      expect(getRedirectionPath(app)).toBe('/agents/agent-1/configure')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/agents/agent-1/configure')
     })
 
     it('falls back to the Agent roster when the backing Agent ID is unavailable', () => {
@@ -108,18 +119,25 @@ describe('app-redirection', () => {
         permission_keys: [AppACLPermission.ViewLayout],
       }
 
-      expect(getRedirectionPath(app)).toBe('/agents')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/agents')
     })
 
     it('returns layout path when the app maintainer has app.create_and_management permission without app ACL keys', () => {
-      const app = { id: 'app-123', mode: 'chat' as const, permission_keys: [] }
+      const app = {
+        id: 'app-123',
+        mode: 'chat' as const,
+        permission_keys: [],
+        maintainer: 'user-1',
+      }
 
       expect(
-        getRedirectionPath(app, {
-          currentUserId: 'user-1',
-          resourceMaintainer: 'user-1',
-          workspacePermissionKeys: ['app.create_and_management'],
-        }),
+        getRedirectionPath(
+          app,
+          createPermissionContext({
+            currentUserId: 'user-1',
+            workspacePermissionKeys: ['app.create_and_management'],
+          }),
+        ),
       ).toBe('/app/app-123/configuration')
     })
 
@@ -130,17 +148,21 @@ describe('app-redirection', () => {
         permission_keys: [AppACLPermission.AccessConfig],
       }
 
-      expect(getRedirectionPath(app, { isRbacEnabled: true })).toBe('/app/app-123/access-config')
+      expect(
+        getRedirectionPath(app, createPermissionContext({ resourceAccessConfigAvailable: true })),
+      ).toBe('/app/app-123/access-config')
     })
 
-    it('returns access point path when RBAC is disabled and Access Point remains accessible', () => {
+    it('returns access point path when resource access config is unavailable and Access Point remains accessible', () => {
       const app = {
         id: 'app-123',
         mode: 'chat' as const,
         permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.AccessPointView],
       }
 
-      expect(getRedirectionPath(app, { isRbacEnabled: false })).toBe('/app/app-123/access-point')
+      expect(
+        getRedirectionPath(app, createPermissionContext({ resourceAccessConfigAvailable: false })),
+      ).toBe('/app/app-123/access-point')
     })
 
     it('returns overview path when app ACL can only monitor the app', () => {
@@ -150,7 +172,7 @@ describe('app-redirection', () => {
         permission_keys: [AppACLPermission.Monitor],
       }
 
-      expect(getRedirectionPath(app)).toBe('/app/app-123/overview')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/app/app-123/overview')
     })
 
     it('returns logs path when app ACL can only access logs and annotations', () => {
@@ -160,17 +182,23 @@ describe('app-redirection', () => {
         permission_keys: [AppACLPermission.LogAndAnnotation],
       }
 
-      expect(getRedirectionPath(app)).toBe('/app/app-123/logs')
+      expect(getRedirectionPath(app, createPermissionContext())).toBe('/app/app-123/logs')
     })
 
-    it('returns deploy path when a workflow app ACL can only deploy', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'workflow' as const,
-        permission_keys: [AppACLPermission.Deploy],
-      }
+    it.each(['workflow', 'advanced-chat'] as const)(
+      'requires deployment support for a deploy-only %s app',
+      (mode) => {
+        const app = {
+          id: 'app-123',
+          mode,
+          permission_keys: [AppACLPermission.Deploy],
+        }
 
-      expect(getRedirectionPath(app)).toBe('/app/app-123/deploy')
-    })
+        expect(getRedirectionPath(app, createPermissionContext())).toBe('/apps')
+        expect(getRedirectionPath(app, createPermissionContext({ appDeployEnabled: true }))).toBe(
+          '/app/app-123/deploy',
+        )
+      },
+    )
   })
 })

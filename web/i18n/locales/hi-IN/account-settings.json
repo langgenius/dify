@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}} को डिस्कनेक्ट करें?",
   "mcpServer.endsIfUnused": "उपयोग न होने पर समाप्त",
   "mcpServer.noAgents": "कोई एजेंट कनेक्ट नहीं है",
-  "mcpServer.offDescription": "जब तक कोई एडमिन इसे चालू नहीं करता, एजेंट कनेक्ट नहीं हो सकते। बंद रहने तक मौजूदा कनेक्शन भी काम नहीं करते।",
+  "mcpServer.offDescription": "MCP सर्वर बंद रहने तक एजेंट कनेक्ट नहीं हो सकते और मौजूदा कनेक्शन भी काम नहीं करते।",
   "mcpServer.offTitle": "इस डिप्लॉयमेंट पर MCP सर्वर बंद है",
   "mcpServer.statusOff": "MCP: बंद",
   "mcpServer.statusOn": "MCP: चालू",

@@ -233,7 +233,7 @@ export default function TokenForm({
           </p>
           <div className="mt-12 flex items-center justify-between gap-4">
             <TextLink
-              href={docLink('/cli/personal-access-tokens')}
+              href={docLink('/cli/access-tokens')}
               target="_blank"
               className="shrink-0 system-xs-medium"
             >

@@ -7,7 +7,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
@@ -21,21 +21,15 @@ type ModelListItemProps = {
   model: ModelItem
   provider: ModelProvider | ModelProviderSummaryResponse
   isConfigurable: boolean
-  isLoadingLoadBalancing?: boolean
-  isLoadBalancingDisabled?: boolean
   onChange?: (provider: string) => void
-  onModifyLoadBalancing?: (model: ModelItem) => void
 }
 
-const ModelListItem = ({
+export default function ModelListItem({
   model,
   provider,
   isConfigurable,
-  isLoadingLoadBalancing,
-  isLoadBalancingDisabled,
   onChange,
-  onModifyLoadBalancing,
-}: ModelListItemProps) => {
+}: ModelListItemProps) {
   const { t } = useTranslation(['modelProvider'])
   const modelNameId = useId()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -56,28 +50,17 @@ const ModelListItem = ({
     consoleQuery.workspaces.current.modelProviders.byProvider.models.disable.patch.mutationOptions(),
   )
 
-  const toggleModelEnablingStatus = useCallback(
-    async (enabled: boolean) => {
+  const toggleTimeout = useTimeout()
+  const handleEnabledChange = (enabled: boolean) => {
+    toggleTimeout.start(500, async () => {
       const toggleModel = enabled ? enableModel : disableModel
       await toggleModel({
         params: { provider: provider.provider },
         body: { model: model.model, model_type: model.model_type },
       })
       onChange?.(provider.provider)
-    },
-    [disableModel, enableModel, model.model, model.model_type, onChange, provider.provider],
-  )
-
-  const toggleTimeout = useTimeout()
-
-  const onEnablingStateChange = useCallback(
-    (value: boolean) => {
-      toggleTimeout.start(500, () => {
-        void toggleModelEnablingStatus(value)
-      })
-    },
-    [toggleModelEnablingStatus, toggleTimeout],
-  )
+    })
+  }
 
   return (
     <div
@@ -100,7 +83,7 @@ const ModelListItem = ({
         showFeatures
         showFeaturesLabel
       ></ModelName>
-      <div className="flex shrink-0 items-center">
+      <div className="relative flex shrink-0 items-center">
         {features?.model_load_balancing_enabled &&
           !model.deprecated &&
           model.load_balancing_enabled &&
@@ -120,16 +103,7 @@ const ModelListItem = ({
             features?.model_load_balancing_enabled ||
             features?.plan === 'sandbox') &&
           !model.deprecated &&
-          configurableStatuses.includes(model.status) && (
-            <ConfigModel
-              onClick={() => onModifyLoadBalancing?.(model)}
-              loading={isLoadingLoadBalancing}
-              disabled={isLoadBalancingDisabled}
-              loadBalancingEnabled={model.load_balancing_enabled}
-              loadBalancingInvalid={model.has_invalid_load_balancing_configs}
-              credentialRemoved={model.status === ModelStatusEnum.credentialRemoved}
-            />
-          )}
+          configurableStatuses.includes(model.status) && <ConfigModel model={model} />}
         {model.deprecated ? (
           <Popover>
             <PopoverTrigger
@@ -153,7 +127,7 @@ const ModelListItem = ({
               checked={model?.status === ModelStatusEnum.active}
               disabled={!configurableStatuses.includes(model.status)}
               size="md"
-              onCheckedChange={onEnablingStateChange}
+              onCheckedChange={handleEnabledChange}
             />
           )
         )}
@@ -161,5 +135,3 @@ const ModelListItem = ({
     </div>
   )
 }
-
-export default memo(ModelListItem)

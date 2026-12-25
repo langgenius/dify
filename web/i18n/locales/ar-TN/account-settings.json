@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "فصل {{name}}؟",
   "mcpServer.endsIfUnused": "ينتهي عند عدم الاستخدام",
   "mcpServer.noAgents": "لا يوجد وكلاء متصلون",
-  "mcpServer.offDescription": "لا يمكن للوكلاء الاتصال حتى يُفعّله المسؤول. أثناء تعطيله تتوقف الاتصالات الحالية أيضًا.",
+  "mcpServer.offDescription": "أثناء إيقاف خادم MCP، لا يمكن للوكلاء الاتصال وتتوقف الاتصالات الحالية عن العمل.",
   "mcpServer.offTitle": "خادم MCP مُعطّل في هذا النشر",
   "mcpServer.statusOff": "MCP: مُعطّل",
   "mcpServer.statusOn": "MCP: مُفعّل",

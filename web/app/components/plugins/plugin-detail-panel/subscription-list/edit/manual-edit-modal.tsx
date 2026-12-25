@@ -21,14 +21,12 @@ import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
 import { updateTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 
 type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
+  pluginDetail: PluginDetail
 }
 
 const normalizeFormType = (type: string): FormTypeEnum => {
@@ -74,24 +72,21 @@ export const ManualEditModal = ({ open = true, onClose, subscription, pluginDeta
 
 function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const { refetch } = useSubscriptionList()
+  const { trigger } = pluginDetail.declaration
 
   const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
     updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
   )
 
   const propertiesSchema = useMemo<ParametersSchema[]>(
-    () => detail?.declaration?.trigger?.subscription_schema || [],
-    [detail?.declaration?.trigger?.subscription_schema],
+    () => trigger?.subscription_schema || [],
+    [trigger?.subscription_schema],
   )
 
   const formRef = useRef<FormRefObject>(null)
 
   const handleConfirm = () => {
-    const formValues = formRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    })
+    const formValues = formRef.current?.getFormValues({})
     if (!formValues?.isCheckValidated) return
 
     const name = formValues.values.subscription_name as string
@@ -113,7 +108,6 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
       },
       {
         onSuccess: () => {
-          refetch?.()
           onClose()
         },
         onError: (error: unknown) => {
@@ -171,10 +165,11 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody>
-        {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+        <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />
         <BaseForm
           formSchemas={formSchemas}
           ref={formRef}
+          savedValues={subscription.properties}
           labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
           formClassName="space-y-4"
         />

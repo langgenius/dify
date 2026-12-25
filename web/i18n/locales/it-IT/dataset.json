@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Quando si utilizzano solo conoscenze esterne, l'utente può scegliere se abilitare il modello Rerank. Se non è abilitato, i blocchi recuperati verranno ordinati in base ai punteggi. Quando le strategie di recupero di diverse basi di conoscenza sono incoerenti, saranno imprecise.",
   "allKnowledge": "Tutta la conoscenza",
-  "allKnowledgeDescription": "Selezionare questa opzione per visualizzare tutte le informazioni in questa area di lavoro. Solo il proprietario dell'area di lavoro può gestire tutte le conoscenze.",
+  "allKnowledgeDescription": "Seleziona questa opzione per visualizzare tutte le knowledge base di quest'area di lavoro. Le azioni di gestione disponibili dipendono dal tuo accesso a ciascuna knowledge base.",
   "appCount": " app collegate",
   "batchAction.archive": "Archivio",
   "batchAction.cancel": "Annulla",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Hai già una knowledge base? Collegala via API senza migrare i dati.",
   "firstEmpty.createDescription": "Il modo più rapido per iniziare. Puoi passare al personalizzato in qualsiasi momento.",
   "firstEmpty.createTitle": "Crea una knowledge base pronta all’uso",
-  "firstEmpty.noCreatePermission": "Nessuna knowledge base accessibile.\nContatta il manutentore della risorsa o il proprietario del workspace per richiedere l’accesso.",
+  "firstEmpty.noCreatePermission": "Nessuna knowledge base disponibile per te.\nRichiedi l’accesso alla persona che gestisce la knowledge base di cui hai bisogno.",
   "firstEmpty.or": "Oppure",
   "firstEmpty.pipelineDescription": "Definisci il tuo flusso di suddivisione, pulizia e indicizzazione per dati specializzati.",
   "firstEmpty.pipelineTitle": "Crea una knowledge base personalizzata",

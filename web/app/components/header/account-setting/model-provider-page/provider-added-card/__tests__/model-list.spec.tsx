@@ -4,6 +4,7 @@ import { toast } from '@/app/notifications'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { ConfigurationMethodEnum } from '../../declarations'
+import { modelProviderDetailsQueryOptions } from '../../utils'
 import {
   credentials,
   dialogName,
@@ -15,6 +16,10 @@ import {
 
 const api = vi.hoisted(() => ({
   detail: vi.fn<typeof consoleClient.workspaces.current.modelProviders.get>(),
+  credentials:
+    vi.fn<
+      typeof consoleClient.workspaces.current.modelProviders.byProvider.models.credentials.get
+    >(),
   save: vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.models.post>(),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -24,8 +29,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.get': api.detail,
-      'workspaces.current.modelProviders.byProvider.models.credentials.get': async () =>
-        structuredClone(credentials),
+      'workspaces.current.modelProviders.byProvider.models.credentials.get': api.credentials,
       'workspaces.current.modelProviders.byProvider.models.post': api.save,
     }),
   }
@@ -33,6 +37,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const configureButtons = () => screen.getAllByRole('button', { name: 'common.operation.config' })
 beforeEach(() => {
   api.detail.mockReset().mockResolvedValue({ data: [providerResponse] })
+  api.credentials.mockReset().mockImplementation(async () => structuredClone(credentials))
   api.save.mockReset().mockResolvedValue({ result: 'success' })
 })
 afterEach(() => toast.dismiss())
@@ -45,54 +50,116 @@ it('lets the keyboard collapse the expanded model list', async () => {
   expect(onCollapse).toHaveBeenCalledOnce()
 })
 
-it('loads provider details for a summary card and prevents competing model selections until ready', async () => {
+it('opens the settings at once and loads the provider and the credentials inside them', async () => {
   const pending = createDeferred<Awaited<ReturnType<typeof api.detail>>>()
   api.detail.mockReturnValue(pending.promise)
   const { user } = renderModelList({ currentProvider: summaryProvider })
-  const buttons = configureButtons()
-  await user.click(buttons[0]!)
-  await waitFor(() => expect(api.detail).toHaveBeenCalledOnce())
-  expect(buttons).toHaveLength(2)
-  expect(buttons[0]).toHaveAttribute('aria-disabled', 'true')
-  expect(buttons[1]).toBeDisabled()
-  await user.click(buttons[1]!)
+  expect(api.detail).not.toHaveBeenCalled()
+  await user.click(configureButtons()[0]!)
+  const dialog = await screen.findByRole('dialog', { name: dialogName })
+  expect(within(dialog).getByText('gpt-4')).toBeVisible()
+  expect(within(dialog).getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+  await waitFor(() => expect(api.credentials).toHaveBeenCalledOnce())
   expect(api.detail).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
   await act(async () => pending.resolve({ data: [providerResponse] }))
   expect(await screen.findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-  expect(within(screen.getByRole('dialog', { name: dialogName })).getByText('gpt-4')).toBeVisible()
 })
 
-async function expectFailedDetailLeavesControlEnabled(message: string) {
-  const { user } = renderModelList({ currentProvider: summaryProvider })
+it.each([
+  {
+    failure: 'the provider request fails',
+    fail: () =>
+      api.detail.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 503 }), {
+          message: 'Provider service is down',
+        }),
+      ),
+    message: 'Provider service is down',
+  },
+  {
+    failure: 'the credential request fails',
+    fail: () =>
+      api.credentials.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 503 }), { message: 'Credentials are down' }),
+      ),
+    message: 'Credentials are down',
+  },
+  {
+    failure: 'the provider is missing',
+    fail: () => api.detail.mockResolvedValueOnce({ data: [] }),
+    message: 'common.errorBoundary.title',
+  },
+])(
+  'explains inside the dialog that $failure, once, and retries there',
+  async ({ fail, message }) => {
+    fail()
+    const { user } = renderModelList({ currentProvider: summaryProvider, errorToasts: true })
+    await user.click(configureButtons()[0]!)
+    const dialog = await screen.findByRole('dialog', { name: dialogName })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getAllByText(message)).toHaveLength(1)
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.retry' }))
+    expect(
+      await within(dialog).findByRole('button', { name: 'common.operation.save' }),
+    ).toBeEnabled()
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  },
+)
+
+async function openWithOutdatedProviders() {
+  const failure = createHttpError(new Response(null, { status: 503 }), {
+    message: 'Provider service is down',
+  })
+  api.detail.mockRejectedValue(failure)
+  const pending = createDeferred<Awaited<ReturnType<typeof api.credentials>>>()
+  api.credentials.mockReturnValueOnce(pending.promise)
+  const { user, queryClient } = renderModelList({ currentProvider: summaryProvider })
+  const key = modelProviderDetailsQueryOptions().queryKey
+  queryClient.setQueryData(key, { data: [providerResponse] })
+  await queryClient.invalidateQueries({ queryKey: key })
   await user.click(configureButtons()[0]!)
-  expect(await screen.findByText(message)).toBeVisible()
-  expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
-  expect(configureButtons()[0]).not.toHaveAttribute('aria-disabled', 'true')
-  return user
+  const dialog = await screen.findByRole('dialog', { name: dialogName })
+  await waitFor(() => expect(queryClient.getQueryState(key)?.error).toBe(failure))
+  return { user, dialog, pending }
 }
 
-it('reports a missing provider without leaving controls disabled', async () => {
-  api.detail.mockResolvedValueOnce({ data: [] })
-  await expectFailedDetailLeavesControlEnabled('common.api.actionFailed')
+it('keeps loading the credentials when only the refresh of known providers failed', async () => {
+  const { dialog, pending } = await openWithOutdatedProviders()
+  expect(within(dialog).getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  await act(async () => pending.resolve(structuredClone(credentials)))
+  expect(await within(dialog).findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
 })
 
-it('reports a request failure without leaving controls disabled and allows retry', async () => {
-  api.detail.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-  const user = await expectFailedDetailLeavesControlEnabled('requestErrors.generic.network')
-  await user.click(configureButtons()[0]!)
-  expect(await screen.findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-})
-
-it('reports a rejected provider detail request once, with the server reason', async () => {
-  api.detail.mockRejectedValueOnce(
-    createHttpError(new Response(null, { status: 503 }), { message: 'Provider service is down' }),
+it('names and retries only the request whose answer is missing', async () => {
+  const { user, dialog, pending } = await openWithOutdatedProviders()
+  await act(async () =>
+    pending.reject(
+      createHttpError(new Response(null, { status: 503 }), { message: 'Credentials are down' }),
+    ),
   )
-  const { user } = renderModelList({ currentProvider: summaryProvider, errorToasts: true })
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Credentials are down')
+  const reads = api.detail.mock.calls.length
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.retry' }))
+  expect(await within(dialog).findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
+  expect(api.credentials).toHaveBeenCalledTimes(2)
+  expect(api.detail).toHaveBeenCalledTimes(reads)
+})
+
+it('shows progress while it asks again for a provider missing from the answer', async () => {
+  const retry = createDeferred<Awaited<ReturnType<typeof api.detail>>>()
+  api.detail.mockResolvedValueOnce({ data: [] }).mockReturnValueOnce(retry.promise)
+  const { user } = renderModelList({ currentProvider: summaryProvider })
   await user.click(configureButtons()[0]!)
-  expect(await screen.findByText('Provider service is down')).toBeVisible()
-  expect(screen.getAllByText('Provider service is down')).toHaveLength(1)
-  expect(screen.queryByText('common.api.actionFailed')).not.toBeInTheDocument()
-  expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
+  const dialog = await screen.findByRole('dialog', { name: dialogName })
+  await user.click(await within(dialog).findByRole('button', { name: 'common.operation.retry' }))
+  expect(
+    await within(dialog).findByRole('progressbar', { name: 'common.loading' }),
+  ).toBeInTheDocument()
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  await act(async () => retry.resolve({ data: [providerResponse] }))
+  expect(await within(dialog).findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
 })
 
 it.each([

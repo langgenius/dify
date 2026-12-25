@@ -15,6 +15,7 @@ from dify_trace_sdk.events import ModerationChecked, TraceCorrelation, TraceEven
 from dify_trace_sdk.model import Span, SpanKind, SpanStatus, Trace
 from kombu.message import Message
 from kombu.simple import SimpleQueue
+from opendal import Operator
 
 from extensions.storage.opendal_storage import OpenDALStorage
 from services.app_tracing_config_service import AppTraceSettings
@@ -290,9 +291,11 @@ def test_publication_snapshots_payload_and_preserves_callers_celery_app(broker: 
 
 
 def test_failed_storage_publication_releases_capacity_and_later_events_continue(
-    broker: Celery, storage: OpenDALStorage, caplog: pytest.LogCaptureFixture
+    broker: Celery, storage: OpenDALStorage, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # A file in place of the payload directory makes the real filesystem write fail.
+    # Without the retry layer it fails at once, instead of after several seconds of backoff.
+    storage.op = Operator("fs", root=str(tmp_path))
     storage.save("trace_payloads", b"not a directory")
     emitter = CeleryTraceEmitter()
     emitter.emit(_event("x" * INLINE_EVENT_BYTES))

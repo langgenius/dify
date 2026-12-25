@@ -11,7 +11,6 @@ import { getAvatarInitial } from '@/utils/avatar'
 
 export default function AppSelector() {
   const { t } = useTranslation(['common'])
-  // Cache is hydrated by ConsoleHydrationBoundary; this hits cache synchronously.
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(

@@ -1,20 +1,19 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { ReactElement } from 'react'
 import type { ToolDefaultValue, ToolValue } from './types'
-import type { CustomCollectionBackend } from '@/app/components/tools/types'
 import type { BlockEnum } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { Sheet, SheetTrigger } from '@langgenius/dify-ui/sheet'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
-import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
+import { CreateCustomToolSheetContent } from '@/app/components/tools/edit-custom-collection-modal/create-sheet-content'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { toCustomCollectionCreateBody } from '@/app/components/tools/utils/request-body'
-import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
@@ -134,102 +133,82 @@ export function ToolPickerContent({
     onSelectMultiple(tools)
   }
 
-  const [isShowEditCollectionToolModal, setIsShowEditCollectionToolModal] = useState(false)
-  const { mutateAsync: createCustomCollection } = useMutation(
-    consoleQuery.workspaces.current.toolProvider.api.add.post.mutationOptions(),
-  )
-
-  const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
-    if (!canManageTools) return
-
-    try {
-      await createCustomCollection({ body: toCustomCollectionCreateBody(data) })
-    } catch (error) {
-      reportRequestError(error)
-      return
-    }
-    setIsShowEditCollectionToolModal(false)
-  }
+  const createSheetActionsRef = useRef<SheetActions>(null)
 
   return (
-    <>
-      {canManageTools && (
-        <EditCustomToolModal
-          open={isShowEditCollectionToolModal}
-          payload={null}
-          onHide={() => setIsShowEditCollectionToolModal(false)}
-          onAdd={doCreateCustomToolCollection}
-        />
+    <div
+      className={cn(
+        'relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs',
+        panelClassName,
       )}
-      <div
-        className={cn(
-          'relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs',
-          panelClassName,
-        )}
-      >
-        <div className="flex items-center gap-2 p-2 pb-1">
-          <PluginSearchInput
-            value={searchText}
-            onValueChange={setSearchText}
-            tags={tags}
-            onTagsChange={setTags}
-            placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
-            // The picker replaces the focused menu item inside an already-open popover.
-            // Focusing search keeps keyboard users in the same add-tool workflow.
-            /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
-            autoFocus={focusSearchOnMount}
-            className="flex-1"
-          />
-          {supportAddCustomTool && canManageTools && (
-            <IconButton
-              variant="primary"
-              size="md"
-              aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
-              className="shrink-0 rounded-full"
-              onClick={() => setIsShowEditCollectionToolModal(true)}
-            >
-              <span className="i-ri-add-line size-4" aria-hidden />
-            </IconButton>
-          )}
-        </div>
-        <Suspense
-          fallback={
-            <ToolBrowserSkeleton
-              className="mt-1"
-              toolCount={showFeatured ? undefined : toolCount}
+    >
+      <div className="flex items-center gap-2 p-2 pb-1">
+        <PluginSearchInput
+          value={searchText}
+          onValueChange={setSearchText}
+          tags={tags}
+          onTagsChange={setTags}
+          placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
+          // The picker replaces the focused menu item inside an already-open popover.
+          // Focusing search keeps keyboard users in the same add-tool workflow.
+          /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
+          autoFocus={focusSearchOnMount}
+          className="flex-1"
+        />
+        {supportAddCustomTool && canManageTools && (
+          <Sheet actionsRef={createSheetActionsRef} disablePointerDismissal>
+            <SheetTrigger
+              render={
+                <IconButton
+                  variant="primary"
+                  size="md"
+                  aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
+                  className="shrink-0 rounded-full"
+                >
+                  <span className="i-ri-add-line size-4" aria-hidden />
+                </IconButton>
+              }
             />
-          }
-        >
-          <ToolBrowser
-            className="mt-1"
-            toolContentClassName="max-w-full"
-            tags={tags}
-            searchText={searchText}
-            onSelect={handleSelect}
-            onSelectMultiple={handleSelectMultiple}
-            buildInTools={builtinToolList || []}
-            installedPluginIds={installedPluginIds}
-            customTools={customToolList || []}
-            workflowTools={workflowToolList || []}
-            mcpTools={mcpTools || []}
-            selectedTools={selectedTools}
-            onTagsChange={setTags}
-            featuredPlugins={featuredPlugins}
-            featuredLoading={isFeaturedLoading}
-            showFeatured={showFeatured}
-            onFeaturedInstallSuccess={async () => {
-              const tools = consoleQuery.workspaces.current.tools
-              await invalidateQueryKeys(queryClient, [
-                tools.builtin.get.queryKey(),
-                tools.api.get.queryKey(),
-                tools.workflow.get.queryKey(),
-                tools.mcp.get.queryKey(),
-              ])
-            }}
-          />
-        </Suspense>
+            <CreateCustomToolSheetContent
+              onCreated={() => createSheetActionsRef.current?.close()}
+            />
+          </Sheet>
+        )}
       </div>
-    </>
+      <Suspense
+        fallback={
+          <ToolBrowserSkeleton className="mt-1" toolCount={showFeatured ? undefined : toolCount} />
+        }
+      >
+        <ToolBrowser
+          className="mt-1"
+          toolContentClassName="max-w-full"
+          tags={tags}
+          searchText={searchText}
+          onSelect={handleSelect}
+          onSelectMultiple={handleSelectMultiple}
+          buildInTools={builtinToolList || []}
+          installedPluginIds={installedPluginIds}
+          customTools={customToolList || []}
+          workflowTools={workflowToolList || []}
+          mcpTools={mcpTools || []}
+          selectedTools={selectedTools}
+          onTagsChange={setTags}
+          featuredPlugins={featuredPlugins}
+          featuredLoading={isFeaturedLoading}
+          showFeatured={showFeatured}
+          onFeaturedInstallSuccess={async () => {
+            const tools = consoleQuery.workspaces.current.tools
+            await invalidateQueryKeys(queryClient, [
+              tools.builtin.get.queryKey(),
+              tools.api.get.queryKey(),
+              tools.workflow.get.queryKey(),
+              tools.mcp.get.queryKey(),
+            ])
+          }}
+        />
+      </Suspense>
+    </div>
   )
 }
 
