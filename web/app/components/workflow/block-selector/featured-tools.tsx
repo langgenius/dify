@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TFunction } from 'i18next'
 import type { ToolWithProvider } from '../types'
@@ -17,18 +15,17 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
-import Link from '@/next/link'
 import { formatNumber } from '@/utils/format'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
+import { BlockListSkeleton } from './block-list-skeleton'
 import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
 import { useFeaturedToolsCollapsed } from './storage'
@@ -141,9 +138,10 @@ const FeaturedTools = ({
 
       <CollapsiblePanel>
         {isLoading && (
-          <div className="py-3">
-            <LoadingPlaceholder className="h-full" />
-          </div>
+          <BlockListSkeleton
+            rows={INITIAL_VISIBLE_COUNT + 1}
+            className="mt-1 flex flex-col gap-1 p-0"
+          />
         )}
 
         {showEmptyState && (
@@ -259,7 +257,7 @@ function FeaturedToolUninstalledItem({
   })
   const [actionOpen, setActionOpen] = useState(false)
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
 
   useEffect(() => {
     if (!actionOpen) return
@@ -278,7 +276,7 @@ function FeaturedToolUninstalledItem({
   const detailsLink = (
     <Link
       className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-      href={marketplace.plugin(plugin)}
+      to={marketplace.plugin(plugin)}
       target="_blank"
       rel="noopener noreferrer"
     >
@@ -325,7 +323,7 @@ function FeaturedToolUninstalledItem({
               : 'pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
-          {canInstallPlugin && (
+          {canInstall && (
             <Button
               variant="ghost"
               size="sm"
@@ -348,24 +346,19 @@ function FeaturedToolUninstalledItem({
           />
         </div>
       </div>
-      {canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isInstallModalOpen}
-            uniqueIdentifier={plugin.latest_package_identifier}
-            manifest={plugin}
-            onSuccess={async () => {
-              setIsInstallModalOpen(false)
-              await onInstallSuccess?.()
-            }}
-            onClose={() => {
-              setIsInstallModalOpen(false)
-            }}
-          />
-        </PluginInstallPermissionProvider>
+      {canInstall && (
+        <InstallFromMarketplace
+          open={isInstallModalOpen}
+          uniqueIdentifier={plugin.latest_package_identifier}
+          manifest={plugin}
+          onSuccess={async () => {
+            setIsInstallModalOpen(false)
+            await onInstallSuccess?.()
+          }}
+          onClose={() => {
+            setIsInstallModalOpen(false)
+          }}
+        />
       )}
     </>
   )

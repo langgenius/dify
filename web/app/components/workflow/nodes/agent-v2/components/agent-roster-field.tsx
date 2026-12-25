@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -64,10 +65,10 @@ function AgentCardIdentity({
 function AgentCardLoading() {
   return (
     <>
-      <span aria-hidden className="size-8 shrink-0 rounded-lg bg-text-quaternary/20" />
-      <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="h-2.5 w-24 rounded-xs bg-text-quaternary/20" />
-        <span className="h-2 w-16 rounded-xs bg-text-quaternary/15" />
+      <Skeleton className="size-8 rounded-lg" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
+        <SkeletonText className="w-24 system-sm-medium" />
+        <SkeletonText className="w-16 system-xs-regular" />
       </span>
     </>
   )

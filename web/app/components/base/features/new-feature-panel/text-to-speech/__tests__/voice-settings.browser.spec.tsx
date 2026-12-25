@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createWavFixture } from '@/test/browser-media'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { TtsAutoPlay } from '@/types/app'
 import { renderFeature } from '../../__tests__/feature-browser-test-env'
 import VoiceSettings from '../voice-settings'
@@ -30,7 +30,9 @@ beforeEach(async () => {
 })
 
 function routeTo(params: { appId?: string; agentId?: string }) {
-  const { NavigationProvider } = createTestNavigation({ url: '/configuration', params })
+  const resourceId = params.appId ?? params.agentId
+  const url = resourceId ? `/resources/${resourceId}/configuration` : '/configuration'
+  const { NavigationProvider } = createTestNavigation({ url, params })
   return NavigationProvider
 }
 

@@ -1,4 +1,3 @@
-'use client'
 import type { RefObject } from 'react'
 import type { DeploymentDialogRequest } from '../../types'
 import type { DeploymentVersion } from '../../utils/version'

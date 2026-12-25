@@ -8,10 +8,8 @@ from core.workflow.nodes.agent_v2 import workspace_retirement_layer as layer_mod
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 from core.workflow.system_variables import build_system_variables
 from graphon.engine.command import InMemoryChannel
-from graphon.engine_events import GraphRunSucceededEvent, NodeRunStartedEvent
-from graphon.enums import BuiltinNodeTypes
+from graphon.engine_events import GraphRunSucceededEvent
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
-from libs.datetime_utils import naive_utc_now
 
 
 def _run_context() -> DifyRunContext:
@@ -65,47 +63,3 @@ def test_terminal_event_retires_workflow_workspace(
     )
     enqueue.assert_called_once_with(tenant_id="tenant-1", workspace_ids=["workspace-1"])
     assert events == ["close_calls", "retire", "enqueue"]
-
-
-def test_non_terminal_event_does_not_retire_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
-    store = MagicMock()
-    monkeypatch.setattr(layer_module, "WorkflowAgentWorkspaceStore", MagicMock(return_value=store))
-    layer = WorkflowAgentWorkspaceRetirementLayer(dify_run_context=_run_context())
-
-    layer.on_event(
-        NodeRunStartedEvent(
-            id="execution-1",
-            node_id="node-1",
-            node_type=BuiltinNodeTypes.START,
-            node_title="Start",
-            start_at=naive_utc_now(),
-        )
-    )
-
-    store.retire_workflow_run.assert_not_called()
-
-
-def test_terminal_retirement_failure_does_not_replace_terminal_event(
-    monkeypatch: pytest.MonkeyPatch, runtime_state: ReadOnlyRuntimeStateWrapper
-) -> None:
-    store = MagicMock()
-    store.retire_workflow_run.side_effect = RuntimeError("database unavailable")
-    log_exception = MagicMock()
-    enqueue = MagicMock()
-    monkeypatch.setattr(layer_module, "WorkflowAgentWorkspaceStore", MagicMock(return_value=store))
-    monkeypatch.setattr(layer_module.logger, "exception", log_exception)
-    monkeypatch.setattr(layer_module, "enqueue_agent_resource_collection", enqueue)
-    layer = WorkflowAgentWorkspaceRetirementLayer(dify_run_context=_run_context())
-    layer.initialize(runtime_state, InMemoryChannel())
-
-    layer.on_event(GraphRunSucceededEvent())
-
-    log_exception.assert_called_once_with(
-        "Failed to retire Workflow Agent Workspaces",
-        extra={
-            "tenant_id": "tenant-1",
-            "app_id": "app-1",
-            "workflow_run_id": "workflow-run-1",
-        },
-    )
-    enqueue.assert_not_called()

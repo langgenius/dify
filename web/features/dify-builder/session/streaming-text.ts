@@ -13,7 +13,7 @@ export const STREAM_MAX_PENDING_CHARACTERS = 2048
 export const scheduleFrame = (callback: () => void): ScheduledFrame => {
   if (
     typeof globalThis.requestAnimationFrame === 'function' &&
-    (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+    document.visibilityState !== 'hidden'
   ) {
     let animationFrameId = 0
     const timeoutId = globalThis.setTimeout(() => {

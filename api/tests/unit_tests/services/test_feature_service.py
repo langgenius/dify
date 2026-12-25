@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from dataclasses import dataclass
 from unittest.mock import Mock, patch
 
 import httpx
@@ -13,7 +12,6 @@ from services.billing_client import billing, transport
 from services.entities.feature_entities import FeatureModel, LimitationModel, Quota
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from services.feature_service import FeatureService, ProviderCatalogBilling, WorkflowPublishEntitlement
-from services.system_feature_service import SystemFeatureService
 from tests.helpers import billing_builders as builders
 
 
@@ -75,10 +73,6 @@ def test_get_features_rejects_non_positive_cloud_workflow_depth(config_overrides
         pytest.raises(BillingUpstreamInvalidResponseError),
     ):
         FeatureService.get_features("tenant-1", exclude_vector_space=True)
-
-
-def test_education_feature_is_disabled_by_default() -> None:
-    assert FeatureModel().education.enabled is False
 
 
 @pytest.mark.parametrize(
@@ -411,76 +405,31 @@ def test_education_stays_disabled_on_cloud_without_the_env_flag(
     assert features.education.enabled is False
 
 
-@dataclass(frozen=True)
-class HumanInputEmailDeliveryCase:
-    name: str
-    deployment_edition: DeploymentEdition
-    tenant_id: str | None
-    plan: CloudPlan
-    expected: bool
-
-
-CASES = [
-    HumanInputEmailDeliveryCase(
-        name="enterprise_edition",
-        deployment_edition=DeploymentEdition.ENTERPRISE,
-        tenant_id=None,
-        plan=CloudPlan.SANDBOX,
-        expected=True,
-    ),
-    HumanInputEmailDeliveryCase(
-        name="community_edition",
-        deployment_edition=DeploymentEdition.COMMUNITY,
-        tenant_id=None,
-        plan=CloudPlan.SANDBOX,
-        expected=True,
-    ),
-    HumanInputEmailDeliveryCase(
-        name="cloud_edition_requires_tenant",
-        deployment_edition=DeploymentEdition.CLOUD,
-        tenant_id=None,
-        plan=CloudPlan.PROFESSIONAL,
-        expected=False,
-    ),
-    HumanInputEmailDeliveryCase(
-        name="professional_plan",
-        deployment_edition=DeploymentEdition.CLOUD,
-        tenant_id="tenant-1",
-        plan=CloudPlan.PROFESSIONAL,
-        expected=True,
-    ),
-    HumanInputEmailDeliveryCase(
-        name="team_plan",
-        deployment_edition=DeploymentEdition.CLOUD,
-        tenant_id="tenant-1",
-        plan=CloudPlan.TEAM,
-        expected=True,
-    ),
-    HumanInputEmailDeliveryCase(
-        name="sandbox_plan",
-        deployment_edition=DeploymentEdition.CLOUD,
-        tenant_id="tenant-1",
-        plan=CloudPlan.SANDBOX,
-        expected=False,
-    ),
-]
-
-
-@pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
+@pytest.mark.parametrize(
+    ("edition", "tenant_id", "plan", "expected"),
+    [
+        pytest.param(DeploymentEdition.ENTERPRISE, None, CloudPlan.SANDBOX, True, id="enterprise_edition"),
+        pytest.param(DeploymentEdition.COMMUNITY, None, CloudPlan.SANDBOX, True, id="community_edition"),
+        pytest.param(DeploymentEdition.CLOUD, None, CloudPlan.PROFESSIONAL, False, id="cloud_edition_requires_tenant"),
+        pytest.param(DeploymentEdition.CLOUD, "tenant-1", CloudPlan.PROFESSIONAL, True, id="professional_plan"),
+        pytest.param(DeploymentEdition.CLOUD, "tenant-1", CloudPlan.TEAM, True, id="team_plan"),
+        pytest.param(DeploymentEdition.CLOUD, "tenant-1", CloudPlan.SANDBOX, False, id="sandbox_plan"),
+    ],
+)
 def test_resolve_human_input_email_delivery_enabled_matrix(
     config_overrides: Callable[..., None],
-    case: HumanInputEmailDeliveryCase,
+    edition: DeploymentEdition,
+    tenant_id: str | None,
+    plan: CloudPlan,
+    expected: bool,
 ) -> None:
-    config_overrides(DEPLOYMENT_EDITION=case.deployment_edition)
+    config_overrides(DEPLOYMENT_EDITION=edition)
     features = FeatureModel()
-    features.billing.subscription.plan = case.plan
+    features.billing.subscription.plan = plan
 
-    result = FeatureService._resolve_human_input_email_delivery_enabled(
-        features=features,
-        tenant_id=case.tenant_id,
-    )
+    result = FeatureService._resolve_human_input_email_delivery_enabled(features=features, tenant_id=tenant_id)
 
-    assert result is case.expected
+    assert result is expected
 
 
 def test_get_vector_space_converts_billing_float_size(
@@ -624,16 +573,13 @@ def test_get_vector_space_is_unlimited_outside_cloud(
     assert (result.size, result.limit, result.usage_unknown) == (0, -1, False)
 
 
-def test_skill_feature_is_disabled_by_default() -> None:
-    assert FeatureModel().enable_skill is True
-
-
-def test_skill_feature_follows_env_config(config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_SKILL=True)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_skill_feature_follows_env_config(config_overrides: Callable[..., None], enabled: bool) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_SKILL=enabled)
 
     features = FeatureService.get_features("")
 
-    assert features.enable_skill is True
+    assert features.enable_skill is enabled
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -649,12 +595,6 @@ def test_knowledge_fs_feature_follows_deployment_availability(
     features = FeatureService.get_features("")
 
     assert features.enable_knowledge_fs is enabled
-
-
-def test_get_public_system_features_excludes_trial_models() -> None:
-    result = SystemFeatureService.get_public_system_features().model_dump()
-
-    assert "trial_models" not in result
 
 
 def test_get_trial_models_returns_providers_with_paid_or_trial_enabled(

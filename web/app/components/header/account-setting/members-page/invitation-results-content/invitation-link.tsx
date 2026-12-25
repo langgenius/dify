@@ -1,4 +1,3 @@
-'use client'
 import type { MemberInviteSuccessResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'

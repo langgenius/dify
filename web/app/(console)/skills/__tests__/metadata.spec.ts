@@ -1,12 +1,5 @@
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import { generateMetadata } from '../page'
-
-vi.mock('server-only', () => ({}))
-
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
 
 describe('Skills route metadata', () => {
   it('provides the localized document title for the Skills route', async () => {

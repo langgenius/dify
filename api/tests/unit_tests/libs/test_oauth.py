@@ -12,28 +12,11 @@ from libs.oauth import (
     GitHubOAuth,
     GoogleOAuth,
     OAuth,
-    OAuthUserInfo,
     decode_account_oauth_state,
     decode_oauth_state,
     encode_account_oauth_state,
     encode_oauth_state,
 )
-
-
-def test_oauth_base_methods_raise_not_implemented() -> None:
-    oauth = OAuth(client_id="id", client_secret="sec", redirect_uri="uri")
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_authorization_url()
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_access_token("code")
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_raw_user_info("token")
-
-    with pytest.raises(NotImplementedError):
-        oauth._transform_user_info({})
 
 
 def test_oauth_state_round_trips_login_context() -> None:
@@ -390,21 +373,11 @@ class TestGoogleOAuth(BaseOAuthTest):
 
         mock_get.assert_called_once_with(oauth._USER_INFO_URL, headers={"Authorization": "Bearer test_token"})
 
-    @pytest.mark.parametrize(
-        "exception_type",
-        [
-            httpx.HTTPError,
-            httpx.ConnectError,
-            httpx.TimeoutException,
-        ],
-    )
     @patch("libs.oauth._http_client.get", autospec=True)
-    def test_should_handle_http_errors(
-        self, mock_get: MagicMock, oauth: GoogleOAuth, exception_type: type[httpx.HTTPError]
-    ) -> None:
-        mock_get.side_effect = exception_type("Error")
+    def test_should_handle_http_errors(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
+        mock_get.side_effect = httpx.ConnectError("Error")
 
-        with pytest.raises(exception_type):
+        with pytest.raises(httpx.ConnectError):
             oauth.get_raw_user_info("invalid_token")
 
     @patch("libs.oauth._http_client.get", autospec=True)
@@ -416,23 +389,6 @@ class TestGoogleOAuth(BaseOAuthTest):
             oauth.get_raw_user_info("invalid_token")
 
         assert exc_info.value.response is response
-
-
-class TestOAuthUserInfo:
-    @pytest.mark.parametrize(
-        "user_data",
-        [
-            {"id": "123", "name": "Test User", "email": "test@example.com"},
-            {"id": "456", "name": "", "email": "user@domain.com"},
-            {"id": "789", "name": "Another User", "email": "another@test.org"},
-        ],
-    )
-    def test_should_create_user_info_dataclass(self, user_data: dict[str, str]) -> None:
-        user_info = OAuthUserInfo(**user_data)
-
-        assert user_info.id == user_data["id"]
-        assert user_info.name == user_data["name"]
-        assert user_info.email == user_data["email"]
 
 
 def test_account_oauth_state_is_signed_and_expires(

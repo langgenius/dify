@@ -214,6 +214,8 @@ from services.annotation_query import AnnotationQuery
 from services.annotation_reply_service import AnnotationReplyService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
+from services.api_moderation_adapters import request_inputs, request_outputs
+from services.api_moderation_service import APIModerationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
@@ -244,6 +246,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -457,6 +460,7 @@ class AppScopedEndUserServices:
 class ApplicationServices:
     consumer: ConsumerService
     moderation: ModerationService
+    api_moderation: APIModerationService
     annotation_commands: AnnotationCommandService
     annotation_imports: AnnotationImportService
     annotation_queries: AnnotationQuery
@@ -749,6 +753,7 @@ def build_application_services(
     workspace_repository = WorkspaceRepository(session_factory=database_client)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
+        database_client=database_client,
         workspaces=workspace_repository,
         accounts=accounts,
         invitation_tokens=invitation_tokens,
@@ -1139,6 +1144,12 @@ def build_application_services(
             tokens=web_passport_tokens,
         ),
         moderation=build_moderation_service(database_client=database_client),
+        api_moderation=APIModerationService(
+            find_extension=APIBasedExtensionRepository(session_factory=database_client).find_extension,
+            decrypt_key=WorkspaceTokenCipher().decrypt,
+            request_inputs=request_inputs,
+            request_outputs=request_outputs,
+        ),
         annotation_commands=AnnotationCommandService(
             annotations=annotations,
             add_index=add_annotation_to_index_task.delay,
@@ -1391,6 +1402,7 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,
@@ -1583,6 +1595,7 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
+    app.extensions["api_moderation"] = services.api_moderation
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation
     bind_tracing(app, scopes=StoredPolicyTraceScopes(services.tracing.scopes), hooks=services.tracing.hooks)

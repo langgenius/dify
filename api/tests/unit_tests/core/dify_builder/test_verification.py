@@ -1,4 +1,5 @@
-from dataclasses import replace
+import json
+from dataclasses import asdict, replace
 from typing import Literal, Unpack
 
 import pytest
@@ -7,6 +8,11 @@ from typing_extensions import TypedDict
 from core.dify_builder import models
 from core.dify_builder.models import OutputFindingState, Run
 from runtime_contracts.builder.execution import ExecutionActionState, ExecutionEvidenceSummary, SafetyOutcome
+from services.dify_builder.application.verification import (
+    is_execution_policy_blocker,
+    publication_decision,
+    result_card,
+)
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 
 
@@ -61,8 +67,6 @@ def verified(**changes: Unpack[RunChanges]) -> Run:
     ],
 )
 def test_verification_policy_denies(change: RunChanges, reason: str) -> None:
-    from services.dify_builder.application.verification import publication_decision
-
     assert (
         publication_decision(
             verified(**change), session_id="s", current_revision="rev", current_graph_revision="graph"
@@ -81,8 +85,6 @@ def test_verification_policy_denies(change: RunChanges, reason: str) -> None:
     ],
 )
 def test_verification_evidence_denies(field: str, value: str | bool, reason: str) -> None:
-    from services.dify_builder.application.verification import publication_decision
-
     run = verified()
     setattr(run.verification, field, value)
     assert (
@@ -93,8 +95,6 @@ def test_verification_evidence_denies(field: str, value: str | bool, reason: str
 
 @pytest.mark.parametrize(("state", "allowed"), [("present", True), ("unknown", True), ("unresolved", False)])
 def test_verification_present_null_and_unknown_are_reviewable(state: OutputFindingState, allowed: bool) -> None:
-    from services.dify_builder.application.verification import publication_decision, result_card
-
     run = verified()
     assert run.verification is not None
     run.verification.output_findings = [
@@ -150,8 +150,6 @@ def confirmed_run(
 
 
 def test_confirmed_success_is_publishable_only_when_sealed_and_revision_exact() -> None:
-    from services.dify_builder.application.verification import publication_decision
-
     def decide(run: models.Run) -> models.PublicationDecision:
         return publication_decision(run, session_id="s", current_revision="rev", current_graph_revision="graph")
 
@@ -178,11 +176,6 @@ def test_confirmed_success_is_publishable_only_when_sealed_and_revision_exact() 
 def test_confirmed_card_has_ids_status_and_reasons_but_no_native_content(
     outcome: ConfirmedOutcome, action: ActionState, status: str, card_outcome: str
 ) -> None:
-    import json
-    from dataclasses import asdict
-
-    from services.dify_builder.application.verification import result_card
-
     card = result_card(confirmed_run(outcome, action=action, status=status))
     text = json.dumps(asdict(card))
     assert "BODY-SENTINEL" not in text
@@ -225,8 +218,6 @@ def json_run(
 
 @pytest.mark.parametrize("text", ["Error: invalid JSON", "not valid { JSON"])
 def test_json_native_success_text_remains_data_requiring_review(text: str) -> None:
-    from services.dify_builder.application.verification import publication_decision, result_card
-
     run = json_run(text=text)
     card = result_card(run)
     assert card.policy_version == "builder-json-parse-v1"
@@ -239,8 +230,6 @@ def test_json_native_success_text_remains_data_requiring_review(text: str) -> No
 
 
 def test_json_completion_preserves_required_output_and_revision_gates() -> None:
-    from services.dify_builder.application.verification import publication_decision, result_card
-
     run = json_run()
     assert run.verification is not None
     run.verification.output_findings = [
@@ -280,12 +269,6 @@ def test_json_noncompletion_blocks_publication(
     status: str,
     expected: str,
 ) -> None:
-    from services.dify_builder.application.verification import (
-        is_execution_policy_blocker,
-        publication_decision,
-        result_card,
-    )
-
     run = json_run(outcome=outcome, status=status)
     assert is_execution_policy_blocker(run)
     run.error = "SECRET-PROVIDER-ERROR"
@@ -302,8 +285,6 @@ def test_json_noncompletion_blocks_publication(
 
 
 def test_observed_preparation_failure_has_specific_copy_without_entering_repair() -> None:
-    from services.dify_builder.application.verification import is_execution_policy_blocker, result_card
-
     run = verified(status="failed", dify_run_id="", error="private daemon response token=secret")
     assert run.verification is not None
     run.verification.execution_evidence = ExecutionEvidenceSummary(
@@ -329,8 +310,6 @@ def test_observed_preparation_failure_has_specific_copy_without_entering_repair(
 
 
 def test_unknown_execution_asks_for_reconciliation_instead_of_rerun() -> None:
-    from services.dify_builder.application.verification import result_card
-
     run = verified(status="running", dify_run_id="")
     assert run.verification is not None
     run.verification.execution_evidence = ExecutionEvidenceSummary(

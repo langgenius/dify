@@ -1,8 +1,9 @@
 import type { HumanInputV2FormTransport } from '../types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import HumanInputV2Form from '../form'
 import { createHumanInputV2Error } from './fixtures/errors'
 import {
@@ -11,7 +12,8 @@ import {
   HUMAN_INPUT_V2_MOCK_OTP,
 } from './fixtures/mock-transport'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => 'ja-JP',

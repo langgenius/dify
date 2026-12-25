@@ -1,7 +1,5 @@
-import type { ComponentProps } from 'react'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createElement } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -13,28 +11,12 @@ import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { MainNavMobileBar } from '../mobile-nav'
 
 vi.unmock('react-i18next')
 
 // boundary: Next Link needs an app-router runtime; the anchor preserves native click semantics here.
-vi.mock('@/next/link', () => ({
-  default: ({
-    onClick,
-    prefetch: _prefetch,
-    scroll: _scroll,
-    ...props
-  }: ComponentProps<'a'> & { prefetch?: boolean | null; scroll?: boolean }) =>
-    createElement('a', {
-      ...props,
-      onClick: (event) => {
-        onClick?.(event)
-        if (!event.defaultPrevented) event.preventDefault()
-      },
-    }),
-}))
-
 const menuName = common['navigation.primary']
 
 async function openMenu(locale: 'en-US' | 'ar-TN' = 'en-US') {

@@ -66,7 +66,6 @@ const ChatWrapper = () => {
 
   // Read sendOnEnter from URL params (e.g., ?sendOnEnter=false)
   const sendOnEnter = useMemo(() => {
-    if (typeof window === 'undefined') return true
     const urlParams = new URLSearchParams(window.location.search)
     const param = urlParams.get('sendOnEnter')
     return param !== 'false'

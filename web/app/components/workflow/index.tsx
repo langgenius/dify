@@ -1,5 +1,3 @@
-'use client'
-
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
@@ -322,14 +320,10 @@ export const Workflow = memo(
 
       handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
+          // The user has left the editor, so the title says what failed.
           toast.error(
-            describeRequestError(
-              error,
-              t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
-            ),
-            {
-              timeout: 0,
-            },
+            t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            { description: error ? describeRequestError(error) : undefined, timeout: 0 },
           )
         },
       })
@@ -491,8 +485,8 @@ export const Workflow = memo(
 
     // Set up scroll to node event listener using the utility function
     useEffect(() => {
-      return setupScrollToNodeListener(nodes, reactflow)
-    }, [nodes, reactflow])
+      return setupScrollToNodeListener(currentNodes, reactflow)
+    }, [currentNodes, reactflow])
 
     const { schemaTypeDefinitions } = useMatchSchemaType()
     const { fetchInspectVars } = useSetWorkflowVarsWithValue()

@@ -1,5 +1,4 @@
 import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps, MouseEvent } from 'react'
 import type { consoleClient } from '@/service/console'
 import { zDocumentResponse } from '@dify/contracts/api/console/datasets/zod.gen'
 import { useQuery } from '@tanstack/react-query'
@@ -10,24 +9,10 @@ import { consoleQuery } from '@/service/console'
 import { createConfigurationModalTestWrapper } from '@/test/configuration-modals-browser'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import EmbeddingProcess from '../index'
 
-// boundary: Browser Mode does not navigate a Next application; preserve native link semantics and click handlers.
-vi.mock('@/next/link', () => ({
-  default: ({ href, children, onClick, ...props }: ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        event.preventDefault()
-        onClick?.(event)
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 const document = zDocumentResponse.parse({
   id: 'document-1',
   name: 'report.pdf',
@@ -113,6 +98,7 @@ async function setup({
     const { data } = useQuery(documentOptions)
     return <output aria-label="Documents in knowledge">{data?.total}</output>
   }
+  const { NavigationProvider } = createTestNavigation({ url: '/datasets/create' })
   return render(
     <Providers>
       <EmbeddingProcess
@@ -124,6 +110,7 @@ async function setup({
       />
       {showDocumentSummary && <DocumentSummary />}
     </Providers>,
+    { wrapper: NavigationProvider },
   )
 }
 

@@ -1421,10 +1421,23 @@ class MailConfig(BaseSettings):
         default=50,
     )
 
+    EMAIL_ENABLED_LOCALES: str = Field(
+        description=(
+            "Comma-separated allowlist of locales enabled for built-in localized emails "
+            "(for example: en-US,zh-Hans,ja-JP). "
+            "Empty enables all bundled locales; locales outside a non-empty allowlist fall back to en-US."
+        ),
+        default="",
+    )
+
     SENDGRID_API_KEY: str | None = Field(
         description="API key for SendGrid service",
         default=None,
     )
+
+    @property
+    def EMAIL_ENABLED_LOCALE_SET(self) -> frozenset[str]:
+        return frozenset(locale.strip() for locale in self.EMAIL_ENABLED_LOCALES.split(",") if locale.strip())
 
 
 class HomepageConfig(BaseSettings):

@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -11,6 +10,7 @@ import {
 } from '@langgenius/dify-ui/password-field'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
   navigateAfterWebAppLogin,
   resolveWebAppLoginRedirect,
@@ -20,8 +20,6 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { fetchAccessToken } from '@/service/share'
 import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
@@ -31,28 +29,33 @@ import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 
 type MailAndPasswordAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
   isEmailSetup: boolean
 }
 
-export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAuthProps) {
+export default function MailAndPasswordAuth({
+  email,
+  onEmailChange,
+  isEmailSetup,
+}: MailAndPasswordAuthProps) {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [isLoading, setIsLoading] = useState(false)
   const redirectUrl = searchParams.get('redirect_url')
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
-  }, [redirectUrl, router])
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
 
   const handleEmailPasswordLogin = async (email: string, password: string) => {
     if (isLoading) return
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
     try {
@@ -71,7 +74,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         userId: embeddedUserId || undefined,
       })
       setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
-      navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
+      navigateAfterWebAppLogin(loginRedirect, navigate, basePath)
     } catch (error: unknown) {
       const authenticationError = error as { code?: unknown; message?: unknown }
       if (
@@ -106,7 +109,8 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         </FieldLabel>
         <div className="mt-1">
           <Input
-            defaultValue={emailFromLink}
+            defaultValue={email}
+            onValueChange={onEmailChange}
             id="email"
             type="text"
             inputMode="email"
@@ -133,7 +137,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
           </FieldLabel>
           {isEmailSetup ? (
             <TextLink
-              render={<Link href={`/webapp-reset-password?${searchParams.toString()}`} />}
+              render={<Link to={`/webapp-reset-password?${searchParams.toString()}`} />}
               className="system-xs-regular"
             >
               {t(($) => $.forget, { ns: 'login' })}

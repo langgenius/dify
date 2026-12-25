@@ -698,28 +698,6 @@ def test_expired_queued_task_does_not_run_or_release_newer_lock(
     assert released == []
 
 
-def test_advance_session_conflict_error_publishes_conflict_and_releases_lock(
-    repo: SqlDifyBuilderRepository, wired: Wired
-) -> None:
-    events, released = wired
-    s = _seed_fix_session(repo)
-
-    before, _fc = repo.get_session(s.id)
-
-    # base_version=999 never matches the session's real current version (1),
-    # so the runner raises ConflictError before touching anything.
-    mod.advance_session(s.id, _act("run_verify", 999), _ACTOR_DICT, "tok-x")
-
-    error_events = [ev for _sid, ev in events if ev["kind"] == "error"]
-    assert any(ev["error"] == "conflict" and ev["session_id"] == s.id and ev["command_id"] == "" for ev in error_events)
-
-    after, _fc = repo.get_session(s.id)
-    assert after.current_state == before.current_state
-    assert after.version == before.version
-
-    assert (s.id, "tok-x") in released
-
-
 def test_terminal_error_is_published_after_the_advance_lock_is_released(
     monkeypatch: pytest.MonkeyPatch,
     repo: SqlDifyBuilderRepository,

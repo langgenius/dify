@@ -3,7 +3,7 @@
 import base64
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TypedDict, override
 
 import httpx
@@ -117,10 +117,11 @@ def gateway(
     limits: GatewayLimits = DEFAULT_GATEWAY_LIMITS,
     allow_loopback_http: bool = False,
     traceability_legacy_header: bool = False,
+    clock: Callable[[], float] = time.monotonic,
 ) -> tuple[A2AGateway, RecordingRequester]:
     egress = RecordingRequester(responses)
     return A2AGateway(
-        BoundedTransport(egress),
+        BoundedTransport(egress, clock=clock),
         credential_decoder=credential_decoder,
         limits=limits,
         allow_loopback_http=allow_loopback_http,
@@ -370,14 +371,20 @@ def test_sse_assembles_artifacts_before_terminal_and_uses_standard_header() -> N
 
 
 def test_bounded_sse_window_returns_known_task_without_second_business_post() -> None:
+    now = 0.0
+
     class SlowStream(httpx.SyncByteStream):
         @override
         def __iter__(self) -> Iterator[bytes]:
+            nonlocal now
             yield f"data: {json.dumps({'task': task()})}\n\n".encode()
-            time.sleep(0.1)
+            now += 0.1
             yield b": heartbeat\n\n"
 
-    adapter, egress = gateway([httpx.Response(200, stream=SlowStream(), headers={"content-type": "text/event-stream"})])
+    adapter, egress = gateway(
+        [httpx.Response(200, stream=SlowStream(), headers={"content-type": "text/event-stream"})],
+        clock=lambda: now,
+    )
     result = adapter.send(connection(), send_request(), streaming=True, timeout_seconds=0.02)
     assert result.task_id == "task-1"
     assert len(egress.requests) == 1

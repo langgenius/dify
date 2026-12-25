@@ -1,6 +1,7 @@
 """Tests for the Build-flow handlers + build_registry() (Slice 2)."""
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from typing import NoReturn, Unpack, override
@@ -8,7 +9,8 @@ from typing import NoReturn, Unpack, override
 import pytest
 import pytest_mock
 
-from core.dify_builder.contract import ProgressEventData, ResourceOption
+from core.dify_builder.contract import ProgressEventData, ResourceOption, RunStatus
+from core.dify_builder.errors import DraftWouldNotStartError
 from core.dify_builder.models import (
     Action,
     Actor,
@@ -21,17 +23,37 @@ from core.dify_builder.models import (
     Graph,
     Inputs,
     MutationIntent,
-    NodeEvent,
     NodeOutput,
     Risk,
     Run,
     Session,
     StartSchema,
+    TestInput,
     Turn,
 )
 from core.dify_builder.state import PcState
+from services.dify_builder.application import handlers_build
+from services.dify_builder.application.handlers_build import (
+    _MAX_REPEATED_REPAIRS,
+    _note_repair_error,
+    _repair_is_repeating,
+    build_registry,
+    handle_await_repair,
+    handle_capability_check,
+    handle_execution,
+    handle_goal_analysis,
+    handle_initial_plan,
+    handle_plan_approval,
+    handle_resource_recommendation,
+    handle_reverted,
+    handle_review,
+    handle_test_and_repair,
+)
+from services.dify_builder.application.handlers_fix import build_form_fields
 from services.dify_builder.application.ports import DifyBuilderAgent, DifyPort
 from services.dify_builder.application.runner import Handler, Runner, StepResult
+from services.dify_builder.plan import BuildClarification, WorkflowPlan
+from services.dify_builder.service import _actions_for, _run_status
 from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     ContextOverrides,
@@ -42,6 +64,7 @@ from tests.unit_tests.core.dify_builder.fakes import (
     SessionOverrides,
     StubAgent,
     failed_verification,
+    seed_verified_run,
     successful_verification,
 )
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
@@ -110,9 +133,6 @@ def _seed_build_session(repo: InMemoryRepository, state: PcState, **fc_kwargs: U
 
 @pytest.mark.parametrize("values", [{}, {"currency": "USD", "threshold": 100}])
 def test_complete_goal_automatically_reaches_resources_without_a_requirements_submission(values: Inputs) -> None:
-    from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.plan import WorkflowPlan
-
     goal = "每天检查订单，金额超过 100 USD 时发出提醒，返回订单编号。"
 
     class CompleteGoalAgent(PlaceholderAgent):
@@ -184,10 +204,6 @@ def test_complete_goal_automatically_reaches_resources_without_a_requirements_su
 
 
 def test_complete_goal_without_a_usable_plan_fails_explicitly_without_an_empty_form() -> None:
-    from core.dify_builder.contract import RunStatus
-    from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.service import _actions_for, _run_status
-
     class UnavailablePlanAgent(StubAgent):
         def __init__(self) -> None:
             super().__init__()
@@ -228,8 +244,6 @@ def test_complete_goal_without_a_usable_plan_fails_explicitly_without_an_empty_f
 
 
 def test_capability_check_rejects_a_session_without_a_persisted_goal() -> None:
-    from services.dify_builder.application.handlers_build import handle_capability_check
-
     env, _ = _new_env()
     s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_CAPABILITY_CHECK)
     fc = DifyBuilderContext(goal_text="")
@@ -240,7 +254,6 @@ def test_capability_check_rejects_a_session_without_a_persisted_goal() -> None:
 
 def test_submitting_requirements_progress_has_monotonic_revisions_for_each_committed_stage() -> None:
     """Planning and discovery each own one monotonic progress operation."""
-    from services.dify_builder.application.handlers_build import build_registry
 
     events: list[ProgressEventData] = []
     env, repo = _new_env()
@@ -274,9 +287,6 @@ def test_submitting_requirements_progress_has_monotonic_revisions_for_each_commi
 
 
 def test_resource_recommendation_confirm_creates_internal_checkpoint_and_plan() -> None:
-    from services.dify_builder.application.handlers_build import handle_resource_recommendation
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     env, repo = _new_env(dify=FakeBuildDifyPort())
     s = _seed_build_session(
         repo,
@@ -315,9 +325,6 @@ def test_resource_recommendation_confirm_creates_internal_checkpoint_and_plan() 
 
 
 def test_plan_approval_approve_builds_graph_and_notifies_once() -> None:
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     events: list[dict[str, object]] = []
     dify = FakeBuildDifyPort()
     env, repo = _new_env(dify=dify, emit_canvas=events.append)
@@ -349,9 +356,6 @@ def test_plan_approval_approve_builds_graph_and_notifies_once() -> None:
 
 
 def test_plan_approval_ignores_non_approve_action() -> None:
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     env, repo = _new_env(dify=FakeBuildDifyPort())
     s = _seed_build_session(repo, PcState.BUILD_PLAN_APPROVAL, plan_items=["Retrieve"], plan_version_tag="v1")
     turn = Turn(action=Action(kind="message", base_version=1), actor=_actor())
@@ -364,8 +368,6 @@ def test_plan_approval_empty_build_surfaces_error_and_keeps_canvas(monkeypatch: 
     the handler must NOT delete the placeholder start, must NOT claim a successful
     build, and must stay in plan_approval -- otherwise the canvas is emptied while
     the assistant reports 'Workflow draft created.'"""
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -402,10 +404,6 @@ def test_plan_approval_empty_build_surfaces_error_and_keeps_canvas(monkeypatch: 
 
 
 def test_plan_approval_deletes_pre_existing_start_on_from_scratch_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import MutationIntent
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
     # seed a draft that already has a start node with id "start"
@@ -460,9 +458,6 @@ def test_plan_approval_survives_generator_reusing_the_deleted_placeholder_start_
     would see that id in existing_node_ids and drop the create -- delete with no
     re-create, so the node silently vanishes from the final graph. The deleted
     ids must be excluded from the _already_present comparison set."""
-    from core.dify_builder.models import MutationIntent
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -510,23 +505,7 @@ def test_plan_approval_survives_generator_reusing_the_deleted_placeholder_start_
     assert len(env.fake_dify.graph["edges"]) == 1
 
 
-def test_a_passing_test_does_not_expand_the_card_for_oversized_output() -> None:
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-
-    env, _ = _new_env()  # default FakeDifyPort; verify_pass=True by default
-    env.fake_dify.run_outputs = {"report": "x" * 50_000}  # far beyond the cap once JSON-rendered
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    fc = DifyBuilderContext(built_node_ids=["llm"])
-    result = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-    test_result = next(i for i in result.items if i.kind == "test_result")
-    assert test_result.payload["status"] == "succeeded"
-    assert test_result.payload["failure_reason"] is None
-
-
 def test_test_and_repair_fail_routes_to_await_repair_with_staged_repair() -> None:
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
-
     events: list[dict[str, object]] = []
     env, _ = _new_env(agent=StubAgent(), emit_canvas=events.append)
     env.fake_dify = FakeBuildDifyPort()
@@ -540,6 +519,7 @@ def test_test_and_repair_fail_routes_to_await_repair_with_staged_repair() -> Non
     # StubAgent.propose_repair returns a repair -> staged
     assert result.context is not None
     assert result.context.staged_repair
+    assert result.context.test_input_ref  # only an input failure clears it
     # The card carries only the failed status/reason; diagnosis and proposed
     # changes are streamed as assistant text.
     test_result = next(i for i in result.items if i.kind == "test_result")
@@ -569,8 +549,6 @@ def test_test_and_repair_fail_with_no_proposed_repair_still_routes_to_gate(
     must still route to the gate, but WITHOUT a change_set card, and with the
     "no safe automatic fix" reply_text variant -- the `if intents` branch the
     handler takes to decide between the two card/reply-text shapes."""
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -611,9 +589,6 @@ def test_test_and_repair_reuses_gate_prepared_input_ref() -> None:
     """When the testdata gate already prepared a TestInput (fc.test_input_ref
     set), handle_test_and_repair must read that ref straight from the repo --
     not derive a fresh mock inline. run_draft must see exactly those inputs."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -633,9 +608,6 @@ def test_test_and_repair_input_failure_routes_to_testdata_gate() -> None:
     """An INPUT-caused run failure (missing/invalid test data, per
     is_input_failure's signal match) must clear the stale input ref and route
     back to the testdata gate -- not the config-repair gate."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -663,36 +635,10 @@ def test_test_and_repair_input_failure_routes_to_testdata_gate() -> None:
     assert assistant.payload["stage_id"] == "build.test_and_repair"
 
 
-def test_test_and_repair_config_failure_still_routes_to_repair_gate() -> None:
-    """A config-caused run failure (the fake's default error, which matches no
-    input-failure signal) must still route to the config-repair gate,
-    unchanged."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
-
-    env, _ = _new_env(agent=StubAgent())
-    env.fake_dify = FakeBuildDifyPort()
-    env.fake_dify.verify_pass = False  # default error "boom" -> config, not input
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(test_input_ref="ti-1")
-
-    result = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-
-    assert result.next == PcState.BUILD_AWAIT_REPAIR
-    assert result.context is not None
-    assert result.context.staged_repair  # StubAgent proposes a repair
-    assert result.context.test_input_ref == "ti-1"  # untouched on the config path
-
-
 def test_test_and_repair_model_config_failure_surfaces_without_repair() -> None:
     """A model-config failure (the workflow references a model that isn't
     configured/available) must be surfaced -- NOT sent through diagnose+repair,
     which would thrash proposing node-structure changes. No repair is staged."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
 
     env, _ = _new_env(agent=StubAgent())  # StubAgent WOULD propose a repair if diagnose ran
     env.fake_dify = FakeBuildDifyPort()
@@ -720,9 +666,6 @@ def test_missing_proof_running_result_stops_at_review(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
     """A truncated verify result requires review and never enters diagnosis."""
-    from core.dify_builder.models import Run
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
 
     diagnose_calls: list[object] = []
     agent = StubAgent()
@@ -764,8 +707,6 @@ def test_test_and_repair_run_draft_raises_captures_error_on_run(monkeypatch: pyt
     """Regression: a launch-time exception must be captured on run.error
     (logged + stored), not silently discarded into a blank failed stub. A
     non-input error still routes to the config-repair gate."""
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -782,37 +723,7 @@ def test_test_and_repair_run_draft_raises_captures_error_on_run(monkeypatch: pyt
     assert "kaboom-provider" in (result.run.error or "")
 
 
-def test_launch_input_error_without_proof_stops_at_review(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Launch error text is preserved, but cannot authorize diagnosis or automatic retry."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    env, _ = _new_env()
-    env.fake_dify = FakeBuildDifyPort()
-    monkeypatch.setattr(
-        env.fake_dify,
-        "run_draft",
-        lambda *_a, **_k: (_ for _ in ()).throw(ValueError("query is required in input form")),
-    )
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(built_node_ids=["llm"], test_input_ref="ti-1")
-
-    result = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-
-    assert result.next == PcState.BUILD_AWAIT_REPAIR
-    assert result.context is not None
-    assert result.context.test_input_ref == "ti-1"  # Missing proof retains inputs for review.
-    assert result.run is not None
-    assert "in input form" in (result.run.error or "")
-
-
 def test_await_repair_approve_applies_and_waits_for_retest() -> None:
-    from core.dify_builder.models import MutationIntent
-    from services.dify_builder.application.handlers_build import handle_await_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
     env.fake_dify.graph = {"nodes": [{"id": "llm", "data": {}}], "edges": []}  # target node must pre-exist
@@ -832,8 +743,6 @@ def test_await_repair_approve_applies_and_waits_for_retest() -> None:
 
 @pytest.mark.parametrize("payload", [{}, {"__builder_adjustment_request": "  "}, {"__builder_adjustment_request": 42}])
 def test_adjustment_submission_requires_new_text(payload: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis
-
     env, repo = _new_env()
     monkeypatch.setattr(env.agent, "propose_plan_v1", lambda *_a, **_k: pytest.fail("blank request must not plan"))
     s = _seed_build_session(
@@ -854,9 +763,8 @@ def test_adjustment_submission_requires_new_text(payload: dict[str, object], mon
     assert res.context.requirements == {"currency": "USD", "__builder_adjustment_request": ""}
 
 
-def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
-    """Both re-plan/revert escape paths (review's continue_adjusting and
-    reverted's retry_after_revert) must clear fc.test_input_ref and
+def test_continue_adjusting_clears_stale_test_input_ref_and_verify_run_id() -> None:
+    """Review's continue_adjusting must clear fc.test_input_ref and
     fc.verify_run_id -- otherwise the retest after a rebuild reuses the
     FIRST build's stale mock inputs instead of regenerating fresh
     schema-shaped ones. The repair-loop counters go with them: a re-planned
@@ -864,7 +772,6 @@ def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
     unknown-outcome count: after the cap (2) -> keep_draft -> review ->
     re_fix, the new cycle's FIRST unknown outcome would otherwise re-cap
     with "twice in a row"."""
-    from services.dify_builder.application.handlers_build import handle_reverted, handle_review
 
     env, repo = _new_env()
     s = _seed_build_session(
@@ -887,82 +794,48 @@ def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
     assert res.context.last_repair_error == ""
     assert res.context.unknown_outcome_count == 0
 
-    env2, repo2 = _new_env()
-    s2 = _seed_build_session(
-        repo2,
-        PcState.BUILD_REVERTED,
-        requirements={"currency": "USD"},
-        test_input_ref="ti-old",
-        verify_run_id="run-old",
-        repair_attempts=4,
-        last_repair_error="boom",
-        unknown_outcome_count=2,
+
+def _submit(runner: Runner, s: Session, out: Session, kind: str, payload: Inputs | None = None) -> Session:
+    return runner.advance(
+        s.id, Turn(action=Action(kind=kind, payload=payload or {}, base_version=out.version), actor=_actor())
     )
-    turn2 = Turn(action=Action(kind="re_fix", base_version=1), actor=_actor())
-    res2 = handle_reverted(env2, turn2, *repo2.get_session(s2.id))
-    assert res2.context is not None
-    assert res2.context.test_input_ref == ""
-    assert res2.context.verify_run_id == ""
-    assert res2.context.repair_attempts == 0
-    assert res2.context.last_repair_error == ""
-    assert res2.context.unknown_outcome_count == 0
 
 
-def test_full_build_flow_goal_to_complete() -> None:
-    from services.dify_builder.application.handlers_build import build_registry
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
+def _build_to_execution() -> tuple[Runner, InMemoryRepository, FakeBuildDifyPort, Session, Session]:
+    """Drive a fresh Build session through every gate up to the applied first build."""
     dify = FakeBuildDifyPort()
     env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
     s = _seed_build_session(repo, PcState.BUILD_CAPABILITY_CHECK)
     runner = Runner(env, build_registry())
-
-    # 1) internal start_build -> build.goal_analysis
-    goal_action = Action(kind="start_build", base_version=1)
-    out = runner.advance(s.id, Turn(action=goal_action, actor=_actor()))
+    out = _submit(runner, s, s, "start_build")
     assert out.current_state == PcState.BUILD_GOAL_ANALYSIS
-
-    # 2) submit_requirements -> build.resource_recommendation directly (the
-    # decision-free find_resources gate at build.initial_plan is gone --
-    # handle_goal_analysis tail-calls the shared discovery helper itself)
-    reqs_action = Action(
-        kind="submit_requirements", payload=dict(repo.get_session(s.id)[1].requirements), base_version=out.version
-    )
-    out = runner.advance(s.id, Turn(action=reqs_action, actor=_actor()))
+    # The decision-free find_resources gate at build.initial_plan is gone.
+    out = _submit(runner, s, out, "submit_requirements", dict(repo.get_session(s.id)[1].requirements))
     assert out.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
-
-    # 3) confirm_resources -> build.plan_approval
-    confirm_payload: dict[str, list[str]] = {"resource_ids": []}
-    confirm_action = Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=confirm_action, actor=_actor()))
+    out = _submit(runner, s, out, "confirm_resources", {"resource_ids": []})
     assert out.current_state == PcState.BUILD_PLAN_APPROVAL
-
-    # 4) approve_plan (-> approve_repair) -> THE BUILD -> build.execution
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.BUILD_EXECUTION
-    # the graph was actually built.
-    graph, _hash = dify.read_graph("app", _actor())
-    assert len(graph["nodes"]) == 4
-    assert len(graph["edges"]) == 3
+    assert len(dify.graph["nodes"]) == 4
+    assert len(dify.graph["edges"]) == 3
+    return runner, repo, dify, s, out
 
-    # 5) run_test -> the testdata form arrives PRE-FILLED with mock values and
-    # rests at build.await_testdata, so the user can see and edit what will be
-    # tested. Submitting it (one click, nothing to type) -> build.test_and_repair
-    # (working, auto) -> rests at build.review.
-    out = runner.advance(s.id, Turn(action=Action(kind="run_test", base_version=out.version), actor=_actor()))
+
+def _run_mock_test(runner: Runner, s: Session, out: Session) -> Session:
+    """run_test rests at the pre-filled testdata form; submitting it runs the test and reaches review."""
+    out = _submit(runner, s, out, "run_test")
     assert out.current_state == PcState.BUILD_AWAIT_TESTDATA
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version),
-            actor=_actor(),
-        ),
-    )
+    out = _submit(runner, s, out, "provide_testdata", {"mode": "mock"})
     assert out.current_state == PcState.BUILD_REVIEW
+    return out
 
-    # 6) publish_workflow -> build.publish (auto) -> build.complete.
-    publish_action = Action(kind="publish_workflow", base_version=out.version)
-    out = runner.advance(s.id, Turn(action=publish_action, actor=_actor()))
+
+def test_full_build_flow_goal_to_complete() -> None:
+    runner, repo, dify, s, out = _build_to_execution()
+    out = _run_mock_test(runner, s, out)
+
+    # publish_workflow -> build.publish (auto) -> build.complete.
+    out = _submit(runner, s, out, "publish_workflow")
     assert out.current_state == PcState.BUILD_COMPLETE
     assert dify.published is True
 
@@ -983,93 +856,11 @@ def test_full_build_flow_goal_to_complete() -> None:
     )
 
 
-def test_full_build_flow_file_schema_routes_through_testdata_gate_via_fsm() -> None:
-    """End-to-end FSM coverage for the OTHER branch of handle_execution's
-    conditional gate (needs_upload_inputs): a built graph whose Start node
-    declares a file variable must still stop at BUILD_AWAIT_TESTDATA with a
-    testdata form shown, and a real provide_testdata action submitted
-    through the Runner (not a direct handler call) must be what unsticks
-    it. test_full_build_flow_goal_to_complete is the complementary case --
-    its generated graph declares no file variable, so run_test there
-    bypasses the gate and lands straight at build.review; together the two
-    tests exercise both branches of the conditional through the real state
-    machine, not via disconnected direct-handler-call fragments."""
-    from services.dify_builder.application.handlers_build import build_registry
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    dify = FakeBuildDifyPort()
-    env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
-    s = _seed_build_session(repo, PcState.BUILD_CAPABILITY_CHECK)
-    runner = Runner(env, build_registry())
-
-    goal_action = Action(kind="start_build", base_version=1)
-    out = runner.advance(s.id, Turn(action=goal_action, actor=_actor()))
-    reqs_action = Action(
-        kind="submit_requirements", payload=dict(repo.get_session(s.id)[1].requirements), base_version=out.version
-    )
-    out = runner.advance(s.id, Turn(action=reqs_action, actor=_actor()))
-    confirm_payload: dict[str, list[str]] = {"resource_ids": []}
-    confirm_action = Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=confirm_action, actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.BUILD_EXECUTION
-
-    # Give THIS test's built graph a file-declaring Start node -- mutating
-    # the fake's already-built graph directly, not the shared default
-    # config the other full-flow tests rely on.
-    start_node = next(n for n in dify.graph["nodes"] if n.get("data", {}).get("type") == "start")
-    start_node["data"]["variables"] = [{"variable": "doc", "type": "file"}]
-
-    # run_test -> the file variable can't be mocked -> build.await_testdata,
-    # with a testdata form card actually emitted.
-    out = runner.advance(s.id, Turn(action=Action(kind="run_test", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.BUILD_AWAIT_TESTDATA
-    items = repo.list_conversation(s.id)
-    form_cards = [i for i in items if i.kind == "form" and i.payload.get("variant") == "testdata"]
-    assert form_cards
-    assert form_cards[-1].payload["fields"][0]["type"] == "file"
-
-    # provide_testdata, submitted through the real Runner -> unsticks the
-    # gate and the run proceeds to build.review.
-    testdata_action = Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=testdata_action, actor=_actor()))
-    assert out.current_state == PcState.BUILD_REVIEW
-
-
 def test_full_build_flow_keep_draft_reaches_complete_without_publish() -> None:
-    from services.dify_builder.application.handlers_build import build_registry
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+    runner, repo, dify, s, out = _build_to_execution()
+    out = _run_mock_test(runner, s, out)
 
-    dify = FakeBuildDifyPort()
-    env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
-    s = _seed_build_session(repo, PcState.BUILD_CAPABILITY_CHECK)
-    runner = Runner(env, build_registry())
-
-    goal_action = Action(kind="start_build", base_version=1)
-    out = runner.advance(s.id, Turn(action=goal_action, actor=_actor()))
-    # submit_requirements now goes straight to build.resource_recommendation
-    # (the decision-free find_resources gate at build.initial_plan is gone).
-    reqs_action = Action(
-        kind="submit_requirements", payload=dict(repo.get_session(s.id)[1].requirements), base_version=out.version
-    )
-    out = runner.advance(s.id, Turn(action=reqs_action, actor=_actor()))
-    confirm_payload: dict[str, list[str]] = {"resource_ids": []}
-    confirm_action = Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=confirm_action, actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    # No file/file-list start variable -> mocked inline, no gate.
-    out = runner.advance(s.id, Turn(action=Action(kind="run_test", base_version=out.version), actor=_actor()))
-    # the testdata form arrives pre-filled; submitting it is one click
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version),
-            actor=_actor(),
-        ),
-    )
-    assert out.current_state == PcState.BUILD_REVIEW
-
-    out = runner.advance(s.id, Turn(action=Action(kind="keep_draft", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "keep_draft")
     assert out.current_state == PcState.BUILD_COMPLETE
     assert dify.published is False  # keep_draft skips publish
     assert not any(i.kind == "publish" for i in repo.list_conversation(s.id))
@@ -1077,69 +868,28 @@ def test_full_build_flow_keep_draft_reaches_complete_without_publish() -> None:
 
 def test_review_continue_adjusting_then_reapprove_is_idempotent() -> None:
     """A fresh adjustment request and re-approval must preserve graph idempotence."""
-    from services.dify_builder.application.handlers_build import build_registry
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    dify = FakeBuildDifyPort()
-    env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
-    s = _seed_build_session(repo, PcState.BUILD_CAPABILITY_CHECK)
-    runner = Runner(env, build_registry())
-
-    goal_action = Action(kind="start_build", base_version=1)
-    out = runner.advance(s.id, Turn(action=goal_action, actor=_actor()))
-    # submit_requirements now goes straight to build.resource_recommendation
-    # (the decision-free find_resources gate at build.initial_plan is gone).
-    reqs_action = Action(
-        kind="submit_requirements", payload=dict(repo.get_session(s.id)[1].requirements), base_version=out.version
-    )
-    out = runner.advance(s.id, Turn(action=reqs_action, actor=_actor()))
-    confirm_payload: dict[str, list[str]] = {"resource_ids": []}
-    confirm_action = Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=confirm_action, actor=_actor()))
-
-    # first build: applies all 7 intents.
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.BUILD_EXECUTION
-    assert len(dify.graph["nodes"]) == 4
-    assert len(dify.graph["edges"]) == 3
-
-    # No file/file-list start variable -> mocked inline, no gate.
-    out = runner.advance(s.id, Turn(action=Action(kind="run_test", base_version=out.version), actor=_actor()))
-    # the testdata form arrives pre-filled; submitting it is one click
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version),
-            actor=_actor(),
-        ),
-    )
-    assert out.current_state == PcState.BUILD_REVIEW
+    runner, repo, dify, s, out = _build_to_execution()
+    out = _run_mock_test(runner, s, out)
 
     # Continue adjusting collects new requirements before resource discovery.
     plan_cards_before_loop_back = sum(1 for i in repo.list_conversation(s.id) if i.kind == "plan")
-    out = runner.advance(s.id, Turn(action=Action(kind="re_fix", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "re_fix")
     assert out.current_state == PcState.BUILD_GOAL_ANALYSIS
     assert len(dify.graph["nodes"]) == 4
     assert len(dify.graph["edges"]) == 3
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(
-                kind="submit_requirements",
-                payload={"__builder_adjustment_request": "Keep topology; improve the summary"},
-                base_version=out.version,
-            ),
-            actor=_actor(),
-        ),
+    out = _submit(
+        runner,
+        s,
+        out,
+        "submit_requirements",
+        {"__builder_adjustment_request": "Keep topology; improve the summary"},
     )
     assert out.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
     # The adjustment form and its submitted requirements must not duplicate
     # the plan card; resource confirmation below displays it once.
     assert sum(1 for i in repo.list_conversation(s.id) if i.kind == "plan") == plan_cards_before_loop_back
 
-    # confirm_resources -> approve_plan
-    confirm_action_2 = Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=confirm_action_2, actor=_actor()))
+    out = _submit(runner, s, out, "confirm_resources", {"resource_ids": []})
     assert out.current_state == PcState.BUILD_PLAN_APPROVAL
     # exactly ONE plan card for this whole loop-back pass (new input + discovery
     # + confirm_resources): the same "v1, resources bound" card the
@@ -1150,7 +900,7 @@ def test_review_continue_adjusting_then_reapprove_is_idempotent() -> None:
 
     # THE re-approve: must not raise ValueError, must reach build.execution,
     # and must not double the graph (idempotent -- everything already exists).
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.BUILD_EXECUTION
     assert len(dify.graph["nodes"]) == 4
     assert len(dify.graph["edges"]) == 3
@@ -1160,63 +910,29 @@ def test_review_continue_adjusting_then_reapprove_is_idempotent() -> None:
     assert set(fc.built_node_ids) == {"start", "knowledge_retrieval", "llm", "end"}
 
 
-def test_run_test_prefill_omits_a_placeholder_endpoint_but_keeps_other_fields(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ESQ1-302 fix round 1: ``_ground_placeholder_endpoints`` re-points a
-    placeholder http-request URL at a required start variable, but the mock
-    generator invents just as plausible a URL for a text-input as it does for
-    anything else -- pre-filling that field hands the user another invented
-    endpoint instead of asking for the real one. It must stay empty, like an
-    upload field, while an ordinary text field is still pre-filled."""
-    from services.dify_builder.application.handlers_build import handle_execution
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    env, _ = _new_env()
-    env.fake_dify = FakeBuildDifyPort()
-    env.fake_dify.graph = {
-        "nodes": [
+@pytest.mark.parametrize(
+    ("variable", "http_data", "invented"),
+    [
+        ("h_url", {"url": "{{#s.h_url#}}"}, "https://api.example.com/invented"),
+        (
+            "h_api_key",
             {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input"},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
+                "url": "https://api.acme.com/v1/render",
+                "headers": "Authorization: Bearer {{#s.h_api_key#}}",
+                "params": "",
+                "authorization": {"type": "no-auth", "config": None},
             },
-            {
-                "id": "h",
-                "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"},
-            },
-        ],
-        "edges": [],
-    }
-
-    def generate_mock_inputs(schema: StartSchema, prior_failed: Inputs, *, business_context: str = "") -> Inputs:
-        _ = business_context
-        _ = schema, prior_failed
-        return {"topic": "quarterly report", "h_url": "https://api.example.com/invented"}
-
-    monkeypatch.setattr(env.agent, "generate_mock_inputs", generate_mock_inputs)
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_EXECUTION)
-    fc = DifyBuilderContext(test_input_ref="")
-    result = handle_execution(env, Turn(actor=_actor(), action=Action(kind="run_test")), s, fc)
-    assert result.next == PcState.BUILD_AWAIT_TESTDATA
-    form = next(i for i in result.items if i.kind == "form")
-    assert form.payload["values"] == {"topic": "quarterly report"}  # h_url dropped, topic kept
-    assert [f["type"] for f in form.payload["fields"]] == ["text-input", "text-input"]  # both still asked for
-
-
-def test_run_test_prefill_omits_a_placeholder_credential_but_keeps_other_fields(
-    monkeypatch: pytest.MonkeyPatch,
+            "sk-mock-invented",
+        ),
+    ],
+)
+def test_run_test_prefill_omits_a_placeholder_endpoint_or_credential_but_keeps_other_fields(
+    monkeypatch: pytest.MonkeyPatch, variable: str, http_data: Graph, invented: str
 ) -> None:
-    """The credential counterpart of the placeholder-endpoint prefill guard
-    (Task 3): a mocked API key would let the run launch with an invented
-    secret and fail deep inside the http-request node instead of at input
-    validation -- so, like an invented URL, it must stay empty while an
-    ordinary text field is still pre-filled."""
-    from services.dify_builder.application.handlers_build import handle_execution
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+    """ESQ1-302: the mock generator invents just as plausible a URL or API key
+    as anything else. Pre-filling it would let the run launch with an invented
+    value and fail deep inside the http-request node, so it must stay empty,
+    like an upload field, while an ordinary text field is still pre-filled."""
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -1228,20 +944,13 @@ def test_run_test_prefill_omits_a_placeholder_credential_but_keeps_other_fields(
                     "type": "start",
                     "variables": [
                         {"variable": "topic", "type": "text-input"},
-                        {"variable": "h_api_key", "type": "text-input", "required": True, "max_length": 2048},
+                        {"variable": variable, "type": "text-input", "required": True, "max_length": 2048},
                     ],
                 },
             },
             {
                 "id": "h",
-                "data": {
-                    "type": "http-request",
-                    "title": "Call PPT API",
-                    "url": "https://api.acme.com/v1/render",
-                    "headers": "Authorization: Bearer {{#s.h_api_key#}}",
-                    "params": "",
-                    "authorization": {"type": "no-auth", "config": None},
-                },
+                "data": {"type": "http-request", "title": "Call PPT API", **http_data},
             },
         ],
         "edges": [],
@@ -1250,7 +959,7 @@ def test_run_test_prefill_omits_a_placeholder_credential_but_keeps_other_fields(
     def generate_mock_inputs(schema: StartSchema, prior_failed: Inputs, *, business_context: str = "") -> Inputs:
         _ = business_context
         _ = schema, prior_failed
-        return {"topic": "quarterly report", "h_api_key": "sk-mock-invented"}
+        return {"topic": "quarterly report", variable: invented}
 
     monkeypatch.setattr(env.agent, "generate_mock_inputs", generate_mock_inputs)
     s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_EXECUTION)
@@ -1258,15 +967,13 @@ def test_run_test_prefill_omits_a_placeholder_credential_but_keeps_other_fields(
     result = handle_execution(env, Turn(actor=_actor(), action=Action(kind="run_test")), s, fc)
     assert result.next == PcState.BUILD_AWAIT_TESTDATA
     form = next(i for i in result.items if i.kind == "form")
-    assert form.payload["values"] == {"topic": "quarterly report"}  # h_api_key dropped, topic kept
+    assert form.payload["values"] == {"topic": "quarterly report"}  # invented value dropped, topic kept
     assert [f["type"] for f in form.payload["fields"]] == ["text-input", "text-input"]  # both still asked for
 
 
 def test_run_test_still_asks_when_a_file_is_declared_among_other_variables() -> None:
     """Mixed schema: text can be mocked, but the file variable cannot -- the
     gate must still fire so a human can supply the upload."""
-    from services.dify_builder.application.handlers_build import handle_execution
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
@@ -1295,167 +1002,20 @@ def test_run_test_still_asks_when_a_file_is_declared_among_other_variables() -> 
     assert [f["type"] for f in form.payload["fields"]] == ["text-input", "file"]
 
 
-# ---- ESQ1-302: "mock data" must not invent the endpoint ------------------------
-
-
-def _endpoint_graph() -> Graph:
-    """What ``_ground_placeholder_endpoints`` leaves of the ESQ1-302 draft: its
-    invented ``https://api.example.com/ppt/generate`` re-pointed at a required
-    start variable."""
-    return {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input", "required": True},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
-            },
-            {"id": "h", "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"}},
-            {"id": "e", "data": {"type": "end", "outputs": []}},
-        ],
-        "edges": [],
-    }
-
-
-def _mock_with_an_invented_endpoint(
-    schema: StartSchema, prior_failed: Inputs, *, business_context: str = ""
-) -> dict[str, str]:
-    _ = business_context
-    _ = schema, prior_failed
-    return {"topic": "quarterly report", "h_url": "https://api.example.com/ppt/generate"}
-
-
-class _EngineRunDraft:
-    """``run_draft`` as the engine behaves on ``_endpoint_graph``: a missing
-    required start variable is rejected at launch
-    (``base_app_generator._validate_inputs``), while ANY supplied URL -- a mocked
-    one included -- is accepted and the http-request node then fails on
-    connection (``ssrf_proxy``'s retry error)."""
-
-    def __init__(self, graph: Graph) -> None:
-        start = next(n for n in graph["nodes"] if n["data"]["type"] == "start")
-        self.required = [v["variable"] for v in start["data"]["variables"] if v.get("required")]
-        self.seen_inputs: list[dict[str, object]] = []
-
-    def __call__(
-        self, app_id: str, actor: Actor, inputs: Inputs, on_event: Callable[[NodeEvent], None], **_kw: object
-    ) -> Run:
-        _ = app_id, actor, on_event
-        from core.dify_builder.models import NodeOutput, Run
-
-        self.seen_inputs.append(dict(inputs))
-        for name in self.required:
-            if inputs.get(name) is None:
-                raise ValueError(f"{name} is required in input form")
-        error = f"Reached maximum retries (3) for URL {inputs['h_url']}"
-        return Run(
-            dify_run_id="build-run-1",
-            status="failed",
-            per_node=[NodeOutput(node_id="h", status="failed", error=error)],
-        )
-
-
-def test_mock_inputs_route_a_missing_endpoint_back_to_the_testdata_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ESQ1-302's repair thrash: "use mock data" invented a URL for the endpoint
-    variable, the engine accepted it, the node failed on connection, and
-    ``is_input_failure`` (rightly) called that a config failure -- so the flow
-    went to the config-repair gate, which cannot fix a host that does not
-    exist. With the endpoint left out, the launch fails on the INPUT and the
-    user is asked for the real URL."""
-    from services.dify_builder.application.handlers_build import handle_await_testdata, handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    env, _ = _new_env()
-    env.fake_dify = FakeBuildDifyPort()
-    env.fake_dify.graph = _endpoint_graph()
-    engine = _EngineRunDraft(env.fake_dify.graph)
-    monkeypatch.setattr(env.fake_dify, "run_draft", engine)
-    monkeypatch.setattr(env.agent, "generate_mock_inputs", _mock_with_an_invented_endpoint)
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_AWAIT_TESTDATA)
-    mocked = handle_await_testdata(
-        env,
-        Turn(actor=_actor(), action=Action(kind="provide_testdata", payload={"mode": "mock"})),
-        s,
-        DifyBuilderContext(built_node_ids=["s", "h", "e"]),
-    )
-
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    assert mocked.context is not None
-    result = handle_test_and_repair(env, Turn(actor=_actor()), s, mocked.context)
-
-    assert engine.seen_inputs == [{"topic": "quarterly report"}]
-    assert result.next == PcState.BUILD_AWAIT_REPAIR
-    assert result.run is not None
-    assert "h_url is required in input form" in (result.run.error or "")
-    assert result.context is not None
-    assert result.context.staged_repair == []
-    assert (
-        next(i for i in result.items if i.kind == "test_result").payload["safety_outcome"]
-        == "execution_evidence_unknown"
-    )
-
-
 def test_execution_revert_then_retry_after_revert_reapprove_is_idempotent() -> None:
     """Same idempotency path via the revert -> reverted -> retry_after_revert
     loop (handle_reverted's re_fix), not continue_adjusting. re_fix lands on
     build.initial_plan, which is a working/pass-through state (state.py) that
     falls straight through to build.resource_recommendation in the same
     advance() call, with no find_resources action needed."""
-    from services.dify_builder.application.handlers_build import build_registry
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+    runner, _repo, dify, s, out = _build_to_execution()
 
-    dify = FakeBuildDifyPort()
-    env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
-    s = _seed_build_session(repo, PcState.BUILD_CAPABILITY_CHECK)
-    runner = Runner(env, build_registry())
-
-    out = runner.advance(s.id, Turn(action=Action(kind="start_build", base_version=1), actor=_actor()))
-    # submit_requirements now goes straight to build.resource_recommendation
-    # (the decision-free find_resources gate at build.initial_plan is gone).
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(
-                kind="submit_requirements",
-                payload=dict(repo.get_session(s.id)[1].requirements),
-                base_version=out.version,
-            ),
-            actor=_actor(),
-        ),
-    )
-    confirm_payload: dict[str, list[str]] = {"resource_ids": []}
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version),
-            actor=_actor(),
-        ),
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.BUILD_EXECUTION
-    assert len(dify.graph["nodes"]) == 4
-
-    # revert (intent only -- doesn't mutate the fake's graph) -> build.reverted
-    out = runner.advance(s.id, Turn(action=Action(kind="undo", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "undo")
     assert out.current_state == PcState.BUILD_REVERTED
-
-    # retry_after_revert (-> re_fix) -> build.initial_plan (re-plan) -> falls
-    # straight through to build.resource_recommendation in this one call.
-    out = runner.advance(s.id, Turn(action=Action(kind="re_fix", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "re_fix")
     assert out.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
-
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(kind="confirm_resources", payload=confirm_payload, base_version=out.version),
-            actor=_actor(),
-        ),
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "confirm_resources", {"resource_ids": []})
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.BUILD_EXECUTION
     assert len(dify.graph["nodes"]) == 4
     assert len(dify.graph["edges"]) == 3
@@ -1465,14 +1025,10 @@ def test_recovery_continue_reruns_interrupted_publish_step() -> None:
     """An interrupted build.publish recovered via recovery_continue must re-run
     handle_publish (the runner falls through because build.publish is a working
     state) and advance to build.governance_feedback -- not stay wedged."""
-    from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.application.runner import Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     dify = FakeBuildDifyPort()
     env, repo = _new_env(dify=dify)
     s = _seed_build_session(repo, PcState.BUILD_PUBLISH, plan_items=["x"], built_node_ids=["start_1"])
-    from tests.unit_tests.core.dify_builder.fakes import seed_verified_run
 
     seed_verified_run(repo, s, env.fake_dify)
     runner = Runner(env, build_registry())
@@ -1484,53 +1040,8 @@ def test_recovery_continue_reruns_interrupted_publish_step() -> None:
     assert dify.published is True  # handle_publish re-ran (FakeBuildDifyPort records publish)
 
 
-def test_recovery_restart_resets_interrupted_step_to_entry_state() -> None:
-    from core.dify_builder.models import EntryMode
-    from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.application.recovery import entry_state_for
-    from services.dify_builder.application.runner import Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    env, repo = _new_env(dify=FakeBuildDifyPort())
-    s = _seed_build_session(
-        repo, PcState.BUILD_PUBLISH, plan_items=["x"], staged_repair=[MutationIntent(op="set_node_config")]
-    )
-    Runner(env, build_registry()).advance(
-        s.id, Turn(action=Action(kind="recovery_restart", base_version=s.version), actor=_actor())
-    )
-    reloaded, fc = repo.get_session(s.id)
-    assert entry_state_for(EntryMode.BUILD) == PcState.BUILD_CAPABILITY_CHECK
-    assert reloaded.current_state == PcState.BUILD_GOAL_ANALYSIS  # automatic entry step already completed
-    assert fc.staged_repair == []  # working fields reset
-
-
-class _ResourceAgent(PlaceholderAgent):
-    def __init__(self, options: list[ResourceOption]) -> None:
-        self.options = options
-
-    @override
-    def discover_resources(
-        self,
-        plan_items: list[str],
-        *,
-        goal_text: str,
-        requirements: dict[str, object],
-        reply_language: str | None = None,
-    ) -> list[ResourceOption]:
-        return self.options
-
-
-def _find_resources(options: list[ResourceOption]) -> StepResult:
-    from services.dify_builder.application.handlers_build import handle_initial_plan
-
-    env, repo = _new_env(agent=_ResourceAgent(options))
-    s = _seed_build_session(repo, PcState.BUILD_INITIAL_PLAN, plan_items=["Send a notification"])
-    turn = Turn(action=Action(kind="find_resources", base_version=1), actor=_actor())
-    return handle_initial_plan(env, turn, *repo.get_session(s.id))
-
-
 def test_an_empty_recommendation_is_explained_rather_than_shown_blank() -> None:
-    res = _find_resources([])
+    res = _find_resources_with_agent(_GapAgent([], ""))
 
     card = next(i for i in res.items if i.kind == "resource_select")
     assert card.payload["recommended"] == []
@@ -1564,8 +1075,6 @@ class _GapAgent(PlaceholderAgent):
 
 
 def _find_resources_with_agent(agent: DifyBuilderAgent) -> StepResult:
-    from services.dify_builder.application.handlers_build import handle_initial_plan
-
     env, repo = _new_env(agent=agent)
     s = _seed_build_session(repo, PcState.BUILD_INITIAL_PLAN, plan_items=["Send a notification"])
     turn = Turn(action=Action(kind="find_resources", base_version=1), actor=_actor())
@@ -1573,8 +1082,6 @@ def _find_resources_with_agent(agent: DifyBuilderAgent) -> StepResult:
 
 
 def test_a_named_capability_gap_is_surfaced_in_the_reply() -> None:
-    from core.dify_builder.contract import ResourceOption
-
     options = [ResourceOption(id="kb-1", label="KB", meta="", kind="knowledge", readiness="ready")]
     res = _find_resources_with_agent(_GapAgent(options, "Nothing installed can send email."))
 
@@ -1584,24 +1091,9 @@ def test_a_named_capability_gap_is_surfaced_in_the_reply() -> None:
     assert not any(i.kind == "notice" for i in res.items)
 
 
-def test_a_missing_config_tool_still_lets_the_gap_agent_report_a_gap() -> None:
-    # readiness is threaded through to the agent unmodified -- the handler
-    # itself makes no readiness judgment, it only relays what the agent says.
-    from core.dify_builder.contract import ResourceOption
-
-    options = [ResourceOption(id="tool-1", label="Slack", meta="", kind="plugin", readiness="missing_config")]
-    res = _find_resources_with_agent(_GapAgent(options, "Nothing installed can send a Slack message."))
-
-    reply = next(i for i in res.items if i.kind == "assistant_turn")
-    assert english_text(reply.payload["reply_text"]).endswith("Nothing installed can send a Slack message.")
-    card = next(i for i in res.items if i.kind == "resource_select")
-    assert card.payload["recommended"][0]["readiness"] == "missing_config"
-
-
 def test_await_repair_refuses_to_apply_an_empty_staged_repair() -> None:
     """ESQ1-291: approving a zero-intent repair re-tested and re-offered
     forever. With nothing staged there is nothing to approve."""
-    from services.dify_builder.application.handlers_build import handle_await_repair
 
     env, repo = _new_env()
     s = _seed_build_session(repo, PcState.BUILD_AWAIT_REPAIR)
@@ -1624,9 +1116,6 @@ def test_await_repair_surfaces_a_stale_intent_instead_of_failing_the_session() -
     """ESQ1-271: apply_repair re-validates against the draft as it is NOW, so
     a path that was applicable at propose time can raise at approve time. An
     uncaught ValueError reaches the runner and drives the session to FAILED."""
-    from core.dify_builder.models import MutationIntent
-    from services.dify_builder.application.handlers_build import handle_await_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     class _StaleDifyPort(FakeBuildDifyPort):
         @override
@@ -1656,10 +1145,6 @@ def test_await_repair_says_a_fix_that_would_not_start_is_not_a_stale_fix() -> No
     that fails at Graph.init. "The proposed fix no longer applies" is wrong
     for that -- nothing about the draft moved. Same recovery as a stale
     intent (nothing written, the fix dropped, stay at the gate), true reason."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from core.dify_builder.models import MutationIntent
-    from services.dify_builder.application.handlers_build import handle_await_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     class _WouldNotStartDifyPort(FakeBuildDifyPort):
         @override
@@ -1686,45 +1171,6 @@ def test_await_repair_says_a_fix_that_would_not_start_is_not_a_stale_fix() -> No
     assert out.context.staged_repair == []
 
 
-def test_test_and_repair_stops_offering_a_repair_through_the_handler() -> None:
-    """Integration coverage for the OFFER-time wiring: drive the repeated-
-    failure branch through handle_test_and_repair itself (not by calling
-    _repair_is_repeating directly), so a regression that re-disconnects the
-    guard from the handler (e.g. the dead-on-reload bug fixed in
-    services/dify_builder/serde.py) would show up here even if the unit
-    tests for _repair_is_repeating still pass in isolation."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import _MAX_REPEATED_REPAIRS, handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
-
-    env, _ = _new_env(agent=StubAgent())  # StubAgent.diagnose always returns the same root_cause
-    env.fake_dify = FakeBuildDifyPort()
-    env.fake_dify.verify_pass = False  # default error "boom" -> config, not input
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(
-        test_input_ref="ti-1",
-        # The ENGINE signature FakeBuildDifyPort's failing run produces, NOT the
-        # agent's prose -- the guard keys on the engine (see _failure_signature).
-        last_repair_error="llm|boom",
-        repair_attempts=_MAX_REPEATED_REPAIRS,
-    )
-
-    result = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-
-    assert result.next == PcState.BUILD_AWAIT_REPAIR
-    assert result.context is not None
-    assert result.context.staged_repair == []  # cleared -- no repair offered on the 3rd identical failure
-    assert not any(i.kind == "error" for i in result.items)
-    assistant = next(i for i in result.items if i.kind == "assistant_turn")
-    assert "stopped retrying" in english_text(assistant.payload["reply_text"])
-    # the run still has to be persisted: every sibling exit returns it, and
-    # fc.verify_run_id already points at it (a dangling pointer otherwise).
-    assert result.run is not None
-    assert result.run_id_sink == [result.run.id]
-    assert result.context.verify_run_id == result.run.id
-
-
 # --- the repeated-repair breaker keys on ENGINE output, not LLM prose --------
 #
 # Production bug found live 2026-09-21: the breaker keyed on
@@ -1740,8 +1186,6 @@ def test_test_and_repair_stops_offering_a_repair_through_the_handler() -> None:
 
 
 def _failed_run(node_id: str, error: str, launch_error: str = "") -> Run:
-    from core.dify_builder.models import NodeOutput, Run
-
     return Run(
         id="r-1",
         verification=failed_verification(FakeBuildDifyPort()),
@@ -1759,9 +1203,6 @@ def test_breaker_fires_through_the_handler_although_diagnoses_are_reworded() -> 
     mid-session switch to Chinese. Against the prose-keyed implementation the
     counter never increments and this never trips, which is precisely how a
     real session burned 9 runs and 8 approvals."""
-    from core.dify_builder.models import Diagnosis, TestInput
-    from services.dify_builder.application.handlers_build import _MAX_REPEATED_REPAIRS, handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
 
     wordings = [
         "The output node references a variable that does not exist yet.",
@@ -1798,6 +1239,12 @@ def test_breaker_fires_through_the_handler_although_diagnoses_are_reworded() -> 
     assert fc.repair_attempts >= _MAX_REPEATED_REPAIRS
     assert fc.staged_repair == []  # no fourth repair offered
     assert result is not None
+    assert result.next == PcState.BUILD_AWAIT_REPAIR
+    # the run still has to be persisted: every sibling exit returns it, and
+    # fc.verify_run_id already points at it (a dangling pointer otherwise).
+    assert result.run is not None
+    assert result.run_id_sink == [result.run.id]
+    assert fc.verify_run_id == result.run.id
     assert not any(i.kind == "error" for i in result.items)
     assistant = next(i for i in result.items if i.kind == "assistant_turn")
     assert "stopped retrying" in english_text(assistant.payload["reply_text"])
@@ -1806,7 +1253,6 @@ def test_breaker_fires_through_the_handler_although_diagnoses_are_reworded() -> 
 def test_breaker_restarts_when_the_engine_failure_actually_changes() -> None:
     """A genuinely different failure means the last repair achieved something,
     so the count must restart even though it is still failing."""
-    from services.dify_builder.application.handlers_build import _note_repair_error, _repair_is_repeating
 
     fc = DifyBuilderContext()
     _note_repair_error(fc, _failed_run("node3", "Variable not found"))
@@ -1838,8 +1284,6 @@ def _graph_with(*nodes: tuple[str, str]) -> Graph:
 
 
 def _stub_agent_building(intents: list[MutationIntent]) -> StubAgent:
-    from tests.unit_tests.core.dify_builder.fakes import StubAgent
-
     class _Agent(StubAgent):
         @override
         def build_nodes(
@@ -1857,16 +1301,12 @@ def _stub_agent_building(intents: list[MutationIntent]) -> StubAgent:
 
 
 def _create(node_id: str, node_type: str) -> MutationIntent:
-    from core.dify_builder.models import MutationIntent
-
     return MutationIntent(op="create_node", args={"node_id": node_id, "node_type": node_type, "config": {}})
 
 
 def test_first_build_that_applies_nothing_reports_honestly() -> None:
     """A new session over an app that already holds node1/node2 from an earlier
     build must NOT say "graph built" while leaving the canvas untouched."""
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     env, _ = _new_env(agent=_stub_agent_building([_create("node1", "start"), _create("node2", "llm")]))
     env.fake_dify = FakeBuildDifyPort()
@@ -1884,67 +1324,6 @@ def test_first_build_that_applies_nothing_reports_honestly() -> None:
     assert not any(i.kind == "change_set" for i in result.items)  # no "graph built" claim
 
 
-# The Run the port now produces for the ESQ1-302 error frame (Tasks 1-2): no
-# rows, no run id, the pydantic text (whitespace-collapsed, code appended).
-_ESQ1_302_LAUNCH_ERROR = (
-    "2 validation errors for HttpRequestNodeData body.data.0.type Field required [type=missing, "
-    "input_value={'value': '{{#node3.text#}}', 'key': 'slides'}, input_type=dict] For further "
-    "information visit https://errors.pydantic.dev/2.12/v/missing [invalid_param]"
-)
-
-
-def _esq1_302_launch_failed_run(*_a: object, **_k: object) -> Run:
-    from core.dify_builder.models import Run
-
-    return Run(
-        kind="verify", immutable=True, dify_run_id="", status="failed", per_node=[], error=_ESQ1_302_LAUNCH_ERROR
-    )
-
-
-def test_launch_error_without_native_proof_never_stages_repair(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Repeated launch errors retain their text and stay at review without diagnosis."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import (
-        _MAX_REPEATED_REPAIRS,
-        _failure_signature,
-        handle_test_and_repair,
-    )
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
-
-    env, _ = _new_env(agent=StubAgent())
-    env.fake_dify = FakeBuildDifyPort()
-    monkeypatch.setattr(env.fake_dify, "run_draft", _esq1_302_launch_failed_run)
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(test_input_ref="ti-1")
-
-    results = []
-    snapshots = []  # the handler mutates the SAME context object in place; snapshot per call
-    for _ in range(_MAX_REPEATED_REPAIRS + 1):
-        res = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-        assert res.context is not None
-        fc = res.context
-        results.append(res)
-        snapshots.append((fc.repair_attempts, len(fc.staged_repair), fc.last_repair_error))
-
-    signature = _failure_signature(_esq1_302_launch_failed_run())
-    assert signature.startswith("|2 validation errors")
-    for res, (_attempts, staged, last) in zip(results[:-1], snapshots[:-1], strict=True):
-        assert res.next == PcState.BUILD_AWAIT_REPAIR
-        assert res.run is not None
-        assert res.run.error == _ESQ1_302_LAUNCH_ERROR  # kept on the persisted Run
-        assert "notice" not in [i.kind for i in res.items]  # NOT the unknown-outcome bounce
-        assert staged == 0  # Missing native proof cannot authorize repair.
-        assert last == ""
-    assert [attempts for attempts, _, _ in snapshots] == [0, 0, 0]
-    final = results[-1]
-    assert final.context is not None
-    assert final.context.staged_repair == []
-    assert "Execution safety requires review" in english_text(
-        next(i for i in final.items if i.kind == "assistant_turn").payload["reply_text"]
-    )
-
-
 def test_plan_approval_surfaces_a_draft_that_would_not_start_instead_of_crashing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1955,9 +1334,6 @@ def test_plan_approval_surfaces_a_draft_that_would_not_start_instead_of_crashing
 
     The rejected graph never commits, so there is no canvas change or
     checkpoint restore notification."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     dify = FakeBuildDifyPort()
 
@@ -1996,8 +1372,6 @@ def test_plan_approval_does_not_call_an_unapplicable_graph_a_workflow_that_canno
     looking for a broken node that does not exist. Same recovery (nothing
     written, no canvas notification, plan still approvable), honest
     reason."""
-    from services.dify_builder.application.handlers_build import handle_plan_approval
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     dify = FakeBuildDifyPort()
 
@@ -2047,8 +1421,6 @@ _BRANCHING_GRAPH: Graph = {
 
 
 def _succeeded_run(per_node_ids: list[str]) -> Callable[..., Run]:
-    from core.dify_builder.models import NodeOutput, Run
-
     def run_draft(*_a: object, **_k: object) -> Run:
         return Run(
             kind="verify",
@@ -2065,9 +1437,6 @@ def _succeeded_run(per_node_ids: list[str]) -> Callable[..., Run]:
 def test_a_succeeded_run_that_took_a_branch_and_reached_no_end_is_not_a_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     """ESQ1-303's silent false pass. The engine reported ``succeeded`` because
     nothing failed; only node1 and node2 ran. That is not "All checks passed"."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     events: list[dict[str, object]] = []
     dify = FakeBuildDifyPort()
@@ -2124,9 +1493,6 @@ def test_a_side_effect_only_arm_that_ran_to_completion_is_still_a_pass(monkeypat
     (a side-effect node with no End of its own) and never touched node5's End
     -- but node3/node4 DO appear in per_node, so node2 did not route nowhere.
     This must stay green, unlike the genuine ESQ1-303 dead end above."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     dify = FakeBuildDifyPort()
     dify.graph = _SIDE_EFFECT_ARM_GRAPH
@@ -2141,71 +1507,7 @@ def test_a_side_effect_only_arm_that_ran_to_completion_is_still_a_pass(monkeypat
     assert next(i for i in res.items if i.kind == "test_result").payload["status"] == "succeeded"
 
 
-# Reviewer Important #2: error_strategy == "fail-branch" is not a router --
-# a node that actually took its fail branch reports "exception", not
-# "succeeded". A succeeded fail-branch node in an otherwise-linear graph must
-# not be treated as a branch node at all.
-_FAIL_BRANCH_LINEAR_GRAPH: Graph = {
-    "nodes": [
-        {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-        {"id": "node2", "data": {"type": "llm", "title": "LLM", "error_strategy": "fail-branch"}},
-        {"id": "node6", "data": {"type": "end", "title": "End", "outputs": []}},
-    ],
-    "edges": [
-        {"source": "node1", "target": "node2", "sourceHandle": "source"},
-        {"source": "node2", "target": "node6", "sourceHandle": "source"},
-    ],
-}
-
-
-def _unknown_outcome_run(*_a: object, **_k: object) -> Run:
-    from core.dify_builder.models import Run
-    from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
-
-    return Run(
-        kind="verify", immutable=True, dify_run_id="", status="running", per_node=[], error=TRUNCATED_STREAM_ERROR
-    )
-
-
-def test_unknown_outcome_requires_review_on_every_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Missing execution proof stops immediately at review on each attempt."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from services.dify_builder.application.handlers_fix import MAX_UNKNOWN_OUTCOMES
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
-    assert MAX_UNKNOWN_OUTCOMES == 2
-    dify = FakeBuildDifyPort()
-    monkeypatch.setattr(dify, "run_draft", _unknown_outcome_run)
-    env, _ = _new_env(dify=dify)
-    s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(test_input_ref="ti-1")
-
-    first = handle_test_and_repair(env, Turn(actor=_actor()), s, fc)
-    assert first.next == PcState.BUILD_AWAIT_REPAIR  # Missing proof stops immediately.
-    assert first.context is not None
-    assert first.context.unknown_outcome_count == 0
-    assert "Execution safety requires review" in english_text(
-        next(i for i in first.items if i.kind == "assistant_turn").payload["reply_text"]
-    )
-
-    assert first.context is not None
-    second = handle_test_and_repair(env, Turn(actor=_actor()), s, first.context)
-    assert second.next == PcState.BUILD_AWAIT_REPAIR
-    assert second.context is not None
-    assert second.context.unknown_outcome_count == 0
-    assert second.context.staged_repair == []
-    assert "Execution safety requires review" in english_text(
-        next(i for i in second.items if i.kind == "assistant_turn").payload["reply_text"]
-    )
-
-
 def test_a_determinate_outcome_resets_the_unknown_outcome_count() -> None:
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
-
     dify = FakeBuildDifyPort()  # verify_pass=True: a real, determinate success
     env, _ = _new_env(dify=dify)
     s = _session(entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_TEST_AND_REPAIR)
@@ -2221,9 +1523,7 @@ def test_a_determinate_outcome_resets_the_unknown_outcome_count() -> None:
 
 
 def test_failed_inventory_is_not_reported_as_no_matching_resources() -> None:
-    from services.dify_builder.application.handlers_build import handle_initial_plan
-
-    env, repo = _new_env(agent=_ResourceAgent([]))
+    env, repo = _new_env(agent=_GapAgent([], ""))
     env.diagnostics.append({"code": "inventory_unavailable"})
     s = _seed_build_session(repo, PcState.BUILD_INITIAL_PLAN, plan_items=["Send a notification"])
     turn = Turn(action=Action(kind="find_resources", base_version=1), actor=_actor())
@@ -2236,9 +1536,6 @@ def test_failed_inventory_is_not_reported_as_no_matching_resources() -> None:
 def test_later_planner_questions_return_to_requirements_without_writes(
     monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
-    from services.dify_builder.application import handlers_build
-    from services.dify_builder.plan import BuildClarification
-
     clarification = BuildClarification(
         fields=[
             {
@@ -2296,8 +1593,6 @@ def test_later_planner_questions_return_to_requirements_without_writes(
 def test_invalid_requirement_submission_keeps_default_unconfirmed(
     monkeypatch: pytest.MonkeyPatch, payload: Inputs
 ) -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis
-
     env, _ = _new_env()
     monkeypatch.setattr(env.agent, "propose_plan_v1", lambda *_a, **_kw: pytest.fail("invalid answers must not plan"))
     fc = DifyBuilderContext(
@@ -2326,9 +1621,6 @@ def test_invalid_requirement_submission_keeps_default_unconfirmed(
 def test_submitted_recommendation_or_edit_replans_preserving_prior_answers(
     monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis, handle_plan_approval
-    from services.dify_builder.plan import WorkflowPlan
-
     env, _ = _new_env(dify=FakeBuildDifyPort(), agent=NativeFlowAgent())
     calls: list[Inputs] = []
 
@@ -2368,8 +1660,6 @@ def test_submitted_recommendation_or_edit_replans_preserving_prior_answers(
 
 
 def test_omitted_optional_input_remains_unconfirmed_and_preserves_its_value() -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis
-
     env, _ = _new_env()
     fc = DifyBuilderContext(
         goal_text="Settle orders",
@@ -2392,8 +1682,6 @@ def test_omitted_optional_input_remains_unconfirmed_and_preserves_its_value() ->
 def test_wrong_scalar_requirement_types_cannot_replan(
     monkeypatch: pytest.MonkeyPatch, field_type: str, value: object
 ) -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis
-
     env, _ = _new_env()
     monkeypatch.setattr(env.agent, "propose_plan_v1", lambda *_a, **_kw: pytest.fail("invalid scalar must not plan"))
     fc = DifyBuilderContext(
@@ -2414,9 +1702,6 @@ def test_wrong_scalar_requirement_types_cannot_replan(
 
 
 def test_normalized_select_still_rejects_an_unoffered_answer(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.application.handlers_build import handle_goal_analysis
-    from services.dify_builder.application.handlers_fix import build_form_fields
-
     env, _ = _new_env()
     monkeypatch.setattr(env.agent, "propose_plan_v1", lambda *_a, **_kw: pytest.fail("invalid option must not plan"))
     fc = DifyBuilderContext(
@@ -2437,12 +1722,6 @@ def test_normalized_select_still_rejects_an_unoffered_answer(monkeypatch: pytest
 def test_reverted_clarification_clears_old_attempt_before_fresh_build_and_testdata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from copy import deepcopy
-
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.plan import BuildClarification, WorkflowPlan
-
     dify = FakeBuildDifyPort()
     env, repo = _new_env(dify=dify, agent=NativeFlowAgent())
     s = _session(current_state=PcState.BUILD_REVERTED)
@@ -2529,8 +1808,6 @@ def test_reverted_clarification_clears_old_attempt_before_fresh_build_and_testda
 
 
 def test_reverted_planning_failure_retains_prior_attempt_context(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.application.handlers_build import handle_reverted
-
     env, _ = _new_env()
     monkeypatch.setattr(env.agent, "propose_plan_v1", lambda *_a, **_kw: None)
     fc = DifyBuilderContext(

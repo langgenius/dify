@@ -6,7 +6,7 @@ import type {
 } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 type SuggestedActionButton = {
   ariaLabel: string
@@ -151,7 +151,7 @@ const SuggestedAction = ({
   } else {
     mainAction = (
       <Link
-        href={link}
+        to={link}
         target="_blank"
         rel="noreferrer"
         className={interactiveClassName}

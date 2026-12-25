@@ -7,7 +7,7 @@ import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { CreateAgentDialog } from '../create-agent-dialog'
 
 const uploadedFileId = '00000000-0000-4000-8000-00000000a1a2'

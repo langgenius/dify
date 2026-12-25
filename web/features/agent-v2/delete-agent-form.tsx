@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import {
@@ -19,8 +17,8 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
-import { getAgentACLCapabilities } from './acl'
 import { referencingApps } from './agent-references'
+import { useAgentACLCapabilities } from './permissions'
 
 export function DeleteAgentForm({
   agent,
@@ -39,7 +37,7 @@ export function DeleteAgentForm({
   const { t } = useTranslation(['agentRoster', 'common'])
   // Keep the name the user is asked to type stable while a list refresh lands mid-dialog.
   const [name] = useState(agent.name)
-  const { canPreview } = getAgentACLCapabilities(agent.permission_keys)
+  const { canPreview } = useAgentACLCapabilities(agent.permission_keys)
   const [confirmation, setConfirmation] = useState('')
   const impact = useQuery(
     consoleQuery.agent.byAgentId.referencingWorkflows.get.queryOptions({

@@ -18538,6 +18538,18 @@ Return one required result bucket from the latest IM sync run using page and lim
 | 404 | Latest IM sync run not found | **application/json**: [IMContactSyncErrorResponse](#imcontactsyncerrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/human-input/v2/member-contacts/count
+**Return the current workspace's member Contact count to an admitted Console account**
+
+Count the current workspace's available member Contacts for a signed-in member.
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [WorkspaceMemberContactCountResponse](#workspacemembercontactcountresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /workspaces/current/human-input/v2/node-data-migration
 Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1"; any other explicit version is rejected. Legacy members become Contact recipients; external Email recipients become onetime_email, while whole_workspace becomes all_workspace_contacts. This side-effect-free endpoint only returns migrated node data; the caller owns applying it to the Draft workflow.
 
@@ -18556,6 +18568,10 @@ Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/human-input/v2/organization-candidates
+**Return a candidate page for an authorized EE workspace request with valid pagination**
+
+Omitted and blank keywords return an empty page without searching the directory.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -18572,7 +18588,7 @@ Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/human-input/v2/test-channels
-**List test identifiers for an authenticated workspace member in every edition**
+**List test identifiers for a workspace orchestrator in every edition**
 
 Discovery grants no channel-management or app-execution permissions and
 performs no writes or provider I/O. Storage failures propagate normally.
@@ -18715,10 +18731,13 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/members/{member_id}
+**Remove a managed member and apply the requested Contact retention on success**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| keep_as_platform_contact | query | Keep the member as a Platform Contact after removal. Ignored when im_centrally_managed is false. | No | boolean |
 | member_id | path |  | Yes | string (uuid) |
 
 #### Responses
@@ -19913,10 +19932,15 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/rbac/access-policies/{policy_id}/copy
+**Copy a permission set**
+
+A built-in's name and description are saved in `language`, or English if omitted.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
 | policy_id | path |  | Yes | string (uuid) |
 
 #### Responses
@@ -23504,7 +23528,8 @@ Risk marker for CLI tool bootstrap commands.
 | ---- | ---- | ----------- | -------- |
 | errors | [ string ] |  | No |
 | knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
-| result | string |  | Yes |
+| result | [ComposerValidationResult](#composervalidationresult) |  | Yes |
+| tool_issues | [ [AgentToolIssueResponse](#agenttoolissueresponse) ] |  | No |
 | warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
 
 #### AgentConfigDeleteResponse
@@ -25157,6 +25182,14 @@ Missing metadata on older thoughts conveys no execution or quota claim.
 | tool_call_id | string |  | Yes |
 | tool_name | string |  | Yes |
 
+#### AgentToolAppSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| files | [  ] |  | No |
+| inputs | object |  | No |
+
 #### AgentToolCallResponse
 
 | Name | Type | Description | Required |
@@ -25170,6 +25203,31 @@ Missing metadata on older thoughts conveys no execution or quota claim.
 | tool_name | string |  | Yes |
 | tool_output | object |  | Yes |
 | tool_parameters | object |  | Yes |
+
+#### AgentToolIssueResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| parameter | string |  | Yes |
+| provider_id | string |  | Yes |
+| provider_type | string |  | Yes |
+| remediation | string |  | Yes |
+| retryable | boolean |  | Yes |
+| severity | string |  | Yes |
+| tool_name | string |  | Yes |
+
+#### AgentToolModelSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_params | object |  | No |
+| language | string |  | No |
+| mode | string |  | No |
+| model | string |  | Yes |
+| model_type | string |  | Yes |
+| provider | string |  | Yes |
+| voice | string |  | No |
 
 #### AgentUserSatisfactionRateStatisticResponse
 
@@ -28195,6 +28253,12 @@ Original outcome of one candidate addition, separate from current draft state.
 | ---- | ---- | ----------- | -------- |
 | knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
 | warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
+
+#### ComposerValidationResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ComposerValidationResult | string, <br>**Available values:** "invalid", "success" |  |  |
 
 #### ComposerValidationWarningResponse
 
@@ -47637,6 +47701,12 @@ Workflow tool configuration
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
+
+#### WorkspaceMemberContactCountResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| total | integer |  | Yes |
 
 #### WorkspaceMemberLimitReachedError
 

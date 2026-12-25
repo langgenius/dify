@@ -1,10 +1,10 @@
-'use client'
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
@@ -67,6 +67,7 @@ const Installed = ({
     }),
   )
 
+  const { canReplaceWithPackage } = usePluginAccess()
   const { check, stop } = checkTaskStatus()
 
   const handleCancel = () => {
@@ -177,7 +178,7 @@ const Installed = ({
         <Button
           variant="primary"
           className="flex min-w-18"
-          disabled={isInstalling || isLoading}
+          disabled={isInstalling || isLoading || (hasInstalled && !canReplaceWithPackage)}
           onClick={handleInstall}
         >
           {isInstalling && (

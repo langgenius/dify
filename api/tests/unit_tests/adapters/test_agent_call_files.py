@@ -17,8 +17,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_files import AgentCallFiles
 from configs import dify_config
+from core.app.apps.base_app_queue_manager import PublishFrom
+from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom as RuntimeInvokeFrom
-from core.app.entities.queue_entities import MessageQueueMessage, QueueAgentCallEvent
+from core.app.entities.queue_entities import QueueAgentCallEvent
 from core.app.entities.task_entities import AgentCallStreamResponse
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from extensions.ext_storage import storage
@@ -44,7 +47,6 @@ from tests.helpers.unit.model_factories import (
     make_tenant,
 )
 from tests.unit_tests.core.app.apps.agent_app.test_app_generator import _make_entity
-from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import _FakeQueueManager
 
 if TYPE_CHECKING:
     from extensions.ext_application_services import ApplicationServices
@@ -318,18 +320,16 @@ def test_live_agent_message_end_attaches_a_downloadable_card_after_the_call_even
     assert work is not None
     entity.agent_id = work.scope.parent_agent_id
     detail = account_application_services.agent_call_logs.detail(work.scope, reply.call_id)
-    queue = _FakeQueueManager()
-    queue.set_events(
-        [
-            MessageQueueMessage(
-                task_id=entity.task_id,
-                app_mode=AppMode.AGENT.value,
-                message_id=reply.message_id,
-                conversation_id=reply.conversation_id,
-                event=QueueAgentCallEvent(data=detail),
-            )
-        ]
+    queue = MessageBasedAppQueueManager(
+        task_id=entity.task_id,
+        user_id=entity.user_id,
+        invoke_from=entity.invoke_from,
+        app_mode=AppMode.AGENT.value,
+        message_id=reply.message_id,
+        conversation_id=reply.conversation_id,
     )
+    queue.publish(QueueAgentCallEvent(data=detail), PublishFrom.APPLICATION_MANAGER)
+    queue.stop_listen(execution_state=AppExecutionState.TERMINAL)
     with app.app_context(), reply.sessions() as session:
         pipeline = EasyUIBasedGenerateTaskPipeline(
             entity,
