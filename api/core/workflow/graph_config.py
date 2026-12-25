@@ -69,6 +69,10 @@ class WorkflowGraphJSONDict(TypedDict):
     viewport: NotRequired[dict[str, object]]
 
 
+_WORKFLOW_GRAPH_CONFIG_ADAPTER = TypeAdapter(WorkflowGraphConfigDict)
+_WORKFLOW_GRAPH_JSON_ADAPTER = TypeAdapter(WorkflowGraphJSONDict)
+
+
 def normalize_workflow_graph_config(graph: WorkflowGraphConfigDict) -> WorkflowGraphJSONDict:
     """Normalize a validated graph to JSON-mode mappings for downstream consumers.
 
@@ -76,5 +80,5 @@ def normalize_workflow_graph_config(graph: WorkflowGraphConfigDict) -> WorkflowG
     Postcondition: node data is a JSON-compatible dictionary, explicit editor fields are preserved, and
     edges without legacy IDs remain valid.
     """
-    serialized = TypeAdapter(WorkflowGraphConfigDict).dump_python(graph, mode="json", exclude_unset=True)
-    return TypeAdapter(WorkflowGraphJSONDict).validate_python(serialized)
+    serialized = _WORKFLOW_GRAPH_CONFIG_ADAPTER.dump_python(graph, mode="json", exclude_unset=True)
+    return _WORKFLOW_GRAPH_JSON_ADAPTER.validate_python(serialized)

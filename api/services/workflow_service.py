@@ -218,6 +218,7 @@ class _DebugHumanInputNode:
 HumanInputNode = _DebugHumanInputNode
 
 _file_access_controller = DatabaseFileAccessController()
+_WORKFLOW_GRAPH_CONFIG_ADAPTER = TypeAdapter(WorkflowGraphConfigDict)
 
 
 __all__ = ["DraftWorkflowDeletionError", "WorkflowInUseError", "WorkflowService"]
@@ -613,7 +614,7 @@ class WorkflowService:
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
         :raises pydantic.ValidationError: The graph does not satisfy the typed workflow graph contract.
         """
-        workflow_graph_config: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(graph)
+        workflow_graph_config: WorkflowGraphConfigDict = _WORKFLOW_GRAPH_CONFIG_ADAPTER.validate_python(graph)
         workflow_graph_json = normalize_workflow_graph_config(workflow_graph_config)
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
