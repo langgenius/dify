@@ -1,5 +1,6 @@
 import importlib
 import queue
+import re
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -750,6 +751,54 @@ def test_search_by_vector_covers_cosine_and_l2_paths(clickzetta_module: ModuleTy
     vector._config.vector_distance_function = "l2_distance"
     l2_docs = vector.search_by_vector([0.1, 0.2], top_k=3, score_threshold=0.5)
     assert l2_docs[0].metadata["score"] == pytest.approx(1 / 1.2)
+
+
+@pytest.mark.parametrize(
+    ("distance_function", "sql_function"),
+    [("cosine_distance", "COSINE_DISTANCE"), ("l2_distance", "L2_DISTANCE")],
+)
+@pytest.mark.parametrize("score_threshold", [0.3, 0.5, 0.8])
+def test_search_by_vector_threshold_filter_matches_reported_score(
+    clickzetta_module: ModuleType, distance_function: str, sql_function: str, score_threshold: float
+) -> None:
+    """The SQL distance bound must keep exactly the hits whose reported score meets the threshold."""
+    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector._config = _config(clickzetta_module)
+    vector._config.vector_distance_function = distance_function
+    vector._table_name = "table_1"
+    vector._table_exists = MagicMock(return_value=True)
+    executed: list[str] = []
+
+    @contextmanager
+    def _ctx() -> Generator[MagicMock]:
+        connection = MagicMock()
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.__exit__.return_value = None
+        cursor.execute.side_effect = lambda sql, *_args: executed.append(sql)
+        cursor.fetchall.return_value = []
+        connection.cursor.return_value = cursor
+        yield connection
+
+    vector.get_connection_context = _ctx
+    vector.search_by_vector([0.1, 0.2], top_k=3, score_threshold=score_threshold)
+
+    match = re.search(rf"WHERE {sql_function}\(.*?\) (<=?) ([0-9.e-]+)", executed[0])
+    assert match is not None, executed[0]
+    operator, bound = match.group(1), float(match.group(2))
+
+    def kept(distance: float) -> bool:
+        return distance <= bound if operator == "<=" else distance < bound
+
+    def reported_score(distance: float) -> float:
+        # Same mapping search_by_vector uses for metadata["score"] (see the cosine/L2 test above).
+        return 1 - distance / 2 if distance_function == "cosine_distance" else 1 / (1 + distance)
+
+    for step in range(0, 401):
+        distance = step / 100
+        if abs(distance - bound) < 1e-6:
+            continue  # float rounding at the exact boundary
+        assert kept(distance) == (reported_score(distance) >= score_threshold), (distance, bound)
 
 
 def test_search_by_full_text_success_and_fallback(clickzetta_module: ModuleType) -> None:
