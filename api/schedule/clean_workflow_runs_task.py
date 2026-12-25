@@ -6,13 +6,14 @@ from redis.exceptions import LockError
 
 import app
 from configs import dify_config
+from extensions.celery_beat import CLEAN_WORKFLOW_RUNS_TASK
 from extensions.ext_redis import redis_client
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
 
 logger = logging.getLogger(__name__)
 
 
-@app.celery.task(queue="retention")
+@app.celery.task(name=CLEAN_WORKFLOW_RUNS_TASK.name, queue=CLEAN_WORKFLOW_RUNS_TASK.queue)
 def clean_workflow_runs_task() -> None:
     """
     Scheduled cleanup for workflow runs and related records (sandbox tenants only).

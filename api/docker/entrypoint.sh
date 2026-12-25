@@ -168,7 +168,7 @@ if [[ "${MODE}" == "worker" ]]; then
     --prefetch-multiplier=${CELERY_PREFETCH_MULTIPLIER:-1}
 
 elif [[ "${MODE}" == "beat" ]]; then
-  exec celery -A app.celery beat --loglevel ${LOG_LEVEL:-INFO}
+  exec celery -A celery_beat_entrypoint.celery beat --loglevel ${LOG_LEVEL:-INFO}
 
 elif [[ "${MODE}" == "job" ]]; then
   # Job mode: Run a one-time Flask command and exit

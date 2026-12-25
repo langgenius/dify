@@ -13,6 +13,7 @@ from core.db.session_factory import session_factory
 from core.human_input_v2.shared.values import TenantId
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from extensions.celery_beat import HUMAN_INPUT_FORM_TIMEOUT_TASK
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
@@ -34,7 +35,7 @@ class _TerminalPause(NamedTuple):
     node_id: str
 
 
-@shared_task(name="human_input_form_timeout.check_and_resume", queue="schedule_executor")
+@shared_task(name=HUMAN_INPUT_FORM_TIMEOUT_TASK.name, queue=HUMAN_INPUT_FORM_TIMEOUT_TASK.queue)
 def check_and_handle_human_input_timeouts(limit: int = 100) -> None:
     """Recover legacy terminal pauses and fan out independent v2 timeout tasks."""
     session_maker = session_factory.get_session_maker()

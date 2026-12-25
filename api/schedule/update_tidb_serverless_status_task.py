@@ -7,12 +7,13 @@ from sqlalchemy import select
 
 import app
 from configs import dify_config
+from extensions.celery_beat import UPDATE_TIDB_SERVERLESS_STATUS_TASK
 from extensions.ext_database import db
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
 
 
-@app.celery.task(queue="dataset")
+@app.celery.task(name=UPDATE_TIDB_SERVERLESS_STATUS_TASK.name, queue=UPDATE_TIDB_SERVERLESS_STATUS_TASK.queue)
 def update_tidb_serverless_status_task():
     click.echo(click.style("Update tidb serverless status task.", fg="green"))
     start_at = time.perf_counter()

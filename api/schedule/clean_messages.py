@@ -6,6 +6,7 @@ from redis.exceptions import LockError
 
 import app
 from configs import dify_config
+from extensions.celery_beat import CLEAN_MESSAGES_TASK
 from extensions.ext_redis import redis_client
 from services.retention.conversation.messages_clean_policy import create_message_clean_policy
 from services.retention.conversation.messages_clean_service import MessagesCleanService
@@ -13,7 +14,7 @@ from services.retention.conversation.messages_clean_service import MessagesClean
 logger = logging.getLogger(__name__)
 
 
-@app.celery.task(queue="retention")
+@app.celery.task(name=CLEAN_MESSAGES_TASK.name, queue=CLEAN_MESSAGES_TASK.queue)
 def clean_messages():
     """
     Clean expired messages based on clean policy.

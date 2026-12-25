@@ -69,6 +69,7 @@ from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
+from extensions.celery_beat import EVALUATION_RUN_RECONCILER_TASK
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -368,7 +369,7 @@ def _maintain_evaluation_run_heartbeat(lease: EvaluationRunLease) -> Generator[N
             logger.warning("Evaluation run %s heartbeat thread did not stop", lease.run_id)
 
 
-@shared_task(queue="evaluation")
+@shared_task(name=EVALUATION_RUN_RECONCILER_TASK.name, queue=EVALUATION_RUN_RECONCILER_TASK.queue)
 def reconcile_stale_evaluation_runs() -> int:
     """Fail running evaluations whose heartbeat lease has expired.
 

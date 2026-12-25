@@ -9,6 +9,7 @@ from sqlalchemy import select
 from configs import dify_config
 from core.db.session_factory import session_factory
 from enums import CloudPlan
+from extensions.celery_beat import MAIL_CLEAN_DOCUMENT_NOTIFY_TASK
 from extensions.ext_mail import mail
 from libs.email_i18n import EmailType, get_email_i18n_service
 from models import Account, Tenant, TenantAccountJoin
@@ -18,7 +19,7 @@ from services.feature_service import FeatureService
 logger = logging.getLogger(__name__)
 
 
-@shared_task(queue="dataset")
+@shared_task(name=MAIL_CLEAN_DOCUMENT_NOTIFY_TASK.name, queue=MAIL_CLEAN_DOCUMENT_NOTIFY_TASK.queue)
 def mail_clean_document_notify_task():
     """Notify workspace owners of newly disabled documents in their preferred language.
 

@@ -8,6 +8,7 @@ from celery import shared_task
 from pydantic import TypeAdapter
 
 from configs import dify_config
+from extensions.celery_beat import EXTERNAL_AGENT_COMMANDS_TASK, EXTERNAL_AGENT_MAINTENANCE_TASK
 from external_agent_worker_app import external_agent_task_services
 from services.external_agents.runtime_contracts import RuntimeScope
 
@@ -22,7 +23,7 @@ def execute_external_command(scope: dict, command_id: str) -> None:
     services.runtime.run_command(_SCOPE.validate_python(scope), command_id)
 
 
-@shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
+@shared_task(name=EXTERNAL_AGENT_COMMANDS_TASK.name, ignore_result=True, soft_time_limit=100, time_limit=110)
 def drain_external_commands() -> None:
     """Publish due, durably claimed commands with expiry matching their publication lease."""
     services = external_agent_task_services()
@@ -44,7 +45,7 @@ def drain_external_commands() -> None:
         )
 
 
-@shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
+@shared_task(name=EXTERNAL_AGENT_MAINTENANCE_TASK.name, ignore_result=True, soft_time_limit=100, time_limit=110)
 def maintain_external_agents() -> None:
     services = external_agent_task_services()
     now = datetime.now(UTC)

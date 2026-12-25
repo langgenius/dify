@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.celery_beat import CLEAN_EMBEDDING_CACHE_TASK
 from models.dataset import Embedding
 
 DELETE_BATCH_SIZE = 100
@@ -51,7 +52,7 @@ def clean_embedding_cache(
     return total
 
 
-@app.celery.task(queue="dataset")
+@app.celery.task(name=CLEAN_EMBEDDING_CACHE_TASK.name, queue=CLEAN_EMBEDDING_CACHE_TASK.queue)
 def clean_embedding_cache_task():
     """Delete cached embeddings older than ``PLAN_SANDBOX_CLEAN_DAY_SETTING`` days, batch by batch.
 

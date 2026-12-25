@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.dify_builder.state import PcState, is_working
+from extensions.celery_beat import DIFY_BUILDER_RECONCILE_TASK
 from libs.datetime_utils import naive_utc_now
 from models.dify_builder import DifyBuilderSession
 from services.dify_builder import progress_bus, session_lock
@@ -54,7 +55,7 @@ def sweep_interrupted_sessions(
     return flagged
 
 
-@shared_task(queue="dify_builder")
+@shared_task(name=DIFY_BUILDER_RECONCILE_TASK.name, queue=DIFY_BUILDER_RECONCILE_TASK.queue)
 def reconcile_interrupted_sessions() -> int:
     """Beat sweeper: sessions stuck in a working state with no live advance
     lock past the staleness threshold are interrupted (the advancing task died

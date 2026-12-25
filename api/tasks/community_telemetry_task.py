@@ -5,6 +5,7 @@ from celery import shared_task
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_factory
+from extensions.celery_beat import COMMUNITY_TELEMETRY_HEARTBEAT_TASK
 from services.telemetry_service import CommunityTelemetryService
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,6 @@ def _send_community_telemetry_heartbeat(
             logger.debug("Failed to process community telemetry heartbeat", exc_info=True)
 
 
-@shared_task(name="community_telemetry.send_heartbeat", queue="schedule_executor")
+@shared_task(name=COMMUNITY_TELEMETRY_HEARTBEAT_TASK.name, queue=COMMUNITY_TELEMETRY_HEARTBEAT_TASK.queue)
 def send_community_telemetry_heartbeat() -> None:
     _send_community_telemetry_heartbeat(session_maker=session_factory.get_session_maker())

@@ -7,6 +7,7 @@ from typing import Final
 
 from celery import shared_task
 
+from extensions.celery_beat import CLEAN_FILE_TRANSFERS_TASK, SWEEP_FILE_TRANSFERS_TASK
 from extensions.ext_application_services import application_services
 
 logger = logging.getLogger(__name__)
@@ -17,7 +18,7 @@ PURGE_BATCH: Final = 100
 DELETE_WORKERS: Final = 8
 
 
-@shared_task(queue="retention")
+@shared_task(name=CLEAN_FILE_TRANSFERS_TASK.name, queue=CLEAN_FILE_TRANSFERS_TASK.queue)
 def clean_file_transfers_task() -> None:
     """Postcondition: no expired transfer is left; one log line says how many went and how overdue the most
     overdue one was, which shows whether the task keeps up."""
@@ -43,7 +44,7 @@ def clean_file_transfers_task() -> None:
     )
 
 
-@shared_task(queue="retention")
+@shared_task(name=SWEEP_FILE_TRANSFERS_TASK.name, queue=SWEEP_FILE_TRANSFERS_TASK.queue)
 def sweep_file_transfers_task() -> None:
     """Postcondition: no stored transfer bytes are left without a row; one log line says how many went."""
     deleted = application_services().file_transfers.sweep_orphans(workers=DELETE_WORKERS)

@@ -1,9 +1,39 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from configs import dify_config
-from dify_app import DifyApp
 from enums import DeploymentEdition
 
+if TYPE_CHECKING:
+    from dify_app import DifyApp
 
-def init_app(app: DifyApp):
+
+def configure_celery_sentry() -> None:
+    """Initialize Sentry for broker-only Celery processes without importing Flask or Graphon.
+
+    Preconditions: ``dify_config`` is loaded.
+    Postconditions: when ``SENTRY_DSN`` is configured, Sentry is initialized
+    with ``CeleryIntegration`` using Dify's standard environment and release
+    metadata; otherwise this is a no-op.
+    """
+    if not dify_config.SENTRY_DSN:
+        return
+
+    import sentry_sdk
+    from sentry_sdk.integrations.celery import CeleryIntegration
+
+    sentry_sdk.init(
+        dsn=dify_config.SENTRY_DSN,
+        integrations=[CeleryIntegration()],
+        traces_sample_rate=dify_config.SENTRY_TRACES_SAMPLE_RATE,
+        profiles_sample_rate=dify_config.SENTRY_PROFILES_SAMPLE_RATE,
+        environment=dify_config.DEPLOY_ENV,
+        release=f"dify-{dify_config.project.version}-{dify_config.COMMIT_SHA}",
+    )
+
+
+def init_app(app: DifyApp) -> None:
     if dify_config.SENTRY_DSN:
         import sentry_sdk
         from sentry_sdk.integrations.celery import CeleryIntegration

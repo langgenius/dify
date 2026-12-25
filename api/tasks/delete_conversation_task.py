@@ -14,6 +14,7 @@ from sqlalchemy import and_, delete, or_, select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.celery_beat import CONVERSATION_CLEANUP_SWEEPER_TASK
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models import (
@@ -261,7 +262,7 @@ def _read_orphaned_workspace_cursor() -> tuple[datetime | None, str] | None:
         return None
 
 
-@shared_task(queue="conversation")
+@shared_task(name=CONVERSATION_CLEANUP_SWEEPER_TASK.name, queue=CONVERSATION_CLEANUP_SWEEPER_TASK.queue)
 def sweep_deleted_conversations() -> int:
     """Redispatch soft-deleted conversations and their detached retired Workspaces.
 
