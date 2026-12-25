@@ -90,6 +90,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,
       'workspaces.current.tools.workflow.get': async () => [],
       'apps.byAppId.workflows.publish.get': api.published,
+      'apps.byAppId.workflows.draft.callAgentChecklist.get': async () => ({
+        status: 'valid',
+        findings: [],
+      }),
       'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
@@ -756,7 +760,9 @@ it('refreshes roster caches after publishing a workflow with a roster agent node
   })
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
   expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(false)
-  await user.click(await openPublisher(user))
+  const publish = await openPublisher(user)
+  await waitFor(() => expect(publish).toBeEnabled())
+  await user.click(publish)
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'workflow.common.published' })).toBeDisabled(),
   )

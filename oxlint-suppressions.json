@@ -4492,9 +4492,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {

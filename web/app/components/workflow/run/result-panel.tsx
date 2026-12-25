@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
@@ -52,6 +53,7 @@ export type ResultPanelProps = {
   liveExternalWait?: boolean
   externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
+  afterStatus?: ReactNode
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
@@ -86,6 +88,7 @@ const ResultPanel = ({
   liveExternalWait = true,
   externalAgentCaptureSource,
   onOpenTracingTab,
+  afterStatus,
   handleShowIterationResultList,
   handleShowLoopResultList,
   onShowRetryDetail,
@@ -125,6 +128,7 @@ const ResultPanel = ({
         />
       </div>
       <div className="flex flex-col gap-1 px-4">
+        {afterStatus}
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}
