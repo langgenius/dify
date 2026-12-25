@@ -194,7 +194,7 @@ function TaskTrigger() {
 }
 
 function DocumentSelectionCell({ document }: { document: LogicalDocument }) {
-  const selectionFactsAtom = createDocumentRowSelectionFactsAtom(document.id)
+  const [selectionFactsAtom] = useState(() => createDocumentRowSelectionFactsAtom(document.id))
   const { canSelect, readOnlyReasonId, resultsIncomplete, selected, selectionDisabled } =
     useAtomValueRawSync(selectionFactsAtom)
   const onSelectedChange = useSetAtom(toggleDocumentSelectionAtom)
@@ -247,7 +247,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
 function DocumentSourceCell({ documentId }: { documentId: string }) {
   const { t } = useTranslation(['knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const sourceFactsAtom = createDocumentRowSourceFactsAtom(documentId)
+  const [sourceFactsAtom] = useState(() => createDocumentRowSourceFactsAtom(documentId))
   const { pending, source } = useAtomValueRawSync(sourceFactsAtom)
 
   return (
@@ -268,7 +268,7 @@ function DocumentSourceCell({ documentId }: { documentId: string }) {
 
 function DocumentStatusCell({ documentId }: { documentId: string }) {
   const { t: tCommon } = useTranslation(['common'])
-  const statusFactsAtom = createDocumentRowStatusFactsAtom(documentId)
+  const [statusFactsAtom] = useState(() => createDocumentRowStatusFactsAtom(documentId))
   const { failureMessageKey, status, statusPending, task } = useAtomValueRawSync(statusFactsAtom)
 
   return (

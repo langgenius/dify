@@ -155,28 +155,8 @@ export const useCommonModalState = ({
     refetchInterval: 3000,
   })
 
-  // Debounced update for manual properties
-  const debouncedUpdate = debounce(
-    (provider: string, builderId: string, properties: Record<string, unknown>) => {
-      updateBuilder(
-        {
-          provider,
-          subscriptionBuilderId: builderId,
-          properties,
-        },
-        {
-          onError: (error: unknown) => {
-            const errorMessage =
-              parsePluginErrorMessage(error) ||
-              t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
-            console.error('Failed to update subscription builder:', error)
-            toast.error(errorMessage)
-          },
-        },
-      )
-    },
-    500,
-  )
+  // The timer lives in state, and each call passes the update to run so that it uses current values.
+  const [debouncedUpdate] = useState(() => debounce((update: () => void) => update(), 500))
 
   useInitializeSubscriptionBuilder({
     createBuilder,
@@ -209,7 +189,24 @@ export const useCommonModalState = ({
       needCheckValidatedValues: false,
     }) || { values: {}, isCheckValidated: true }
 
-    debouncedUpdate(provider, subscriptionBuilder.id, formValues.values)
+    debouncedUpdate(() => {
+      updateBuilder(
+        {
+          provider,
+          subscriptionBuilderId: subscriptionBuilder.id,
+          properties: formValues.values,
+        },
+        {
+          onError: (error: unknown) => {
+            const errorMessage =
+              parsePluginErrorMessage(error) ||
+              t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
+            console.error('Failed to update subscription builder:', error)
+            toast.error(errorMessage)
+          },
+        },
+      )
+    })
   }
 
   // Handle API key credentials change
