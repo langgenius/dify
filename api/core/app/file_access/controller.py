@@ -98,9 +98,6 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
     ) -> ToolFile | None:
         """Given an open session and trusted scope, return the authorized tool file or None without writes."""
         resolved_scope = scope or self.current_scope()
-        if resolved_scope is None:
-            return session.get(ToolFile, file_id)
-
         stmt = self.apply_tool_file_filters(
             select(ToolFile).where(ToolFile.id == file_id),
             scope=resolved_scope,

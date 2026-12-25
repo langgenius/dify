@@ -2,6 +2,9 @@ import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from core.app.file_access.controller import DatabaseFileAccessController
+from core.app.file_access.scope import FileAccessScope
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -183,3 +186,34 @@ def test_resolve_owned_files_uses_one_query_per_file_kind(
 
     assert len(statements) == 2
     assert [file.kind if file is not None else None for file in resolved] == [ref.kind for ref in refs]
+
+
+def test_agent_run_tool_files_require_an_explicit_same_tenant_grant(sqlite_session: Session) -> None:
+    """An owner match alone cannot expose an agent artifact, even for an account caller."""
+    artifact = ToolFile(
+        tenant_id=_TENANT_ID,
+        user_id=_USER_ID,
+        conversation_id=None,
+        file_key="tools/run.png",
+        mimetype="image/png",
+        agent_run_id=_OTHER_FILE_ID,
+    )
+    sqlite_session.add(artifact)
+    sqlite_session.flush()
+    controller = DatabaseFileAccessController(scope_getter=lambda: None)
+    assert controller.get_tool_file(session=sqlite_session, file_id=artifact.id) is None
+    for user_from in (UserFrom.ACCOUNT, UserFrom.END_USER):
+        scope = FileAccessScope(
+            tenant_id=_TENANT_ID, user_id=_USER_ID, user_from=user_from, invoke_from=InvokeFrom.WEB_APP
+        )
+        assert controller.get_tool_file(session=sqlite_session, file_id=artifact.id, scope=scope) is None
+        granted = scope.for_tool_output(frozenset({artifact.id}))
+        assert controller.get_tool_file(session=sqlite_session, file_id=artifact.id, scope=granted) is artifact
+    foreign = FileAccessScope(
+        tenant_id=_OTHER_FILE_ID,
+        user_id=_USER_ID,
+        user_from=UserFrom.ACCOUNT,
+        invoke_from=InvokeFrom.DEBUGGER,
+        granted_tool_file_ids=frozenset({artifact.id}),
+    )
+    assert controller.get_tool_file(session=sqlite_session, file_id=artifact.id, scope=foreign) is None

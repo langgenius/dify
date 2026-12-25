@@ -62,6 +62,7 @@ from services.message_suggested_questions_service import (
     MessageSuggestedQuestions,
     MessageSuggestedQuestionsService,
 )
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.setup_service import SetupService
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -231,10 +232,11 @@ def harness(
         app_services,
         _Agents(
             AgentAppAccessService(
+                visibility=AgentListVisibilityGateway(members=rbac_domain.rbac.members),
                 store=AgentAppRepository(
                     session_factory=sqlite_session_factory,
                     stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
-                )
+                ),
             )
         ),
         MessageSuggestedQuestionsService(
