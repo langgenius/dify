@@ -8,7 +8,6 @@ import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { useTags } from '@/app/components/plugins/hooks'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { useGetLanguage } from '@/context/i18n'
 import { getPluginDetailPath } from '@/features/marketplace/links'
 import { renderI18nObject } from '@/i18n/metadata'
@@ -33,7 +32,6 @@ const CardWrapperContent = ({
 }: CardWrapperProps & { externalDetailHref?: string }) => {
   const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const { getTagLabel } = useTags()
   const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
 
@@ -42,7 +40,6 @@ const CardWrapperContent = ({
     () => plugin.tags.map((tag) => getTagLabel(tag.name)),
     [plugin.tags, getTagLabel],
   )
-  const showInstallAction = !!showInstallButton && canInstallPlugin
   const cardBody = (
     <Card
       key={plugin.name}
@@ -99,7 +96,7 @@ const CardWrapperContent = ({
           className="absolute inset-0 rounded-xl"
         />
       )}
-      {showInstallAction && (
+      {showInstallButton && (
         <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <DialogTrigger<PluginListDialogPayload>
             payload={{ type: 'install', plugin }}

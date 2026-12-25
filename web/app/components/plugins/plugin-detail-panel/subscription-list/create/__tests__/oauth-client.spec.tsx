@@ -3,16 +3,19 @@ import type {
   TriggerOAuthConfig,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
-import { OAuthClientSettingsModal } from '../oauth-client'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { OAuthClientSettingsDialogContent } from '../oauth-client'
 
 const requests = vi.hoisted(() => ({
+  config: vi.fn(),
   configure: vi.fn(),
   authorize: vi.fn(),
   verify: vi.fn(),
@@ -25,6 +28,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      [`${prefix}.oauth.client.get`]: requests.config,
       [`${prefix}.oauth.client.post`]: requests.configure,
       [`${prefix}.oauth.client.delete`]: requests.remove,
       [`${prefix}.subscriptions.oauth.authorize.get`]: requests.authorize,
@@ -33,7 +37,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('../../../store', () => ({ usePluginStore: () => ({ provider: 'provider-a' }) }))
 vi.mock('@/hooks/use-oauth', () => ({ openOAuthPopup: vi.fn() }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -74,18 +77,30 @@ const builder: TriggerSubscriptionBuilder = {
   properties: {},
   workflows_in_use: 0,
 }
-const renderModal = (oauthConfig = config) => {
+const renderModal = (oauthConfig: TriggerOAuthConfig | null = config) => {
   const onOpenChange = vi.fn()
   const showOAuthCreateModal = vi.fn()
+  const handle = createDialogHandle()
+  const queryClient = createConsoleQueryClient()
+  if (oauthConfig) {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.get.queryKey({
+        input: { params: { provider: 'provider-a' } },
+      }),
+      oauthConfig as never,
+    )
+  }
   const view = renderWithConsoleQuery(
-    <OAuthClientSettingsModal
-      open
-      oauthConfig={oauthConfig}
-      onOpenChange={onOpenChange}
-      showOAuthCreateModal={showOAuthCreateModal}
-    />,
+    <Dialog handle={handle} defaultOpen onOpenChange={onOpenChange}>
+      <OAuthClientSettingsDialogContent
+        provider="provider-a"
+        onClose={() => handle.close()}
+        showOAuthCreateModal={showOAuthCreateModal}
+      />
+    </Dialog>,
+    { queryClient },
   )
-  return { ...view, onOpenChange, showOAuthCreateModal }
+  return { ...view, queryClient, onOpenChange, showOAuthCreateModal }
 }
 beforeEach(() => {
   requests.configure.mockResolvedValue({})
@@ -191,4 +206,70 @@ it('continues authorization polling after errors and stops when verification suc
   })
   expect(requests.verify).toHaveBeenCalledTimes(3)
   unmount()
+})
+
+it('offers a retry instead of empty settings when the configuration cannot be loaded', async () => {
+  const user = userEvent.setup()
+  requests.config.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(config)
+  renderModal(null)
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByRole('button', { name: 'plugin.auth.saveOnly' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByRole('textbox', { name: /Client ID/ })).toHaveValue('existing-id')
+})
+
+const saveClient = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
+
+it('keeps the saved secret when its mask changes on the server while the settings are open', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderModal()
+  const id = screen.getByRole('textbox', { name: /Client ID/ })
+  await user.clear(id)
+  await user.type(id, 'new-id')
+  act(() => {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.get.queryKey({
+        input: { params: { provider: 'provider-a' } },
+      }),
+      { ...config, params: { client_id: 'other-id', client_secret: 'rotated-secret' } } as never,
+    )
+  })
+  await saveClient(user)
+  await waitFor(() =>
+    expect(requests.configure).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'provider-a' },
+      body: {
+        enabled: true,
+        client_params: { client_id: 'new-id', client_secret: '[__HIDDEN__]' },
+      },
+    }),
+  )
+})
+
+it('restores every saved secret and never asks to restore one that was not saved', async () => {
+  const user = userEvent.setup()
+  renderModal({
+    ...config,
+    params: { client_id: 'existing-id', client_secret: '', signing_key: 'si****ey' } as never,
+    oauth_client_schema: [
+      field('client_id', 'Client ID', FormTypeEnum.textInput),
+      { ...field('client_secret', 'Client Secret', FormTypeEnum.secretInput), required: false },
+      field('signing_key', 'Signing key', FormTypeEnum.secretInput),
+    ],
+  })
+  await saveClient(user)
+  await waitFor(() =>
+    expect(requests.configure).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'provider-a' },
+      body: {
+        enabled: true,
+        client_params: {
+          client_id: 'existing-id',
+          client_secret: '',
+          signing_key: '[__HIDDEN__]',
+        },
+      },
+    }),
+  )
 })

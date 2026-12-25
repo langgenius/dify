@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "ຕັດການເຊື່ອມຕໍ່ {{name}} ບໍ?",
   "mcpServer.endsIfUnused": "ໝົດອາຍຸຖ້າບໍ່ໄດ້ໃຊ້",
   "mcpServer.noAgents": "ບໍ່ມີເອເຈນທີ່ເຊື່ອມຕໍ່",
-  "mcpServer.offDescription": "ເອເຈນບໍ່ສາມາດເຊື່ອມຕໍ່ໄດ້ຈົນກວ່າຜູ້ດູແລຈະເປີດມັນ. ໃນຂະນະທີ່ປິດຢູ່, ການເຊື່ອມຕໍ່ທີ່ມີຢູ່ກໍຈະຢຸດເຮັດວຽກ.",
+  "mcpServer.offDescription": "ໃນຂະນະທີ່ເຊີບເວີ MCP ປິດຢູ່, ເອເຈນບໍ່ສາມາດເຊື່ອມຕໍ່ໄດ້ ແລະ ການເຊື່ອມຕໍ່ທີ່ມີຢູ່ຈະຢຸດເຮັດວຽກ.",
   "mcpServer.offTitle": "ເຊີບເວີ MCP ຖືກປິດໃນການຕິດຕັ້ງນີ້",
   "mcpServer.statusOff": "MCP: ປິດ",
   "mcpServer.statusOn": "MCP: ເປີດ",

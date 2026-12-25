@@ -1,9 +1,11 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { consoleQuery } from '@/service/console'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
@@ -22,22 +24,36 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 const mockAppResponse = vi.fn()
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
 
 const render = (
   ui: ReactElement,
-  { cachedAppDetail }: { cachedAppDetail?: AppDetailWithSite } = {},
+  {
+    cachedAppDetail,
+    enableAppDeploy = true,
+    queryClient = createConsoleQueryClient(),
+    accountProfile = { id: 'user-1' },
+    workspacePermissionKeys = [],
+  }: {
+    cachedAppDetail?: AppDetailWithSite
+    enableAppDeploy?: boolean
+    queryClient?: QueryClient
+    accountProfile?: { id: string } | null
+    workspacePermissionKeys?: string[]
+  } = {},
 ) => {
-  const queryClient = createConsoleQueryClient()
   if (cachedAppDetail) seedAppDetail(queryClient, cachedAppDetail)
   return renderWithConsoleQuery(ui, {
     queryClient,
     currentWorkspace: { id: 'workspace-1' },
-    accountProfile: { id: 'user-1' },
-    workspacePermissionKeys: permissionsPending ? null : [],
+    accountProfile,
+    workspacePermissionKeys: permissionsPending ? null : workspacePermissionKeys,
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      enable_app_deploy: enableAppDeploy,
+      deployment_edition: mockDeploymentEdition,
     },
   })
 }
@@ -64,6 +80,7 @@ describe('AppDetailLayout', () => {
     document.title = ''
     navigation.navigate('/app/app-1/workflow', { params: { appId: 'app-1' } })
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     permissionsPending = false
     resolvePermissions = undefined
     mockAppResponse.mockResolvedValue(createAppDetail())
@@ -80,6 +97,7 @@ describe('AppDetailLayout', () => {
           dataset: { default_permission_keys: [], overrides: [] },
         })
       }
+      if (path.endsWith('/account/profile')) return new Promise<Response>(() => {})
       if (!/\/apps\/app-[12]$/.test(path)) throw new Error(`Unexpected request: ${url}`)
       const response = await mockAppResponse(url)
       return response instanceof Response ? response : Response.json(response)
@@ -145,6 +163,7 @@ describe('AppDetailLayout', () => {
       ['/app/app-1/configuration', 'common.appMenus.promptEng', 'chat'],
       ['/app/app-1/access-point', 'common.appMenus.accessPoint', 'workflow'],
       ['/app/app-1/deploy', 'common.appMenus.deploy', 'workflow'],
+      ['/app/app-1/deploy/', 'common.appMenus.deploy', 'workflow'],
       ['/app/app-1/evaluation', 'evaluation.title', 'workflow'],
       ['/app/app-1/logs', 'common.appMenus.logs', 'workflow'],
       ['/app/app-1/annotations', 'common.appMenus.annotations', 'chat'],
@@ -374,6 +393,20 @@ describe('AppDetailLayout', () => {
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
+  it('falls back to Access Point when deployment is disabled despite deploy permission', async () => {
+    navigation.navigate('/app/app-1/deploy/')
+    render(<AppDetailLayout appId="app-1">App page content</AppDetailLayout>, {
+      enableAppDeploy: false,
+      cachedAppDetail: createAppDetail({
+        permission_keys: [AppACLPermission.Deploy, AppACLPermission.AccessPointView],
+      }),
+    })
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point'),
+    )
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
   it('should allow users with app deploy ACL permission to open deploy directly', async () => {
     navigation.navigate('/app/app-1/deploy')
     mockAppResponse.mockResolvedValue(
@@ -518,6 +551,33 @@ describe('AppDetailLayout', () => {
     })
   })
 
+  it('should wait for the account profile before redirecting an app maintainer', async () => {
+    navigation.navigate('/app/app-1/overview')
+    const queryClient = createConsoleQueryClient()
+
+    render(
+      <AppDetailLayout appId="app-1">
+        <div>App page content</div>
+      </AppDetailLayout>,
+      {
+        queryClient,
+        cachedAppDetail: createAppDetail({ maintainer: 'user-1', permission_keys: [] }),
+        accountProfile: null,
+        workspacePermissionKeys: ['app.create_and_management'],
+      },
+    )
+
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+
+    act(() => {
+      seedAccountProfileQuery(queryClient, { id: 'user-1' })
+    })
+
+    await waitForAppContent()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+  })
+
   it('should allow users with monitor access to open overview directly', async () => {
     navigation.navigate('/app/app-1/overview')
     mockAppResponse.mockResolvedValue(
@@ -616,6 +676,27 @@ describe('AppDetailLayout', () => {
 
   it('should redirect access config pages when RBAC is disabled', async () => {
     mockIsRbacEnabled = false
+    navigation.navigate('/app/app-1/access-config')
+    mockAppResponse.mockResolvedValue(
+      createAppDetail({
+        permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.AccessPointView],
+      }),
+    )
+
+    render(
+      <AppDetailLayout appId="app-1">
+        <div>App page content</div>
+      </AppDetailLayout>,
+    )
+
+    await waitFor(() => {
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point')
+    })
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
+  it('should redirect access config pages on Cloud even when RBAC is enabled', async () => {
+    mockDeploymentEdition = 'CLOUD'
     navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({

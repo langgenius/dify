@@ -137,7 +137,7 @@ function BuilderModelSelector({
             : undefined
         }
         models={modelList}
-        popupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
+        popupClassName="h-120! max-h-120! w-80! max-w-80!"
         showModelMeta={false}
         className="h-8! w-fit! max-w-full bg-transparent! p-1! hover:bg-state-base-hover! [&>div:first-child]:hidden [&>div:nth-child(2)]:px-0"
         onValueChange={({ model, provider }) => {
@@ -155,7 +155,7 @@ function BuilderModelSelector({
         provider={selectedModel?.provider ?? ''}
         completionParams={selectedModel?.model_settings ?? { temperature: 0.7 }}
         modelList={modelList}
-        modelSelectorPopupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
+        modelSelectorPopupClassName="h-120! max-h-120! w-80! max-w-80!"
         showModelMeta={false}
         align="start"
         trigger={

@@ -9,7 +9,6 @@ from typing import Final
 
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
-from services.dify_builder.native_agent_output_contract import declares_native_agent_output
 from services.workflow.step_outputs import (
     STRUCTURED_OUTPUT,
     OutputStatus,
@@ -18,6 +17,7 @@ from services.workflow.step_outputs import (
     structured_output_is_on,
     tool_outputs_are_open,
 )
+from services.workflow_generation.native_agent_output_contract import declares_native_agent_output
 
 _NEVER_READ: Final = frozenset({TRIGGER_WEBHOOK_NODE_TYPE})
 

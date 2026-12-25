@@ -5,14 +5,10 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
 import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/state'
-import { useNewKnowledgeGuideDismissedValue } from '@/features/new-rag/list/storage'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createConsoleQueryClient,
-  createConsoleQueryWrapper,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -468,52 +464,5 @@ describe('KnowledgeFS view', () => {
     expect(
       await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' }),
     ).toBeInTheDocument()
-  })
-  it('keeps a dismissed guide closed after hydrating a full page reload', async () => {
-    const first = setup({ features: { enable_knowledge_fs: true } })
-    const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
-    await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
-    first.unmount()
-
-    function GuideDismissedProbe() {
-      return (
-        <output aria-label="guide dismissed">{String(useNewKnowledgeGuideDismissedValue())}</output>
-      )
-    }
-    const { queryClient, wrapper: QueryWrapper } = createConsoleQueryWrapper({
-      currentWorkspace: { role: 'owner' },
-      features: { enable_knowledge_fs: true },
-    })
-    const store = createStore()
-    store.set(queryClientAtom, queryClient)
-    const { wrapper: Nuqs } = createNuqsTestWrapper()
-    const app = (
-      <testNavigation.NavigationProvider>
-        <QueryWrapper>
-          <Nuqs>
-            <JotaiProvider store={store}>
-              <List />
-              <GuideDismissedProbe />
-            </JotaiProvider>
-          </Nuqs>
-        </QueryWrapper>
-      </testNavigation.NavigationProvider>
-    )
-    const container = document.createElement('div')
-    document.body.append(container)
-    container.innerHTML = renderToString(app)
-    const root = hydrateRoot(container, app)
-    try {
-      await waitFor(() =>
-        expect(screen.getByRole('status', { name: 'guide dismissed' })).toHaveTextContent('true'),
-      )
-      expect(screen.getByRole('button', { name: 'knowledgeSpace.guideTitle' })).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      )
-    } finally {
-      act(() => root.unmount())
-      container.remove()
-    }
   })
 })

@@ -47,15 +47,13 @@ async function setup() {
     }),
     tools,
   )
-  const onUpdate = vi.fn()
   const onHide = vi.fn()
   const panel = (detail = createMcpProviderFixture()) => (
     <Wrapper>
       <MCPDetailPanel
         detail={detail}
-        isTriggerAuthorize={false}
-        onUpdate={onUpdate}
-        onFirstCreate={vi.fn()}
+        authorizeOnOpen={false}
+        onAuthorizeStarted={vi.fn()}
         onEdit={vi.fn()}
         onDeleted={vi.fn()}
         getAdjacentCards={() => []}
@@ -69,7 +67,6 @@ async function setup() {
   await expect.element(dialog).toBeVisible()
   return {
     dialog,
-    onUpdate,
     onHide,
     queryClient,
     rerender: (detail: ReturnType<typeof createMcpProviderFixture>) => view.rerender(panel(detail)),
@@ -78,7 +75,7 @@ async function setup() {
 
 it('protects the pending update and closes only after success', async () => {
   const pending = hold(mcpApi().update.byProviderId.get)
-  const { dialog, onUpdate, onHide } = await setup()
+  const { dialog, onHide } = await setup()
   const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
   await confirm.click()
   await expect.element(confirm).toHaveAttribute('aria-disabled', 'true')
@@ -90,12 +87,10 @@ it('protects the pending update and closes only after success', async () => {
     .toBeDisabled()
   expect(await pending.arrived).toEqual({ params: { provider_id: 'mcp-1' } })
   expect(mcpApi().update.byProviderId.get).toHaveBeenCalledOnce()
-  expect(onUpdate).not.toHaveBeenCalled()
   expect(onHide).not.toHaveBeenCalled()
 
   pending.resolve(tools)
   await expect.element(dialog).not.toBeInTheDocument()
-  expect(onUpdate).toHaveBeenCalledOnce()
   // Success invalidates the provider's tools, so the panel refetches them over the network and
   // brings the update button back once they arrive.
   await expect
@@ -122,17 +117,15 @@ it('closes on success while tools refetch and returns focus to the stable drawer
 
 it('keeps a rejected update open for retry without an unhandled rejection', async () => {
   const pending = hold(mcpApi().update.byProviderId.get)
-  const { dialog, onUpdate } = await setup()
+  const { dialog } = await setup()
   const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
   await confirm.click()
   pending.reject(apiError({ status: 500, message: 'Update failed' }))
   await expect.element(dialog).toBeVisible()
   await expect.element(confirm).not.toHaveAttribute('aria-disabled', 'true')
-  expect(onUpdate).not.toHaveBeenCalled()
   await confirm.click()
   await expect.element(dialog).not.toBeInTheDocument()
   expect(mcpApi().update.byProviderId.get).toHaveBeenCalledTimes(2)
-  expect(onUpdate).toHaveBeenCalledOnce()
 })
 
 it('refreshes the provider that completed updating when the parent selects another provider', async () => {

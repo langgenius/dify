@@ -768,21 +768,6 @@ export type AppImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
-export type DifyBuilderAvailabilityResponse = {
-  available: boolean
-  default_model_id: string | null
-  enabled: boolean
-  fallback_model_ids: Array<string>
-  models: Array<CognitionModelResponse>
-  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
-  revision: number
-  source: 'explicit' | 'workspace_default'
-}
-
-export type DifyBuilderFeatureUnavailableResponse = {
-  code: 'feature_unavailable'
-}
-
 export type AppExportResponse = {
   data: string
 }
@@ -1281,6 +1266,33 @@ export type WorkflowAppLogPaginationResponse = {
 export type WorkflowLogExportIdentitySearchResponse = {
   data: Array<WorkflowLogExportIdentityResponse>
 }
+
+export type FragmentPayload = {
+  apply_error?: string
+  available_types?: Array<string>
+  conversation_variables?: Array<CanvasVariableSummary>
+  draft?: DraftGraph | null
+  environment_variables?: Array<CanvasVariableSummary>
+  focused_id?: string
+  focused_settings?: {
+    [key: string]: unknown
+  }
+  instruction: string
+  links: Array<CanvasLink>
+  nodes: Array<CanvasNodeSummary>
+  origin: CanvasPoint
+  previous_turns?: Array<ClarificationTurn>
+  reasoning_effort?: string
+}
+
+export type FragmentStreamEventResponse =
+  | FragmentBatch
+  | FragmentResult
+  | FragmentFailure
+  | FragmentOutline
+  | FragmentProgress
+  | FragmentToolStarted
+  | FragmentToolFinished
 
 export type WorkflowLogExportCreatePayload = {
   account_ids?: Array<string>
@@ -2376,17 +2388,6 @@ export type ConversationVariableResponse = {
   value_type: string
 }
 
-export type CognitionModelResponse = {
-  completion_params: {
-    [key: string]: unknown
-  }
-  health: 'configured' | 'unavailable' | 'unknown'
-  id: string
-  mode: string
-  name: string
-  provider: string
-}
-
 export type ExternalTraceTargetCaptureResponse = {
   capture_content: boolean
   capture_policy: ExternalTraceCapturePolicy | null
@@ -2786,6 +2787,90 @@ export type WorkflowLogExportIdentityResponse = {
   id: string
   label: string
   source: ConsoleLogIdentitySource
+}
+
+export type CanvasVariableSummary = {
+  name: string
+  value_type: string
+}
+
+export type DraftGraph = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+}
+
+export type CanvasLink = {
+  handle: string
+  source: string
+  target: string
+}
+
+export type CanvasNodeSummary = {
+  distance?: number | null
+  handles?: Array<string>
+  id: string
+  outputs: Array<string>
+  parent?: string
+  position: CanvasPoint
+  references?: Array<Array<string>>
+  title: string
+  type: string
+}
+
+export type CanvasPoint = {
+  x: number
+  y: number
+}
+
+export type ClarificationTurn = {
+  clarification: string
+  instruction: string
+}
+
+export type FragmentBatch = {
+  event?: 'plan'
+  model: string
+  plan: ResolvedFragmentPlan
+  provider: string
+}
+
+export type FragmentResult = {
+  event?: 'result'
+  model: string
+  plan: ResolvedFragmentPlan
+  provider: string
+}
+
+export type FragmentFailure = {
+  event?: 'error'
+  message: string
+  repairable?: boolean
+}
+
+export type FragmentOutline = {
+  event?: 'outline'
+  steps: Array<string>
+}
+
+export type FragmentProgress = {
+  event?: 'generation_progress'
+  tokens_per_second: number | null
+  updates: number
+}
+
+export type FragmentToolStarted = {
+  event?: 'tool_started'
+  sequence: number
+  tool: string
+}
+
+export type FragmentToolFinished = {
+  elapsed_ms: number
+  event?: 'tool_finished'
+  sequence: number
+  success: boolean
 }
 
 export type WorkflowExecutionStatus =
@@ -3911,6 +3996,38 @@ export type WorkflowRunForLogResponse = {
   version?: string | null
 }
 
+export type DraftVariable = {
+  description?: string
+  id?: string
+  name: string
+  value?: unknown
+  value_type: string
+}
+
+export type DraftLink = {
+  handle?: string
+  source: string
+  target: string
+}
+
+export type DraftNode = {
+  data: {
+    [key: string]: unknown
+  }
+  handles?: Array<string>
+  id: string
+  outputs?: Array<string>
+  parent?: string
+  protected?: boolean
+}
+
+export type ResolvedFragmentPlan = {
+  changes?: GraphChanges | null
+  clarification?: string
+  dependencies?: Array<FragmentDependency>
+  operations: Array<FragmentOperation>
+}
+
 export type WorkflowLogExportFiltersResponse = {
   account_ids: Array<string>
   created_at__after: string | null
@@ -4621,6 +4738,44 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
   type: string
 }
 
+export type GraphChanges = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+  placements: Array<Placement>
+  removed: Array<string>
+  unlinked: Array<DraftLink>
+}
+
+export type FragmentDependency = {
+  identifier: string
+  plugin_id: string
+  provider: string
+  tools: Array<FragmentTool>
+}
+
+export type FragmentOperation = {
+  code?: string
+  config?: {
+    [key: string]: unknown
+  }
+  dx?: number
+  dy?: number
+  fields?: Array<FragmentField>
+  handle?: string
+  id: string
+  inputs?: Array<FragmentInput>
+  kind: string
+  node_type?: string
+  parent?: string
+  prompt?: string
+  provider?: string
+  target?: string
+  title?: string
+  tool?: string
+}
+
 export type WorkflowFileUploadTransferPayload = {
   enabled?: boolean | null
   number_limits?: number | null
@@ -4959,6 +5114,30 @@ export type AppDatasetSelectionPayload = {
   [key: string]: AppConfigJsonValue | boolean | string | undefined
 }
 
+export type Placement = {
+  dx?: number
+  dy?: number
+  id: string
+  target?: string
+}
+
+export type FragmentTool = {
+  name: string
+  parameters: Array<MarketplaceParameter>
+}
+
+export type FragmentField = {
+  name: string
+  type: string
+}
+
+export type FragmentInput = {
+  name: string
+  output?: string
+  source?: string
+  value?: string
+}
+
 export type AgentFileUploadImageFeatureConfig = {
   enabled?: boolean
   [key: string]: unknown
@@ -5039,6 +5218,13 @@ export type AgentToolAppSelection = {
   inputs?: {
     [key: string]: unknown
   }
+}
+
+export type MarketplaceParameter = {
+  default?: string | number | number | boolean | null
+  form: string
+  name: string
+  type: string
 }
 
 export type AgentModerationIoConfig = {
@@ -7471,30 +7657,6 @@ export type PostAppsByAppIdCopyResponses = {
 export type PostAppsByAppIdCopyResponse =
   PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
 
-export type GetAppsByAppIdDifyBuilderAvailabilityData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/dify-builder/availability'
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityErrors = {
-  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
-  default: ErrorResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityError =
-  GetAppsByAppIdDifyBuilderAvailabilityErrors[keyof GetAppsByAppIdDifyBuilderAvailabilityErrors]
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponses = {
-  200: DifyBuilderAvailabilityResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponse =
-  GetAppsByAppIdDifyBuilderAvailabilityResponses[keyof GetAppsByAppIdDifyBuilderAvailabilityResponses]
-
 export type GetAppsByAppIdExportData = {
   body?: never
   path: {
@@ -8728,6 +8890,70 @@ export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses = {
 
 export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses]
+
+export type PostAppsByAppIdWorkflowDictationData = {
+  body: {
+    file: Blob | File
+  }
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-dictation'
+}
+
+export type PostAppsByAppIdWorkflowDictationErrors = {
+  400:
+    | CompletionRequestError
+    | ModelCurrentlyNotSupportError
+    | NoAudioUploadedError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  413: AudioTooLargeError | ErrorResponse
+  415: UnsupportedAudioTypeError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowDictationError =
+  PostAppsByAppIdWorkflowDictationErrors[keyof PostAppsByAppIdWorkflowDictationErrors]
+
+export type PostAppsByAppIdWorkflowDictationResponses = {
+  200: AudioTranscriptResponse
+}
+
+export type PostAppsByAppIdWorkflowDictationResponse =
+  PostAppsByAppIdWorkflowDictationResponses[keyof PostAppsByAppIdWorkflowDictationResponses]
+
+export type PostAppsByAppIdWorkflowFragmentData = {
+  body: FragmentPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-fragment'
+}
+
+export type PostAppsByAppIdWorkflowFragmentErrors = {
+  400:
+    | CompletionRequestError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowFragmentError =
+  PostAppsByAppIdWorkflowFragmentErrors[keyof PostAppsByAppIdWorkflowFragmentErrors]
+
+export type PostAppsByAppIdWorkflowFragmentResponses = {
+  200: FragmentStreamEventResponse
+}
+
+export type PostAppsByAppIdWorkflowFragmentResponse =
+  PostAppsByAppIdWorkflowFragmentResponses[keyof PostAppsByAppIdWorkflowFragmentResponses]
 
 export type PostAppsByAppIdWorkflowLogExportsData = {
   body: WorkflowLogExportCreatePayload

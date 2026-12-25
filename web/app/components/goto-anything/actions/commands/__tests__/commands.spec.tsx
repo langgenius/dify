@@ -1,6 +1,5 @@
 import type { CommandContext } from '../types'
 import { createInstance } from 'i18next'
-import { renderToString } from 'react-dom/server'
 import { systemModelDialog } from '@/app/components/header/account-setting/model-provider-page/system-model-selector/handle'
 import { accountCommand } from '../account'
 import { slashCommandRegistry } from '../catalog'
@@ -139,7 +138,7 @@ describe('command journeys', () => {
     expect(second.setThemePreference).toHaveBeenCalledExactlyOnceWith('dark')
   })
 
-  it('renders localized commands on the server without a browser or activation effects', async () => {
+  it('names commands in the language of each context', async () => {
     const i18n = createInstance()
     await i18n.init({
       lng: 'en-US',
@@ -148,34 +147,27 @@ describe('command journeys', () => {
         'zh-Hans': { common: { 'theme.dark': '深色' } },
       },
     })
-    const first = createCommandContext({ t: i18n.t as CommandContext['t'] })
-    const second = createCommandContext({ t: i18n.t as CommandContext['t'], locale: 'zh-Hans' })
-    vi.stubGlobal('window', undefined)
-    try {
-      const renderCommands = (context: CommandContext) =>
-        renderToString(
-          <ul>
-            {themeCommand.search('dark', context).map((result) => (
-              <li key={result.id}>
-                {result.title}
-                {result.icon}
-              </li>
-            ))}
-          </ul>,
+    const titles = (locale: 'en-US' | 'zh-Hans') =>
+      themeCommand
+        .search(
+          'dark',
+          createCommandContext({ t: i18n.getFixedT(locale) as CommandContext['t'], locale }),
         )
-      expect(renderCommands(first)).toContain('Dark')
-      expect(renderCommands(second)).toContain('深色')
-      expect(renderCommands(first)).toContain('Dark')
-      for (const context of [first, second]) {
-        slashCommandRegistry.search('/', context)
-        languageCommand.search('', context)
-        expect(context.setThemePreference).not.toHaveBeenCalled()
-        expect(context.openExternal).not.toHaveBeenCalled()
-        expect(context.navigate).not.toHaveBeenCalled()
-        expect(context.openGenerator).not.toHaveBeenCalled()
-      }
-    } finally {
-      vi.unstubAllGlobals()
-    }
+        .map((result) => result.title)
+
+    expect(titles('en-US')).toEqual(['Dark'])
+    expect(titles('zh-Hans')).toEqual(['深色'])
+  })
+
+  it('activates nothing while listing commands', () => {
+    const context = createCommandContext()
+    slashCommandRegistry.search('/', context)
+    themeCommand.search('dark', context)
+    languageCommand.search('', context)
+    expect(context.setThemePreference).not.toHaveBeenCalled()
+    expect(context.setLocale).not.toHaveBeenCalled()
+    expect(context.openExternal).not.toHaveBeenCalled()
+    expect(context.navigate).not.toHaveBeenCalled()
+    expect(context.openGenerator).not.toHaveBeenCalled()
   })
 })

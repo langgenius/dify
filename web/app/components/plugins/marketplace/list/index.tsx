@@ -2,14 +2,11 @@ import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/co
 import type { Plugin } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
-import { PluginInstallPermissionProviderGuard } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import Empty from '../empty'
 import CardWrapper from './card-wrapper'
 import { GRID_CLASS } from './collection-constants'
 import ListWithCollection from './list-with-collection'
-import { PluginListDialogs } from './plugin-list-dialogs'
 
 type ListProps = {
   marketplaceCollections: MarketplaceCollection[]
@@ -24,6 +21,7 @@ type ListProps = {
   deferOffscreenCollections?: boolean
   cardSection?: string
 }
+/** Belongs in `PluginListDialogs`, which owns the dialogs that its cards open. */
 const List = ({
   marketplaceCollections,
   marketplaceCollectionPluginsMap,
@@ -37,7 +35,6 @@ const List = ({
   deferOffscreenCollections,
   cardSection = 'list',
 }: ListProps) => {
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const pluginIds = useMemo(() => {
     const ids = new Set<string>()
     const addPluginId = (plugin: Plugin) => ids.add(plugin.plugin_id)
@@ -51,8 +48,7 @@ const List = ({
     return [...ids].sort()
   }, [marketplaceCollectionPluginsMap, plugins])
 
-  const shouldCheckInstalled =
-    !!showInstallButton && canInstallPlugin && !cardRender && pluginIds.length > 0
+  const shouldCheckInstalled = !!showInstallButton && !cardRender && pluginIds.length > 0
   const { installedInfo } = useCheckInstalled({
     pluginIds,
     enabled: shouldCheckInstalled,
@@ -66,42 +62,40 @@ const List = ({
   )
 
   return (
-    <PluginInstallPermissionProviderGuard canInstallPlugin={!!showInstallButton}>
-      <PluginListDialogs>
-        {!plugins && (
-          <ListWithCollection
-            marketplaceCollections={marketplaceCollections}
-            marketplaceCollectionPluginsMap={marketplaceCollectionPluginsMap}
-            showInstallButton={showInstallButton}
-            linkToMarketplaceDetail={linkToMarketplaceDetail}
-            cardContainerClassName={cardContainerClassName}
-            cardRender={cardRender}
-            onCollectionMoreClick={onCollectionMoreClick}
-            installedPluginIds={installedPluginIds}
-            deferOffscreenCollections={deferOffscreenCollections}
-          />
-        )}
-        {plugins && !!plugins.length && (
-          <div className={cn(GRID_CLASS, cardContainerClassName)}>
-            {plugins.map((plugin) => {
-              if (cardRender) return cardRender(plugin)
+    <>
+      {!plugins && (
+        <ListWithCollection
+          marketplaceCollections={marketplaceCollections}
+          marketplaceCollectionPluginsMap={marketplaceCollectionPluginsMap}
+          showInstallButton={showInstallButton}
+          linkToMarketplaceDetail={linkToMarketplaceDetail}
+          cardContainerClassName={cardContainerClassName}
+          cardRender={cardRender}
+          onCollectionMoreClick={onCollectionMoreClick}
+          installedPluginIds={installedPluginIds}
+          deferOffscreenCollections={deferOffscreenCollections}
+        />
+      )}
+      {plugins && !!plugins.length && (
+        <div className={cn(GRID_CLASS, cardContainerClassName)}>
+          {plugins.map((plugin) => {
+            if (cardRender) return cardRender(plugin)
 
-              return (
-                <CardWrapper
-                  key={`${plugin.org}/${plugin.name}`}
-                  plugin={plugin}
-                  showInstallButton={showInstallButton}
-                  isInstalled={installedPluginIds?.has(plugin.plugin_id)}
-                  linkToMarketplaceDetail={linkToMarketplaceDetail}
-                  section={cardSection}
-                />
-              )
-            })}
-          </div>
-        )}
-        {plugins && !plugins.length && <Empty className={emptyClassName} />}
-      </PluginListDialogs>
-    </PluginInstallPermissionProviderGuard>
+            return (
+              <CardWrapper
+                key={`${plugin.org}/${plugin.name}`}
+                plugin={plugin}
+                showInstallButton={showInstallButton}
+                isInstalled={installedPluginIds?.has(plugin.plugin_id)}
+                linkToMarketplaceDetail={linkToMarketplaceDetail}
+                section={cardSection}
+              />
+            )
+          })}
+        </div>
+      )}
+      {plugins && !plugins.length && <Empty className={emptyClassName} />}
+    </>
   )
 }
 

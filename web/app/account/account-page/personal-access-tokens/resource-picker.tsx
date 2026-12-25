@@ -100,7 +100,7 @@ export default function ResourcePicker({
             </TooltipContent>
           </Tooltip>
           {!nested && (
-            <p className="system-xs-regular break-words text-text-tertiary">
+            <p className="system-xs-regular wrap-break-word text-text-tertiary">
               {resource.resource_type === 'app_deployment'
                 ? t(($) => $['personalAccessToken.appDeployment'])
                 : t(($) => $['resourceAccessToken.tabApps'])}{' '}

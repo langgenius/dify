@@ -29,6 +29,8 @@ const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, testNavigation)
 
 const api = vi.hoisted(() => ({
+  workspace: vi.fn(),
+  tasks: vi.fn(),
   manifest:
     vi.fn<typeof import('@/features/marketplace/lookups').fetchMarketplacePluginByIdentifier>(),
   upload: vi.fn<(file: File, isBundle: boolean) => Promise<unknown>>(),
@@ -85,7 +87,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.marketplace.pkg.get': async () => ({
         manifest: { ...createPluginEntity().declaration, category: PluginCategoryEnum.trigger },
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.summary.get': api.workspace,
+      'workspaces.current.plugin.tasks.get': api.tasks,
       'workspaces.current.plugin.permission.fetch.get': api.permission,
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
       'workspaces.current.plugin.permission.change.post': api.savePermission,
@@ -163,6 +166,14 @@ beforeEach(() => {
       version: { version: '1.0.0' },
     },
   })
+  api.workspace.mockReset().mockResolvedValue({
+    id: 'workspace-1',
+    name: 'Workspace',
+    plan: null,
+    role: 'owner',
+    credits: null,
+  })
+  api.tasks.mockReset().mockResolvedValue({ tasks: [] })
   api.upload.mockReset().mockReturnValue(new Promise(() => {}))
   api.permission
     .mockReset()
@@ -191,6 +202,7 @@ function renderPage({
   localPackageEnabled = true,
   fileScanEnabled = false,
   marketplaceEnabled = true,
+  currentWorkspace,
   ui,
 }: {
   props?: ComponentProps<typeof IntegrationsPage>
@@ -201,10 +213,13 @@ function renderPage({
   localPackageEnabled?: boolean
   fileScanEnabled?: boolean
   marketplaceEnabled?: boolean
+  currentWorkspace?: null
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys,
+    currentWorkspace,
+    pluginPolicy: null,
     features: {
       enable_file_scan: fileScanEnabled,
       plugin_local_package_install_enabled: localPackageEnabled,
@@ -535,6 +550,35 @@ it('shows a real remote debug connection from the sidebar', async () => {
   ).toHaveAttribute('href', expect.stringContaining('remote-debug-a-plugin'))
 })
 
+it('shows the progress of an update to a member who may update but not install', async () => {
+  api.tasks.mockResolvedValue({
+    tasks: [
+      {
+        id: 'task-1',
+        created_at: '',
+        updated_at: '',
+        status: 'running',
+        total_plugins: 1,
+        completed_plugins: 0,
+        plugins: [
+          {
+            plugin_unique_identifier: 'test/trigger:2.0.0@package',
+            plugin_id: 'test/trigger',
+            source: 'marketplace',
+            status: 'running',
+            message: '',
+            icon: '',
+            labels: { en_US: 'Trigger' },
+          },
+        ],
+      },
+    ],
+  })
+  renderPage({ props: { section: 'trigger' }, workspacePermissionKeys: ['plugin.model_config'] })
+  expect(await screen.findByRole('button', { name: 'plugin.task.installing' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'plugin.installAction' })).not.toBeInTheDocument()
+})
+
 it('hides install, debug, and settings actions for a reader without requesting debug credentials', async () => {
   renderPage({ props: { section: 'trigger' }, workspacePermissionKeys: [] })
   await screen.findByText('plugin.list.noTriggerFound')
@@ -676,6 +720,86 @@ it('waits for permission and clears a marketplace URL without installing when di
   await waitFor(() =>
     expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
   )
+})
+
+it.each(['trigger', 'provider'] as const)(
+  'keeps a marketplace URL in the %s section when the permission request fails and opens it after a retry',
+  async (section) => {
+    const user = userEvent.setup()
+    api.permission.mockRejectedValueOnce(new Error('Unavailable'))
+    const view = renderPage({
+      props: { section },
+      rbacEnabled: false,
+      searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(api.manifest).not.toHaveBeenCalled()
+    expect(view.onUrlUpdate).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(
+      await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  },
+)
+
+it('keeps the retry of a marketplace URL on screen and focused until it has an answer', async () => {
+  const user = userEvent.setup()
+  const again = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
+  api.permission.mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(again.promise)
+  renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+  })
+  const retry = await screen.findByRole('button', { name: 'common.operation.retry' })
+  await user.click(retry)
+  await waitFor(() => expect(api.permission).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  expect(retry).toHaveFocus()
+  expect(retry).toHaveAttribute('aria-disabled', 'true')
+
+  await act(async () => again.reject(new Error('Unavailable')))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  expect(retry).toHaveFocus()
+})
+
+it('keeps a marketplace URL when the role that decides on it fails to load', async () => {
+  const user = userEvent.setup()
+  api.permission.mockResolvedValue({ install_permission: 'admins', debug_permission: 'everyone' })
+  api.workspace.mockRejectedValueOnce(new Error('Unavailable'))
+  const view = renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    currentWorkspace: null,
+    searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(
+    await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+  ).toBeInTheDocument()
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+})
+
+it('opens a marketplace URL when the missing role only decides on debugging', async () => {
+  api.permission.mockResolvedValue({ install_permission: 'everyone', debug_permission: 'admins' })
+  api.workspace.mockRejectedValue(new Error('Unavailable'))
+  renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    currentWorkspace: null,
+    searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+  })
+  await waitFor(() => expect(api.workspace).toHaveBeenCalled())
+  expect(
+    await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('opens the real local installer for a dropped tool package and clears it when cancelled', async () => {

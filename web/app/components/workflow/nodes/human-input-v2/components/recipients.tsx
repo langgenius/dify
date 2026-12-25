@@ -648,7 +648,7 @@ const RecipientsContent = ({
             </p>
           )}
           {!readonly && (
-            <div className="-ms-1.25 me-0.25 mt-auto flex items-center gap-1 pt-1.5">
+            <div className="-ms-1.25 me-px mt-auto flex items-center gap-1 pt-1.5">
               <Button
                 variant="ghost"
                 size="sm"

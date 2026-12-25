@@ -9,17 +9,17 @@ import { shouldUseMcpIcon } from '@/utils/mcp'
 import styles from './artwork.module.css'
 
 const tileSizes = {
-  14: 'size-3.5 rounded-[4px]',
-  16: 'size-4 rounded-[4px]',
-  20: 'size-5 rounded-[6px]',
-  24: 'size-6 rounded-[6px]',
-  28: 'size-7 rounded-[8px]',
-  32: 'size-8 rounded-[8px]',
+  14: 'size-3.5 rounded-sm',
+  16: 'size-4 rounded-sm',
+  20: 'size-5 rounded-md',
+  24: 'size-6 rounded-md',
+  28: 'size-7 rounded-lg',
+  32: 'size-8 rounded-lg',
   36: 'size-9 rounded-[10px]',
   40: 'size-10 rounded-[10px]',
-  56: 'size-14 rounded-[16px]',
-  64: 'size-16 rounded-[16px]',
-  80: 'size-20 rounded-[16px]',
+  56: 'size-14 rounded-2xl',
+  64: 'size-16 rounded-2xl',
+  80: 'size-20 rounded-2xl',
 }
 
 const fallbackCategories = new Set<string>([...Object.values(PluginCategoryEnum), 'bundle'])

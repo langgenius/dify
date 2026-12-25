@@ -1,14 +1,16 @@
-import type { ApiKeyModalDataSource } from '../authorize/api-key-modal'
 import type { Credential, PluginPayload } from '../types'
 import type { ConnectionActionsDataSource } from './connection-actions'
 import type { ConnectionPickerLoadError, ConnectionPickerOption } from './connection-picker'
+import type { CredentialPermission } from '@/models/permission'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { createMenuHandle } from '@langgenius/dify-ui/menu'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PermissionLevel } from '@/models/permission'
-import ApiKeyModal from '../authorize/api-key-modal'
+import { ApiKeyDialogContent } from '../authorize/api-key-dialog'
+import { useIsSavingApiKey } from '../hooks/use-credential-saving'
 import { CredentialTypeEnum } from '../types'
 import ConnectionActions, { ConnectionActionsTrigger } from './connection-actions'
 import ConnectionPicker from './connection-picker'
@@ -38,13 +40,14 @@ export type ConnectionSelectorDataSource = {
   providerName?: string
   subtitle: (credential?: Credential) => string
   select: (credential: Credential) => void
-  onCreated?: (credentialId: string) => void
+  /** The API key dialog stays pending until this settles. */
+  onCreated: (credentialId?: string) => Promise<void>
   addOAuth: () => void
   openOAuthClientSettings: () => void
   // Workspace keeps its selection trigger while credentials refresh.
   emptyState?: 'picker' | 'actions'
-  pluginPayload?: PluginPayload
-  apiKey: ApiKeyModalDataSource
+  pluginPayload: PluginPayload
+  defaultVisibility?: CredentialPermission
   connectionActions: ConnectionActionsDataSource
 }
 
@@ -52,8 +55,8 @@ const ConnectionSelector = ({ dataSource }: { dataSource: ConnectionSelectorData
   const { t } = useTranslation(['common', 'plugin', 'datasetSettings'])
   const [open, setOpen] = useState(false)
   const [connectionActionsHandle] = useState(() => createMenuHandle<Credential>())
-  const [apiKeySession, setApiKeySession] = useState(0)
-  const [apiKeyOpen, setApiKeyOpen] = useState(false)
+  const [apiKeyDialog] = useState(() => createDialogHandle())
+  const isSavingApiKey = useIsSavingApiKey(dataSource.pluginPayload)
   const { credentials, workspaceDefault } = dataSource
   const toOption = (credential: Credential): ConnectionPickerOption => ({
     id: credential.id,
@@ -107,8 +110,7 @@ const ConnectionSelector = ({ dataSource }: { dataSource: ConnectionSelectorData
   const addApiKey = () => {
     if (!dataSource.allowCustom || !dataSource.canCreate) return
     setOpen(false)
-    setApiKeySession((session) => session + 1)
-    setApiKeyOpen(true)
+    apiKeyDialog.open(null)
   }
   const openOAuthClientSettings = () => {
     if (!dataSource.allowCustom || dataSource.oauthDisabled) return
@@ -220,17 +222,21 @@ const ConnectionSelector = ({ dataSource }: { dataSource: ConnectionSelectorData
         providerName={dataSource.providerName}
         onAction={() => setOpen(false)}
       />
-      {apiKeySession > 0 && (
-        <ApiKeyModal
-          key={apiKeySession}
-          dataSource={dataSource.apiKey}
-          onCreated={dataSource.canUse ? dataSource.onCreated : undefined}
+      <Dialog
+        handle={apiKeyDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingApiKey && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        <ApiKeyDialogContent
           pluginPayload={dataSource.pluginPayload}
-          open={apiKeyOpen}
-          onOpenChange={setApiKeyOpen}
+          defaultVisibility={dataSource.defaultVisibility}
           disabled={!dataSource.canCreate}
+          onClose={() => apiKeyDialog.close()}
+          onCreated={dataSource.onCreated}
         />
-      )}
+      </Dialog>
     </>
   )
 }

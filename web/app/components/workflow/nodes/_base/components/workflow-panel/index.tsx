@@ -32,7 +32,6 @@ import {
 import AuthorizedInDataSourceNode from '@/app/components/plugins/plugin-auth/authorized-in-data-source-node'
 import PluginAuthInDataSourceNode from '@/app/components/plugins/plugin-auth/plugin-auth-in-datasource-node'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
-import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -436,25 +435,6 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     () => getCurrentTriggerPlugin(data, triggerPlugins),
     [data, triggerPlugins],
   )
-  const { setDetail } = usePluginStore()
-
-  useEffect(() => {
-    if (currentTriggerPlugin) {
-      setDetail({
-        name: currentTriggerPlugin.label[language]!,
-        plugin_id: currentTriggerPlugin.plugin_id || '',
-        plugin_unique_identifier: currentTriggerPlugin.plugin_unique_identifier || '',
-        id: currentTriggerPlugin.id,
-        provider: currentTriggerPlugin.name,
-        declaration: {
-          trigger: {
-            subscription_schema: currentTriggerPlugin.subscription_schema || [],
-            subscription_constructor: currentTriggerPlugin.subscription_constructor,
-          },
-        },
-      })
-    }
-  }, [currentTriggerPlugin, language, setDetail])
 
   const dataSourceList = useStore((s) => s.dataSourceList)
 
@@ -484,14 +464,8 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   const { appendNodeInspectVars } = useInspectVarsCrud()
 
   const handleSubscriptionChange = useCallback(
-    (v: SimpleSubscription, callback?: () => void) => {
-      handleNodeDataUpdateWithSyncDraft(
-        { id, data: { subscription_id: v.id } },
-        {
-          sync: true,
-          callback: { onSettled: callback },
-        },
-      )
+    (v: SimpleSubscription) => {
+      handleNodeDataUpdateWithSyncDraft({ id, data: { subscription_id: v.id } }, { sync: true })
     },
     [handleNodeDataUpdateWithSyncDraft, id],
   )
@@ -794,6 +768,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
               )}
               {currentTriggerPlugin && (
                 <TriggerSubscription
+                  triggerPlugin={currentTriggerPlugin}
                   subscriptionIdSelected={data.subscription_id}
                   onSubscriptionChange={handleSubscriptionChange}
                 >
