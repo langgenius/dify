@@ -39,9 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-123' } }),
 }))
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))

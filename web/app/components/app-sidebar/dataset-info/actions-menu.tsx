@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router'
 import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
 import RenameDatasetModal from '@/app/components/datasets/rename-modal'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -35,9 +35,8 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     }),
   )
 
-  const dataset = useDatasetDetailContextWithSelector(
-    (state) => state.dataset,
-  ) as DatasetDetailWithPartialMembersResponse
+  const { dataset: datasetDetail } = useDatasetDetailContext()
+  const dataset = datasetDetail as DatasetDetailWithPartialMembersResponse
   const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
     () => getDatasetACLCapabilities(dataset, permissionContext),

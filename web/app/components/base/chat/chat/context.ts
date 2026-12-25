@@ -39,9 +39,6 @@ export const ChatRespondingContext = createContext<boolean | undefined | typeof 
 
 export const ChatListContext = createContext<ChatItem[] | typeof UNSET>(UNSET)
 
-export const useChatContextSelector = <T>(selector: (value: ChatConfigContextValue) => T): T =>
-  selector(use(ChatContext))
-
 export const useChatConfigContext = (): ChatConfigContextValue => use(ChatContext)
 
 export const useChatIsResponding = (): boolean | undefined => {

@@ -12,7 +12,7 @@ import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import ContentSwitch from '../content-switch'
-import { useChatContextSelector } from '../context'
+import { useChatConfigContext } from '../context'
 import { areMessagePropsEqual } from '../utils'
 import AgentContent from './agent-content'
 import BasicContent from './basic-content'
@@ -99,7 +99,7 @@ const Answer = ({
   const contentRef = useRef<HTMLDivElement>(null)
   const humanInputFormContainerRef = useRef<HTMLDivElement>(null)
 
-  const getHumanInputNodeData = useChatContextSelector((value) => value.getHumanInputNodeData)
+  const { getHumanInputNodeData } = useChatConfigContext()
 
   const getContainerWidth = () => {
     if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)

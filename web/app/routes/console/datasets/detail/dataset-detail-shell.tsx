@@ -128,7 +128,6 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
 
   const datasetDetailContextValue = useMemo(
     () => ({
-      indexingTechnique: datasetRes?.indexing_technique ?? undefined,
       dataset: datasetRes,
       mutateDatasetRes,
     }),

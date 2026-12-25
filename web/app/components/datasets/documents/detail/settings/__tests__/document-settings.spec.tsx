@@ -58,8 +58,11 @@ function setup() {
   render(
     <DatasetDetailContext
       value={{
-        indexingTechnique: IndexingType.QUALIFIED,
-        dataset: createDatasetFixture({ id: 'dataset-1', name: 'Dataset 1' }),
+        dataset: createDatasetFixture({
+          id: 'dataset-1',
+          name: 'Dataset 1',
+          indexing_technique: IndexingType.QUALIFIED,
+        }),
       }}
     >
       <DocumentSettings datasetId="dataset-1" documentId="document-1" />

@@ -11,6 +11,4 @@ export type DocumentContextValue = {
 
 export const DocumentContext = createContext<DocumentContextValue>({})
 
-export const useDocumentContext = <T>(selector: (value: DocumentContextValue) => T) => {
-  return selector(use(DocumentContext))
-}
+export const useDocumentContext = () => use(DocumentContext)

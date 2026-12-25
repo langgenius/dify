@@ -6,8 +6,7 @@ import ChildSegmentList from '../child-segment-list'
 
 let parentMode = 'paragraph'
 vi.mock('../../context', () => ({
-  useDocumentContext: (select: (state: { parentMode: string; canEdit: boolean }) => unknown) =>
-    select({ parentMode, canEdit: true }),
+  useDocumentContext: () => ({ parentMode, canEdit: true }),
 }))
 vi.mock('../segment-list-context', () => ({
   useSegmentListSelection: () => ({ currSegment: { showModal: false }, currChildChunk: null }),

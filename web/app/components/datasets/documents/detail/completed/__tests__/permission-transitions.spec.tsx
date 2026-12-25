@@ -8,13 +8,9 @@ import { DocumentContext } from '../../context'
 import { SegmentDetail } from '../segment-detail'
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string; runtime_mode: string } }) => unknown,
-  ) => selector({ dataset: { indexing_technique: 'high_quality', runtime_mode: 'general' } }),
-}))
-
-vi.mock('../segment-list-context', () => ({
-  useSegmentListFullScreen: () => ({ fullScreen: false, toggleFullScreen: vi.fn() }),
+  useDatasetDetailContext: () => ({
+    dataset: { indexing_technique: 'high_quality', runtime_mode: 'general' },
+  }),
 }))
 
 vi.mock('@/app/components/base/markdown', () => ({

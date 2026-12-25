@@ -147,7 +147,6 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
 
   const datasetDetailContextValue = useMemo(
     () => ({
-      indexingTechnique: datasetRes?.indexing_technique ?? undefined,
       dataset: datasetRes,
       mutateDatasetRes,
     }),

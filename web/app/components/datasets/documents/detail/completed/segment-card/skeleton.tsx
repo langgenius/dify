@@ -7,8 +7,7 @@ import { useDocumentContext } from '../../context'
 import { SegmentIndexTag } from '../common/segment-index-tag'
 
 export function SegmentCardSkeleton() {
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
+  const { docForm, parentMode } = useDocumentContext()
 
   return (
     <div className="w-full px-3 pt-2.5 pb-2">

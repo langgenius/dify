@@ -14,7 +14,7 @@ import {
   toSummaryIndexSetting,
 } from '@/app/components/datasets/dataset-fields'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { LanguagesSupported } from '@/i18n/language'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, IndexingType, ProcessMode } from '@/models/datasets'
@@ -63,8 +63,7 @@ const StepTwo = ({
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const currentDataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
+  const { dataset: currentDataset, mutateDatasetRes } = useDatasetDetailContext()
 
   // Computed flags
   const isInUpload = Boolean(currentDataset)

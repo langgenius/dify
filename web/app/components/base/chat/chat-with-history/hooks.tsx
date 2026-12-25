@@ -63,6 +63,8 @@ import {
 
 type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
 
+const EMPTY_CHAT_CONFIG = {} as ChatConfig
+
 type PendingMembershipAction = {
   id: number
   pin: boolean
@@ -555,32 +557,40 @@ export const useChatWithHistory = (
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const pinnedConversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: true,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
-  const conversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: false,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const conversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: false,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appConversationData, isLoading: appConversationDataLoading } = useQuery(
     conversationListQueryOptions,
@@ -1376,7 +1386,7 @@ export const useChatWithHistory = (
     currentConversationItem,
     handleConversationIdInfoChange,
     appData,
-    appParams: appParams || ({} as ChatConfig),
+    appParams: appParams || EMPTY_CHAT_CONFIG,
     appMeta,
     appPinnedConversationData,
     appConversationData,

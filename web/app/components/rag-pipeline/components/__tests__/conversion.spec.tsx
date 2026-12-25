@@ -31,9 +31,7 @@ let mockDatasetDetailState = {
   },
 }
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: typeof mockDatasetDetailState) => unknown,
-  ) => selector(mockDatasetDetailState),
+  useDatasetDetailContext: () => mockDatasetDetailState,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

@@ -44,7 +44,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
@@ -87,7 +87,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
   const datasetACLCapabilities = useMemo(

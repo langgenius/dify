@@ -148,8 +148,7 @@ const ChildSegmentList = ({
   focused = false,
 }: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { parentMode, canEdit } = useDocumentContext()
   const { currChildChunk } = useSegmentListSelection()
 
   const [collapsed, setCollapsed] = useState(true)

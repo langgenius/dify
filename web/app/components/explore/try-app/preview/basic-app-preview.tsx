@@ -1,14 +1,25 @@
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
+import type { RefObject } from 'react'
+import type { ModelAndParameter } from '@/app/components/app/configuration/debug/types'
+import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { DebugConfigurationValue } from '@/app/components/app/configuration/hooks/configuration-view-model'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Collection } from '@/app/components/tools/types'
-import type { ModelConfig } from '@/models/debug'
+import type { ExternalDataTool } from '@/models/common'
+import type {
+  BlockStatus,
+  DatasetConfigs,
+  ModelConfig,
+  PromptConfig,
+  PromptItem,
+} from '@/models/debug'
 import type { PromptVariable } from '@/types/app'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { clone } from 'es-toolkit/object'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import Config from '@/app/components/app/configuration/config'
 import Debug from '@/app/components/app/configuration/debug'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -29,13 +40,56 @@ import ConfigContext from '@/context/debug-configuration'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { tryAppDatasetsQueryOptions } from '@/service/try-app-queries'
-import { AgentStrategy, ModelModeType, Resolution, TransferMethod, TtsAutoPlay } from '@/types/app'
+import {
+  AgentStrategy,
+  ModelModeType,
+  Resolution,
+  RETRIEVE_TYPE,
+  TransferMethod,
+  TtsAutoPlay,
+} from '@/types/app'
 import { correctModelProvider, correctToolProvider } from '@/utils'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 
 const EMPTY_INPUTS: Record<string, string> = {}
+const EMPTY_COMPLETION_PARAMS: FormValue = {}
+const EMPTY_COLLECTION_LIST: Collection[] = []
+const EMPTY_ADVANCED_PROMPT: PromptItem[] = []
+const EMPTY_SUGGESTED_QUESTIONS: string[] = []
+const EMPTY_EXTERNAL_DATA_TOOLS: ExternalDataTool[] = []
+const EMPTY_DATASETS: DatasetDetailWithPartialMembersResponse[] = []
+const EMPTY_MULTIPLE_MODEL_CONFIGS: ModelAndParameter[] = []
+const PREVIEW_MODEL_PARAMETER_PARAMS = {
+  setModel: noop,
+  onCompletionParamsChange: noop,
+}
+const DEFAULT_BLOCK_STATUS: BlockStatus = {
+  context: false,
+  history: false,
+  query: false,
+}
+const DEFAULT_PREV_PROMPT_CONFIG: PromptConfig = {
+  prompt_template: '',
+  prompt_variables: [],
+}
+const DEFAULT_DATASET_CONFIGS: DatasetConfigs = {
+  retrieval_model: RETRIEVE_TYPE.multiWay,
+  reranking_model: {
+    reranking_provider_name: '',
+    reranking_model_name: '',
+  },
+  top_k: 4,
+  score_threshold_enabled: false,
+  score_threshold: 0.7,
+  datasets: {
+    datasets: [],
+  },
+}
+const DEFAULT_DATASET_CONFIGS_REF: RefObject<DatasetConfigs> = {
+  current: DEFAULT_DATASET_CONFIGS,
+}
 const DEFAULT_DISABLED_CONFIG = { enabled: false }
 const DEFAULT_TEXT_TO_SPEECH_CONFIG = {
   enabled: false,
@@ -349,24 +403,33 @@ const normalizeAgentTool = (
   }
 }
 
+const toConfigurationAppMode = (mode: string): ConfigurationAppMode =>
+  mode === 'agent-chat' || mode === 'completion' ? mode : 'chat'
+
+const selectToolCollectionsWithBasePath = (
+  ...args: Parameters<typeof selectToolCollections>
+): Collection[] => {
+  const list = selectToolCollections(...args)
+  if (!basePath) return list
+  return list.map((item) => ({
+    ...item,
+    icon:
+      typeof item.icon === 'string' && !item.icon.includes(basePath)
+        ? `${basePath}${item.icon}`
+        : item.icon,
+  }))
+}
+
 const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
-  const { data: collectionListFromServer, isLoading: isLoadingToolProviders } = useQuery(
-    consoleQuery.workspaces.current.toolProviders.get.queryOptions({
-      input: { query: {} },
-      select: selectToolCollections,
-    }),
-  )
-  const collectionList = collectionListFromServer?.map((item) => {
-    return {
-      ...item,
-      icon:
-        basePath && typeof item.icon == 'string' && !item.icon.includes(basePath)
-          ? `${basePath}${item.icon}`
-          : item.icon,
-    }
-  })
+  const { data: collectionList = EMPTY_COLLECTION_LIST, isLoading: isLoadingToolProviders } =
+    useQuery(
+      consoleQuery.workspaces.current.toolProviders.get.queryOptions({
+        input: { query: {} },
+        select: selectToolCollectionsWithBasePath,
+      }),
+    )
   const datasetIds = (() => {
     const modelConfig = appDetail.model_config
     if (!modelConfig) return []
@@ -426,7 +489,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
       annotation_reply: normalizeAnnotationReply(rawModelConfig.annotation_reply),
       external_data_tools: normalizeExternalDataTools(rawModelConfig.external_data_tools),
       system_parameters: DEFAULT_SYSTEM_PARAMETERS,
-      dataSets: dataSetData?.data || [],
+      dataSets: dataSetData?.data ?? EMPTY_DATASETS,
       agentConfig:
         appDetail.mode === 'agent-chat'
           ? {
@@ -451,7 +514,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     dataSetData?.data,
     isLoading,
   ])
-  const mode = appDetail?.mode
+  const mode = toConfigurationAppMode(appDetail.mode)
   // const isChatApp = ['chat', 'advanced-chat', 'agent-chat'].includes(mode!)
 
   // chat configuration
@@ -459,10 +522,6 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     modelConfig?.prompt_type === PromptMode.advanced ? PromptMode.advanced : PromptMode.simple
   const isAdvancedMode = promptMode === PromptMode.advanced
   const isAgent = mode === 'agent-chat'
-
-  // prompt & model config
-  const query = ''
-  const [completionParams] = useState<FormValue>({})
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelConfig.provider,
@@ -517,78 +576,77 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     }
   }, [modelConfig])
 
-  const value = useMemo(() => {
-    const chatPromptConfig = isAdvancedMode
-      ? modelConfig?.chat_prompt_config || clone(DEFAULT_CHAT_PROMPT_CONFIG)
-      : undefined
+  const value = useMemo<DebugConfigurationValue>(() => {
+    const chatPromptConfig = modelConfig.chat_prompt_config || DEFAULT_CHAT_PROMPT_CONFIG
     const completionPromptConfig =
-      modelConfig?.completion_prompt_config || (clone(DEFAULT_COMPLETION_PROMPT_CONFIG) as any)
+      modelConfig.completion_prompt_config || DEFAULT_COMPLETION_PROMPT_CONFIG
 
     return {
       readonly: true,
       appId,
+      onOpenFeatures: noop,
       isTrailFinished: false,
       mode,
-      modelModeType: '',
+      modelModeType: modelConfig.mode,
       promptMode,
       isAdvancedMode,
       isAgent,
       isOpenAI: false,
       isFunctionCall: false,
-      collectionList: [],
+      collectionList,
       setPromptMode: noop,
       canReturnToSimpleMode: false,
       setCanReturnToSimpleMode: noop,
       chatPromptConfig,
       completionPromptConfig,
-      currentAdvancedPrompt: '',
+      currentAdvancedPrompt: EMPTY_ADVANCED_PROMPT,
       setCurrentAdvancedPrompt: noop,
       conversationHistoriesRole: completionPromptConfig.conversation_histories_role,
-      showHistoryModal: false,
+      showHistoryModal: noop,
       setConversationHistoriesRole: noop,
-      hasSetBlockStatus: true,
+      hasSetBlockStatus: DEFAULT_BLOCK_STATUS,
       conversationId: '',
       introduction: '',
       setIntroduction: noop,
-      suggestedQuestions: modelConfig?.suggested_questions || [],
+      suggestedQuestions: modelConfig.suggested_questions || EMPTY_SUGGESTED_QUESTIONS,
       setSuggestedQuestions: noop,
       setConversationId: noop,
-      controlClearChatMessage: false,
+      controlClearChatMessage: 0,
       setControlClearChatMessage: noop,
-      prevPromptConfig: {},
+      prevPromptConfig: DEFAULT_PREV_PROMPT_CONFIG,
       setPrevPromptConfig: noop,
-      moreLikeThisConfig: modelConfig?.more_like_this || DEFAULT_DISABLED_CONFIG,
+      moreLikeThisConfig: modelConfig.more_like_this || DEFAULT_DISABLED_CONFIG,
       setMoreLikeThisConfig: noop,
       suggestedQuestionsAfterAnswerConfig:
-        modelConfig?.suggested_questions_after_answer || DEFAULT_DISABLED_CONFIG,
+        modelConfig.suggested_questions_after_answer || DEFAULT_DISABLED_CONFIG,
       setSuggestedQuestionsAfterAnswerConfig: noop,
-      speechToTextConfig: modelConfig?.speech_to_text || DEFAULT_DISABLED_CONFIG,
+      speechToTextConfig: modelConfig.speech_to_text || DEFAULT_DISABLED_CONFIG,
       setSpeechToTextConfig: noop,
-      textToSpeechConfig: modelConfig?.text_to_speech || DEFAULT_TEXT_TO_SPEECH_CONFIG,
+      textToSpeechConfig: modelConfig.text_to_speech || DEFAULT_TEXT_TO_SPEECH_CONFIG,
       setTextToSpeechConfig: noop,
-      citationConfig: modelConfig?.retriever_resource || DEFAULT_DISABLED_CONFIG,
+      citationConfig: modelConfig.retriever_resource || DEFAULT_DISABLED_CONFIG,
       setCitationConfig: noop,
-      annotationConfig: modelConfig?.annotation_reply || DEFAULT_ANNOTATION_CONFIG,
+      annotationConfig: modelConfig.annotation_reply || DEFAULT_ANNOTATION_CONFIG,
       setAnnotationConfig: noop,
-      moderationConfig: modelConfig?.sensitive_word_avoidance || DEFAULT_DISABLED_CONFIG,
+      moderationConfig: modelConfig.sensitive_word_avoidance || DEFAULT_DISABLED_CONFIG,
       setModerationConfig: noop,
-      externalDataToolsConfig: {},
+      externalDataToolsConfig: modelConfig.external_data_tools ?? EMPTY_EXTERNAL_DATA_TOOLS,
       setExternalDataToolsConfig: noop,
       formattingChanged: false,
       setFormattingChanged: noop,
       inputs: EMPTY_INPUTS,
       setInputs: noop,
-      query,
+      query: '',
       setQuery: noop,
-      completionParams,
+      completionParams: EMPTY_COMPLETION_PARAMS,
       setCompletionParams: noop,
       modelConfig,
       setModelConfig: noop,
       showSelectDataSet: noop,
-      dataSets: dataSetData?.data || [],
+      dataSets: modelConfig.dataSets,
       setDataSets: noop,
-      datasetConfigs: [],
-      datasetConfigsRef: {},
+      datasetConfigs: DEFAULT_DATASET_CONFIGS,
+      datasetConfigsRef: DEFAULT_DATASET_CONFIGS_REF,
       setDatasetConfigs: noop,
       hasSetContextVar: true,
       isShowVisionConfig,
@@ -602,8 +660,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     }
   }, [
     appId,
-    completionParams,
-    dataSetData?.data,
+    collectionList,
     isAdvancedMode,
     isAgent,
     isAllowVideoUpload,
@@ -613,7 +670,6 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     mode,
     modelConfig,
     promptMode,
-    query,
   ])
 
   if (isLoading) {
@@ -624,7 +680,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     )
   }
   return (
-    <ConfigContext value={value as any}>
+    <ConfigContext value={value}>
       <FeaturesProvider features={featuresData}>
         <div className="flex size-full flex-col bg-components-panel-on-panel-item-bg">
           <div className="relative flex h-50 grow">
@@ -641,12 +697,9 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
                     isPreview
                     onSetting={noop}
                     inputs={EMPTY_INPUTS}
-                    modelParameterParams={{
-                      setModel: noop,
-                      onCompletionParamsChange: noop,
-                    }}
+                    modelParameterParams={PREVIEW_MODEL_PARAMETER_PARAMS}
                     debugWithMultipleModel={false}
-                    multipleModelConfigs={[]}
+                    multipleModelConfigs={EMPTY_MULTIPLE_MODEL_CONFIGS}
                     onMultipleModelConfigsChange={noop}
                   />
                 </div>

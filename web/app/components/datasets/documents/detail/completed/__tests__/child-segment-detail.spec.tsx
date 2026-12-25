@@ -8,11 +8,7 @@ import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import ChildSegmentDetail from '../child-segment-detail'
 
 vi.mock('../../context', () => ({
-  useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
-    select({ canEdit: true }),
-}))
-vi.mock('../segment-list-context', () => ({
-  useSegmentListFullScreen: () => ({ fullScreen: false, toggleFullScreen: vi.fn() }),
+  useDocumentContext: () => ({ canEdit: true }),
 }))
 
 function setup() {

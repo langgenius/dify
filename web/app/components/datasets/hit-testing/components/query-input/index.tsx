@@ -20,7 +20,7 @@ import { v4 as uuid4 } from 'uuid'
 import ImageUploaderInRetrievalTesting from '@/app/components/datasets/common/image-uploader/image-uploader-in-retrieval-testing'
 import { getIcon } from '@/app/components/datasets/common/retrieval-method-info'
 import ModifyExternalRetrievalModal from '@/app/components/datasets/hit-testing/modify-external-retrieval-modal'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { RETRIEVE_METHOD } from '@/types/app'
 import Textarea from './textarea'
 
@@ -67,7 +67,8 @@ const QueryInput = ({
   // Text inputs match :focus-visible even after a pointer click. Keep pointer
   // focus quiet until blur, including when the visible label focuses the field.
   const [showQueryFocusRing, setShowQueryFocusRing] = useState(true)
-  const isMultimodal = useDatasetDetailContextWithSelector((s) => !!s.dataset?.is_multimodal)
+  const { dataset } = useDatasetDetailContext()
+  const isMultimodal = !!dataset?.is_multimodal
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [externalRetrievalSettings, setExternalRetrievalSettings] = useState({
     top_k: 4,

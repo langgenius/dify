@@ -12,7 +12,7 @@ import { createRouterTestRenderer, createTestNavigation } from '@/test/navigatio
 import Answer from '../answer'
 import Operation from '../answer/operation'
 import SuggestedQuestions from '../answer/suggested-questions'
-import { ChatContext, useChatContext } from '../context'
+import { ChatContext, useChatConfigContext, useChatContext } from '../context'
 import { ChatContextProvider } from '../context-provider'
 import Chat from '../index'
 import Question from '../question'
@@ -35,6 +35,9 @@ vi.mock('../content-switch', async (importOriginal) => {
     },
   }
 })
+
+const QUESTION_ICON = <span>You</span>
+const ANSWER_ICON = <span>AI</span>
 
 const createConversation = (turns = 10): ChatItem[] => {
   const items: ChatItem[] = []
@@ -83,8 +86,8 @@ describe('Chat streaming re-render isolation', () => {
         chatList={messages}
         isResponding={isResponding}
         config={config}
-        questionIcon={<span>You</span>}
-        answerIcon={<span>AI</span>}
+        questionIcon={QUESTION_ICON}
+        answerIcon={ANSWER_ICON}
         onSend={() => {}}
         onRegenerate={() => {}}
         switchSibling={() => {}}
@@ -438,5 +441,47 @@ describe('Chat streaming re-render isolation', () => {
     )
 
     expect(profilerCounts.get('think-block') ?? 0).toBe(0)
+  })
+
+  it('does not bust ChatContext when questionIcon and answerIcon change on Chat', () => {
+    const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+    const messages = createConversation(1)
+    const config = createChatConfigFixture({ supportFeedback: true })
+    const configConsumerRenderSpy = vi.fn()
+
+    const ConfigConsumer = memo(() => {
+      const { readonly } = useChatConfigContext()
+      configConsumerRenderSpy()
+      return <span data-testid="config-consumer">{String(readonly)}</span>
+    })
+    const staticChatNode = <ConfigConsumer />
+
+    const { rerender } = render(
+      <Chat
+        chatList={messages}
+        isResponding={false}
+        config={config}
+        questionIcon={<span>You 1</span>}
+        answerIcon={<span>AI 1</span>}
+        chatNode={staticChatNode}
+      />,
+      { wrapper: QueryWrapper },
+    )
+
+    expect(configConsumerRenderSpy).toHaveBeenCalledTimes(1)
+    configConsumerRenderSpy.mockClear()
+
+    rerender(
+      <Chat
+        chatList={messages}
+        isResponding={false}
+        config={config}
+        questionIcon={<span>You 2</span>}
+        answerIcon={<span>AI 2</span>}
+        chatNode={staticChatNode}
+      />,
+    )
+
+    expect(configConsumerRenderSpy).toHaveBeenCalledTimes(0)
   })
 })
