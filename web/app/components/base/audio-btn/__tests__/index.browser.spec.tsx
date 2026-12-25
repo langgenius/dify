@@ -49,6 +49,7 @@ it('previews an Agent voice using only audition text and voice settings', async 
     },
   )
   const play = screen.getByRole('button', { name: 'Play', exact: true })
+  await expect.element(play).toBeVisible()
   const idleBox = play.element().getBoundingClientRect()
   await play.click()
   const pause = screen.getByRole('button', { name: 'Pause', exact: true })
@@ -128,14 +129,16 @@ it('plays and pauses native audio, then reuses the cached recording through its 
 
 it('keeps keyboard focus and prevents duplicate requests while loading audio', async () => {
   // Disable MSE so playback waits for the HTTP response and stays observable in the loading state.
+  // Omit `id` (matching saved-items and audition) so AudioPlayerManager cannot deduplicate by message ID
+  // and the component's own loading guard is what prevents a second request.
   const mseSpy = vi.spyOn(window.MediaSource, 'isTypeSupported').mockReturnValue(false)
   onTestFinished(() => mseSpy.mockRestore())
-  const id = 'audio-loading'
-  onTestFinished(() => destroyPlayer(id))
+  onTestFinished(() => destroyPlayer())
   const pending = createDeferred<Response>()
   api.stream.mockReturnValue(pending.promise)
-  const screen = await renderAudio(<AudioBtn id={id} value="Read this answer" voice="alloy" />)
+  const screen = await renderAudio(<AudioBtn value="Read this answer" voice="alloy" />)
   const play = screen.getByRole('button', { name: 'Play', exact: true })
+  await expect.element(play).toBeVisible()
   const idleBox = play.element().getBoundingClientRect()
   await play.click()
   const loading = screen.getByRole('button', { name: 'Loading', exact: true })
@@ -150,6 +153,22 @@ it('keeps keyboard focus and prevents duplicate requests while loading audio', a
   const pause = screen.getByRole('button', { name: 'Pause', exact: true })
   await expect.element(pause).toBeEnabled()
   await expect.element(pause).toHaveFocus()
+})
+
+it('stays operable when loadeddata fires after pausing playback', async () => {
+  const id = 'audio-pause-before-loaded'
+  const player = createNativePlayer(id)
+  onTestFinished(() => player.destroy())
+  api.stream.mockResolvedValue(audioResponse())
+  const screen = await renderAudio(<AudioBtn id={id} value="Read this answer" voice="alloy" />)
+  await screen.getByRole('button', { name: 'Play', exact: true }).click()
+  const pause = screen.getByRole('button', { name: 'Pause', exact: true })
+  await expect.element(pause).toBeEnabled()
+  await pause.click()
+  const play = screen.getByRole('button', { name: 'Play', exact: true })
+  await expect.element(play).toBeEnabled()
+  player.audio.dispatchEvent(new Event('loadeddata'))
+  await expect.element(play).toBeEnabled()
 })
 
 it('lets the listener retry a missing reply and plays the next audio response', async () => {

@@ -49,9 +49,6 @@ export function AudioBtn({ id, voice, value, className, variant = 'default' }: A
       case 'error':
         setAudioState('ended')
         break
-      case 'loaded':
-        setAudioState('loading')
-        break
       case 'play':
         setAudioState('playing')
         break
