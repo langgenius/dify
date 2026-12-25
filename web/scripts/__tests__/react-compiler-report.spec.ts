@@ -86,6 +86,26 @@ describe('diff', () => {
     expect(skipped).toEqual([])
     expect(resolved).toEqual([])
   })
+
+  it('reports functions with the same name that change in opposite directions', () => {
+    const { skipped, resolved } = diff(
+      snapshot(['a.ts#useConfig'], [skippedFunction('b.ts', 'useConfig')]),
+      snapshot(['b.ts#useConfig'], [skippedFunction('a.ts', 'useConfig')]),
+    )
+
+    expect(skipped.map(({ file, note }) => [file, note])).toEqual([['a.ts', 'Compiled before']])
+    expect(resolved.map(({ file, note }) => [file, note])).toEqual([['b.ts', 'Compiles now']])
+  })
+
+  it('reports a function that stops compiling while one with the same name moves', () => {
+    const { skipped, resolved } = diff(
+      snapshot(['a.ts#useConfig'], [skippedFunction('b.ts', 'useConfig')]),
+      snapshot([], [skippedFunction('a.ts', 'useConfig'), skippedFunction('c.ts', 'useConfig')]),
+    )
+
+    expect(skipped.map(({ file, note }) => [file, note])).toEqual([['a.ts', 'Compiled before']])
+    expect(resolved).toEqual([])
+  })
 })
 
 describe('compare', () => {

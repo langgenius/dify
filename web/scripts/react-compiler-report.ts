@@ -107,19 +107,26 @@ export function diff(base: Snapshot, merged: Snapshot) {
   const id = ({ file, name }: UncompiledFunction) => `${file}#${name}`
   const added = subtract(merged.uncompiled, base.uncompiled, id)
   const removed = subtract(base.uncompiled, merged.uncompiled, id)
-  // A function that moved to another file without changing its name is not a change.
-  const name = (fn: UncompiledFunction) => (fn.name === '(anonymous)' ? id(fn) : fn.name)
   const compiledBefore = new Set(base.compiled)
   const compiledNow = new Set(merged.compiled)
+  const regressed = added.filter((fn) => compiledBefore.has(id(fn)))
+  const fixed = removed.filter((fn) => compiledNow.has(id(fn)))
+  // A function that moved to another file without changing its name is not a change. Many hooks
+  // share a name, so match only functions that have no counterpart in their own file.
+  const appeared = added.filter((fn) => !compiledBefore.has(id(fn)))
+  const disappeared = removed.filter((fn) => !compiledNow.has(id(fn)))
+  const name = (fn: UncompiledFunction) => (fn.name === '(anonymous)' ? id(fn) : fn.name)
+  const withNote = (functions: UncompiledFunction[], note: string) =>
+    functions.map((fn) => ({ ...fn, note }))
   return {
-    skipped: subtract(added, removed, name).map((fn) => ({
-      ...fn,
-      note: compiledBefore.has(id(fn)) ? 'Compiled before' : 'New or renamed',
-    })),
-    resolved: subtract(removed, added, name).map((fn) => ({
-      ...fn,
-      note: compiledNow.has(id(fn)) ? 'Compiles now' : 'Removed or renamed',
-    })),
+    skipped: [
+      ...withNote(regressed, 'Compiled before'),
+      ...withNote(subtract(appeared, disappeared, name), 'New or renamed'),
+    ],
+    resolved: [
+      ...withNote(fixed, 'Compiles now'),
+      ...withNote(subtract(disappeared, appeared, name), 'Removed or renamed'),
+    ],
   }
 }
 
