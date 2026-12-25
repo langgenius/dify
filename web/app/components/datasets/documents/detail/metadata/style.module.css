@@ -97,12 +97,6 @@
   mask-size: contain;
   @apply mr-1! h-3! w-3! bg-text-tertiary! hover:bg-none!;
 }
-.textArea {
-  @apply rounded-md bg-components-input-bg-normal px-2 py-1 text-components-input-text-filled caret-text-accent placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus-visible:border focus-visible:border-components-input-border-active focus-visible:bg-components-input-bg-active focus-visible:outline-hidden;
-}
-.textArea:hover {
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
-}
 .input {
   @apply bg-components-input-bg-normal! hover:bg-components-input-bg-hover! focus-visible:bg-components-input-bg-active!;
 }
