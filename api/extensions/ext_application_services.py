@@ -336,7 +336,11 @@ from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_command import LogExportCommandService
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
+from services.retention.log_export_storage import (
+    issue_log_export_download_url,
+    open_log_export_csv_stream,
+    store_console_log_export_csv,
+)
 from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
@@ -1081,6 +1085,7 @@ def build_application_services(
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
     conversation_log_exports = LogExportTaskService(
         task_type=ConversationLogExportTask,
+        export_kind=LogExportKind.CONVERSATION,
         tasks=RedisLogExportTasks(
             redis=redis, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
         ),
@@ -1088,7 +1093,8 @@ def build_application_services(
         storage_prefix="conversation-log-exports",
         store_csv=store_console_log_export_csv,
         write_csv=conversation_log_csv.write_csv,
-        open_csv=open_log_export_csv,
+        issue_download_url=issue_log_export_download_url,
+        open_csv=open_log_export_csv_stream,
     )
 
     external_agents = build_external_agent_services(
@@ -1296,12 +1302,14 @@ def build_application_services(
         agent_statistics=agent_statistics,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
+            export_kind=LogExportKind.AGENT,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="agent-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=agent_log_csv.write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
         advanced_prompt_templates=AdvancedPromptTemplateService(),
         app_definitions=app_definitions,
@@ -1522,12 +1530,14 @@ def build_application_services(
         workflow_app_logs=workflow_app_logs,
         workflow_log_exports=LogExportTaskService(
             task_type=WorkflowLogExportTask,
+            export_kind=LogExportKind.WORKFLOW,
             tasks=RedisLogExportTasks(redis=redis, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="workflow-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=workflow_log_csv.write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,

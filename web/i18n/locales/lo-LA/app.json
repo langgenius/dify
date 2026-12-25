@@ -403,12 +403,12 @@
   "typeSelector.all": "ທຸກປະເພດ ",
   "typeSelector.chatbot": "ແຊັດບັອດ (Chatbot)",
   "typeSelector.completion": "ຕົວສ້າງຂໍ້ຄວາມ",
-  "typeSelector.workflow": "Workflow",
+  "typeSelector.workflow": "ເວີກໂຟລ",
   "types.advanced": "Chatflow",
   "types.agent": "ເອເຈນ (Agent)",
   "types.all": "ທັງໝົດ",
   "types.chatbot": "ແຊັດບັອດ (Chatbot)",
   "types.completion": "ຕົວສ້າງຂໍ້ຄວາມ",
   "types.evaluationWorkflow": "ຕົວປະເມີນແບບກຳນົດເອງ",
-  "types.workflow": "Workflow"
+  "types.workflow": "ເວີກໂຟລ"
 }

@@ -52,7 +52,7 @@
   "nodes.ifElse.selectVariable": "選擇變數...",
   "nodes.iteration.ErrorMethod.continueOnError": "出錯時繼續",
   "nodes.iteration.ErrorMethod.operationTerminated": "終止",
-  "nodes.iteration.ErrorMethod.removeAbnormalOutput": "remove-abnormal-output",
+  "nodes.iteration.ErrorMethod.removeAbnormalOutput": "移除異常輸出",
   "nodes.iteration.MaxParallelismDesc": "最大並行度用於控制在單個反覆運算中同時執行的任務數。",
   "nodes.iteration.MaxParallelismTitle": "最大並行度",
   "nodes.iteration.answerNodeWarningDesc": "並行模式警告：反覆運算中的應答節點、對話變數賦值和持久讀/寫操作可能會導致異常。",

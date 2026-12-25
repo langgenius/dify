@@ -109,7 +109,8 @@ function isLogExportResultMutation(mutationKey?: readonly unknown[]) {
     (resource === 'conversationLogExports' ||
       resource === 'workflowLogExports' ||
       resource === 'logExports') &&
-    segments.at(-1) === 'post'
+    segments.at(-1) === 'post' &&
+    segments.at(-2) !== 'downloadUrl'
   )
 }
 

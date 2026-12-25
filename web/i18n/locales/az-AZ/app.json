@@ -132,6 +132,7 @@
   "gotoAnything.noResults": "Nəticə tapılmadı",
   "gotoAnything.quickAction": "Sürətli əməliyyat",
   "gotoAnything.resultCount": "{{count}} nəticə",
+  "gotoAnything.resultCount_one": "{{count}} nəticə",
   "gotoAnything.resultCount_other": "{{count}} nəticə",
   "gotoAnything.searchFailed": "Axtarış uğursuz oldu",
   "gotoAnything.searchHint": "Resurs və ya əməliyyat axtarın. Element seçmək üçün ox düymələrindən, açmaq üçün Enter düyməsindən istifadə edin.",

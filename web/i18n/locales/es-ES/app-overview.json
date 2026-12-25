@@ -8,7 +8,7 @@
   "analysis.avgUserInteractions.explanation": "Refleja la frecuencia de uso diario de los usuarios. Esta métrica refleja la fidelidad del usuario.",
   "analysis.avgUserInteractions.title": "Interacciones promedio por usuario",
   "analysis.ms": "ms",
-  "analysis.tokenPS": "Token/s",
+  "analysis.tokenPS": "Tokens/s",
   "analysis.tokenUsage.consumed": "Consumidos",
   "analysis.tokenUsage.explanation": "Refleja el uso diario de tokens del modelo de lenguaje para la aplicación, útil para el control de costos.",
   "analysis.tokenUsage.title": "Uso de tokens",
