@@ -847,6 +847,7 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 
+            file_validator = AgentOutputFileTenantValidator(get_session_maker())
             return {
                 "root_runtime_state": self._root_runtime_state,
                 "root_graph_config": self._root_graph_config,
@@ -869,7 +870,8 @@ class DifyNodeFactory(NodeFactory):
                 "output_adapter": WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
                 # Stage 4 §5/§7: per-output validation + failure orchestration. The
                 # tenant validator resolves ToolFile (canonical) + UploadFile refs.
-                "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
+                "type_checker": PerOutputTypeChecker(file_validator=file_validator),
+                "legacy_output_grants": file_validator.legacy_output_grants,
                 "output_file_authority": self._agent_call_ports.output_files,
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),

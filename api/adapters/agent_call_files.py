@@ -21,6 +21,7 @@ from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileCon
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
 from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope, PrincipalKind
 from services.agent_calls.files import (
+    Attachment,
     CallFile,
     CallFileError,
     CallFileSlot,
@@ -268,13 +269,11 @@ class AgentCallFiles:
                 return self._download_content(content)
         raise CallFileError("permission_denied")
 
-    def supplement_materials(
-        self, owner: RunFileOwner, references: tuple[str, ...]
-    ) -> tuple[list[dict[str, str]], bool]:
+    def supplement_materials(self, owner: RunFileOwner, references: tuple[str, ...]) -> tuple[list[Attachment], bool]:
         """Return only canonical, live attachments and report any unavailable members."""
         self._require_access(owner.scope)
         members = self._repository.supplement_materials(owner, references)
-        available = [
+        available: list[Attachment] = [
             {"transfer_method": kind, "reference": member.description.reference}
             for kind, member in members
             if self._storage_status(member.storage_key) == CallLogFileAvailability.AVAILABLE

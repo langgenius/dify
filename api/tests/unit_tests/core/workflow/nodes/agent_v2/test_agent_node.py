@@ -762,6 +762,11 @@ def _node(
         output_adapter=output_adapter or WorkflowAgentOutputAdapter(),
         type_checker=PerOutputTypeChecker(file_validator=file_validator or _AlwaysAllowFileValidator()),
         output_file_authority=output_file_authority,
+        legacy_output_grants=(
+            file_validator.legacy_output_grants
+            if isinstance(file_validator, AgentOutputFileTenantValidator)
+            else lambda _tenant, _files: frozenset()
+        ),
         failure_orchestrator=OutputFailureOrchestrator(),
         session_store=cast(WorkflowAgentWorkspaceStore, session_store or FakeSessionStore()),
     )
@@ -2238,7 +2243,7 @@ def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
         runtime_request_builder=_WorkflowFileRunRequestBuilder(delegation),
         agent_backend_client=client,
         output_adapter=WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
-        file_validator=AgentOutputFileTenantValidator(),
+        file_validator=AgentOutputFileTenantValidator(sessionmaker(bind=sqlite_session.get_bind())),
         output_file_authority=authorize,
     )
 

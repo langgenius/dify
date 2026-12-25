@@ -173,7 +173,12 @@ def post(route: _Route, **updates: str) -> TestResponse:
 def test_exact_captured_skill_downloads_without_parent_config_authority(route: _Route) -> None:
     result = post(route)
     assert result.status_code == 200
-    assert result.get_json()["download_uri"] == "/files/tools/fixed.zip?sign=fixed"
+    assert result.get_json() == {
+        "filename": "research.zip",
+        "mime_type": "application/zip",
+        "size": 42,
+        "download_uri": "/files/tools/fixed.zip?sign=fixed",
+    }
     assert route.downloaded == [{"tenant_id": route.scope.tenant_id, "archive_id": route.archive, "name": "research"}]
 
 

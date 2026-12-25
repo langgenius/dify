@@ -4,40 +4,47 @@ from collections.abc import Generator
 from typing import Any, override
 
 from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGenerateResponseConverter
-from core.app.entities.task_entities import AppStreamResponse
+from core.app.entities.task_entities import (
+    AgentMessageStreamResponse,
+    AgentThoughtStreamResponse,
+    AppStreamResponse,
+    ErrorStreamResponse,
+    MessageEndStreamResponse,
+    MessageReplaceStreamResponse,
+    MessageStreamResponse,
+)
 from services.agent.streamed_answer import remaining_answer
 
 
-def _project_answer(frames: Generator[dict[str, Any] | str]) -> Generator[dict[str, Any] | str]:
-    """Fold only the last live text segment of a turn, after persistence and moderation.
+def _project_answer(frames: Generator[AppStreamResponse]) -> Generator[AppStreamResponse]:
+    """Fold the last live segment on validated events before either transport serializes them.
 
-    The Agent runner sends process text followed by one authoritative answer.
-    Thought/tool boundaries start new text segments. Pings and call status updates
-    carry no text. Never mutate the original answer, usage or replacement frames.
+    The runner sends process text followed by one authoritative answer.
+    Preserve pings, metadata and unrelated events, and never edit the original
+    answer used by persistence and moderation.
     """
     text: list[str] = []
     for frame in frames:
-        if isinstance(frame, str):
-            yield frame
-        else:
-            match frame["event"]:
-                case "agent_message":
-                    text.append(frame["answer"])
-                    yield frame
-                case "message" if text:
-                    remainder = remaining_answer("".join(text), frame["answer"])
+        event = frame.stream_response
+        match event:
+            case AgentMessageStreamResponse():
+                text.append(event.answer)
+                yield frame
+            case MessageStreamResponse() if text:
+                remainder = remaining_answer("".join(text), event.answer)
+                text.clear()
+                if remainder:
+                    yield frame.model_copy(update={"stream_response": event.model_copy(update={"answer": remainder})})
+            case _:
+                # Answer-only thoughts between chunks do not end the assistant segment.
+                new_activity = isinstance(event, AgentThoughtStreamResponse) and any(
+                    (event.tool, event.thought, event.tool_activity, event.observation)
+                )
+                if new_activity or isinstance(
+                    event, (MessageEndStreamResponse, MessageReplaceStreamResponse, ErrorStreamResponse)
+                ):
                     text.clear()
-                    if remainder:
-                        yield {**frame, "answer": remainder}
-                case _:
-                    # Answer-only thought updates come between agent_message
-                    # chunks and do not end the current assistant segment.
-                    new_activity = frame["event"] == "agent_thought" and any(
-                        frame.get(key) for key in ("tool", "thought", "tool_activity", "observation")
-                    )
-                    if new_activity or frame["event"] in ("message_end", "message_replace", "error"):
-                        text.clear()
-                    yield frame
+                yield frame
 
 
 class AgentAppGenerateResponseConverter(AgentChatAppGenerateResponseConverter):
@@ -47,7 +54,7 @@ class AgentAppGenerateResponseConverter(AgentChatAppGenerateResponseConverter):
         cls, stream_response: Generator[AppStreamResponse]
     ) -> Generator[dict[str, Any] | str]:
         """Expose only new text to Console and API callers while keeping full metadata."""
-        return _project_answer(super().convert_stream_full_response(stream_response))
+        return super().convert_stream_full_response(_project_answer(stream_response))
 
     @classmethod
     @override
@@ -55,7 +62,7 @@ class AgentAppGenerateResponseConverter(AgentChatAppGenerateResponseConverter):
         cls, stream_response: Generator[AppStreamResponse]
     ) -> Generator[dict[str, Any] | str]:
         """Apply the same text contract to the WebApp's filtered response."""
-        return _project_answer(super().convert_stream_simple_response(stream_response))
+        return super().convert_stream_simple_response(_project_answer(stream_response))
 
 
 __all__ = ["AgentAppGenerateResponseConverter"]

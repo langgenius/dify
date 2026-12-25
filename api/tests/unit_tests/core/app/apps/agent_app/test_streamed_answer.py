@@ -11,6 +11,7 @@ from core.app.entities.task_entities import (
     AppStreamResponse,
     ChatbotAppStreamResponse,
     MessageEndStreamResponse,
+    MessageReplaceStreamResponse,
     MessageStreamResponse,
     PingStreamResponse,
 )
@@ -98,3 +99,27 @@ def test_agent_app_answer_delivery(simple: bool, parts: list[str], answer: str, 
         "done",
     ]
     assert sum(isinstance(frame, dict) and frame["event"] == "message_end" for frame in frames) == 1
+
+
+def test_replacement_resets_answer_folding_without_mutating_the_authoritative_frame() -> None:
+    final = MessageStreamResponse(task_id="t", id="m", answer="full answer")
+
+    def events() -> Generator[AppStreamResponse]:
+        for event in (
+            AgentMessageStreamResponse(task_id="t", id="m", answer="full answer"),
+            MessageReplaceStreamResponse(task_id="t", answer="replacement", reason="moderation"),
+            MessageStreamResponse(task_id="t", id="m", answer="full answer"),
+            AgentMessageStreamResponse(task_id="t", id="m", answer="full "),
+            final,
+        ):
+            yield ChatbotAppStreamResponse(conversation_id="c", message_id="m", created_at=1, stream_response=event)
+
+    frames = list(AgentAppGenerateResponseConverter.convert_stream_full_response(events()))
+    assert [(frame["event"], frame["answer"]) for frame in frames if isinstance(frame, dict)] == [
+        ("agent_message", "full answer"),
+        ("message_replace", "replacement"),
+        ("message", "full answer"),
+        ("agent_message", "full "),
+        ("message", "answer"),
+    ]
+    assert final.answer == "full answer"

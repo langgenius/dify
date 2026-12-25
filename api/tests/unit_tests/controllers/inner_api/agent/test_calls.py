@@ -297,6 +297,9 @@ def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_chec
     }
     query = transport.post(launch, run, "query", call_id=call_id).get_json()
     assert query["input"] == "original"
+    assert "files" not in query
+    assert "stop_requested_at" not in query.get("status_details", {})
+    assert "stop_confirmed_at" not in query.get("status_details", {})
     assert not query["consumed"]
     assert "delivery_token" not in query
     snapshot = SessionSnapshot(
@@ -852,6 +855,10 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     assert uploaded.status_code == 201
     uploaded_body = uploaded.get_json()
     assert isinstance(uploaded_body, dict)
+    assert set(uploaded_body) == {"id", "reference", "name", "mime_type", "size", "source_url"}
+    assert uploaded_body["name"] == "report.txt"
+    assert uploaded_body["size"] == 4
+    assert uploaded_body["source_url"] is None
     mapping = {"transfer_method": "tool_file", "reference": uploaded_body["reference"]}
     args = {**identity, "invoke_from": "debugger", "for_frontend": False, "file": mapping}
     action = "/inner/api/agent/files/download-request"
@@ -863,6 +870,14 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     response = transport.client.get(download_url)
     assert response.get_data() == b"good"
     assert response.headers["Cache-Control"] == "private, no-store"
+    for query in ("", "?ticket="):
+        assert transport.client.get(f"/files/agent-call/download{query}").status_code == 403
+        assert (
+            transport.client.post(
+                f"/files/agent-call/upload{query}", data={"file": (BytesIO(b"good"), "report.txt", "text/plain")}
+            ).status_code
+            == 400
+        )
     assert transport.client.get("/files/agent-call/download?ticket=invalid").status_code == 403
     transport.policy.denied_parents.add(launch.scope.parent_run_id)
     assert transport.client.get(download_url).status_code == 403

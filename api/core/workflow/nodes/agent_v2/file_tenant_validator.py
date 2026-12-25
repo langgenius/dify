@@ -13,10 +13,10 @@ from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import DataError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql import Select
 
 from core.app.file_access import get_current_file_access_scope
-from core.db.session_factory import session_factory
 from graphon.file import FileTransferMethod
 from models import ToolFile
 from models.model import UploadFile
@@ -33,23 +33,6 @@ def scoped_tool_file_output(*, file_id: str, tenant_id: str) -> Select[tuple[Too
     )
 
 
-def legacy_output_grants(tenant_id: str, candidates: frozenset[str]) -> frozenset[str]:
-    """Keep an existing grant for legacy files while reauthorizing protected output files."""
-    if not candidates:
-        return frozenset()
-    try:
-        with session_factory.create_session() as session:
-            return frozenset(
-                session.scalars(
-                    select(ToolFile.id).where(
-                        ToolFile.tenant_id == tenant_id, ToolFile.id.in_(candidates), ToolFile.agent_run_id.is_(None)
-                    )
-                )
-            )
-    except SQLAlchemyError:
-        return frozenset()
-
-
 class DatabaseFileTenantValidator:
     """Production ``FileTenantValidator`` backed by file ownership tables and workflow grants.
 
@@ -59,6 +42,28 @@ class DatabaseFileTenantValidator:
     asserts ``{type: string}``; treating malformed refs as invalid keeps the
     workflow node from crashing on garbage backend output.
     """
+
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        """Capture the composing runtime's session maker without opening a transaction."""
+        self._sessions = sessions
+
+    def legacy_output_grants(self, tenant_id: str, candidates: frozenset[str]) -> frozenset[str]:
+        """Retain only this tenant's pre-granted legacy files. Never promote protected files on DB errors."""
+        if not candidates:
+            return frozenset()
+        try:
+            with self._sessions() as session:
+                return frozenset(
+                    session.scalars(
+                        select(ToolFile.id).where(
+                            ToolFile.tenant_id == tenant_id,
+                            ToolFile.id.in_(candidates),
+                            ToolFile.agent_run_id.is_(None),
+                        )
+                    )
+                )
+        except SQLAlchemyError:
+            return frozenset()
 
     def is_accessible_file_mapping(
         self,
@@ -75,7 +80,7 @@ class DatabaseFileTenantValidator:
             return False
 
         try:
-            with session_factory.create_session() as session:
+            with self._sessions() as session:
                 if transfer_method in {FileTransferMethod.LOCAL_FILE, FileTransferMethod.DATASOURCE_FILE}:
                     owner_tenant_id = session.scalar(select(UploadFile.tenant_id).where(UploadFile.id == file_id))
                 elif transfer_method == FileTransferMethod.TOOL_FILE:

@@ -5,7 +5,7 @@ from collections.abc import Generator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import PurePosixPath
 from threading import Thread
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
@@ -81,6 +81,22 @@ from services.file_reference_parser import trusted_upload_file_ids
 logger = logging.getLogger(__name__)
 
 type EasyUIAppGenerateEntity = ChatAppGenerateEntity | CompletionAppGenerateEntity | AgentChatAppGenerateEntity
+
+
+class _ReplyFileView(TypedDict):
+    """Assistant file card projected from a verified delivery into message_end."""
+
+    related_id: str
+    upload_file_id: str
+    remote_url: str
+    type: str
+    transfer_method: str
+    filename: str | None
+    mime_type: str | None
+    size: int | None
+    url: str | None
+    belongs_to: str | None
+    extension: str
 
 
 class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerateEntity]):
@@ -602,7 +618,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             model, credentials, prompt_tokens, completion_tokens
         )
 
-    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[Mapping[str, Any]]:
+    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[_ReplyFileView]:
         """Resolve reply cards for a streamed Agent turn after the message has committed."""
         from extensions.ext_application_services import application_services
 

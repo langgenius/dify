@@ -10,12 +10,26 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from werkzeug.exceptions import BadRequest, NotFound
 
 from adapters.agent_call_files import AgentCallFiles
-from controllers.common.schema import register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.agent.call_responses import (
+    ChildExpiredResponse,
+    ChildOperationResponse,
+    ChildPendingResponse,
+    ChildPublishedResponse,
+    ChildQuestionAcceptedResponse,
+    ChildReadyResponse,
+    ChildSupplementResponse,
+    ClosedMailboxResponse,
+    NativeChildRuntimeResponse,
+    OperationErrorResponse,
+    RuntimeFileResponse,
+    submission_decision,
+)
 from controllers.inner_api.wraps import agent_inner_api_only
-from extensions.ext_application_services import application_services
+from extensions.ext_application_services import ApplicationServices, application_services
 from services.agent_calls.contracts import AgentCallError, CallMessage, CallStatus, MessageKind, ParentScope
-from services.agent_calls.files import CallFileError, CallFileSlot, CallFileVariableType, RunFileOwner
+from services.agent_calls.files import Attachment, CallFileError, CallFileSlot, CallFileVariableType, RunFileOwner
 from services.agent_calls.service import AgentCallService
 
 
@@ -58,11 +72,13 @@ class NativeChildRuntimeRequest(BaseModel):
 
 
 register_schema_models(inner_api_ns, NativeChildRuntimeRequest)
+register_response_schema_models(inner_api_ns, NativeChildRuntimeResponse)
 
 
 @inner_api_ns.route("/agent-call/child-runtime")
 class NativeChildRuntimeApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[NativeChildRuntimeRequest.__name__])
+    @inner_api_ns.response(200, "Native child mailbox", inner_api_ns.models[NativeChildRuntimeResponse.__name__])
     @agent_inner_api_only
     def post(self) -> dict[str, object]:
         """Bind the request to the original native dispatch before accessing its questions, replies or files."""
@@ -71,76 +87,80 @@ class NativeChildRuntimeApi(Resource):
             slot = args.file_slot()
         except ValidationError:
             raise BadRequest("Invalid Native child operation.") from None
-        call_id, dispatch_token = str(args.call_id), str(args.dispatch_token)
-        services = application_services()
-        work = services.native_call_work.get_native_work(call_id)
-        if not work or not work.dispatch_token or not hmac.compare_digest(work.dispatch_token, dispatch_token):
-            raise NotFound()
-        if work.execution_ref is None:
-            awaiting_binding = work.status in (CallStatus.DISPATCHING, CallStatus.OUTCOME_UNKNOWN)
-            return {"kind": "pending" if awaiting_binding else "closed"}
-        try:
-            matches = UUID(work.execution_ref) == args.run_id
-        except ValueError:
-            matches = False
-        if not matches:
-            raise NotFound()
-        try:
-            if args.action == _Action.REQUEST_INPUT:
-                return _record_question(services.agent_calls, work.scope, args)
-            if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
-                return {"kind": "closed"}
-            if args.action == _Action.TRY_FINALIZE:
-                decision = services.agent_calls.seal_child_input(
-                    work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
-                )
-                return {"kind": decision.value}
-            if args.action == _Action.EXPIRE_INPUT:
-                if args.question_sequence is None:
-                    raise BadRequest("A Native child expiry requires its question sequence.")
-                expired, page = services.agent_calls.expire_child_input(
-                    work.scope,
-                    call_id,
-                    dispatch_token,
-                    question_sequence=args.question_sequence,
-                    after_sequence=args.after_sequence,
-                )
-                if expired:
-                    return {"kind": "expired"}
-            else:
-                page = services.agent_calls.read_supplements(
-                    work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
-                )
-            if page.closed:
-                return {"kind": "closed"}
-            if args.action == _Action.PUBLISH_ARTIFACT:
-                if args.reference is None:
-                    raise BadRequest("A child file requires its stored reference.")
-                owner = RunFileOwner(work.scope, str(args.run_id), call_id)
-                file = (
-                    services.agent_call_files.publish_child(owner, args.reference)
-                    if slot is None
-                    else services.agent_call_files.publish_child(owner, args.reference, slot=slot)
-                )
-                return {"kind": "published", "file": file.visible_metadata()}
-        except CallFileError as exc:
-            return {"kind": "error", "reason": str(exc)}
-        except AgentCallError:
-            return {"kind": "closed"}
-        return {
-            "kind": "ready",
-            "messages": [
-                _supplement_message(
-                    services.agent_call_files, RunFileOwner(work.scope, str(args.run_id), call_id), message
-                )
-                for message in page.items
-            ],
-            "next_sequence": page.next_sequence,
-            "has_more": page.has_more,
-        }
+        return _operate_child(application_services(), args, slot).model_dump(mode="json")
 
 
-def _record_question(calls: AgentCallService, scope: ParentScope, args: NativeChildRuntimeRequest) -> dict[str, object]:
+def _operate_child(
+    services: ApplicationServices, args: NativeChildRuntimeRequest, slot: CallFileSlot | None
+) -> ChildOperationResponse:
+    """Reject mismatched dispatch identity before access and expose only the selected operation result."""
+    call_id, dispatch_token = str(args.call_id), str(args.dispatch_token)
+    work = services.native_call_work.get_native_work(call_id)
+    if not work or not work.dispatch_token or not hmac.compare_digest(work.dispatch_token, dispatch_token):
+        raise NotFound()
+    if work.execution_ref is None:
+        awaiting_binding = work.status in (CallStatus.DISPATCHING, CallStatus.OUTCOME_UNKNOWN)
+        return ChildPendingResponse(kind="pending") if awaiting_binding else ClosedMailboxResponse(kind="closed")
+    try:
+        matches = UUID(work.execution_ref) == args.run_id
+    except ValueError:
+        matches = False
+    if not matches:
+        raise NotFound()
+    try:
+        if args.action == _Action.REQUEST_INPUT:
+            return _record_question(services.agent_calls, work.scope, args)
+        if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
+            return ClosedMailboxResponse(kind="closed")
+        if args.action == _Action.TRY_FINALIZE:
+            decision = services.agent_calls.seal_child_input(
+                work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
+            )
+            return submission_decision(decision)
+        if args.action == _Action.EXPIRE_INPUT:
+            if args.question_sequence is None:
+                raise BadRequest("A Native child expiry requires its question sequence.")
+            expired, page = services.agent_calls.expire_child_input(
+                work.scope,
+                call_id,
+                dispatch_token,
+                question_sequence=args.question_sequence,
+                after_sequence=args.after_sequence,
+            )
+            if expired:
+                return ChildExpiredResponse(kind="expired")
+        else:
+            page = services.agent_calls.read_supplements(
+                work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
+            )
+        if page.closed:
+            return ClosedMailboxResponse(kind="closed")
+        if args.action == _Action.PUBLISH_ARTIFACT:
+            if args.reference is None:
+                raise BadRequest("A child file requires its stored reference.")
+            owner = RunFileOwner(work.scope, str(args.run_id), call_id)
+            file = (
+                services.agent_call_files.publish_child(owner, args.reference)
+                if slot is None
+                else services.agent_call_files.publish_child(owner, args.reference, slot=slot)
+            )
+            return ChildPublishedResponse(kind="published", file=RuntimeFileResponse.model_validate(file))
+    except CallFileError as exc:
+        return OperationErrorResponse(kind="error", reason=str(exc))
+    except AgentCallError:
+        return ClosedMailboxResponse(kind="closed")
+    owner = RunFileOwner(work.scope, str(args.run_id), call_id)
+    return ChildReadyResponse(
+        kind="ready",
+        messages=[_supplement_message(services.agent_call_files, owner, message) for message in page.items],
+        next_sequence=page.next_sequence,
+        has_more=page.has_more,
+    )
+
+
+def _record_question(
+    calls: AgentCallService, scope: ParentScope, args: NativeChildRuntimeRequest
+) -> ClosedMailboxResponse | ChildQuestionAcceptedResponse:
     """Retain an authenticated late question in history but admit a wait only while its dispatch is live."""
     if not args.message_key or not args.question or not args.question.strip():
         raise BadRequest("A Native child question requires a stable key and nonempty text.")
@@ -153,27 +173,27 @@ def _record_question(calls: AgentCallService, scope: ParentScope, args: NativeCh
     if calls.read_supplements(
         scope, call_id, token, after_sequence=message.sequence, question_sequence=message.sequence
     ).closed:
-        return {"kind": "closed"}
-    result: dict[str, object] = {"kind": "accepted", "sequence": message.sequence}
-    if output_format := calls.get_call(scope, call_id).output_format:
-        result["output_format"] = output_format.value
-    return result
+        return ClosedMailboxResponse(kind="closed")
+    return ChildQuestionAcceptedResponse(
+        kind="accepted", sequence=message.sequence, output_format=calls.get_call(scope, call_id).output_format
+    )
 
 
-def _supplement_message(files: AgentCallFiles, owner: RunFileOwner, message: CallMessage) -> dict[str, object]:
+def _supplement_message(files: AgentCallFiles, owner: RunFileOwner, message: CallMessage) -> ChildSupplementResponse:
     """Keep answer metadata separate from arbitrary user content even if an attachment grant was revoked."""
-    response: dict[str, object] = {"sequence": message.sequence, "payload": message.payload}
-    if message.question_sequence is not None:
-        response["question_sequence"] = message.question_sequence
-    if message.unavailable:
-        response["unavailable"] = True
+    materials: list[Attachment] | None = None
+    missing = False
     if message.material_ids:
-        response["material_ids"] = list(message.material_ids)
         try:
             materials, missing = files.supplement_materials(owner, message.material_ids)
-            response["materials"] = materials
-            if missing:
-                response["material_status"] = "material_unavailable"
         except AgentCallError:
-            response.update(materials=[], material_status="material_unavailable")
-    return response
+            materials, missing = [], True
+    return ChildSupplementResponse(
+        sequence=message.sequence,
+        payload=message.payload,
+        question_sequence=message.question_sequence,
+        unavailable=message.unavailable,
+        material_ids=message.material_ids,
+        materials=materials,
+        material_status="material_unavailable" if missing else None,
+    )

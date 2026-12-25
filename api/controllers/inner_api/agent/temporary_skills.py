@@ -1,7 +1,6 @@
 """Download only an immutable skill archive captured for one active temporary attempt."""
 
 import hmac
-from dataclasses import asdict
 from typing import ClassVar
 from uuid import UUID
 
@@ -11,10 +10,12 @@ from werkzeug.exceptions import BadRequest, NotFound
 
 from adapters.agent_call_temporary_plan import open_temporary_configuration
 from configs import dify_config
-from controllers.common.schema import register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
+from fields.base import ResponseModel
+from libs.helper import dump_response
 from models.agent_config_entities import validate_config_skill_name
 from services.agent.config_service import AgentConfigServiceError
 from services.agent_calls.contracts import AgentCallError, CallStatus, TargetKind
@@ -36,12 +37,21 @@ class TemporarySkillDownloadRequest(BaseModel):
         return validate_config_skill_name(value)
 
 
+class TemporarySkillDownloadResponse(ResponseModel):
+    filename: str
+    mime_type: str
+    size: int
+    download_uri: str = Field(repr=False)
+
+
 register_schema_models(inner_api_ns, TemporarySkillDownloadRequest)
+register_response_schema_models(inner_api_ns, TemporarySkillDownloadResponse)
 
 
 @inner_api_ns.route("/agent-call/temporary-skill-download")
 class TemporarySkillDownloadApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[TemporarySkillDownloadRequest.__name__])
+    @inner_api_ns.response(200, "Captured skill archive", inner_api_ns.models[TemporarySkillDownloadResponse.__name__])
     @agent_inner_api_only
     def post(self) -> dict[str, int | str]:
         """Resolve private authority, then sign exactly the captured tenant-owned ToolFile."""
@@ -85,4 +95,4 @@ class TemporarySkillDownloadApi(Resource):
             )
         except (AgentCallError, AgentConfigServiceError, ValidationError, ValueError):
             raise NotFound() from None
-        return asdict(download)
+        return dump_response(TemporarySkillDownloadResponse, download)
