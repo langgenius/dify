@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
+from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACPermission, Workspace
 from controllers.console.auth.error import (
     CannotTransferOwnerToSelfError,
     EmailCodeError,
@@ -563,6 +564,13 @@ def test_update_role_rejects_cloud_sandbox_when_rbac_enabled(
         unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), uuid4())
 
     services.workspaces.members.update_role.assert_not_called()
+
+
+def test_update_role_declares_rbac_permission_check_before_paid_plan_guard() -> None:
+    checks = MemberUpdateRoleApi.put.__dict__[RBAC_CHECKS_ATTR]
+    assert len(checks) == 1
+    assert checks[0].scene is RBACPermission.WORKSPACE_ROLE_MANAGE
+    assert isinstance(checks[0].locator, Workspace)
 
 
 def test_update_role_allows_cloud_paid_plan_and_skips_billing_when_rbac_disabled(

@@ -12,7 +12,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 from configs import dify_config
 from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
-from controllers.common.rbac import enforce_cloud_paid_plan, rbac_language
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import (
     query_params_from_model,
     register_enum_models,
@@ -376,7 +376,7 @@ class MemberUpdateRoleApi(Resource):
     )
     @console_ns.expect(console_ns.models[MemberRoleUpdatePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     def put(self, request_context: RequestContext, member_id: UUID):
         if dify_config.RBAC_ENABLED:
             enforce_cloud_paid_plan(request_context.active_workspace_id)
