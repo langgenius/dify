@@ -3690,6 +3690,7 @@ source_modules =
     services.app.inner_query_service
     services.app.inner_end_user_service
     services.authorization_server.inner_token_service
+    services.credentials.inner_service
     services.knowledge.inner_query_service
 forbidden_modules =
     adapters
@@ -3738,6 +3739,7 @@ source_modules =
     repositories.app.inner_query_repository
     repositories.app.inner_end_user_repository
     repositories.oauth.inner_token_repository
+    repositories.credentials.inner_repository
     repositories.knowledge.inner_query_repository
 forbidden_modules =
     adapters

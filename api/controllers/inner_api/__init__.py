@@ -43,6 +43,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .plugin import agent_config, plugin, skills
     from .v1 import accounts as v1_accounts
     from .v1 import apps as v1_apps
+    from .v1 import credentials as v1_credentials
     from .v1 import datasets as v1_datasets
     from .v1 import end_users as v1_end_users
     from .v1 import oauth_tokens as v1_oauth_tokens
@@ -79,6 +80,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         human_input_sync,
         v1_accounts,
         v1_apps,
+        v1_credentials,
         v1_datasets,
         v1_end_users,
         v1_oauth_tokens,
@@ -116,6 +118,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _human_input_sync,
     _v1_accounts,
     _v1_apps,
+    _v1_credentials,
     _v1_datasets,
     _v1_end_users,
     _v1_oauth_tokens,
@@ -149,6 +152,7 @@ __all__ = [
     "_skills",
     "_v1_accounts",
     "_v1_apps",
+    "_v1_credentials",
     "_v1_datasets",
     "_v1_end_users",
     "_v1_oauth_tokens",

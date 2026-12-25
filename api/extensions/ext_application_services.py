@@ -122,6 +122,7 @@ from repositories.app_statistic_query_repository import AppStatisticQueryReposit
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
+from repositories.credentials.inner_repository import SQLAlchemyInnerCredentialRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
@@ -219,6 +220,7 @@ from services.conversation_query_service import ConversationQueryService
 from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
+from services.credentials.inner_service import InnerCredentialService
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.deployment_credential_composition import build_deployment_credential_service
@@ -467,6 +469,7 @@ class ApplicationServices:
     code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
+    inner_credentials: InnerCredentialService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
     app_api_keys: AppApiKeyService
@@ -1034,6 +1037,9 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        inner_credentials=InnerCredentialService(
+            repository=SQLAlchemyInnerCredentialRepository(session_factory=database_client),
+        ),
         agent_file_requests=build_agent_file_request_service(
             database_client=database_client, workspaces=workspace_repository
         ),
