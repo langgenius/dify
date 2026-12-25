@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -87,6 +86,10 @@ export function AudioBtn({ id, voice, value, className, variant = 'default' }: A
     loading: t(($) => $.loading, { ns: 'appApi' }),
   }[audioState]
 
+  let iconClassName = 'i-ri-volume-up-line'
+  if (isLoading) iconClassName = 'i-ri-loader-2-line animate-spin motion-reduce:animate-none'
+  else if (isAudition) iconClassName = isPlaying ? 'i-ri-pause-circle-fill' : 'i-ri-play-large-fill'
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -105,21 +108,7 @@ export function AudioBtn({ id, voice, value, className, variant = 'default' }: A
             focusableWhenDisabled
             onClick={handleToggle}
           >
-            {isLoading ? (
-              <SpinnerIcon />
-            ) : (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'size-4',
-                  isAudition
-                    ? isPlaying
-                      ? 'i-ri-pause-circle-fill'
-                      : 'i-ri-play-large-fill'
-                    : 'i-ri-volume-up-line',
-                )}
-              />
-            )}
+            <span aria-hidden="true" className={cn('size-4', iconClassName)} />
           </IconButton>
         }
       />
