@@ -225,6 +225,19 @@ describe('Web parameter compatibility', () => {
     ])
   })
 
+  it.each([
+    ['enabled', { enabled: true }, { enabled: true }],
+    ['disabled', { enabled: false }, { enabled: false }],
+    ['omitted', undefined, undefined],
+  ] as const)('preserves show_thoughts when %s', (_label, showThoughts, expected) => {
+    const config = selectWebAppParameters({
+      ...parameters,
+      ...(showThoughts === undefined ? {} : { show_thoughts: showThoughts }),
+    })
+
+    expect(config.show_thoughts).toEqual(expected)
+  })
+
   it.each([undefined, null, 5])(
     'keeps the existing file count behavior for max_length=%s',
     (maxLength) => {
