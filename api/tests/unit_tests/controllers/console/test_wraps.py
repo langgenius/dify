@@ -50,6 +50,7 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
     with_current_user_id,
+    workflow_point_and_talk_required,
 )
 from enums import CloudPlan, DeploymentEdition
 from libs.external_api import ExternalApi, register_external_error_handlers
@@ -819,6 +820,32 @@ class TestEditionChecks:
 
         with app.test_request_context(), pytest.raises(HTTPException) as exc_info:
             evaluation_view()
+
+        assert exc_info.value.code == 404
+
+    def test_workflow_point_and_talk_required_allows_enabled_deployment(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
+        @workflow_point_and_talk_required
+        def point_and_talk_view():
+            return "point_and_talk_success"
+
+        config_overrides(WORKFLOW_POINT_AND_TALK_ENABLED=True)
+
+        assert point_and_talk_view() == "point_and_talk_success"
+
+    def test_workflow_point_and_talk_required_rejects_disabled_deployment(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
+        config_overrides(WORKFLOW_POINT_AND_TALK_ENABLED=False)
+        app = Flask(__name__)
+
+        @workflow_point_and_talk_required
+        def point_and_talk_view():
+            return "point_and_talk_success"
+
+        with app.test_request_context(), pytest.raises(HTTPException) as exc_info:
+            point_and_talk_view()
 
         assert exc_info.value.code == 404
 

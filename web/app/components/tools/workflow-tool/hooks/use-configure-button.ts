@@ -167,6 +167,9 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
     if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
   }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
 
+  // Replaces a read already under way, which may predate the latest change.
+  const refreshDetail = () => void invalidateQueryKeys(queryClient, [detailQueryKey])
+
   // Computed values
   const outdated = useMemo(() => isParametersOutdated(detail, inputs), [detail, inputs])
 
@@ -227,6 +230,7 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   return {
     isLoading,
     outdated,
+    refreshDetail,
     isSaving: creation.isPending || update.isPending,
     createPayload,
     getUpdatePayload,

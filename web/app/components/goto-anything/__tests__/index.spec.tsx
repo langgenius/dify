@@ -142,6 +142,7 @@ const triggerSearchShortcut = (target: HTMLElement = document.body) =>
 
 function setup({
   datasetOperator = false,
+  enableAppDeploy = false,
   enableSkill = true,
   canInstall = true,
   canConfigureModels = true,
@@ -157,6 +158,7 @@ function setup({
     ],
     systemFeatures: {
       deployment_edition: deploymentEdition,
+      enable_app_deploy: enableAppDeploy,
       enable_marketplace: true,
       rbac_enabled: true,
       plugin_installation_permission: {
@@ -500,6 +502,22 @@ describe('resource search', () => {
       await user.type(await openSearch(), '@app access')
       await user.click(await screen.findByRole('option', { name: /Access App/ }))
       expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(expectedDestination)
+    },
+  )
+
+  it.each([
+    ['workflow', false, '/apps'],
+    ['workflow', true, `/app/${TEST_APP_ID}/deploy`],
+    ['advanced-chat', false, '/apps'],
+    ['advanced-chat', true, `/app/${TEST_APP_ID}/deploy`],
+  ] as const)(
+    'resolves deploy-only %s search results with deployment enabled: %s',
+    async (mode, enableAppDeploy, destination) => {
+      api.apps.mockResolvedValue(page([{ ...app(), mode, permission_keys: ['app.acl.deploy'] }]))
+      const { user } = setup({ enableAppDeploy })
+      await user.type(await openSearch(), '@app research')
+      await user.click(await screen.findByRole('option', { name: /Research app/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
     },
   )
 

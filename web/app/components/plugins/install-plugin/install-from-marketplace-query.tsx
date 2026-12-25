@@ -1,7 +1,6 @@
 import type { PluginCategoryEnum, PluginManifestInMarket } from '../types'
-import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { useInstallFromMarketplaceQuery } from './hooks/use-install-from-marketplace-query'
 import InstallFromMarketplace from './install-from-marketplace'
 
@@ -12,12 +11,12 @@ type InstallFromMarketplaceQueryProps = {
 const InstallFromMarketplaceQuery = ({
   installContextCategory,
 }: InstallFromMarketplaceQueryProps) => {
-  const { t } = useTranslation(['common'])
   const {
     accessFailed,
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
+    isRetryingAccess,
     isShowInstallFromMarketplace,
     marketplaceInstall,
     retryAccess,
@@ -38,14 +37,7 @@ const InstallFromMarketplaceQuery = ({
   }
 
   if (accessFailed) {
-    return (
-      <div className="flex shrink-0 flex-col items-center gap-2 py-4">
-        <span className="system-sm-regular text-text-tertiary" role="alert">
-          {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-        </span>
-        <Button onClick={retryAccess}>{t(($) => $['operation.retry'], { ns: 'common' })}</Button>
-      </div>
-    )
+    return <LoadError className="shrink-0" isRetrying={isRetryingAccess} onRetry={retryAccess} />
   }
 
   if (!retainedTarget) return null
