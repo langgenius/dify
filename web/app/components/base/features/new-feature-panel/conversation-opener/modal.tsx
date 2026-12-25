@@ -285,7 +285,7 @@ const OpeningSettingModal = ({
               value={tempValue}
               onChange={setTempValue}
               placeholder={openerPlaceholder}
-              placeholderClassName="break-words whitespace-pre-wrap pe-8"
+              placeholderClassName="wrap-break-word whitespace-pre-wrap pe-8"
               variableBlock={{
                 show: true,
                 variables: [

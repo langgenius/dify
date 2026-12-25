@@ -14,7 +14,6 @@ import {
   getStepByStepTourGuides,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
-import { CreateAppEntry } from '@/features/app-creation/entry'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { AppSortFilter } from './app-sort-filter'
 import { supportsPublishStatusFilter } from './app-type'
@@ -36,8 +35,6 @@ type AppListHeaderProps = {
   creatorIDs: string[]
   sortBy: AppListSortBy
   unpublishedOnly: boolean
-  isBuilderEnabled: boolean
-  isBuilderFeaturePending?: boolean
   onCategoryChange: (category: AppListCategory) => void
   onTagIDsChange: (tagIDs: string[]) => void
   onKeywordsChange: (keywords: string) => void
@@ -59,8 +56,6 @@ export function AppListHeader({
   creatorIDs,
   sortBy,
   unpublishedOnly,
-  isBuilderEnabled,
-  isBuilderFeaturePending = false,
   onCategoryChange,
   onTagIDsChange,
   onKeywordsChange,
@@ -138,14 +133,7 @@ export function AppListHeader({
             <span aria-hidden className="i-ri-braces-line size-4 shrink-0" />
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
           </StudioListLink>
-          {showCreateButton &&
-            (isBuilderFeaturePending ? (
-              <CreateAppMenu disabled />
-            ) : isBuilderEnabled ? (
-              <CreateAppEntry {...createMenuProps} />
-            ) : (
-              <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />
-            ))}
+          {showCreateButton && <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />}
         </div>
       </div>
     </StudioListHeader>

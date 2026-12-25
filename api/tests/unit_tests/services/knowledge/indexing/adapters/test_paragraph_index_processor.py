@@ -2,7 +2,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import ANY, Mock, patch
 
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.provider_configuration import ProviderModelBundle
 from core.entities.provider_entities import CustomProviderConfiguration
+from core.llm_generator.prompts import DEFAULT_GENERATOR_SUMMARY_PROMPT
 from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from enums.creator import CreatorUserRole
@@ -20,7 +20,12 @@ from extensions.application_services.knowledge import build_index_maintenance
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    ImagePromptMessageContent,
+    TextPromptMessageContent,
+    UserPromptMessage,
+)
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.account import Account
 from models.dataset import Dataset, DatasetProcessRule, DocumentCreatedFrom
@@ -61,9 +66,10 @@ class _SummaryModelInstance:
         self.model_type_instance = _SummaryModelType(features)
         self._result = result
         self._error = error
+        self.prompts: list[object] = []
 
-    def invoke_llm(self, **kwargs: object) -> object:
-        del kwargs
+    def invoke_llm(self, *, prompt_messages: object, **_kwargs: object) -> object:
+        self.prompts.append(prompt_messages)
         if self._error is not None:
             raise self._error
         return self._result
@@ -467,10 +473,7 @@ class TestParagraphIndexProcessor:
             ParagraphIndexProcessor.generate_summary("tenant-1", "text", {"enable": True}, files=self.preview_files)
 
     def test_generate_summary_text_only_flow(self) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(features=[])
-        model_instance.invoke_llm.return_value = self._llm_result("text summary")
+        model_instance = _SummaryModelInstance(features=[], result=self._llm_result("text summary"))
 
         with patch(
             "services.knowledge.indexing.adapters.paragraph_index_processor.ModelManager.for_tenant"
@@ -485,6 +488,8 @@ class TestParagraphIndexProcessor:
             )
 
         assert summary == "text summary"
+        prompt = DEFAULT_GENERATOR_SUMMARY_PROMPT.format(language="English")
+        assert model_instance.prompts == [[UserPromptMessage(content=f"{prompt}\ntext content")]]
         assert isinstance(usage, LLMUsage)
         mock_model_manager.assert_called_once_with(tenant_id="tenant-1")
         mock_model_manager.return_value.get_model_instance.assert_called_once_with(
@@ -613,6 +618,7 @@ class TestParagraphIndexProcessor:
             result=self._llm_result("vision summary"),
         )
         image_file = object()
+        prompt = DEFAULT_GENERATOR_SUMMARY_PROMPT.format(language="the same language as the input content")
         image_content = ImagePromptMessageContent(format="url", mime_type="image/png", url="http://example.com/a.png")
 
         with (
@@ -625,7 +631,7 @@ class TestParagraphIndexProcessor:
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.file_manager.to_prompt_message_content",
                 return_value=image_content,
-            ),
+            ) as convert,
         ):
             mock_model_manager.return_value.get_model_instance.return_value = model_instance
             summary, _ = ParagraphIndexProcessor.generate_summary(
@@ -637,6 +643,9 @@ class TestParagraphIndexProcessor:
 
         assert summary == "vision summary"
         mock_extract_text.assert_called_once_with("tenant-1", "text content", self.preview_files)
+        assert convert.call_args.args == (image_file,)
+        text_content = TextPromptMessageContent(data=f"{prompt}\ntext content")
+        assert model_instance.prompts == [[UserPromptMessage(content=[image_content, text_content])]]
 
     def test_generate_summary_fallbacks_for_prompt_and_result_types(self, caplog: pytest.LogCaptureFixture) -> None:
         model_instance = _SummaryModelInstance(features=[ModelFeature.VISION], result=object())
@@ -668,6 +677,8 @@ class TestParagraphIndexProcessor:
                         files=self.preview_files,
                     )
 
+        # Without a usable image, the model still gets the text.
+        assert model_instance.prompts == [[UserPromptMessage(content="Prompt {missing}\ntext content")]]
         assert sum(1 for r in caplog.records if r.levelno == logging.WARNING) == 1
         assert any(
             "Failed to convert image file to prompt message content" in record.message for record in caplog.records
@@ -696,14 +707,20 @@ class TestParagraphIndexProcessor:
         with (
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.build_from_mapping",
-                return_value=SimpleNamespace(id="file-1"),
-            ) as mock_builder,
+                side_effect=lambda *, mapping, **_kwargs: mapping,
+            ),
             caplog.at_level(logging.WARNING, logger="services.knowledge.indexing.adapters.paragraph_index_processor"),
         ):
             files = ParagraphIndexProcessor._extract_images_from_text("tenant-1", text, self.preview_files)
 
-        assert len(files) == 1
-        assert mock_builder.call_count == 1
+        # Of the two uploads, only the first is an image; the tool file is skipped.
+        assert files == [
+            {
+                "upload_file_id": "11111111-1111-1111-1111-111111111111",
+                "transfer_method": FileTransferMethod.LOCAL_FILE.value,
+                "type": FileType.IMAGE.value,
+            }
+        ]
         assert not any(record.levelno == logging.WARNING for record in caplog.records)
 
     def test_extract_images_from_text_returns_empty_when_no_matches(self) -> None:

@@ -222,6 +222,13 @@ def test_summary_image_query_prefers_bound_images_then_falls_back_to_markdown(
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-1")
     repository = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
     assert [file.id for file in repository.get_summary_image_files(ref)] == ["attachment-image"]
+    adapter = build_summary_index_adapter(sqlite_session_factory)
+    [image] = adapter._summary_images(ref)
+    assert (image.filename, image.mime_type, image.storage_key) == (
+        "attachment.png",
+        "image/png",
+        "key-attachment-image",
+    )
 
     with sqlite_session_factory.begin() as session:
         persisted_binding = session.get(SegmentAttachmentBinding, binding.id)
@@ -229,6 +236,9 @@ def test_summary_image_query_prefers_bound_images_then_falls_back_to_markdown(
         session.delete(persisted_binding)
 
     assert [file.id for file in repository.get_summary_image_files(ref)] == ["11111111-1111-4111-8111-111111111111"]
+    with sqlite_session_factory.begin() as session:
+        session.get_one(DocumentSegment, segment.id).content = "plain text"
+    assert adapter._summary_images(ref) == []
 
 
 def test_scope_lookup_enforces_owner_chain(

@@ -211,7 +211,7 @@ const CommentsPanel = () => {
                   )}
                 </span>
               </button>
-              <div className="absolute end-3 top-3 z-1 flex items-center gap-1">
+              <div className="absolute inset-e-3 top-3 z-1 flex items-center gap-1">
                 {c.resolved ? (
                   <span aria-hidden className="flex size-6 items-center justify-center">
                     <span className="i-ri-checkbox-circle-fill size-4 text-text-tertiary" />

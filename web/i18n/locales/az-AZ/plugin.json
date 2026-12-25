@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Standart olaraq yadda saxla",
   "auth.connection.saveWithProvider": "{{provider}} bağlantısını yadda saxla",
   "auth.connection.setWorkspaceDefault": "İş sahəsi üçün standart olaraq təyin et",
-  "auth.credentialUnavailable": "Giriş məlumatları hazırda əlçatan deyil. İnzibatçı ilə əlaqə saxlayın.",
+  "auth.credentialUnavailable": "Bu giriş məlumatları əlçatan deyil. Giriş məlumatlarını idarə edə bilən iş sahəsi üzvündən onları yoxlamasını xahiş edin.",
   "auth.credentialUnavailableInButton": "Giriş məlumatları əlçatan deyil",
   "auth.custom": "Fərdi",
   "auth.customClientInfo": "Öz OAuth tətbiqinizdən istifadə edin. Onun müştəri ID-sini və müştəri sirrini daxil edin və aşağıdakı yönləndirmə URI-sini qeydiyyatdan keçirin.",

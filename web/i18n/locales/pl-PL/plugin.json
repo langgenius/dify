@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Zapisz jako domyślne",
   "auth.connection.saveWithProvider": "Zapisz połączenie z {{provider}}",
   "auth.connection.setWorkspaceDefault": "Ustaw jako domyślne w obszarze roboczym",
-  "auth.credentialUnavailable": "Kredencje są obecnie niedostępne. Proszę skontaktować się z administratorem.",
+  "auth.credentialUnavailable": "Te poświadczenia są niedostępne. Poproś członka obszaru roboczego, który może zarządzać poświadczeniami, o ich sprawdzenie.",
   "auth.credentialUnavailableInButton": "Credential niedostępny",
   "auth.custom": "Niestandardowy",
   "auth.customClientInfo": "Użyj własnej aplikacji OAuth. Wprowadź jej identyfikator klienta i sekret klienta oraz zarejestruj poniższy URI przekierowania.",

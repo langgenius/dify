@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "保存してデフォルトに設定",
   "auth.connection.saveWithProvider": "{{provider}} の接続を保存",
   "auth.connection.setWorkspaceDefault": "ワークスペースのデフォルトに設定",
-  "auth.credentialUnavailable": "現在、資格情報は利用できません。管理者にご連絡ください。",
+  "auth.credentialUnavailable": "現在、この認証情報は使用できません。認証情報を管理できるワークスペースのメンバーに設定の確認をご依頼ください。",
   "auth.credentialUnavailableInButton": "資格情報が利用できません",
   "auth.custom": "カスタム",
   "auth.customClientInfo": "独自の OAuth アプリを使用します。クライアント ID とクライアントシークレットを入力し、以下のリダイレクト URI を登録してください。",

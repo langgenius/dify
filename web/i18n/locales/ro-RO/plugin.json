@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Salvează ca implicită",
   "auth.connection.saveWithProvider": "Salvează conexiunea {{provider}}",
   "auth.connection.setWorkspaceDefault": "Setează ca implicită pentru spațiul de lucru",
-  "auth.credentialUnavailable": "Credențialele nu sunt disponibile în acest moment. Vă rugăm să contactați administratorul.",
+  "auth.credentialUnavailable": "Aceste credențiale nu sunt disponibile. Cereți unui membru al spațiului de lucru care poate gestiona credențialele să le verifice.",
   "auth.credentialUnavailableInButton": "Credential indisponibil",
   "auth.custom": "Personalizat",
   "auth.customClientInfo": "Folosește propria aplicație OAuth. Introdu ID-ul și secretul clientului și înregistrează următorul URI de redirecționare.",

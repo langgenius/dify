@@ -1161,7 +1161,7 @@ export function AgentPromptEditor() {
               aria-haspopup="dialog"
               aria-labelledby="agent-configure-prompt-label"
               compact
-              wrapperClassName="min-h-[104px]"
+              wrapperClassName="min-h-26"
               className={cn('min-h-26 text-text-primary', readOnly && 'cursor-not-allowed')}
               placeholder={promptPlaceholder}
               placeholderClassName="top-0! truncate"

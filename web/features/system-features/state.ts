@@ -16,6 +16,10 @@ export const rbacEnabledAtom = atom((get) => {
   return get(systemFeaturesAtom).rbac_enabled
 })
 
+export const appDeployEnabledAtom = atom(
+  (get) => get(systemFeaturesAtom).enable_app_deploy === true,
+)
+
 export const resourceAccessConfigAvailableAtom = atom((get) => {
   return resourceAccessConfigAvailable(get(systemFeaturesAtom))
 })

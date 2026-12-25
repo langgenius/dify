@@ -74,7 +74,7 @@ export default function ScopeDetails({
           <div className="px-6 pt-2.5 pb-5 system-xs-regular text-text-tertiary">
             <div className="flex flex-wrap items-baseline gap-1.5">
               <span>{t(($) => $['resourceAccessToken.token'])}:</span>
-              <span className="min-w-0 flex-1 system-sm-medium break-words text-text-secondary">
+              <span className="min-w-0 flex-1 system-sm-medium wrap-break-word text-text-secondary">
                 {token.name}
               </span>
               <span>
@@ -167,13 +167,13 @@ export default function ScopeDetails({
                             key={`${resource.resource_type}:${resource.resource_id}`}
                             className="border-t border-components-panel-border"
                           >
-                            <td className="p-3 break-words">
+                            <td className="p-3 wrap-break-word">
                               <div className="system-sm-medium">{resource.display_name}</div>
                               <div className="mt-0.5 system-xs-regular text-text-tertiary">
                                 {resourceType} · ID: {resource.resource_id}
                               </div>
                             </td>
-                            <td className="p-3 break-words">
+                            <td className="p-3 wrap-break-word">
                               {resource.workspace_name.replace(/'s Workspace$/, '')}
                               {deployments.length > 0 ? (
                                 <>
@@ -244,7 +244,7 @@ export default function ScopeDetails({
                           key={workspace.workspace_id}
                           className="border-t border-components-panel-border"
                         >
-                          <td className="p-3 system-sm-medium break-words">
+                          <td className="p-3 system-sm-medium wrap-break-word">
                             {workspace.display_name}
                           </td>
                           <td className="p-3 text-text-tertiary">

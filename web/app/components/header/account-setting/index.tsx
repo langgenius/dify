@@ -254,7 +254,7 @@ function AccountSettingContent({
 
   return (
     <div className="mx-auto flex h-screen w-full max-w-270 px-4">
-      <div className="flex w-11 shrink-0 flex-col pe-2 sm:w-56 sm:ps-4 sm:pe-6">
+      <div className="flex w-11 shrink-0 flex-col pe-2 sm:w-60 sm:ps-4 sm:pe-6">
         <div className="invisible mt-6 mb-8 flex h-9.5 items-center px-3 title-2xl-semi-bold whitespace-nowrap text-text-primary sm:visible">
           {t(($) => $['settings.settings'], { ns: 'navigation' })}
         </div>

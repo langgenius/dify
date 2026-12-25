@@ -30,6 +30,7 @@ it('is loading until the account profile arrives', async () => {
   expect(store.get(permissionContextAtom)).toEqual({
     currentUserId: 'user-1',
     workspacePermissionKeys: ['app.create_and_management'],
+    appDeployEnabled: false,
     resourceAccessConfigAvailable: true,
   })
 })

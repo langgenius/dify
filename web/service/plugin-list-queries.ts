@@ -30,6 +30,16 @@ export function installedPluginsByIdsQueryOptions({
   })
 }
 
+/** The installed plugin that a package belongs to. Its identifier reads `<plugin id>:<version>@<hash>`. */
+export function installedPluginOfPackageQueryOptions(uniqueIdentifier: string) {
+  const pluginId = uniqueIdentifier.split(':')[0]!
+  return consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
+    input: pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
+    staleTime: 0,
+    select: ({ plugins }) => plugins.find((plugin) => plugin.plugin_id === pluginId) ?? null,
+  })
+}
+
 const selectCollectionPluginCards = (response: CollectionPluginsResponse) =>
   (response.data?.plugins ?? []).map((plugin) => toPluginCard(plugin))
 
