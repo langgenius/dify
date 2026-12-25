@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { useInstalledPlugin } from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
@@ -44,14 +44,9 @@ const Loaded = ({
   const { t } = useTranslation(['plugin'])
   const installButtonLabelId = useId()
   const toInstallVersion = payload.version
-  const pluginId = (payload as Plugin).plugin_id
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
-  })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
+  const { installedPlugin, isLoading } = useInstalledPlugin(uniqueIdentifier)
+  const installedVersion = installedPlugin?.installedVersion
+  const installedUniqueIdentifier = installedPlugin?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
   const [isInstalling, setIsInstalling] = useState(false)
@@ -80,7 +75,7 @@ const Loaded = ({
       const originalIdentifier = updatePayload
         ? updatePayload.originalPackageInfo.id
         : hasInstalled
-          ? installedInfoPayload.uniqueIdentifier
+          ? installedPlugin.uniqueIdentifier
           : undefined
       const response = originalIdentifier
         ? await consoleClient.workspaces.current.plugin.upgrade.github.post({

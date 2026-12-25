@@ -548,6 +548,29 @@ it('opens the workflow tool form on the current tool instead of the cached one',
   )
 })
 
+it('does not open the workflow tool form on a read that was already under way', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderDetail(workflow)
+  expect(await screen.findByText('query')).toBeInTheDocument()
+  const earlier = createDeferred<Awaited<ReturnType<typeof api.workflowDetail>>>()
+  api.workflowDetail
+    .mockReturnValueOnce(earlier.promise)
+    .mockResolvedValueOnce({ ...workflowDetail, label: 'Renamed elsewhere' })
+  act(
+    () =>
+      void queryClient.refetchQueries({
+        queryKey: consoleQuery.workspaces.current.toolProvider.workflow.get.get.key(),
+      }),
+  )
+  await waitFor(() => expect(api.workflowDetail).toHaveBeenCalledTimes(2))
+
+  const editor = await openWorkflowEditor(user)
+  await act(async () => earlier.resolve(workflowDetail))
+  expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Renamed elsewhere',
+  )
+})
+
 it('keeps the workflow tool editor blocked when reloading after a save fails', async () => {
   const user = userEvent.setup()
   renderDetail(workflow)

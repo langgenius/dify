@@ -392,10 +392,6 @@ it('waits for the installed version before upgrading the package selected from G
   existing.declaration.version = '0.9.0'
   const lookup = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
   installed.mockReturnValueOnce(lookup.promise)
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   const { onSuccess } = renderInstaller()
   const button = await loadPackage(user)
   expect(button).toBeDisabled()
@@ -429,10 +425,6 @@ it('does not upgrade an installed package for a member who may not update', asyn
   })
   existing.declaration.version = '0.9.0'
   installed.mockResolvedValue({ plugins: [existing] })
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   renderInstaller(
     {},
     { systemFeatures: { rbac_enabled: true }, workspacePermissionKeys: ['plugin.install'] },
@@ -451,10 +443,6 @@ it('finishes without an install or upgrade when the selected GitHub package is a
         plugin_unique_identifier: uploadedPackage.unique_identifier,
       }),
     ],
-  })
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
   })
   const { onSuccess } = renderInstaller()
   await submitRepo(user)

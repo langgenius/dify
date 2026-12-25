@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { useInstalledPlugin } from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
@@ -37,14 +37,9 @@ const Installed = ({
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version
-  const pluginId = `${payload.author}/${payload.name}`
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
-  })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
+  const { installedPlugin, isLoading } = useInstalledPlugin(uniqueIdentifier)
+  const installedVersion = installedPlugin?.installedVersion
+  const installedUniqueIdentifier = installedPlugin?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
   const notifyInstalled = useEffectEvent(() => {
@@ -86,7 +81,7 @@ const Installed = ({
         // Replacing an installed package keeps its credentials for the new version.
         await uninstallPlugin({
           body: {
-            plugin_installation_id: installedInfoPayload.installedId,
+            plugin_installation_id: installedPlugin.installedId,
             preserve_credentials: true,
           },
         })

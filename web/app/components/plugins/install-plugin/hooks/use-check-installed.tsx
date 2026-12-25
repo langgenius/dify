@@ -30,4 +30,14 @@ const useCheckInstalled = (props: Props) => {
   }
 }
 
+/** The installed version of the plugin that a package identifier, `<plugin id>:<version>@<hash>`, belongs to. */
+export function useInstalledPlugin(uniqueIdentifier: string) {
+  const pluginId = uniqueIdentifier.split(':')[0]!
+  const { installedInfo, isLoading } = useCheckInstalled({
+    pluginIds: [pluginId],
+    enabled: !!pluginId,
+  })
+  return { installedPlugin: installedInfo?.[pluginId], isLoading }
+}
+
 export default useCheckInstalled
