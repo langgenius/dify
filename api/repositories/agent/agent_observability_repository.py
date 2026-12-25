@@ -1378,10 +1378,11 @@ class AgentObservabilityQueries:
     COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
     COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
     COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
+    COUNT(CASE WHEN EXISTS (
+        SELECT 1 FROM message_feedbacks mf
+        WHERE mf.message_id = m.id AND mf.rating = 'like'
+    ) THEN 1 END) AS like_count
 FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
 WHERE
     {message_scope}"""
         args: dict[str, Any] = {
@@ -1512,10 +1513,11 @@ ORDER BY date"""
     COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
     COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
     COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
+    COUNT(CASE WHEN EXISTS (
+        SELECT 1 FROM message_feedbacks mf
+        WHERE mf.message_id = m.id AND mf.rating = 'like'
+    ) THEN 1 END) AS like_count
 FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
 WHERE
     {workflow_scope}"""
         args: dict[str, Any] = {
