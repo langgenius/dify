@@ -1,5 +1,6 @@
 @apps @chatflow @web-app-runtime @core @unauthenticated
 Feature: Published Chatflow conversation history
+  # spec: workflow-execution/chatflow-preserves-multi-turn-history-and-tracks-branch-dialogue-count
   Scenario: An anonymous visitor resumes a conversation after reloading
     Given a model-free echo Chatflow has been published via API
     When I open the shared app URL
