@@ -361,6 +361,8 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # HTTP_REQUEST_MAX_WRITE_TIMEOUT=600
 # DSL_EXPORT_ENCRYPT_DATASET_ID=true
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
+# Set WORKFLOW_POINT_AND_TALK_ENABLED=false to disable Point and Talk canvas editing.
+# WORKFLOW_POINT_AND_TALK_ENABLED=true
 
 # ------------------------------
 # Workflow storage and retention

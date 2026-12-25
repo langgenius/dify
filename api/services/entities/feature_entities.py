@@ -160,6 +160,7 @@ class FeatureModel(FeatureResponseModel):
     )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
+    workflow_point_and_talk_enabled: bool = True
     # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.
     evaluation_enabled: bool = False
     evaluation_upgrade_available: bool = False

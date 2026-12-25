@@ -39,7 +39,7 @@ type VoiceParamConfigProps = {
 const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
   const languageLabelId = useId()
 
-  const { t } = useTranslation(['appApi', 'appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common'])
   const params = useParams<{ appId?: string; agentId?: string }>()
   const text2speech = useFeatures((state) => state.features.text2speech)
   const featuresStore = useFeaturesStore()
@@ -192,13 +192,12 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             </div>
           </Select>
           {languageItem?.example && (
-            <div
-              className="h-8 shrink-0 rounded-lg bg-components-button-tertiary-bg p-1"
-              role="group"
-              aria-label={t(($) => $.play, { ns: 'appApi', defaultValue: 'Play' })}
-            >
-              <AudioBtn value={languageItem?.example} isAudition voice={voiceItem?.value} />
-            </div>
+            <AudioBtn
+              variant="audition"
+              className="shrink-0"
+              value={languageItem.example}
+              voice={voiceItem?.value}
+            />
           )}
         </div>
       </div>

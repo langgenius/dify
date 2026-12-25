@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from dataclasses import dataclass
 from inspect import unwrap as _generator_api_unwrap
 from unittest.mock import MagicMock
 
@@ -23,6 +25,7 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
+from machinery.context import RequestContext
 from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
@@ -508,6 +511,156 @@ def _read_sse_frames(response) -> list[dict]:
         if chunk.startswith("data: "):
             frames.append(json.loads(chunk[len("data: ") :]))
     return frames
+
+
+def _fragment_request_context() -> RequestContext:
+    return RequestContext(request_id="req", trace_id=None, account_id="account", active_workspace_id="tenant")
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (ProviderTokenNotInitError("missing"), ProviderNotInitializeError),
+        (QuotaExceededError(), generator_module.ProviderQuotaExceededError),
+        (InvokeError("unavailable"), generator_module.CompletionRequestError),
+    ],
+)
+# spec: workflow-point-and-talk/reject-invalid-edits
+def test_fragment_provider_errors_precede_stream(
+    monkeypatch: pytest.MonkeyPatch, cause: Exception, expected: type[Exception]
+) -> None:
+    def unavailable(tenant_id: str, *, is_chatflow: bool) -> None:
+        assert tenant_id == "tenant"
+        assert not is_chatflow
+        raise cause
+
+    monkeypatch.setattr(generator_module, "fragment_model", unavailable)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
+    )
+    with pytest.raises(expected):
+        _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.WORKFLOW)
+        )
+
+
+# spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+def test_fragment_stream_rejects_when_point_and_talk_disabled(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from werkzeug.exceptions import NotFound
+
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, WORKFLOW_POINT_AND_TALK_ENABLED=False)
+    called = False
+
+    def fail_model(*_args: object, **_kwargs: object) -> None:
+        nonlocal called
+        called = True
+        raise AssertionError("fragment_model must not run when Point and Talk is disabled")
+
+    monkeypatch.setattr(generator_module, "fragment_model", fail_model)
+    api = generator_module.WorkflowFragmentApi()
+    with app.test_request_context("/apps/00000000-0000-0000-0000-000000000001/workflow-fragment", method="POST"):
+        with pytest.raises(NotFound):
+            api.post()
+    assert not called
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        ValueError("private input"),
+        InvokeError("model unavailable"),
+        generator_module.FragmentError("invalid edit"),
+        generator_module.RejectedOperationError("invalid field"),
+    ],
+)
+# spec: workflow-point-and-talk/stream-edits-before-completion
+def test_fragment_stream_only_commits_completed_edits(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, failure: ValueError | None
+) -> None:
+    @dataclass
+    class Model:
+        provider: str = "plugin"
+        model_name: str = "demo"
+
+    def stream(
+        instance: Model,
+        tenant_id: str,
+        instruction: str,
+        canvas: str,
+        *,
+        is_chatflow: bool,
+        previous_turns: list[dict[str, str]],
+        apply_error: str,
+        reasoning_effort: str,
+        draft: generator_module.DraftGraph | None,
+        knowledge_base_search: object,
+    ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool] | generator_module.FragmentProgress]:
+        assert callable(knowledge_base_search)
+        assert instance.provider == "plugin"
+        assert tenant_id == "tenant"
+        assert instruction == "move here"
+        assert is_chatflow
+        assert "instruction" not in json.loads(canvas)
+        assert "previous_turns" not in json.loads(canvas)
+        assert "apply_error" not in json.loads(canvas)
+        assert "reasoning_effort" not in json.loads(canvas)
+        assert "draft" not in json.loads(canvas)
+        assert "CANARY_HTTP_AUTH" not in canvas
+        assert draft is not None
+        assert draft.nodes[0].data["answer"] == "private input"
+        assert draft.nodes[1].data["authorization"]["config"]["api_key"] == "CANARY_HTTP_AUTH"
+        assert reasoning_effort == "low"
+        assert apply_error == "Unknown move target"
+        assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
+        plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
+        yield generator_module.FragmentProgress(updates=2, tokens_per_second=None)
+        yield plan, False
+        if failure:
+            raise failure
+        yield plan, True
+
+    monkeypatch.setattr(generator_module, "fragment_model", lambda *_args, **_kwargs: Model())
+    monkeypatch.setattr(generator_module, "generate_fragment", stream)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {
+            "instruction": "move here",
+            "draft": {
+                "nodes": [
+                    {"id": "a", "data": {"type": "answer", "answer": "private input"}},
+                    {
+                        "id": "http",
+                        "data": {
+                            "type": "http-request",
+                            "authorization": {
+                                "type": "api-key",
+                                "config": {"type": "bearer", "api_key": "CANARY_HTTP_AUTH"},
+                            },
+                        },
+                    },
+                ],
+                "links": [],
+            },
+            "nodes": [],
+            "links": [],
+            "origin": {"x": 0, "y": 0},
+            "previous_turns": [{"instruction": "move Search", "clarification": "Where?"}],
+            "apply_error": "Unknown move target",
+        }
+    )
+    with app.test_request_context("/", method="POST"):
+        response = _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT)
+        )
+        frames = _read_sse_frames(response)
+    assert [frame["event"] for frame in frames] == ["generation_progress", "plan", "error" if failure else "result"]
+    if failure:
+        assert frames[-1]["repairable"] == isinstance(failure, generator_module.RejectedOperationError)
+    assert "private input" not in str(frames)
 
 
 def test_workflow_generate_stream_emits_plan_then_result(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

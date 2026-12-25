@@ -2,7 +2,10 @@ import type { PermissionContext } from '@/utils/permission'
 import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
+import {
+  appDeployEnabledAtom,
+  resourceAccessConfigAvailableAtom,
+} from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { emptyWorkspacePermissionKeys } from './app-context-normalizers'
@@ -30,6 +33,7 @@ export const workspacePermissionKeysAtom = atom((get) => {
 export const permissionContextAtom = atom<PermissionContext>((get) => ({
   currentUserId: get(currentUserIdAtom),
   workspacePermissionKeys: get(workspacePermissionKeysAtom),
+  appDeployEnabled: get(appDeployEnabledAtom),
   resourceAccessConfigAvailable: get(resourceAccessConfigAvailableAtom),
 }))
 

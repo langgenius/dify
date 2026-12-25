@@ -442,8 +442,8 @@ const comboboxChipsVariants = cva(
     variants: {
       size: {
         sm: '',
-        md: 'group-not-data-placeholder/combobox:-ms-1 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(1))] group-not-data-placeholder/combobox:last:-me-1 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(2))]',
-        lg: 'group-not-data-placeholder/combobox:-ms-2 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(2))] group-not-data-placeholder/combobox:last:-me-2 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(4))]',
+        md: 'group-not-data-placeholder/combobox:-ms-1 group-not-data-placeholder/combobox:w-[calc(100%+(--spacing(1)))] group-not-data-placeholder/combobox:last:-me-1 group-not-data-placeholder/combobox:last:w-[calc(100%+(--spacing(2)))]',
+        lg: 'group-not-data-placeholder/combobox:-ms-2 group-not-data-placeholder/combobox:w-[calc(100%+(--spacing(2)))] group-not-data-placeholder/combobox:last:-me-2 group-not-data-placeholder/combobox:last:w-[calc(100%+(--spacing(4)))]',
       } satisfies Record<ComboboxInputGroupSize, string>,
     },
     defaultVariants: {

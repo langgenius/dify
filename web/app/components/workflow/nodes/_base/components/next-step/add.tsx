@@ -78,7 +78,7 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
       side="top"
       sideOffset={0}
       trigger={triggerElement}
-      popupClassName="w-[328px]!"
+      popupClassName="w-82!"
       availableBlocksTypes={availableNextBlocks}
     />
   )
