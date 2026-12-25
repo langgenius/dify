@@ -399,6 +399,30 @@ def test_extract_model_config_dependencies_skips_workspace_tool_providers() -> N
     assert AppDslService._extract_dependencies_from_model_config(model_config) == ["langgenius/time"]
 
 
+def test_extract_model_config_dependencies_includes_top_level_rerank_provider() -> None:
+    model_config = {
+        "model": {"provider": "langgenius/openai/openai", "name": "gpt-4o"},
+        "dataset_configs": {
+            "retrieval_model": "multiple",
+            "reranking_enable": True,
+            "reranking_model": {
+                "reranking_provider_name": "langgenius/cohere/cohere",
+                "reranking_model_name": "rerank-v3.5",
+            },
+            "datasets": {
+                "datasets": [
+                    {"dataset": {"enabled": True, "id": "dataset-1"}},
+                ]
+            },
+        },
+    }
+
+    assert AppDslService._extract_dependencies_from_model_config(model_config) == [
+        "langgenius/openai",
+        "langgenius/cohere",
+    ]
+
+
 def test_import_app_rejects_oversized_yaml_content_before_parsing(
     monkeypatch: pytest.MonkeyPatch, unbound_session: Session
 ) -> None:
