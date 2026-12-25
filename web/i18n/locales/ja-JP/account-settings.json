@@ -152,7 +152,7 @@
   "resourceAccessToken.appsSection": "アプリ",
   "resourceAccessToken.copied": "アクセストークンをコピーしました",
   "resourceAccessToken.couldNotLoadResources": "リソースを読み込めませんでした",
-  "resourceAccessToken.createButton": "Create new token",
+  "resourceAccessToken.createButton": "新しいトークンを作成",
   "resourceAccessToken.createTitle": "アクセストークンを作成",
   "resourceAccessToken.created": "アクセストークンを作成しました",
   "resourceAccessToken.createdColumn": "作成日時",

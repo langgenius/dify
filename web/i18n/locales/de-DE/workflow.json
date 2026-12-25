@@ -700,7 +700,7 @@
   "panel.nodePanel": "Knotenkonfiguration",
   "panel.openWorkflow": "Workflow öffnen",
   "panel.optional": "(optional)",
-  "panel.optional_and_hidden": "(optional & hidden)",
+  "panel.optional_and_hidden": "(optional und ausgeblendet)",
   "panel.organizeBlocks": "Knoten organisieren",
   "panel.runThisStep": "Diesen Schritt ausführen",
   "panel.scrollToSelectedNode": "Zum ausgewählten Knoten scrollen",

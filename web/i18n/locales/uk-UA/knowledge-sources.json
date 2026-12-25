@@ -32,6 +32,8 @@
   "noPagesFound": "На {{host}} не знайдено сторінок",
   "noPagesFoundDescription": "Робот отримав доступ до сайту, але не знайшов сторінок для індексування. Спробуйте іншу URL-адресу або розширте параметри сканування (вкладені сторінки, глибина, шляхи для включення).",
   "pagesCrawled": "Проскановано сторінок на {{host}}: {{count}}",
+  "pagesCrawled_few": "Проскановано сторінок на {{host}}: {{count}}",
+  "pagesCrawled_many": "Проскановано сторінок на {{host}}: {{count}}",
   "pagesCrawled_one": "Проскановано сторінок на {{host}}: {{count}}",
   "pagesCrawled_other": "Проскановано сторінок на {{host}}: {{count}}",
   "pagesSelected": "Вибрано: {{count}}",

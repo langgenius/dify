@@ -46,7 +46,7 @@
   "nodes.humanInput.deliveryMethod.types.discord.description": "通过 Discord 发送输入请求",
   "nodes.humanInput.deliveryMethod.types.discord.title": "Discord",
   "nodes.humanInput.deliveryMethod.types.email.description": "通过电子邮件发送输入请求",
-  "nodes.humanInput.deliveryMethod.types.email.title": "Email",
+  "nodes.humanInput.deliveryMethod.types.email.title": "邮件",
   "nodes.humanInput.deliveryMethod.types.slack.description": "通过 Slack 发送输入请求",
   "nodes.humanInput.deliveryMethod.types.slack.title": "Slack",
   "nodes.humanInput.deliveryMethod.types.teams.description": "通过 Teams 发送输入请求",

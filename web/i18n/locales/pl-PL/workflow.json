@@ -774,6 +774,8 @@
   "tabs.unconfiguredStartDisabledTip": "Do obszaru roboczego dodano nieskonfigurowany węzeł startowy. Przed kontynuowaniem dokończ konfigurację.",
   "tabs.utilities": "Narzędzia pomocnicze",
   "tabs.workflowTool": "Przepływ pracy",
+  "tracing.errorCount_few": "{{count}} błędy",
+  "tracing.errorCount_many": "{{count}} błędów",
   "tracing.errorCount_one": "{{count}} błąd",
   "tracing.errorCount_other": "Błędy: {{count}}",
   "tracing.status.exception": "Wyjątek",

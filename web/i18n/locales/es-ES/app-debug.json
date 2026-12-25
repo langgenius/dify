@@ -173,7 +173,7 @@
   "variableConfig.addOption": "Agregar opción",
   "variableConfig.apiBasedVar": "Variable basada en API",
   "variableConfig.both": "ambos",
-  "variableConfig.checkbox": "Checkbox",
+  "variableConfig.checkbox": "Casilla de verificación",
   "variableConfig.content": "Contenido",
   "variableConfig.defaultValue": "Valor predeterminado",
   "variableConfig.defaultValuePlaceholder": "Introduzca el valor predeterminado para rellenar previamente el campo",

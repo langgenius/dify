@@ -142,6 +142,7 @@
   "skillManagement.detail.uploadFailureTitle": "Alcuni caricamenti non sono riusciti",
   "skillManagement.detail.uploadFileSuccess": "File caricato.",
   "skillManagement.detail.uploadFilesButton": "Carica file {{count}}",
+  "skillManagement.detail.uploadFilesFailedStatus_many": "Caricamento di {{count}} di file non riuscito.",
   "skillManagement.detail.uploadFilesFailedStatus_one": "Caricamento file {{count}} non riuscito.",
   "skillManagement.detail.uploadFilesFailedStatus_other": "Caricamenti di file {{count}} non riusciti.",
   "skillManagement.detail.uploadFilesMenu": "Carica file...",

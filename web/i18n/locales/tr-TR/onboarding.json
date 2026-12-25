@@ -22,7 +22,7 @@
   "stepByStepTour.guides.integration.toolPlugin.description": "Uygulamaların çalışma sırasında çağırabileceği yerleşik araçları ve pazar yeri eklentilerini yönetin.",
   "stepByStepTour.guides.integration.toolPlugin.title": "Araç Eklentisi",
   "stepByStepTour.guides.integration.trigger.description": "Üçüncü taraf olayları, uygulamalarınızın tanıyıp otomatik olarak işleyebileceği girdilere dönüştürmek için tetikleyicileri kullanın.",
-  "stepByStepTour.guides.integration.trigger.title": "Trigger",
+  "stepByStepTour.guides.integration.trigger.title": "Tetikleyici",
   "stepByStepTour.guides.integration.updateSettings.description": "Entegrasyonların otomatik olarak nasıl güncelleneceğini yapılandırın: güncelleme modu, zamanlanmış saat ve hangi entegrasyonların kapsanacağı.",
   "stepByStepTour.guides.integration.updateSettings.title": "Güncelleme Ayarları",
   "stepByStepTour.guides.knowledge.empty.connect.description": "Başka bir yerde zaten bir knowledge base'iniz var mı? Veri taşımadan API üzerinden bağlayın.",
