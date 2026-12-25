@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { findMissingKeys } from '@dify/tooling/i18n-plurals'
 import { camelCase } from 'es-toolkit/string'
+import { normalizePath } from 'vite'
 
 const LOCALE_FILES_ID = 'virtual:i18n-locale-files'
 const RESOLVED_ID = `\0${LOCALE_FILES_ID}`
@@ -99,6 +100,19 @@ export function i18nLocaleFilesPlugin({
     return files
   }
 
+  /** Translations are not imported, so a watching build learns about edits only from this list. */
+  const listWatchedFiles = async () => {
+    const files = await Promise.all(
+      Array.from(new Set([defaultLocale, ...locales]), async (locale) => {
+        const names = await fs.readdir(path.join(localesDir, locale))
+        return names
+          .filter((name) => name.endsWith('.json'))
+          .map((name) => normalizePath(path.join(localesDir, locale, name)))
+      }),
+    )
+    return files.flat()
+  }
+
   const getBuiltFiles = () => (builtFiles ??= readCompleteLocales())
 
   const getHash = (bundle: string) => createHash('sha256').update(bundle).digest('hex').slice(0, 12)
@@ -120,8 +134,11 @@ export function i18nLocaleFilesPlugin({
     },
     async buildStart() {
       if (!isBuild) return
-      // Watch mode builds again after an edit.
-      if (this.meta.watchMode) builtFiles = undefined
+      if (this.meta.watchMode) {
+        builtFiles = undefined
+        // Before the check below, so that completing a translation builds again after it failed.
+        for (const file of await listWatchedFiles()) this.addWatchFile(file)
+      }
       const files = await getBuiltFiles()
       if (this.environment.name !== 'client') return
 
@@ -142,6 +159,9 @@ export function i18nLocaleFilesPlugin({
     },
     async load(id) {
       if (id !== RESOLVED_ID) return
+      // Also ties the files to this module, whose URLs change with their content.
+      if (isBuild && this.meta.watchMode)
+        for (const file of await listWatchedFiles()) this.addWatchFile(file)
       const files = isBuild ? await getBuiltFiles() : undefined
       const urls = locales.map((locale) => {
         const messagesByFile = files?.get(locale)

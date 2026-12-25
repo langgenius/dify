@@ -115,6 +115,59 @@ describe('i18nLocaleFilesPlugin', () => {
     expect(error).toContain('ru-RU/user-menu.json: items_few')
   })
 
+  it('builds again after an edit while watching, also when the previous build failed', async () => {
+    const outDir = path.join(root, 'dist')
+    const watcher = (await build({
+      ...options(),
+      build: {
+        outDir,
+        minify: false,
+        watch: {},
+        rolldownOptions: { input: path.join(root, 'main.js') },
+      },
+    })) as Rolldown.RolldownWatcher
+    const results: ('built' | 'failed')[] = []
+    watcher.on('event', (event) => {
+      if (event.code === 'BUNDLE_END') results.push('built')
+      if (event.code === 'ERROR') results.push('failed')
+    })
+    const waitForResult = (result: 'built' | 'failed') =>
+      vi.waitFor(() => expect(results.at(-1)).toBe(result), { timeout: 10_000, interval: 50 })
+    const edit = async (messages: Record<string, string>) => {
+      results.length = 0
+      await write('locales/ru-RU/contacts.json', JSON.stringify(messages))
+    }
+    const readBuild = async () => {
+      const files = await fs.readdir(path.join(outDir, 'assets'), { recursive: true })
+      const code = await fs.readFile(
+        path.join(
+          outDir,
+          'assets',
+          files.find((file) => file.endsWith('.js'))!,
+        ),
+        'utf8',
+      )
+      const prefix = /\/base\/(assets\/i18n\/ru-RU\.[0-9a-f]+)/.exec(code)![1]!
+      return JSON.parse(await fs.readFile(path.join(outDir, `${prefix}/contacts.json`), 'utf8'))
+    }
+
+    try {
+      await waitForResult('built')
+      await edit({ ...contacts, save: 'Записать' })
+      await waitForResult('built')
+      expect(await readBuild()).toEqual({ ...contacts, save: 'Записать' })
+
+      await edit({ hint: '' })
+      await waitForResult('failed')
+
+      await edit(contacts)
+      await waitForResult('built')
+      expect(await readBuild()).toEqual(contacts)
+    } finally {
+      await watcher.close()
+    }
+  }, 40_000)
+
   it('serves current translations during development', async () => {
     const server = await createServer({
       ...options(),
