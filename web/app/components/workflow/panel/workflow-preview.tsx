@@ -3,7 +3,7 @@ import type { Shape } from '../store/workflow'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import copy from 'copy-to-clipboard'
+import { useClipboard } from 'foxact/use-clipboard'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -55,6 +55,13 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
 const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
+  const copyLabelId = useId()
+  const { copied, copy } = useClipboard({
+    timeout: 2000,
+    onCopyError: () => {
+      toast.error(t(($) => $['operation.copyErrorFailed'], { ns: 'common' }))
+    },
+  })
   const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
@@ -326,16 +333,24 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
                 workflowRunningData?.resultText &&
                 typeof workflowRunningData?.resultText === 'string' && (
                   <Button
-                    className={cn('ms-4 mb-4')}
+                    aria-labelledby={copyLabelId}
+                    className="ms-4 mb-4"
                     onClick={() => {
                       const content = workflowRunningData?.resultText
-                      if (typeof content === 'string') copy(content)
-                      else copy(JSON.stringify(content))
-                      toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+                      if (typeof content === 'string') void copy(content)
                     }}
                   >
-                    <span className="i-ri-clipboard-line size-3.5" />
-                    <div>{t(($) => $['operation.copy'], { ns: 'common' })}</div>
+                    <span
+                      aria-hidden="true"
+                      className={
+                        copied ? 'i-ri-check-line size-3.5' : 'i-ri-clipboard-line size-3.5'
+                      }
+                    />
+                    <span id={copyLabelId}>
+                      {copied
+                        ? t(($) => $['operation.copied'], { ns: 'common' })
+                        : t(($) => $['operation.copy'], { ns: 'common' })}
+                    </span>
                   </Button>
                 )}
               {evaluationGuidanceHref && (

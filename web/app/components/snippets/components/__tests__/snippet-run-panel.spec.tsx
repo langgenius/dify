@@ -30,12 +30,6 @@ const toastMocks = vi.hoisted(() => ({
   info: vi.fn(),
 }))
 
-const copyMock = vi.hoisted(() => vi.fn())
-
-vi.mock('copy-to-clipboard', () => ({
-  default: copyMock,
-}))
-
 vi.mock('@/app/notifications', () => ({
   toast: toastMocks,
 }))
@@ -148,7 +142,7 @@ describe('SnippetRunPanel', () => {
     expect(screen.getByText('empty-result')).toBeInTheDocument()
   })
 
-  it('should copy successful text results and open details from the result panel', async () => {
+  it('should copy successful text results onto the button and open details from the result panel', async () => {
     const user = userEvent.setup()
 
     renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
@@ -177,8 +171,11 @@ describe('SnippetRunPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
 
-    expect(copyMock).toHaveBeenCalledWith('final answer')
-    expect(toastMocks.success).toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
+    expect(await navigator.clipboard.readText()).toBe('final answer')
+    expect(
+      await screen.findByRole('button', { name: 'common.operation.copied' }),
+    ).toBeInTheDocument()
+    expect(toastMocks.success).not.toHaveBeenCalled()
 
     await user.click(screen.getByText('final answer'))
 

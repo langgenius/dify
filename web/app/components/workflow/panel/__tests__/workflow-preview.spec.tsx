@@ -3,7 +3,6 @@ import type { Shape } from '../../store/workflow'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import copy from 'copy-to-clipboard'
 import { useNodes } from 'reactflow'
 import {
   createNode,
@@ -28,8 +27,6 @@ vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-
-vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }))
 const getChildExecutions = vi.hoisted(() =>
   vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get
@@ -238,7 +235,6 @@ beforeEach(() => {
   getChildExecutions.mockReset()
   getPauseDetails.mockReset()
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
-  vi.mocked(copy).mockReset().mockResolvedValue(true)
   vi.spyOn(toast, 'success')
   preflight.mockReset().mockResolvedValue({ ready: true, credentials: [] })
   credentialInfo.mockReset().mockResolvedValue({
@@ -608,8 +604,9 @@ it('copies the completed output from the result tab', async () => {
   await user.click(screen.getByText('runLog.result'))
   expect(screen.getByText('final answer')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
-  expect(copy).toHaveBeenCalledWith('final answer')
-  expect(toast.success).toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
+  expect(await navigator.clipboard.readText()).toBe('final answer')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toBeInTheDocument()
+  expect(toast.success).not.toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
 })
 
 it.each([false, true])('shows progress while waiting for run data, listening=%s', (isListening) => {

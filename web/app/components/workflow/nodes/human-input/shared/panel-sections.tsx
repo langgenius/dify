@@ -2,9 +2,9 @@ import type { FormInputItem, HumanInputSharedNodeType, UserAction } from './type
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import copy from 'copy-to-clipboard'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -240,16 +240,12 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
               />
               <div className="mx-2 h-3 w-px bg-divider-regular" />
               <div className="flex items-center space-x-1">
-                <IconButton
-                  type="button"
-                  aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
-                  onClick={() => {
-                    copy(inputs.form_content)
-                    toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+                <CopyFeedback
+                  content={inputs.form_content}
+                  onCopyError={() => {
+                    toast.error(t(($) => $['operation.copyErrorFailed'], { ns: 'common' }))
                   }}
-                >
-                  <span className="i-ri-clipboard-line size-4 text-text-secondary" aria-hidden />
-                </IconButton>
+                />
                 <IconButton
                   type="button"
                   aria-label={t(($) => $[isExpandFormContent ? 'chat.collapse' : 'chat.expand'], {

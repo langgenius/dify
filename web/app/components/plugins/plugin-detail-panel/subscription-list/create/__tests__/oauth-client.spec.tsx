@@ -208,6 +208,15 @@ it('continues authorization polling after errors and stops when verification suc
   unmount()
 })
 
+it('copies the redirect URI and shows copied feedback on the button', async () => {
+  const user = userEvent.setup()
+  renderModal()
+  await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
+  expect(await navigator.clipboard.readText()).toBe('https://example.com/oauth/callback')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toBeInTheDocument()
+  expect(toast.success).not.toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
+})
+
 it('offers a retry instead of empty settings when the configuration cannot be loaded', async () => {
   const user = userEvent.setup()
   requests.config.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(config)

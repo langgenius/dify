@@ -15,7 +15,6 @@ import type {
 import { zGetFeaturesVectorSpaceResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import copy from 'copy-to-clipboard'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
@@ -514,8 +513,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 vi.mock('@/app/notifications', () => ({ toast: toastState }))
-// Clipboard access is a browser permission boundary.
-vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
 
 // happy-dom has no layout, so the virtualizer would render no rows; render the first window.
 vi.mock('@tanstack/react-virtual', () => ({
@@ -1517,8 +1514,11 @@ describe('DocumentDetailPage', () => {
     await user.click(
       within(selectedChunkSection!).getByRole('button', { name: 'common.operation.copy' }),
     )
-    expect(copy).toHaveBeenCalledWith('Workspace source content')
-    expect(toastState.success).toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
+    expect(await navigator.clipboard.readText()).toBe('Workspace source content')
+    expect(
+      await screen.findByRole('button', { name: 'common.operation.copied' }),
+    ).toBeInTheDocument()
+    expect(toastState.success).not.toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
     expect(screen.getByRole('heading', { name: 'dataset.metadata.metadata' })).toBeInTheDocument()
     expect(screen.getByText('common.operation.added')).toBeInTheDocument()
     expect(

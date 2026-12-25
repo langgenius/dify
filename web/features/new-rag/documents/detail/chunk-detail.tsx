@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -7,10 +6,10 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import copy from 'copy-to-clipboard'
 import { useAtomValueRawSync } from 'jotai'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { Markdown } from '@/app/components/base/markdown'
 import { toast } from '@/app/notifications'
 import { DocumentMetadataCard } from './metadata/card'
@@ -213,17 +212,13 @@ export function DocumentReadingPane() {
                         <DocumentSectionSummary>{block.summary}</DocumentSectionSummary>
                       )}
                     </div>
-                    <IconButton
-                      aria-label={tCommon(($) => $['operation.copy'])}
+                    <CopyFeedback
+                      content={chunk.text}
                       className="absolute inset-e-0 top-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
-                      onClick={() => {
-                        copy(chunk.text)
-                        toast.success(tCommon(($) => $['actionMsg.copySuccessfully']))
+                      onCopyError={() => {
+                        toast.error(tCommon(($) => $['operation.copyErrorFailed']))
                       }}
-                      size="md"
-                    >
-                      <span aria-hidden className="i-ri-file-copy-line size-4" />
-                    </IconButton>
+                    />
                     {chunkMultimodalItems.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1 py-1">
                         {chunkMultimodalItems.map((item) => (
