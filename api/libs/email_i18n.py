@@ -22,7 +22,7 @@ from services.entities.feature_entities import BrandingModel
 from services.system_feature_service import SystemFeatureService
 
 _DEFAULT_LOCALE = "en-US"
-_RTL_LANGUAGES = frozenset({"ar", "fa"})
+_RTL_LANGUAGES = frozenset({"ar"})
 _LOCALE_ALIASES = {
     "zh-cn": "zh-hans",
     "zh-tw": "zh-hant",

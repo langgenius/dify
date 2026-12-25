@@ -61,7 +61,6 @@ export function createPanelEnvironment({
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}

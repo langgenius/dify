@@ -1,6 +1,6 @@
 import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem } from '@/models/datasets'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 type PreviewState = {
   currentFile: File | undefined
@@ -29,33 +29,33 @@ function usePreviewState(): UsePreviewStateReturn {
   const [currentNotionPage, setCurrentNotionPage] = useState<NotionPage | undefined>()
   const [currentWebsite, setCurrentWebsite] = useState<CrawlResultItem | undefined>()
 
-  const showFilePreview = useCallback((file: File) => {
+  const showFilePreview = (file: File) => {
     filePreviewTrigger.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     setCurrentFile(file)
-  }, [])
+  }
 
-  const hideFilePreview = useCallback((restoreFocus = false) => {
+  const hideFilePreview = (restoreFocus = false) => {
     setCurrentFile(undefined)
     if (restoreFocus && filePreviewTrigger.current?.isConnected) filePreviewTrigger.current.focus()
     filePreviewTrigger.current = null
-  }, [])
+  }
 
-  const showNotionPagePreview = useCallback((page: NotionPage) => {
+  const showNotionPagePreview = (page: NotionPage) => {
     setCurrentNotionPage(page)
-  }, [])
+  }
 
-  const hideNotionPagePreview = useCallback(() => {
+  const hideNotionPagePreview = () => {
     setCurrentNotionPage(undefined)
-  }, [])
+  }
 
-  const showWebsitePreview = useCallback((website: CrawlResultItem) => {
+  const showWebsitePreview = (website: CrawlResultItem) => {
     setCurrentWebsite(website)
-  }, [])
+  }
 
-  const hideWebsitePreview = useCallback(() => {
+  const hideWebsitePreview = () => {
     setCurrentWebsite(undefined)
-  }, [])
+  }
 
   return {
     currentFile,

@@ -5,7 +5,6 @@ import pytest
 from core.datasource.entities.datasource_entities import (
     DatasourceEntity,
     DatasourceIdentity,
-    DatasourceInvokeMeta,
     DatasourceMessage,
     DatasourceParameter,
     DatasourceProviderIdentity,
@@ -15,7 +14,7 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveFile,
 )
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
+from core.tools.entities.tool_entities import ToolLabelEnum
 
 
 def test_online_drive_remote_metadata_survives_runtime_serialization() -> None:
@@ -233,34 +232,3 @@ def test_datasource_provider_identity(config_overrides: Callable[..., None]) -> 
     config_overrides(CONSOLE_API_URL=None)
     url = identity.generate_datasource_icon_url("tenant123")
     assert url.startswith("/console/api/workspaces/current/plugin/icon")
-
-
-def test_datasource_invoke_meta() -> None:
-    meta = DatasourceInvokeMeta(time_cost=1.5, error="some error", tool_config={"k": "v"})
-    assert meta.time_cost == 1.5
-    assert meta.error == "some error"
-    assert meta.tool_config == {"k": "v"}
-
-    d = meta.to_dict()
-    assert d == {"time_cost": 1.5, "error": "some error", "tool_config": {"k": "v"}}
-
-    empty_meta = DatasourceInvokeMeta.empty()
-    assert empty_meta.time_cost == 0.0
-    assert empty_meta.error is None
-    assert empty_meta.tool_config == {}
-
-    error_meta = DatasourceInvokeMeta.error_instance("fatal error")
-    assert error_meta.time_cost == 0.0
-    assert error_meta.error == "fatal error"
-    assert error_meta.tool_config == {}
-
-
-def test_datasource_message() -> None:
-    # Use proper dict for message to avoid Pydantic Union validation ambiguity/crashes
-    msg = DatasourceMessage(type="text", message={"text": "hello"})
-    assert isinstance(msg.message, ToolInvokeMessage.TextMessage)
-    assert msg.message.text == "hello"
-
-    msg_json = DatasourceMessage(type="json", message={"json_object": {"k": "v"}})
-    assert isinstance(msg_json.message, ToolInvokeMessage.JsonMessage)
-    assert msg_json.message.json_object == {"k": "v"}

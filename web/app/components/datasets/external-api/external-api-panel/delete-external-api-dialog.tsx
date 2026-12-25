@@ -120,10 +120,6 @@ export default function DeleteExternalApiDialog({
     operation.mutationOptions({
       meta: { errorToast: false },
       networkMode: 'always',
-      onSuccess: () => {
-        finalFocusRef.current = fallbackFocus.current
-        handle.close()
-      },
     }),
   )
   return (
@@ -155,7 +151,15 @@ export default function DeleteExternalApiDialog({
               }
               onConfirm={() => {
                 if (!handle.isOpen || !canManage || client.isMutating(filter)) return
-                deletion.mutate({ params: { external_knowledge_api_id: payload.id } })
+                deletion.mutate(
+                  { params: { external_knowledge_api_id: payload.id } },
+                  {
+                    onSuccess: () => {
+                      finalFocusRef.current = fallbackFocus.current
+                      handle.close()
+                    },
+                  },
+                )
               }}
             />
           </AlertDialogContent>

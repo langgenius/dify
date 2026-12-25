@@ -22,7 +22,7 @@ export function SkeletonMatchContentDemo() {
       >
         {loading ? 'Show content' : 'Show skeleton'}
       </Button>
-      <ul aria-label="People" aria-busy={loading} className="flex flex-col gap-3">
+      <ul aria-label="People" className="flex flex-col gap-3">
         {people.map((person) => (
           <li key={person.email} className="flex items-center gap-3">
             {loading ? (

@@ -22,6 +22,7 @@ from werkzeug.test import TestResponse
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.app import workflow_app_log, workflow_log_export
 from controllers.console.workspace import log_export_results
+from controllers.files.log_export_files import LogExportFileDownloadApi
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.application_services.rbac import RBACServices
@@ -39,7 +40,11 @@ from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from services.retention import log_export_storage as log_export_storage_module
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
+from services.retention.log_export_storage import (
+    issue_log_export_download_url,
+    open_log_export_csv_stream,
+    store_console_log_export_csv,
+)
 from services.retention.log_export_task import (
     LogExportKind,
     LogExportResult,
@@ -118,10 +123,11 @@ class _ExportClient:
         """Cancel a queued task in the admitted app."""
         return self.client.post(f"{self.path}/{task_id}/cancel", headers=self.headers)
 
-    def get_file(self, task_id: str, *, authenticated: bool = True) -> TestResponse:
-        """Navigate to the file with only a Console session cookie, like a browser download."""
+    def issue_download_url(self, task_id: str, *, authenticated: bool = True, csrf: bool = True) -> TestResponse:
+        """Issue a short-lived download URL through the authenticated Console POST endpoint."""
         client = self.client if authenticated else self.client.application.test_client()
-        return client.get(f"/console/api{self.path}/{task_id}/file")
+        headers = self.headers if (authenticated and csrf) else {}
+        return client.post(f"/console/api{self.path}/{task_id}/download-url", headers=headers)
 
 
 @pytest.fixture
@@ -223,6 +229,7 @@ def export_client(
         ),
         workflow_log_exports=LogExportTaskService(
             task_type=WorkflowLogExportTask,
+            export_kind=LogExportKind.WORKFLOW,
             tasks=RedisLogExportTasks(
                 redis=redis.client, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW
             ),
@@ -230,7 +237,8 @@ def export_client(
             storage_prefix="workflow-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=WorkflowLogCsvWriter(logs=logs).write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
     )
     api = ExternalApi(app)
@@ -243,7 +251,10 @@ def export_client(
     api.add_resource(workflow_log_export.WorkflowLogExportLatestApi, f"{path}/latest")
     api.add_resource(workflow_log_export.WorkflowLogExportTaskApi, f"{path}/<uuid:task_id>")
     api.add_resource(workflow_log_export.WorkflowLogExportCancelApi, f"{path}/<uuid:task_id>/cancel")
-    api.add_resource(workflow_log_export.WorkflowLogExportFileApi, f"/console/api{path}/<uuid:task_id>/file")
+    api.add_resource(
+        workflow_log_export.WorkflowLogExportDownloadUrlApi, f"/console/api{path}/<uuid:task_id>/download-url"
+    )
+    api.add_resource(LogExportFileDownloadApi, "/files/log-exports/<string:export_kind>/<uuid:task_id>")
     api.add_resource(log_export_results.LogExportResultsApi, "/workspaces/current/log-exports/results")
     api.add_resource(
         log_export_results.LogExportResultApi,
@@ -511,7 +522,7 @@ def test_workflow_log_export_requires_cloud_entitlement(export_client: _ExportCl
     assert response.status_code == 403
     assert export_client.get_status(str(uuid4())).status_code == 403
     assert export_client.get_latest().status_code == 403
-    assert export_client.get_file(str(uuid4())).status_code == 403
+    assert export_client.issue_download_url(str(uuid4())).status_code == 403
     assert not export_client.redis.cache
     export_client.redis.get.assert_not_called()
 
@@ -828,17 +839,19 @@ def test_workflow_export_download_signs_cloud_archive_file(
     task = ready_export.model_copy(update={"expires_at": utc_now() + timedelta(minutes=2)})
     export_client.redis.client.setex(key, ttl, task.model_dump_json())
 
-    response = export_client.get_file(task.task_id)
+    response = export_client.issue_download_url(task.task_id)
 
-    assert response.status_code == 302
-    assert response.headers["Location"] == (
-        f"https://storage.example.test/archive-exports/{task.storage_key}?signature=signed"
-    )
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body is not None
+    assert body["download_url"] == (f"https://storage.example.test/archive-exports/{task.storage_key}?signature=signed")
+    expires_at = datetime.fromisoformat(body["expires_at"])
+    assert utc_now() <= expires_at <= utc_now() + timedelta(seconds=121)
     assert response.cache_control.no_store
     assert len(export_client.archive_storage.signing_requests) == 1
-    key, expires_in, filename, content_type = export_client.archive_storage.signing_requests[0]
+    signed_key, expires_in, filename, content_type = export_client.archive_storage.signing_requests[0]
     assert 0 < expires_in <= 120
-    assert (key, filename, content_type) == (
+    assert (signed_key, filename, content_type) == (
         task.storage_key,
         f"workflow-logs-{task.task_id}.csv",
         "text/csv; charset=utf-8",
@@ -851,7 +864,7 @@ def test_workflow_export_download_streams_for_self_hosted_s3(
     export_client: _ExportClient,
     config_overrides: Callable[..., None],
 ) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3)
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3, FILES_URL="")
     ready_export = _prepare_export(export_client)
     assert ready_export.storage_key is not None
     payload = export_client.files[ready_export.storage_key].encode("utf-8-sig")
@@ -868,13 +881,24 @@ def test_workflow_export_download_streams_for_self_hosted_s3(
 
     export_client.storage.load.return_value = chunks()
 
-    with export_client.get_file(ready_export.task_id) as response:
+    issued = export_client.issue_download_url(ready_export.task_id)
+    assert issued.status_code == 200
+    assert issued.cache_control.no_store
+    download_url = issued.get_json()["download_url"]
+    assert download_url.startswith(f"/files/log-exports/workflow/{ready_export.task_id}?")
+    assert ready_export.storage_key not in download_url
+    export_client.storage.exists_for_read.assert_called_once_with(ready_export.storage_key)
+
+    anonymous_client = export_client.client.application.test_client()
+    with anonymous_client.get(download_url) as response:
         assert response.status_code == 200
         assert response.mimetype == "text/csv"
         assert (
             response.headers["Content-Disposition"] == f"attachment; filename=workflow-logs-{ready_export.task_id}.csv"
         )
         assert response.cache_control.no_store
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
         assert next(iter(response.response)) == payload[:16]
         assert not closed
 
@@ -886,14 +910,15 @@ def test_workflow_export_download_streams_for_self_hosted_s3(
     assert not export_client.archive_storage.signing_requests
 
 
-def test_workflow_export_download_requires_login_and_ready_task(export_client: _ExportClient) -> None:
+def test_workflow_export_download_requires_login_csrf_and_ready_task(export_client: _ExportClient) -> None:
     submitted = export_client.client.post(export_client.path, headers=export_client.headers, json={})
     assert submitted.status_code == 202
     task_id = submitted.get_json()["task_id"]
 
-    assert export_client.get_file(task_id, authenticated=False).status_code == 401
+    assert export_client.issue_download_url(task_id, authenticated=False).status_code == 401
+    assert export_client.issue_download_url(task_id, csrf=False).status_code == 401
     export_client.redis.get.assert_not_called()
-    response = export_client.get_file(task_id)
+    response = export_client.issue_download_url(task_id)
     assert (response.status_code, response.get_json()["code"]) == (409, "workflow_log_export_task_not_ready")
     assert not export_client.archive_storage.signing_requests
     export_client.storage.load.assert_not_called()
@@ -905,12 +930,38 @@ def test_workflow_export_download_reports_missing_file(
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3)
-    export_client.storage.load.side_effect = FileNotFoundError
+    export_client.storage.exists_for_read.return_value = False
 
-    response = export_client.get_file(ready_export.task_id)
+    response = export_client.issue_download_url(ready_export.task_id)
 
     assert (response.status_code, response.get_json()["code"]) == (404, "workflow_log_export_file_not_found")
     export_client.storage.generate_presigned_url.assert_not_called()
+
+
+def test_workflow_export_download_reports_missing_cloud_archive_file(
+    export_client: _ExportClient,
+    ready_export: WorkflowLogExportTask,
+) -> None:
+    assert ready_export.storage_key is not None
+    export_client.archive_storage.files.pop(ready_export.storage_key, None)
+
+    response = export_client.issue_download_url(ready_export.task_id)
+
+    assert (response.status_code, response.get_json()["code"]) == (404, "workflow_log_export_file_not_found")
+    assert export_client.archive_storage.exists_checks == [ready_export.storage_key]
+    assert not export_client.archive_storage.signing_requests
+
+
+def test_workflow_export_download_propagates_cloud_existence_check_failure(
+    export_client: _ExportClient,
+    ready_export: WorkflowLogExportTask,
+) -> None:
+    export_client.archive_storage.exists_error = NoCredentialsError()
+
+    response = export_client.issue_download_url(ready_export.task_id)
+
+    assert response.status_code == 500
+    assert not export_client.archive_storage.signing_requests
 
 
 def test_workflow_export_download_propagates_signing_failure(
@@ -919,7 +970,7 @@ def test_workflow_export_download_propagates_signing_failure(
 ) -> None:
     export_client.archive_storage.signing_error = NoCredentialsError()
 
-    response = export_client.get_file(ready_export.task_id)
+    response = export_client.issue_download_url(ready_export.task_id)
 
     assert response.status_code == 500
     assert len(export_client.archive_storage.signing_requests) == 1

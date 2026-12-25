@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
@@ -71,9 +71,7 @@ function AllStartBlocks({
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
 
-  const entryNodeTypes = useMemo(() => {
-    return availableBlocksTypes?.length ? availableBlocksTypes : [...ENTRY_NODE_TYPES]
-  }, [availableBlocksTypes])
+  const entryNodeTypes = availableBlocksTypes?.length ? availableBlocksTypes : [...ENTRY_NODE_TYPES]
   const enableTriggerPlugin = entryNodeTypes.includes(BlockEnumValue.TriggerPlugin)
   const { data: triggerProviders = [] } = useQuery(
     allTriggerPluginsQueryOptions(enableTriggerPlugin),
@@ -91,18 +89,15 @@ function AllStartBlocks({
     return map
   }, [triggerProviders])
   const queryClient = useQueryClient()
-  const invalidateTriggers = useCallback(() => {
+  const invalidateTriggers = () => {
     void invalidateQueryKeys(queryClient, [
       consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
     ])
-  }, [queryClient])
+  }
   const trimmedSearchText = searchText.trim()
   const hasSearchText = trimmedSearchText.length > 0
   const hasFilter = hasSearchText || tags.length > 0
-  const marketplaceFilters = useMemo(
-    () => ({ query: trimmedSearchText, tags }),
-    [tags, trimmedSearchText],
-  )
+  const marketplaceFilters = { query: trimmedSearchText, tags }
   const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceFilterSettled = debouncedMarketplaceFilters === marketplaceFilters
   const isMarketplaceSearchEnabled = enableTriggerPlugin && marketplace !== null && hasFilter
@@ -136,13 +131,13 @@ function AllStartBlocks({
   const shouldShowFeatured = enableTriggerPlugin && marketplace !== null && !hasFilter
   const isPanelVariant = variant === 'panel'
 
-  const handleStartBlocksContentChange = useCallback((hasContent: boolean) => {
+  const handleStartBlocksContentChange = (hasContent: boolean) => {
     setHasStartBlocksContent(hasContent)
-  }, [])
+  }
 
-  const handlePluginContentChange = useCallback((hasContent: boolean) => {
+  const handlePluginContentChange = (hasContent: boolean) => {
     setHasPluginContent(hasContent)
-  }, [])
+  }
 
   const hasInstalledPluginContent = enableTriggerPlugin && hasPluginContent
   const hasMarketplaceContent =

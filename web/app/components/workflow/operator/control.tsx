@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { memo } from 'react'
+import { memo, use } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   collaborationUpgradeDialogAtom,
@@ -14,6 +14,7 @@ import {
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
+import { PointAndTalkToolbarContext } from '../point-and-talk/toolbar'
 import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import AddBlock from './add-block'
@@ -23,7 +24,9 @@ import TipPopup from './tip-popup'
 import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
 const Control = () => {
+  const pointAndTalk = use(PointAndTalkToolbarContext)
   const { t } = useTranslation(['workflow', 'billing'])
+  const aiLabel = t(($) => $['pointAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const controlMode = useStore((s) => s.controlMode)
@@ -51,6 +54,28 @@ const Control = () => {
   return (
     <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
+      {pointAndTalk && (
+        <TipPopup title={aiLabel}>
+          <Toggle
+            pressed={pointAndTalk.active}
+            disabled={pointAndTalk.disabled}
+            onPressedChange={pointAndTalk.open}
+            className={toolbarModeToggleClassName}
+            render={
+              <IconButton
+                ref={pointAndTalk.triggerRef}
+                disabled={pointAndTalk.disabled}
+                focusableWhenDisabled
+                size="lg"
+                aria-label={aiLabel}
+                className="rounded-md"
+              >
+                <span aria-hidden className="i-ri-sparkling-2-fill size-4" />
+              </IconButton>
+            }
+          />
+        </TipPopup>
+      )}
       <TipPopup title={t(($) => $['nodes.note.addNote'], { ns: 'workflow' })}>
         <IconButton
           size="lg"

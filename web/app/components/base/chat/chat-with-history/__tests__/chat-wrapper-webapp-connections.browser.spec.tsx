@@ -3,7 +3,6 @@ import type { ConnectionsState } from '@/app/components/share/connections/use-co
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -42,9 +41,9 @@ it('preserves the chat description when the account introduction is disabled', a
         {withChatConnections({
           entry: createChatAccountEntry(accountLoginEnabled),
           children: (
-            <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+            <ChatWithHistoryContext value={context}>
               <ChatWrapper />
-            </ContextSelectorProvider>
+            </ChatWithHistoryContext>
           ),
         })}
       </NavigationProvider>
@@ -87,13 +86,13 @@ it('opens connection configuration from the disabled composer and restores norma
       {withChatConnections({
         state,
         children: (
-          <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+          <ChatWithHistoryContext value={context}>
             <div className="h-150 w-200">
               <NavigationProvider>
                 <ChatWrapper />
               </NavigationProvider>
             </div>
-          </ContextSelectorProvider>
+          </ChatWithHistoryContext>
         ),
       })}
     </QueryClientProvider>

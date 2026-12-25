@@ -1,6 +1,7 @@
 import type {
   AgentConfigSnapshotDetailResponse,
   AgentSoulConfig,
+  CallTargetReferencesResponse,
   MessageDetailResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type userEvent from '@testing-library/user-event'
@@ -16,6 +17,7 @@ import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import {
   createDefaultModelFixture,
   createModelCatalogFixture,
@@ -38,6 +40,7 @@ const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').Recorded
 const api = vi.hoisted(() => ({
   getAgent: vi.fn(),
   getComposer: vi.fn(),
+  getCallAgentReferences: vi.fn<() => Promise<CallTargetReferencesResponse>>(),
   getBuildDraft: vi.fn(),
   getVersion: vi.fn(),
   getVersions: vi.fn(),
@@ -88,6 +91,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.get': api.getAgent,
       'agent.byAgentId.composer.get': api.getComposer,
+      'agent.byAgentId.composer.callAgents.references.get': api.getCallAgentReferences,
       'agent.byAgentId.buildDraft.get': api.getBuildDraft,
       'agent.byAgentId.versions.byVersionId.get': api.getVersion,
       'agent.byAgentId.composer.put': api.saveComposer,
@@ -100,6 +104,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.chatMessages.get': api.history,
       'agent.byAgentId.versions.get': api.getVersions,
       'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
+      'externalAgents.capabilities.get': async () => createExternalAgentCapabilities(),
       'workspaces.current.modelProviders.byProvider.models.parameterRules.get': async () => ({
         data: [],
       }),
@@ -218,6 +223,7 @@ export function setupConfigureTest() {
     options.getAbortController?.(new AbortController())
   })
   api.getBuildDraft.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
+  api.getCallAgentReferences.mockResolvedValue({ items: [] })
   api.getVersion.mockResolvedValue(publishedVersion)
   api.getVersions.mockResolvedValue({ data: [publishedVersion] })
   api.saveComposer.mockImplementation(async (input) => createComposer(input.body.agent_soul))
@@ -320,7 +326,7 @@ export function createEnvironment({
     const view = renderWithNuqs(ui(), { searchParams, hasMemory: true })
     return { ...view, show: (visible: boolean) => view.rerender(ui(visible)) }
   }
-  return { queryClient, render }
+  return { queryClient, render, ui }
 }
 
 export async function send(

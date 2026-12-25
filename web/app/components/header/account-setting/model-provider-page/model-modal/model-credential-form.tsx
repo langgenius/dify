@@ -2,7 +2,7 @@ import type { ParserCredentialCreate } from '@dify/contracts/api/console/workspa
 import type { ModelCredentialPayload } from './handle'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthFormSkeleton } from '@/app/components/base/form/form-scenarios/auth/skeleton'
 import { toast } from '@/app/notifications'
@@ -63,7 +63,10 @@ export function ModelCredentialForm({ payload }: { payload: ModelCredentialPaylo
   const deletion = useMutation(credentials.delete.mutationOptions(modelProviderWrite))
   const saved = savedQuery.data?.credentials
   const fields = useCredentialFields(payload, saved)
-  const isReady = !credential || savedQuery.data !== undefined
+  // Saving replaces the whole credential, so editing starts from a read made after opening. A later
+  // failed refresh keeps the form.
+  const [isReady, setIsReady] = useState(!credential)
+  if (!isReady && savedQuery.isFetchedAfterMount && savedQuery.isSuccess) setIsReady(true)
   const isPending = creation.isPending || update.isPending || deletion.isPending
   const canSubmit = credential ? canManageCredential : canCreateCredential
 
@@ -87,7 +90,12 @@ export function ModelCredentialForm({ payload }: { payload: ModelCredentialPaylo
     <>
       <DialogBody>
         {isReady ? (
-          <CredentialFields {...fields} id={formId} onSubmit={handleSubmit} />
+          <CredentialFields
+            {...fields}
+            id={formId}
+            savedCredentials={saved}
+            onSubmit={handleSubmit}
+          />
         ) : savedQuery.isError ? (
           <CredentialLoadError error={savedQuery.error} onRetry={() => void savedQuery.refetch()} />
         ) : (

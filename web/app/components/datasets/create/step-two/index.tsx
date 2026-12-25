@@ -4,7 +4,7 @@ import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import {
@@ -14,7 +14,7 @@ import {
   toSummaryIndexSetting,
 } from '@/app/components/datasets/dataset-fields'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { LanguagesSupported } from '@/i18n/language'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, IndexingType, ProcessMode } from '@/models/datasets'
@@ -63,8 +63,7 @@ const StepTwo = ({
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const currentDataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
+  const { dataset: currentDataset, mutateDatasetRes } = useDatasetDetailContext()
 
   // Computed flags
   const isInUpload = Boolean(currentDataset)
@@ -180,45 +179,39 @@ const StepTwo = ({
   )
 
   // Event handlers
-  const handleDocFormChange = useCallback(
-    (value: ChunkingMode) => {
-      if (value === ChunkingMode.qa && indexing.indexType === IndexingType.ECONOMICAL) {
-        setIsQAConfirmDialogOpen(true)
-        return
-      }
-      if (value === ChunkingMode.parentChild && indexing.indexType === IndexingType.ECONOMICAL)
-        indexing.setIndexType(IndexingType.QUALIFIED)
-      setDocForm(value)
-      segmentation.setSegmentationType(
-        value === ChunkingMode.parentChild ? ProcessMode.parentChild : ProcessMode.general,
+  const handleDocFormChange = (value: ChunkingMode) => {
+    if (value === ChunkingMode.qa && indexing.indexType === IndexingType.ECONOMICAL) {
+      setIsQAConfirmDialogOpen(true)
+      return
+    }
+    if (value === ChunkingMode.parentChild && indexing.indexType === IndexingType.ECONOMICAL)
+      indexing.setIndexType(IndexingType.QUALIFIED)
+    setDocForm(value)
+    segmentation.setSegmentationType(
+      value === ChunkingMode.parentChild ? ProcessMode.parentChild : ProcessMode.general,
+    )
+    estimateHook.reset()
+  }
+
+  const updatePreview = (event: MouseEvent<HTMLButtonElement>) => {
+    if (
+      segmentation.segmentationType === ProcessMode.general &&
+      segmentation.maxChunkLength > MAXIMUM_CHUNK_TOKEN_LENGTH
+    ) {
+      toast.error(
+        t(($) => $['stepTwo.maxLengthCheck'], {
+          ns: 'datasetCreation',
+          limit: MAXIMUM_CHUNK_TOKEN_LENGTH,
+        }),
       )
-      estimateHook.reset()
-    },
-    [indexing, segmentation, estimateHook],
-  )
+      return
+    }
+    previewTriggerRef.current = event.currentTarget
+    setIsPreviewOpen(true)
+    estimateHook.fetchEstimate()
+  }
 
-  const updatePreview = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      if (
-        segmentation.segmentationType === ProcessMode.general &&
-        segmentation.maxChunkLength > MAXIMUM_CHUNK_TOKEN_LENGTH
-      ) {
-        toast.error(
-          t(($) => $['stepTwo.maxLengthCheck'], {
-            ns: 'datasetCreation',
-            limit: MAXIMUM_CHUNK_TOKEN_LENGTH,
-          }),
-        )
-        return
-      }
-      previewTriggerRef.current = event.currentTarget
-      setIsPreviewOpen(true)
-      estimateHook.fetchEstimate()
-    },
-    [segmentation, t, estimateHook],
-  )
-
-  const handleCreate = useCallback(async () => {
+  const handleCreate = async () => {
     if (!canCreateDocument) return
 
     const isValid = creation.validateParams({
@@ -247,22 +240,19 @@ const StepTwo = ({
     } catch {
       // The service reports request failures; keep this step and its draft available for retry.
     }
-  }, [canCreateDocument, creation, segmentation, indexing, currentDocForm, docLanguage])
+  }
 
-  const handlePickerChange = useCallback(
-    (selected: { id: string; name: string }) => {
-      estimateHook.reset()
-      preview.handlePreviewChange(selected)
-      estimateHook.fetchEstimate(selected.id)
-    },
-    [estimateHook, preview],
-  )
+  const handlePickerChange = (selected: { id: string; name: string }) => {
+    estimateHook.reset()
+    preview.handlePreviewChange(selected)
+    estimateHook.fetchEstimate(selected.id)
+  }
 
-  const handleQAConfirm = useCallback(() => {
+  const handleQAConfirm = () => {
     setIsQAConfirmDialogOpen(false)
     indexing.setIndexType(IndexingType.QUALIFIED)
     setDocForm(ChunkingMode.qa)
-  }, [indexing])
+  }
 
   // Initialize rules once on mount; ref guard prevents duplicate setup under Strict Mode.
   const hasInitializedRulesRef = useRef(false)

@@ -1,30 +1,37 @@
-import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ModelProviderPluginSummary } from './index'
-import type { MarketplaceLinks } from '@/features/marketplace/links'
+import type {
+  ModelProviderPluginSummaryResponse,
+  ModelProviderSummaryResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { Suspense } from 'react'
+import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { Trans, useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { consoleQuery } from '@/service/console'
 import InstallFromMarketplace from './install-from-marketplace'
 import ProviderAddedCard from './provider-added-card'
 import QuotaPanel from './provider-added-card/quota-panel'
 import SystemQuotaCard from './provider-added-card/system-quota-card'
+import { useTrialCredits } from './provider-added-card/use-trial-credits'
 
-type ModelProviderPageBodyProps = {
-  providers: ModelProviderSummaryResponse[]
-  filteredConfiguredProviders: ModelProviderSummaryResponse[]
-  filteredNotConfiguredProviders: ModelProviderSummaryResponse[]
-  isLoadingModelProviders: boolean
-  showEmptyProvider: boolean
-  showConfiguredProviders: boolean
-  showNotConfiguredProviders: boolean
-  marketplace: MarketplaceLinks | null
-  searchText: string
-  pluginSummaryMap: Map<string, ModelProviderPluginSummary>
+export type ModelProviderPluginSummary = ModelProviderPluginSummaryResponse & {
+  latestVersion?: string
+  latestUniqueIdentifier?: string
 }
+
+const FIXED_PROVIDERS = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
+
+const getFixedRank = ({ provider }: ModelProviderSummaryResponse) => {
+  const index = FIXED_PROVIDERS.indexOf(provider)
+  return index === -1 ? FIXED_PROVIDERS.length : index
+}
+
+const matchesSearch = ({ provider, label }: ModelProviderSummaryResponse, search: string) =>
+  [provider, ...Object.values(label)].some((text) => text?.toLowerCase().includes(search))
 
 function ModelProviderCardSkeleton() {
   return (
@@ -167,91 +174,111 @@ function ProviderCardList({
   )
 }
 
-const ModelProviderPageBody = ({
-  providers,
-  filteredConfiguredProviders,
-  filteredNotConfiguredProviders,
-  isLoadingModelProviders,
-  showEmptyProvider,
-  showConfiguredProviders,
-  showNotConfiguredProviders,
-  marketplace,
-  searchText,
-  pluginSummaryMap,
-}: ModelProviderPageBodyProps) => {
+export function ModelProviderPageBody({ searchText }: { searchText: string }) {
   const { t } = useTranslation(['modelProvider'])
-  const { data: deploymentEdition } = useSuspenseQuery({
+  const search = useDebouncedValue(searchText, 500).toLowerCase()
+  const marketplace = useMarketplace()
+  const { data: isCloud } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
-    select: ({ deployment_edition }) => deployment_edition,
+    select: ({ deployment_edition }) => deployment_edition === 'CLOUD',
   })
+  const summaryQuery = useQuery(
+    consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+  )
+  // Which providers can use credits, and how many are left, decides what each card says.
+  const trialModelsQuery = useQuery(consoleQuery.trialModels.get.queryOptions({ enabled: isCloud }))
+  const { isLoading: isTrialCreditsLoading } = useTrialCredits()
+  const failedQueries = [summaryQuery, trialModelsQuery].filter((query) => query.isLoadingError)
+  const isLoading = summaryQuery.isLoading || trialModelsQuery.isLoading || isTrialCreditsLoading
+  const isReady = !isLoading && failedQueries.length === 0
+
+  const providers = summaryQuery.data?.data ?? []
+  const plugins = Object.values(summaryQuery.data?.plugins ?? {})
+  const marketplacePluginIds = plugins
+    .filter((plugin) => plugin.source === 'marketplace')
+    .map((plugin) => plugin.plugin_id)
+  const { data: latestVersionData } = useQuery(
+    consoleQuery.workspaces.current.plugin.list.latestVersions.post.queryOptions({
+      input: { body: { plugin_ids: marketplacePluginIds } },
+      enabled: !!marketplacePluginIds.length,
+      placeholderData: keepPreviousData,
+    }),
+  )
+  const pluginSummaryMap = new Map<string, ModelProviderPluginSummary>(
+    plugins.map((plugin) => {
+      const latestVersion = latestVersionData?.versions[plugin.plugin_id]
+      return [
+        plugin.plugin_id,
+        {
+          ...plugin,
+          latestVersion: latestVersion?.version,
+          latestUniqueIdentifier: latestVersion?.unique_identifier,
+        },
+      ]
+    }),
+  )
+
+  const hasConfiguredProvider = providers.some((provider) => provider.is_configured)
+  const foundProviders = providers.filter((provider) => matchesSearch(provider, search))
+  const configuredProviders = foundProviders
+    .filter((provider) => provider.is_configured)
+    .sort((a, b) => getFixedRank(a) - getFixedRank(b))
+  const notConfiguredProviders = foundProviders.filter((provider) => !provider.is_configured)
 
   return (
     <div className="flex flex-col gap-2">
-      {deploymentEdition === 'CLOUD' && (
+      {isCloud && (
         <div
           data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderCredits}
         >
           <QuotaPanel providers={providers} />
         </div>
       )}
-      {isLoadingModelProviders && (
-        <div>
-          <ModelProviderListSkeleton />
-        </div>
+      {isLoading && <ModelProviderListSkeleton />}
+      {!isLoading && failedQueries.length > 0 && (
+        <LoadError onRetry={() => failedQueries.forEach((query) => void query.refetch())} />
       )}
-      <Suspense
-        fallback={
-          <div>
-            <ModelProviderListSkeleton />
+      {isReady && !hasConfiguredProvider && (
+        <EmptyProviderState
+          enableMarketplace={marketplace !== null}
+          stepByStepTourTarget={
+            foundProviders.length === 0
+              ? STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction
+              : undefined
+          }
+        />
+      )}
+      {isReady && configuredProviders.length > 0 && (
+        <ProviderCardList
+          firstCardTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction}
+          providers={configuredProviders}
+          pluginSummaryMap={pluginSummaryMap}
+        />
+      )}
+      {isReady && notConfiguredProviders.length > 0 && (
+        <div className="flex flex-col gap-2 pt-2">
+          <div className="flex h-5 items-center system-md-semibold text-text-primary">
+            {t(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })}
           </div>
-        }
-      >
-        {showEmptyProvider && (
-          <EmptyProviderState
-            enableMarketplace={marketplace !== null}
-            stepByStepTourTarget={
-              !showConfiguredProviders && !showNotConfiguredProviders
+          <ProviderCardList
+            firstCardTarget={
+              configuredProviders.length === 0
                 ? STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction
                 : undefined
             }
-          />
-        )}
-        {showConfiguredProviders && (
-          <ProviderCardList
-            firstCardTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction}
-            providers={filteredConfiguredProviders}
+            providers={notConfiguredProviders}
+            notConfigured
             pluginSummaryMap={pluginSummaryMap}
           />
-        )}
-        {showNotConfiguredProviders && (
-          <div className="flex flex-col gap-2 pt-2">
-            <div className="flex h-5 items-center system-md-semibold text-text-primary">
-              {t(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })}
-            </div>
-            <ProviderCardList
-              firstCardTarget={
-                !showConfiguredProviders
-                  ? STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction
-                  : undefined
-              }
-              providers={filteredNotConfiguredProviders}
-              notConfigured
-              pluginSummaryMap={pluginSummaryMap}
-            />
-          </div>
-        )}
-        {!isLoadingModelProviders && marketplace && (
-          <div>
-            <InstallFromMarketplace
-              marketplace={marketplace}
-              searchText={searchText}
-              stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
-            />
-          </div>
-        )}
-      </Suspense>
+        </div>
+      )}
+      {!isLoading && marketplace && (
+        <InstallFromMarketplace
+          marketplace={marketplace}
+          searchText={searchText}
+          stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
+        />
+      )}
     </div>
   )
 }
-
-export default ModelProviderPageBody

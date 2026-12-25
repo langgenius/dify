@@ -942,6 +942,64 @@ Stop a running Agent App chat message generation
 | 200 | Agent app composer saved | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents
+**List targets for an owned Agent App configuration**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/references
+**Check the saved references independently of the candidate list**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card
+**Read an available candidate's Card and independent edit capability**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/candidates
@@ -1586,10 +1644,10 @@ Cancel a queued Agent CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /agent/{agent_id}/log-exports/{task_id}/file
-**Authorize the Agent and its ready export before redirecting or streaming the CSV**
+### [POST] /agent/{agent_id}/log-exports/{task_id}/download-url
+**Authorize the Agent and its ready export before issuing a short-lived CSV download URL**
 
-Download a completed Agent log CSV from object storage or the Console API
+Issue a short-lived download URL for a completed Agent log CSV export
 
 #### Parameters
 
@@ -1603,8 +1661,7 @@ Download a completed Agent log CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentLogExportFileNotFoundError](#agentlogexportfilenotfounderror)<br>[AgentLogExportTaskNotFoundError](#agentlogexporttasknotfounderror)<br>[AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentLogExportTaskNotReadyError](#agentlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -1643,7 +1700,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
 | sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
 | source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
+| sources | query | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
 | start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
 | status | query | Deprecated single status filter | No | string |
 | statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
@@ -1655,6 +1712,49 @@ Download a completed Agent log CSV from object storage or the Console API
 | ---- | ----------- | ------ |
 | 200 | Agent logs | **application/json**: [AgentLogListResponse](#agentloglistresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The admitted target execution and its direct child handoffs | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from an admitted target's direct Call | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient log or independent file permission |  |
+| 404 | Target execution unavailable or delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/logs/identity-options
@@ -1690,7 +1790,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
 | sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
 | source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
+| sources | query | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
 | start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
 | status | query | Deprecated single status filter | No | string |
 | statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
@@ -1703,6 +1803,51 @@ Download a completed Agent log CSV from object storage or the Console API
 | ---- | ----------- | ------ |
 | 200 | Agent log messages | **application/json**: [AgentLogMessageListResponse](#agentlogmessagelistresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Agent App message | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/messages/{message_id}
@@ -1744,14 +1889,15 @@ Get Agent App message details by ID
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Agent draft published | **application/json**: [AgentPublishResponse](#agentpublishresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/referencing-workflows
-List workflow apps that reference this Agent App's bound Agent (read-only)
+List published workflows and visible direct Agent App callers (read-only)
 
 #### Parameters
 
@@ -3867,10 +4013,10 @@ Cancel a queued conversation CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /apps/{app_id}/conversation-log-exports/{task_id}/file
-**Admit the app and ready task before redirecting or streaming the CSV**
+### [POST] /apps/{app_id}/conversation-log-exports/{task_id}/download-url
+**Admit the app and ready export before issuing a short-lived CSV download URL**
 
-Download a completed CSV directly from object storage or from the Console API
+Issue a short-lived download URL for a completed conversation log CSV export
 
 #### Parameters
 
@@ -3884,8 +4030,7 @@ Download a completed CSV directly from object storage or from the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ConversationLogExportFileNotFoundError](#conversationlogexportfilenotfounderror)<br>[ConversationLogExportTaskNotFoundError](#conversationlogexporttasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [ConversationLogExportTaskNotReadyError](#conversationlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -3961,23 +4106,6 @@ Create a copy of an existing application
 | 202 | App copy requires confirmation | **application/json**: [AppImportResponse](#appimportresponse)<br> |
 | 400 | App copy failed | **application/json**: [AppImportResponse](#appimportresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /apps/{app_id}/dify-builder/availability
-**Inspect model readiness for an admitted app editor when Builder is enabled**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [DifyBuilderAvailabilityResponse](#difybuilderavailabilityresponse)<br> |
-| 403 | App Builder is disabled | **application/json**: [DifyBuilderFeatureUnavailableResponse](#difybuilderfeatureunavailableresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/export
@@ -4936,6 +5064,124 @@ Search identities in the visible logs of a Workflow app
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
+**Expose only node addresses in the admitted app's published log**
+
+List Agent node executions with Calls in a Workflow log or published Chatflow turn
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| workflow_run_id | path | Workflow run ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent node execution addresses in this Workflow log | **application/json**: [WorkflowAppLogAgentCallNodesResponse](#workflowapplogagentcallnodesresponse)<br> |
+| 404 | Workflow run not found in this app's Logs | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+Download a delivered Call file from a Workflow log or a published Chatflow turn
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+List or inspect direct Calls from a Workflow log or a published Chatflow turn
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Workflow node execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/workflow-dictation
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Transcribed instruction | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/workflow-fragment
+**Stream private draft changes for an admitted editor**
+
+Exclude raw graph data from model context.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [FragmentPayload](#fragmentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Canvas edits | **text/event-stream**: [FragmentStreamEventResponse](#fragmentstreameventresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/workflow-log-exports
 **Admit the app and caller and acknowledge the task after persisting the normalized filters**
 
@@ -5081,10 +5327,10 @@ Cancel a queued Workflow CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /apps/{app_id}/workflow-log-exports/{task_id}/file
-**Authorize the Workflow app and ready export before opening its CSV**
+### [POST] /apps/{app_id}/workflow-log-exports/{task_id}/download-url
+**Authorize the Workflow app and ready export before issuing a short-lived CSV download URL**
 
-Download a completed Workflow CSV from object storage or the Console API
+Issue a short-lived download URL for a completed Workflow log CSV export
 
 #### Parameters
 
@@ -5098,8 +5344,7 @@ Download a completed Workflow CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[WorkflowLogExportFileNotFoundError](#workflowlogexportfilenotfounderror)<br>[WorkflowLogExportTaskNotFoundError](#workflowlogexporttasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [WorkflowLogExportTaskNotReadyError](#workflowlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -5220,6 +5465,31 @@ Get the internal node executions of one workflow tool invocation
 | ---- | ----------- | ------ |
 | 200 | Internal node executions retrieved successfully | **application/json**: [WorkflowToolNodeExecutionListResponse](#workflowtoolnodeexecutionlistresponse)<br> |
 | 404 | Workflow run not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses
+**Read only the initiator's direct calls in a Workflow draft test or Chatflow preview**
+
+A parent finish event is not a child stop confirmation. Restart pagination
+on each poll. Missing calls do not imply success, failure or a confirmed stop.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| limit | query |  | No | integer, <br>**Default:** 100 |
+| app_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct child states for the current account's draft run | **application/json**: [PreviewCallStatusPage](#previewcallstatuspage)<br> |
+| 400 | Invalid status page query | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 403 | App test permission required | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Draft run or cursor unavailable | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files
@@ -5713,6 +5983,23 @@ Sync draft workflow configuration
 | 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflows/draft/call-agent-checklist
+**Check the current draft without publishing it or modifying saved references**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent reference checklist | **application/json**: [CallAgentChecklistResponse](#callagentchecklistresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
 **List the member's conversation draft variables, creating missing ones from the defined defaults**
 
@@ -6035,9 +6322,70 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents
+**List targets for an owned Workflow Agent node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references
+**Check the node's effective saved references exactly**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card
+**Read a safe version Card for the node's admitted target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -6129,9 +6477,10 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -6176,6 +6525,53 @@ Get last run result for draft workflow node
 | 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
 | 403 | Permission denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Node last run not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted draft Workflow execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}
+**Download a file from the exact direct Call retained for this admitted draft node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from the admitted draft node execution | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient layout or independent file permission |  |
+| 404 | Draft execution unavailable or delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/run
@@ -6612,8 +7008,10 @@ Get published workflow for an application
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[TriggerNodeLimitExceededError](#triggernodelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/publish/evaluation
@@ -6636,8 +7034,10 @@ Publish the draft as a reusable evaluation workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Evaluation workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs
@@ -8831,262 +9231,6 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 204 | API key deleted successfully |  |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/agent/ping
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success |  |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /dify-builder/knowledge-bases
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 30 |
-| page | query |  | No | integer, <br>**Default:** 1 |
-| query | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Member-visible knowledge bases | **application/json**: [BuilderKnowledgePage](#builderknowledgepage)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderCreateSessionPayload](#difybuildercreatesessionpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder session created | **application/json**: [DifyBuilderCreatedSessionResponse](#difybuildercreatedsessionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /dify-builder/sessions/{session_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder session state | **application/json**: [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse)<br> |
-| 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/abandon
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderConversationLifecyclePayload](#difybuilderconversationlifecyclepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task abandoned | **application/json**: [DifyBuilderConversationLifecycleResponse](#difybuilderconversationlifecycleresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/actions
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderSubmitActionPayload](#difybuildersubmitactionpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder action submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/clear
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderClearConversationPayload](#difybuilderclearconversationpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Conversation cleared | **application/json**: [DifyBuilderConversationLifecycleResponse](#difybuilderconversationlifecycleresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /dify-builder/sessions/{session_id}/conversation
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| after_seq | query | Load groups after this sequence | No | integer |
-| before_seq | query | Load groups before this sequence | No | integer |
-| limit | query | Number of conversation groups to return | No | integer, <br>**Default:** 20 |
-| session_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder conversation page | **application/json**: [DifyBuilderConversationPageResponse](#difybuilderconversationpageresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /dify-builder/sessions/{session_id}/fix-intents
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| base_version | query |  | Yes | integer |
-| client_action_id | query |  | Yes | string |
-| expected_task_id | query |  | No | string |
-| fix_intent_id | query |  | No | string |
-| operation | query |  | Yes | string, <br>**Available values:** "dismiss_fix", "fix", "stop_and_switch_fix" |
-| session_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Correlated durable Fix control receipt | **application/json**: [DifyBuilderFixControlResponse](#difybuilderfixcontrolresponse)<br> |
-| 400 | Invalid receipt query | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Owned receipt not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Receipt task changed | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/fix-intents
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderFixIntentPayload](#difybuilderfixintentpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Validated Fix intent | **application/json**: [DifyBuilderFixIntentResponse](#difybuilderfixintentresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/messages
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderSubmitMessagePayload](#difybuildersubmitmessagepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder message submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/resume
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderTaskControlPayload](#difybuildertaskcontrolpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Resumed task session state | **application/json**: [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /dify-builder/sessions/{session_id}/stop
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderTaskControlPayload](#difybuildertaskcontrolpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Stopped task session state | **application/json**: [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /dify-builder/sessions/{session_id}/stream
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| session_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dify Builder session event stream | **text/event-stream**: [DifyBuilderStreamEventResponse](#difybuilderstreameventresponse)<br> |
-| 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /email-code-login
@@ -15696,9 +15840,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -15788,9 +15933,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -16098,7 +16244,8 @@ Reset a draft workflow variable to its default value (snippet scope)
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
-| 400 | No draft workflow found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 400 | No draft workflow found | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /snippets/{snippet_id}/workflows/{workflow_id}
@@ -16894,23 +17041,6 @@ Generate a Dify workflow graph from natural language
 | 400 | Invalid request parameters | **application/json**: [WorkflowGenerateRejectedResponse](#workflowgeneraterejectedresponse)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [POST] /workflow-generate/improve
-Expand a workflow-generator instruction with the details it leaves unstated
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowInstructionImprovePayload](#workflowinstructionimprovepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Instruction returned successfully | **application/json**: [WorkflowInstructionImproveResponse](#workflowinstructionimproveresponse)<br> |
-| 400 | Invalid request parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
 ### [POST] /workflow-generate/stream
 Stream a Dify workflow graph (plan then result) via SSE
 
@@ -17409,35 +17539,6 @@ Increment snippet use count by 1
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /workspaces/current/dify-builder/policy
-**Read policy for an admitted workspace administrator when Builder is enabled**
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [DifyBuilderPolicyResponse](#difybuilderpolicyresponse)<br> |
-| 403 | App Builder is disabled | **application/json**: [DifyBuilderFeatureUnavailableResponse](#difybuilderfeatureunavailableresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [PUT] /workspaces/current/dify-builder/policy
-**Validate and save policy for an admitted workspace administrator when Builder is enabled**
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DifyBuilderPolicyPayload](#difybuilderpolicypayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [DifyBuilderPolicyResponse](#difybuilderpolicyresponse)<br> |
-| 403 | App Builder is disabled | **application/json**: [DifyBuilderFeatureUnavailableResponse](#difybuilderfeatureunavailableresponse)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Conflict | **application/json**: [BuilderPolicyConflictError](#builderpolicyconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/endpoints
@@ -18442,7 +18543,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 400 | Bad Request | **application/json**: [CannotOperateSelfError](#cannotoperateselferror)<br>[InvalidRoleError](#invalidroleerror)<br>[RoleAlreadyAssignedError](#rolealreadyassignederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [MemberNotFoundError](#membernotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -19558,6 +19659,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Policy created | **application/json**: [AccessPolicy](#accesspolicy)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/rbac/access-policies/{policy_id}
@@ -19572,6 +19674,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/access-policies/{policy_id}
@@ -19606,6 +19709,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessPolicy](#accesspolicy)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/rbac/access-policies/{policy_id}/copy
@@ -19625,6 +19729,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Policy copied | **application/json**: [AccessPolicy](#accesspolicy)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /workspaces/current/rbac/access-policy-bindings/{binding_id}/lock
@@ -19639,6 +19744,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessPolicyBindingState](#accesspolicybindingstate)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /workspaces/current/rbac/access-policy-bindings/{binding_id}/unlock
@@ -19653,6 +19759,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessPolicyBindingState](#accesspolicybindingstate)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/rbac/agents/{agent_id}/access-policies/{policy_id}/member-bindings
@@ -19674,6 +19781,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/agents/{agent_id}/access-policies/{policy_id}/member-bindings
@@ -19758,6 +19866,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ReplaceUserAccessPoliciesResponse](#replaceuseraccesspoliciesresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/agents/{agent_id}/whitelist
@@ -19792,6 +19901,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ResourceWhitelist](#resourcewhitelist)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/agents/{agent_id}/whitelist_config
@@ -19827,6 +19937,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/apps/{app_id}/access-policies/{policy_id}/member-bindings
@@ -19911,6 +20022,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ReplaceUserAccessPoliciesResponse](#replaceuseraccesspoliciesresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/apps/{app_id}/whitelist
@@ -19945,6 +20057,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ResourceWhitelist](#resourcewhitelist)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/apps/{app_id}/whitelist_config
@@ -19980,6 +20093,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/datasets/{dataset_id}/access-policies/{policy_id}/member-bindings
@@ -20064,6 +20178,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ReplaceUserAccessPoliciesResponse](#replaceuseraccesspoliciesresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/datasets/{dataset_id}/whitelist
@@ -20098,6 +20213,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ResourceWhitelist](#resourcewhitelist)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/datasets/{dataset_id}/whitelist_config
@@ -20147,6 +20263,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [MemberRolesResponse](#memberrolesresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/my-permissions
@@ -20225,6 +20342,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Role created | **application/json**: [RBACRole](#rbacrole)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/rbac/roles/{role_id}
@@ -20239,6 +20357,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/roles/{role_id}
@@ -20275,6 +20394,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [RBACRole](#rbacrole)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/rbac/roles/{role_id}/copy
@@ -20296,6 +20416,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Role copied | **application/json**: [RBACRole](#rbacrole)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/roles/{role_id}/members
@@ -20334,6 +20455,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessMatrixItem](#accessmatrixitem)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/workspace/agents/access-policies/{policy_id}/member-bindings
@@ -20399,6 +20521,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessMatrixItem](#accessmatrixitem)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/workspace/apps/access-policies/{policy_id}/member-bindings
@@ -20464,6 +20587,7 @@ A built-in's name and description are saved in `language`, or English if omitted
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AccessMatrixItem](#accessmatrixitem)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/rbac/workspace/datasets/access-policies/{policy_id}/member-bindings
@@ -22541,29 +22665,6 @@ Account not link tenant.
 | roles | [ [MemberRoleSummaryResponse](#memberrolesummaryresponse) ] |  | No |
 | status | string |  | Yes |
 
-#### Action
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| canvas_event | string |  | No |
-| id | string |  | Yes |
-| kind | [ActionKind](#actionkind) |  | Yes |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| next_state | string |  | No |
-| payload | object |  | No |
-
-#### ActionKind
-
-Action button styling / semantics (spec §2, §5).
-
-``automatic`` actions are not buttons — the client must not render
-them; the server auto-advances. They exist in the stream only so the
-FE can show "auto-continuing...".
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ActionKind | string, <br>**Available values:** "automatic", "destructive", "primary", "secondary" | Action button styling / semantics (spec §2, §5).  ``automatic`` actions are not buttons — the client must not render them; the server auto-advances. They exist in the stream only so the FE can show "auto-continuing...". |  |
-
 #### ActivateCheckQuery
 
 | Name | Type | Description | Required |
@@ -22719,9 +22820,12 @@ Response body for adding platform contacts.
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
 | hidden_app_backed | boolean |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
 | validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
 | variant | string |  | Yes |
@@ -22839,6 +22943,7 @@ default (the config form sends the full desired feature state on save).
 | ---- | ---- | ----------- | -------- |
 | access_mode | [WebAppAccessMode](#webappaccessmode) |  | No |
 | active_config_is_published | boolean |  | No |
+| agent_app_references | [ [AgentAppReferenceResponse](#agentappreferenceresponse) ] |  | No |
 | app_id | string |  | No |
 | author_name | string |  | No |
 | backing_app_id | string |  | No |
@@ -22883,6 +22988,18 @@ default (the config form sends the full desired feature state on save).
 | app_icon_type | string |  | No |
 | app_id | string |  | Yes |
 | app_name | string |  | Yes |
+
+#### AgentAppReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| app_icon | string |  | No |
+| app_icon_background | string |  | No |
+| app_icon_type | string |  | No |
+| app_id | string |  | Yes |
+| app_name | string |  | Yes |
+| app_updated_at | integer |  | No |
 
 #### AgentAppUpdatePayload
 
@@ -22961,6 +23078,55 @@ The retained Build Sandbox is no longer available.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | AgentBuildSandboxNotFoundError |  | The retained Build Sandbox is no longer available. |  |
+
+#### AgentCallCandidateKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentCallCandidateKind | string, <br>**Available values:** "dify", "external" |  |  |
+
+#### AgentCallCandidateRef
+
+A stable candidate reference inside one Agent configuration.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### AgentCallTraceLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| span_id | string |  | Yes |
+| url | string |  | Yes |
+
+#### AgentCallUsageSummary
+
+Count distinct executions visible from the admitted branch.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| external_reported_tokens | integer |  | No |
+| native_cost_by_currency | object |  | No |
+| native_tokens | integer |  | No |
+| reported_executions | integer |  | Yes |
+| unconfirmed_calls | integer |  | Yes |
+| unknown_executions | integer |  | Yes |
+
+#### AgentCallUsageView
+
+Use opaque identity to deduplicate one actual execution across permitted views.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_tokens | integer |  | No |
+| cost | string |  | No |
+| currency | string |  | No |
+| prompt_tokens | integer |  | No |
+| source | [TargetKind](#targetkind) |  | Yes |
+| total_tokens | integer |  | Yes |
+| usage_id | string |  | Yes |
 
 #### AgentCliToolAuthorizationStatus
 
@@ -23829,11 +23995,13 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | account_id | string |  | No |
+| caller_agent_name | string | Current display name of the Agent that directly delegated this conversation. Null for direct runs or when the calling Agent's name is unavailable. | No |
 | conversation_id | string |  | Yes |
 | created_at | integer |  | No |
 | end_user_id | string |  | No |
 | end_user_session_id | string |  | No |
 | id | string |  | Yes |
+| is_sub_agent | boolean | True only for a conversation delegated by a parent agent to a configured Dify Agent. | Yes |
 | message_count | integer |  | Yes |
 | operation_rate | number |  | No |
 | source | [AgentLogSourceResponse](#agentlogsourceresponse) |  | No |
@@ -24057,22 +24225,6 @@ The Agent log export is not ready for download.
 | workflow_id | string |  | No |
 | workflow_version | string |  | No |
 
-#### AgentLogStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | object |  | Yes |
-| error | string |  | No |
-| id | string |  | Yes |
-| label | string |  | Yes |
-| metadata | object |  | No |
-| node_execution_id | string |  | Yes |
-| node_id | string |  | Yes |
-| parent_id | string |  | No |
-| status | string |  | Yes |
-
 #### AgentLogsQuery
 
 Add identity filters to the Agent log list query.
@@ -24088,7 +24240,7 @@ Add identity filters to the Agent log list query.
 | sort_by | string, <br>**Default:** updated_at | Sort by created_at or updated_at | No |
 | sort_order | string, <br>**Default:** desc | Sort order: asc or desc | No |
 | source | string | Deprecated single source filter | No |
-| sources | [ string ] | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No |
+| sources | [ string ] | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No |
 | start | string | Start date (YYYY-MM-DD HH:MM) | No |
 | status | string | Deprecated single status filter | No |
 | statuses | [ string ] | Filter by one or more of success, failed, paused | No |
@@ -24253,6 +24405,7 @@ Publish the Agent before enabling Web App or API access.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_app_references | [ [AgentAppReferenceResponse](#agentappreferenceresponse) ] |  | No |
 | data | [ [AgentReferencingWorkflowResponse](#agentreferencingworkflowresponse) ] |  | No |
 
 #### AgentRosterListResponse
@@ -24405,8 +24558,10 @@ Visibility and lifecycle scope of an Agent record.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| allow_temporary_agents | boolean |  | No |
 | app_features | [AgentSoulAppFeaturesConfig](#agentsoulappfeaturesconfig) |  | No |
 | app_variables | [ [AppVariableConfig](#appvariableconfig) ] |  | No |
+| call_agents | [ [AgentCallCandidateRef](#agentcallcandidateref) ] |  | No |
 | config_files | [ [AgentConfigFileRefConfig](#agentconfigfilerefconfig) ] |  | No |
 | config_note | string |  | No |
 | config_skills | [ [AgentConfigSkillRefConfig](#agentconfigskillrefconfig) ] |  | No |
@@ -24651,13 +24806,6 @@ Inherits from ToolIdentity, without any additional fields.
 | label | [I18nObject](#i18nobject) | The label of the tool | Yes |
 | name | string | The name of the tool | Yes |
 | provider | string | The provider of the tool | Yes |
-
-#### AgentStrategyInfo
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| icon | string |  | No |
-| name | string |  | Yes |
 
 #### AgentStrategyParameter
 
@@ -26588,21 +26736,6 @@ The archived document is not editable.
 | ---- | ---- | ----------- | -------- |
 | ArchivedDocumentImmutableError |  | The archived document is not editable. |  |
 
-#### AssistantTurnItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| card_state | string |  | No |
-| cards | [ string ] |  | No |
-| diagnostics | [ object ] |  | No |
-| execution | [ExecutionProgress](#executionprogress) |  | Yes |
-| reasoning_text | string |  | No |
-| reply_language | string |  | No |
-| reply_mode | string, <br>**Available values:** "complete", "stream", <br>**Default:** stream | *Enum:* `"complete"`, `"stream"` | No |
-| reply_text | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| stage_id | string |  | Yes |
-| turn_id | string |  | Yes |
-
 #### AttachmentInfoDict
 
 Published attachment metadata; MIME type may be null for legacy uploads.
@@ -26740,11 +26873,11 @@ Invalid email or password.
 
 #### BadRequestError
 
-annotation_ids are required if the parameter is provided.
+An Agent referenced by this configuration is unavailable. Fix the references before publishing.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BadRequestError |  | annotation_ids are required if the parameter is provided. |  |
+| BadRequestError |  | An Agent referenced by this configuration is unavailable. Fix the references before publishing. |  |
 
 #### BannerContentResponse
 
@@ -26901,59 +27034,6 @@ Sandbox file download is unavailable.
 | login_page_logo | string |  | Yes |
 | workspace_logo | string |  | Yes |
 
-#### BuilderCopy
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | [BuilderCopyId](#buildercopyid) |  | Yes |
-| params | object |  | No |
-| type | string, <br>**Default:** copy |  | No |
-
-#### BuilderCopyId
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| BuilderCopyId | string, <br>**Available values:** "actions.applyTheFix", "actions.approveChanges", "actions.approveFix", "actions.approvePlan", "actions.cancelTest", "actions.confirmResources", "actions.confirmTestOperation", "actions.continue", "actions.continueAdjusting", "actions.continueTest", "actions.discardThisChangePlan", "actions.finish", "actions.fixAgain", "actions.keepDraft", "actions.publish", "actions.publishFix", "actions.reCheck", "actions.reject", "actions.restartFromCurrentDraft", "actions.retry", "actions.revert", "actions.reviewDraftChanges", "actions.runAffectedPathTests", "actions.runAffectedTests", "actions.runTest", "actions.runTests", "actions.runValidation", "actions.send", "actions.submit", "actions.submitRequirements", "actions.submitRules", "actions.tryAgain", "build.applyFailed", "build.completedDraft", "build.generationFailed", "build.graphApplied", "build.graphCreated", "build.invalidGraph", "build.plan.ready", "build.requirements.defaultsFilled", "confirmed.completed", "confirmed.completedNote", "confirmed.failed", "confirmed.notCompleted", "confirmed.unknown", "decision.howShouldBuilderContinue", "decision.howShouldBuilderContinueAfterTheRevert", "decision.howShouldBuilderProceedWithThisFix", "decision.howShouldBuilderRecover", "decision.isThisChangePlanReadyToApply", "decision.isThisWorkflowPlanReadyToApply", "decision.testOperationApproval", "decision.testOperationApprovalDescription", "decision.whatShouldBuilderDoNext", "decision.whatShouldBuilderDoWithTheAppliedFix", "decision.whatShouldBuilderDoWithTheBuiltWorkflow", "decision.whatShouldBuilderDoWithTheProposedRepair", "decision.whatShouldBuilderDoWithTheUpdatedWorkflow", "decision.whatShouldHappenToTheseChanges", "decision.whatShouldHappenToThisFix", "decision.whatShouldHappenToThisWorkflow", "diagnosis.checklistComplete", "diagnosis.complete", "edit.adjust", "edit.adjustWithoutTargets", "edit.applied", "edit.completedDraft", "edit.ineffectiveProposal", "edit.inspected", "edit.inspectedWithoutTargets", "edit.noEffectiveChanges", "edit.plan.ready", "forms.editRules.description", "forms.editRules.title", "forms.goal", "forms.requirements.description", "forms.requirements.title", "forms.testData.confirmEffect", "forms.testData.description", "forms.testData.effectAccount", "forms.testData.title", "forms.userMessage", "json.failed", "labels.appliedTheFixReadyToRetest", "labels.approvedTheChangePlan", "labels.approvedThePlan", "labels.buildPlan", "labels.changePlan", "labels.checklist", "labels.checklistStillFailingReDiagnosing", "labels.chooseOneOptionToContinue", "labels.choseToPublish", "labels.confirmedResources", "labels.couldnTApplyTheFix", "labels.couldnTApplyTheWorkflow", "labels.executionFailed", "labels.executionSucceededOutputNeedsReview", "labels.finishedTheRepairAttempt", "labels.keptTheDraft", "labels.keptTheDraftDespiteTheFailure", "labels.noChangesWereProposed", "labels.noRepairAvailable", "labels.nothingWasApplied", "labels.reApproveToApplyTheChange", "labels.recommendedResources", "labels.rejectedTheProposedRepair", "labels.requestedARevert", "labels.restartingThePlan", "labels.restorePoint", "labels.retryingTheRepair", "labels.revisedPlan", "labels.submittedEditRules", "labels.submittedRequirements", "labels.theChangeWouldnTDoWhatYouAsked", "labels.theWorkflowCanTStart", "model.changed", "model.configurationUnavailable", "operation.failed", "operation.modelFailed", "progress.analyzeTheRequestedChange", "progress.applyTheApprovedRepair", "progress.applyTheChangePlan", "progress.applyTheRepairToTheCanvas", "progress.applyTheWorkflowToTheCanvas", "progress.assessRepairRisk", "progress.bindSelectedResourcesToThePlan", "progress.createANewPreEditCheckpoint", "progress.createAPreBuildCheckpoint", "progress.createAPreEditCheckpoint", "progress.diagnoseTheConfigurationIssue", "progress.diagnoseTheFailedPath", "progress.diagnoseTheFailedWorkflow", "progress.diagnoseTheRootCause", "progress.draftTheChangePlan", "progress.draftTheWorkflowPlan", "progress.evaluateTheTestResult", "progress.evaluateValidationResults", "progress.findCompatibleResources", "progress.generateAffectedPathTestInputs", "progress.generateTestInputs", "progress.generateTheWorkflowGraph", "progress.generateValidationInputs", "progress.highlightEditTargets", "progress.inspectChecklistFindings", "progress.inspectTheCurrentWorkflow", "progress.inspectTheWorkflowAndNodeOutputs", "progress.loadTheFailedRun", "progress.prepareASafeRepair", "progress.prepareAffectedPathTests", "progress.prepareCanvasChanges", "progress.prepareRepairContext", "progress.prepareRequirementFields", "progress.prepareResourceRecommendations", "progress.prepareTheConfirmedToolTest", "progress.prepareTheImpactSummary", "progress.prepareTheWorkflowTest", "progress.prepareToRetestAffectedPaths", "progress.prepareToRetestTheWorkflow", "progress.prepareValidationInputs", "progress.proposeASafeRepair", "progress.publishTheNewWorkflow", "progress.publishTheRepairedWorkflow", "progress.publishTheUpdatedWorkflow", "progress.rebuildTheChangePlan", "progress.rebuildTheWorkflowPlan", "progress.recordTheConfirmedTestResult", "progress.reviewConfirmedEditRules", "progress.reviewConfirmedRequirements", "progress.reviseTheWorkflowPlan", "progress.runAffectedWorkflowPaths", "progress.runConfirmedToolTest", "progress.runTheRepairedWorkflow", "progress.runTheWorkflow", "progress.summarizeTheAppliedChanges", "progress.understandTheRequestedWorkflow", "progress.validateChangesAgainstTheCurrentCanvas", "publish.buildComplete", "publish.complete", "publish.editComplete", "publish.verificationRequired", "receipts.noResourcesSelected", "receipts.submittedForm", "recovery.continuing", "recovery.restarted", "repair.applied", "repair.appliedFallback", "repair.changesApplied", "repair.configurationUpdated", "repair.invalidGraph", "repair.noSafeFound", "repair.proposed", "repair.proposedFix", "repair.reason", "repair.riskNote", "repair.staleProposal", "replies.aRequiredOutputReferenceWasUnresolved", "replies.bindJSONParseTextFromA", "replies.builderCannotSafelyTestThisTool", "replies.builderCannotSafelyTestThisTool2", "replies.builderCouldnTProduceAUsable", "replies.builderDoesNotYetHaveSafe", "replies.editTemplateVariablesToUseUnique", "replies.executionOutcomeIsUnknownRunAgainBeforePublishing", "replies.executionSafetyRequiresReviewOrRevised", "replies.iCouldnTApplyTheChange", "replies.iCouldnTApplyTheWorkflow", "replies.iCouldnTDetermineTheTestSOutcomeTwiceInARowSeeTheNotice", "replies.iCouldnTGenerateAValid", "replies.iCouldnTProduceAUsable", "replies.iDidnTApplyAnythingThe", "replies.iDidnTApplyTheChange", "replies.iDidnTApplyTheChange2", "replies.iDidnTApplyTheWorkflow", "replies.iFilledInTestInputsEditThemIfYouLikeThenRunTheTest", "replies.installTheQualifiedJSONProcessVersion", "replies.noAutomaticFixFoundTryAgainOrFinishThisSession", "replies.noChangesSinceYouLastLeftResumingWhereYouWere", "replies.noEffectiveChangesWereNeededThe", "replies.noFixIsStagedForThisFailureKeepTheDraftOrRevert", "replies.noWorkspaceResourcesMatchedThisPlanContinuingWithoutAny", "replies.notStatedInYourRequestAddItIfYouHaveOne", "replies.onlyNodeSettingsChangedSinceYouLeftContinueOrRestart", "replies.otherPathsAndGoalAcceptanceWere", "replies.otherPathsAndGoalAcceptanceWereNotVerified", "replies.provideTestInputsOrUseMockDataToRunTheAffectedPathTest", "replies.provideTestInputsOrUseMockDataToRunValidation", "replies.putThisJSONContentInA", "replies.reduceJSONParseInputOrOutput", "replies.reduceTemplateSizeOrSelectedText", "replies.reviewTheRulesContinueAdjustingApprove", "replies.setJSONParseContentAndFilter", "replies.templateSupportsScalarTextIfElif", "replies.theInstalledJSONProcessVersionChanged", "replies.theNodesThisTaskWasWorking", "replies.theRunFailedOnItsInputsProvideTestDataAndRetry", "replies.theRunFinishedButReachedNo", "replies.theTestFinishedWithoutProducingAnyOutputSeeTheNotice", "replies.theTestSOutcomeCouldnT", "replies.theTestSOutcomeCouldnT2", "replies.theWorkflowStructureChangedButThe", "replies.tryAgainToFindARepairOrFinishThisSession", "replies.useASupportedJSONPathSelection", "replies.useTemplateInputsFromStartScalars", "resources.catalogueUnavailable", "resources.changed", "resources.description", "resources.selectionRequired", "resources.title", "test.contextChanged", "test.effectAlwaysMocked", "test.effectCalls", "test.effectConfirmRequired", "test.effectsChanged", "test.effectsIntro", "test.failedFallback", "test.invalidInputs", "test.mockedNote", "test.noDetailedError", "test.permissionDenied", "test.policyReview", "test.preparationFailed", "test.runtimeServiceFailed", "values.empty", "values.no", "values.yes" |  |  |
-
-#### BuilderErrorCode
-
-Stable HTTP error codes returned by the Builder console routes.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| BuilderErrorCode | string, <br>**Available values:** "bad_request", "conflict", "feature_unavailable", "model_unavailable", "not_found", "session_busy" | Stable HTTP error codes returned by the Builder console routes. |  |
-
-#### BuilderKnowledgeChoice
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| disabled_reason | [KnowledgeChoiceDisabledReason](#knowledgechoicedisabledreason) |  | Yes |
-| id | string |  | Yes |
-| label | string |  | Yes |
-
-#### BuilderKnowledgePage
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [BuilderKnowledgeChoice](#builderknowledgechoice) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| page | integer |  | Yes |
-
-#### BuilderPolicyConflictError
-
-Workspace Builder policy changed; reload before saving.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| BuilderPolicyConflictError |  | Workspace Builder policy changed; reload before saving. |  |
-
-#### BuilderTextParts
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| parts | [ string<br>[BuilderCopy](#buildercopy) ] |  | Yes |
-| type | string, <br>**Default:** parts |  | No |
-
 #### BuiltinCredentialListQuery
 
 | Name | Type | Description | Required |
@@ -27014,6 +27094,310 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
 
+#### CallAgentChecklistResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| findings | [ [PublicationFindingResponse](#publicationfindingresponse) ] |  | Yes |
+| status | [PublicationCheckStatus](#publicationcheckstatus) |  | Yes |
+
+#### CallAgentFindingReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFindingReason | string, <br>**Available values:** "check_incomplete", "deleted", "disabled", "forbidden", "not_configured", "not_connected", "unpublished" |  |  |
+
+#### CallAgentFixKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFixKind | string, <br>**Available values:** "agent_config", "contact_maintainer", "retry", "workflow_node" |  |  |
+
+#### CallFileVariableType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallFileVariableType | string, <br>**Available values:** "array[file]", "file" |  |  |
+
+#### CallInputGap
+
+Display data for a native child that concluded without the requested input.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| artifacts | [ [JsonValue](#jsonvalue) ] |  | Yes |
+| completed_work | string |  | Yes |
+| missing_input | string |  | Yes |
+| reason | string, <br>**Available values:** "parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed" | *Enum:* `"parent_input_timeout"`, `"parent_input_unavailable"`, `"parent_input_unconfirmed"` | Yes |
+
+#### CallLogAuthorization
+
+Retained provider action with an optional verified help path.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| path | string |  | No |
+| path_available | boolean |  | Yes |
+| reason | string |  | No |
+
+#### CallLogExchange
+
+Handoff fields shared by runtime Thinking and admitted Console Call logs.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| input_gap | [CallInputGap](#callinputgap) | Present only when a native child ended without the requested input. Output stays unchanged. | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| status_message | string | Safe explanation of a recorded abnormal outcome, independent of the business output. | No |
+| target_icon | [CallTargetIcon](#calltargeticon) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| target_name | string | Display name of the configured Dify target. | No |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
+
+#### CallLogFileAvailability
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogFileAvailability | string, <br>**Available values:** "available", "deleted", "permission_denied" |  |  |
+
+#### CallLogLocation
+
+An admitted Console address for one particular Call.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| app_id | string |  | No |
+| call_id | string |  | No |
+| conversation_id | string |  | No |
+| message_id | string |  | No |
+| node_execution_id | string |  | No |
+| node_id | string |  | No |
+| source_call_id | string |  | No |
+| surface | [CallLogSurface](#calllogsurface) |  | Yes |
+| workflow_run_id | string |  | No |
+
+#### CallLogMessage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| payload | [JsonValue](#jsonvalue) |  | No |
+| role | [CallLogMessageRole](#calllogmessagerole) |  | Yes |
+| sequence | integer |  | Yes |
+| type | [CallLogMessageType](#calllogmessagetype) |  | Yes |
+
+#### CallLogMessageRole
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageRole | string, <br>**Available values:** "parent", "subagent" |  |  |
+
+#### CallLogMessageType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageType | string, <br>**Available values:** "authorization_required", "input_required", "input_unavailable", "needs_input", "progress", "supplement" |  |  |
+
+#### CallLogPage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallLogSummary](#calllogsummary) ] |  | No |
+| next_call_id | string |  | No |
+
+#### CallLogQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after_call_id | string |  | No |
+| after_sequence | integer |  | No |
+| call_id | string |  | No |
+| historical | boolean, <br>**Default:** true |  | No |
+| limit | integer |  | No |
+| offset | integer |  | No |
+| revision | integer |  | No |
+| step_key | string |  | No |
+| view | [CallLogView](#calllogview) |  | No |
+
+#### CallLogStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogStatus | string, <br>**Available values:** "authorization_required", "dispatching", "failed", "input_required", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
+
+#### CallLogStatusDetails
+
+Independent lifecycle facts; business replies are only in Input, Output and Messages.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authorization | [CallLogAuthorization](#calllogauthorization) |  | No |
+| cancel_dispatched_at | string |  | No |
+| deadline_at | string |  | No |
+| last_execution_state | string |  | No |
+| lifecycle_status | [CallStatus](#callstatus) |  | Yes |
+| reason | string |  | No |
+| stop_confirmed_at | string |  | No |
+| stop_confirmed_source | string |  | No |
+| stop_requested_at | string |  | No |
+| stop_requested_reason | string |  | No |
+| terminal_at | string |  | No |
+| wait_ended_at | string |  | No |
+| wait_ended_reason | string |  | No |
+
+#### CallLogSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| last_sequence | integer |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
+
+#### CallLogSurface
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogSurface | string, <br>**Available values:** "agent_app", "native_agent", "workflow", "workflow_last_run" |  |  |
+
+#### CallLogTraceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| reason | string |  | No |
+| state | string |  | Yes |
+
+#### CallLogView
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogView | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary" |  |  |
+
+#### CallReplyState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallReplyState | string, <br>**Available values:** "no_reply", "pending", "received" |  |  |
+
+#### CallStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallStatus | string, <br>**Available values:** "dispatching", "failed", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
+
+#### CallTargetCard
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| inputs | [ [CallTargetInputResponse](#calltargetinputresponse) ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+| skills | [ [CallTargetSkillResponse](#calltargetskillresponse) ] |  | Yes |
+| version | string |  | No |
+| version_id | string |  | Yes |
+
+#### CallTargetCardResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| card | [CallTargetCard](#calltargetcard) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+
+#### CallTargetIcon
+
+Display-only icon of an admitted target. Uploaded images use a signed URL.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | [IconType](#icontype) |  | Yes |
+| icon_url | string |  | No |
+
+#### CallTargetIdentity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### CallTargetInputResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| required | boolean |  | Yes |
+| type | string |  | Yes |
+
+#### CallTargetListItem
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | Yes |
+
+#### CallTargetListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_connect_external | boolean |  | Yes |
+| has_more | boolean |  | Yes |
+| items | [ [CallTargetListItem](#calltargetlistitem) ] |  | Yes |
+
+#### CallTargetReferenceStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | No |
+| state | [TargetState](#targetstate) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | No |
+
+#### CallTargetReferencesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallTargetReferenceStatus](#calltargetreferencestatus) ] |  | Yes |
+
+#### CallTargetSkillResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| examples | [ string ] |  | Yes |
+| id | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+
 #### CannotOperateSelfError
 
 Cannot operate on yourself.
@@ -27030,18 +27414,41 @@ You cannot transfer ownership to yourself.
 | ---- | ---- | ----------- | -------- |
 | CannotTransferOwnerToSelfError |  | You cannot transfer ownership to yourself. |  |
 
-#### CardOption
+#### CanvasLink
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| canvas_event | string |  | No |
-| description | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
+| handle | string |  | Yes |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### CanvasNodeSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| distance | number |  | No |
+| handles | [ string ] |  | No |
 | id | string |  | Yes |
-| input | [OptionInput](#optioninput) |  | No |
-| is_default | boolean |  | No |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| next_state | string |  | No |
-| tone | string, <br>**Default:** neutral |  | No |
+| outputs | [ string ] |  | Yes |
+| parent | string |  | No |
+| position | [CanvasPoint](#canvaspoint) |  | Yes |
+| references | [ [ string ] ] |  | No |
+| title | string |  | Yes |
+| type | string |  | Yes |
+
+#### CanvasPoint
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| x | number |  | Yes |
+| y | number |  | Yes |
+
+#### CanvasVariableSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| value_type | string |  | Yes |
 
 #### ChangeEmailResetPayload
 
@@ -27313,6 +27720,13 @@ Create child chunk index failed: {message}
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
 
+#### ClarificationTurn
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| clarification | string |  | Yes |
+| instruction | string |  | Yes |
+
 #### ClientKind
 
 | Name | Type | Description | Required |
@@ -27351,27 +27765,6 @@ TEAM: Team collaboration paid plan
 | ---- | ---- | ----------- | -------- |
 | data | [ [CodeBasedExtensionItemResponse](#codebasedextensionitemresponse) ] | Non-builtin extensions of the module | Yes |
 | module | string | Module name | Yes |
-
-#### CognitionModelPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| completion_params | object |  | No |
-| id | string |  | Yes |
-| mode | string, <br>**Available values:** "chat", "completion" | *Enum:* `"chat"`, `"completion"` | Yes |
-| name | string |  | Yes |
-| provider | string |  | Yes |
-
-#### CognitionModelResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| completion_params | object |  | Yes |
-| health | string, <br>**Available values:** "configured", "unavailable", "unknown" | *Enum:* `"configured"`, `"unavailable"`, `"unknown"` | Yes |
-| id | string |  | Yes |
-| mode | string |  | Yes |
-| name | string |  | Yes |
-| provider | string |  | Yes |
 
 #### CompletionConversationQuery
 
@@ -27496,6 +27889,18 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | human_roster_available | boolean |  | No |
 
+#### ComposerCandidateReceipt
+
+Original outcome of one candidate addition, separate from current draft state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| applied | boolean |  | Yes |
+| candidate_agent_id | string |  | Yes |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| config_revision | string |  | Yes |
+| idempotency_key | string |  | Yes |
+
 #### ComposerKnowledgePlaceholderResponse
 
 | Name | Type | Description | Required |
@@ -27509,8 +27914,11 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) | For Agent draft saves and workflow node_job_only updates, omit config_files to preserve the latest server-managed files. An explicit list replaces the files, including an empty list to clear them. | No |
 | binding | [ComposerBindingPayload](#composerbindingpayload) |  | No |
+| candidate_agent_id | string |  | No |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
 | client_revision_id | string |  | No |
 | description | string |  | No |
+| expected_config_revision | string |  | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | [AgentIconType](#agenticontype) |  | No |
@@ -27527,7 +27935,7 @@ Rate limit exceeded for downloading compliance report.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ComposerSaveStrategy | string, <br>**Available values:** "node_job_only", "save_as_new_agent", "save_as_new_version", "save_to_current_version", "save_to_roster" |  |  |
+| ComposerSaveStrategy | string, <br>**Available values:** "add_call_agent", "node_job_only", "save_as_new_agent", "save_as_new_version", "save_to_current_version", "save_to_roster" |  |  |
 
 #### ComposerSoulLockPayload
 
@@ -27700,6 +28108,68 @@ The connection requirements changed. Refresh and confirm again.
 | ---- | ---- | ----------- | -------- |
 | ConnectionRevisionChangedError |  | The connection requirements changed. Refresh and confirm again. |  |
 
+#### ConsoleCallLogDetail
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| error_message | string | A safe explanation of the selected failed Call when its cause is known. | No |
+| files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| input_gap | [CallInputGap](#callinputgap) | Present only when a native child ended without the requested input. Output stays unchanged. | No |
+| internal_trace | [CallLogTraceResponse](#calllogtraceresponse) |  | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| previous_location | [CallLogLocation](#callloglocation) |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| status_message | string | Safe explanation of a recorded abnormal outcome, independent of the business output. | No |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| target_icon | [CallTargetIcon](#calltargeticon) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| target_name | string | Display name of the configured Dify target. | No |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
+| third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
+
+#### ConsoleCallLogFile
+
+Availability for the current viewer. A download checks access again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| availability | [CallLogFileAvailability](#calllogfileavailability) |  | Yes |
+| download_url | string |  | No |
+| mime_type | string |  | Yes |
+| name | string |  | Yes |
+| reference | string |  | Yes |
+| size | integer |  | Yes |
+| source_url | string |  | No |
+| variable_name | string |  | No |
+| variable_type | [CallFileVariableType](#callfilevariabletype) |  | No |
+
+#### ConsoleCallLogsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| caller_location | [CallLogLocation](#callloglocation) | Exact calling record for a native target log. Omitted unless the reader can see and open it. | No |
+| detail | [ConsoleCallLogDetail](#consolecalllogdetail) |  | No |
+| page | [CallLogPage](#calllogpage) |  | No |
+| raw | [ExternalTraceRawResponse](#externaltracerawresponse) |  | No |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| trace | [ExternalTraceResponse](#externaltraceresponse) |  | No |
+| usage_summary | [AgentCallUsageSummary](#agentcallusagesummary) |  | No |
+| workflow | [WorkflowCallSource](#workflowcallsource) |  | No |
+
 #### ConsoleDatasetListQuery
 
 | Name | Type | Description | Required |
@@ -27725,7 +28195,6 @@ Expose Console feature entry points only after account admission.
 | apps | [LimitationModel](#limitationmodel) |  | Yes |
 | billing | [BillingModel](#billingmodel) |  | Yes |
 | can_replace_logo | boolean |  | Yes |
-| dify_builder_enabled | boolean |  | Yes |
 | documents_upload_quota | [LimitationModel](#limitationmodel) |  | Yes |
 | education | [EducationModel](#educationmodel) |  | Yes |
 | enable_file_scan | boolean |  | Yes |
@@ -27750,6 +28219,7 @@ Expose Console feature entry points only after account admission.
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
 | workflow_max_tree_depth | integer | Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit. | Yes |
+| workflow_point_and_talk_enabled | boolean, <br>**Default:** true |  | Yes |
 | workspace_members | [LicenseLimitationModel](#licenselimitationmodel) |  | Yes |
 
 #### ConsoleHumanInputFormDefinitionResponse
@@ -29297,23 +29767,6 @@ Delivery selection for editor debugging, resolved to current channel configurati
 | channels | [ [DebugChannel](#debugchannel) ] |  | Yes |
 | enabled | boolean |  | No |
 
-#### Decision
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default_option_id | string |  | No |
-| description | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| options | [ [CardOption](#cardoption) ] |  | No |
-| submit | [Action](#action) |  | No |
-| title | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-
-#### DecisionItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| reply_language | string |  | No |
-| text | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-
 #### DeclaredArrayItem
 
 Per-item shape for an ``array``-typed declared output.
@@ -29483,711 +29936,6 @@ Enum representing the deployment edition of the platform.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
-
-#### DifyBuilderActionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| kind | [ActionKind](#actionkind) |  | Yes |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| payload | object |  | No |
-
-#### DifyBuilderActiveInteractionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action_id | string |  | Yes |
-| card_seq | integer |  | Yes |
-| valid_at_version | integer |  | Yes |
-
-#### DifyBuilderAgentMessageEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| cards | [ string ] |  | No |
-| command_id | string |  | Yes |
-| delta | string |  | Yes |
-| done | boolean |  | Yes |
-| execution | [DifyBuilderExecutionProgressResponse](#difybuilderexecutionprogressresponse) |  | No |
-| operation_id | string |  | Yes |
-| revision | integer |  | Yes |
-| seq | integer |  | Yes |
-| session_id | string |  | Yes |
-| text_bytes | integer |  | Yes |
-| turn_id | string |  | Yes |
-
-#### DifyBuilderAgentMessageEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderAgentMessageEventData](#difybuilderagentmessageeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderAppRevisionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conflicted | boolean |  | Yes |
-| current | string |  | Yes |
-
-#### DifyBuilderAssistantTurnConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [AssistantTurnItem](#assistantturnitem) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderAttachmentPayload
-
-An opaque native upload reference; authority is reconstructed server-side.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| upload_file_id | string (uuid) |  | Yes |
-
-#### DifyBuilderAttachmentStateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| digest | string |  | No |
-| extension | string |  | Yes |
-| name | string |  | Yes |
-| reason | string |  | No |
-| size | integer |  | Yes |
-| status | string, <br>**Available values:** "consumed", "pending", "rejected", "truncated" | *Enum:* `"consumed"`, `"pending"`, `"rejected"`, `"truncated"` | Yes |
-| upload_file_id | string (uuid) |  | Yes |
-
-#### DifyBuilderAvailabilityResponse
-
-The same safe availability projection after App-scoped admission.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| available | boolean |  | Yes |
-| default_model_id | string |  | Yes |
-| enabled | boolean |  | Yes |
-| fallback_model_ids | [ string ] |  | Yes |
-| models | [ [CognitionModelResponse](#cognitionmodelresponse) ] |  | Yes |
-| reason_code | string, <br>**Available values:** "builder_disabled", "model_availability_unknown", "model_unavailable" |  | Yes |
-| revision | integer |  | Yes |
-| source | string, <br>**Available values:** "explicit", "workspace_default" | *Enum:* `"explicit"`, `"workspace_default"` | Yes |
-
-#### DifyBuilderCanvasEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderGraphChangedEventData](#difybuildergraphchangedeventdata)<br>[DifyBuilderEditTargetsChangedEventData](#difybuilderedittargetschangedeventdata)<br>[DifyBuilderPublishedEventData](#difybuilderpublishedeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderChecklistErrorPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| messages | [ string ] |  | Yes |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| plugin_missing | boolean |  | Yes |
-| title | string |  | Yes |
-| unconnected | boolean |  | Yes |
-
-#### DifyBuilderClearConversationPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| base_version | integer |  | Yes |
-| client_action_id | string |  | Yes |
-| confirmed | boolean |  | Yes |
-| expected_task_id | string |  | No |
-
-#### DifyBuilderCommandFinishedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| actions | [ [DifyBuilderActionResponse](#difybuilderactionresponse) ] |  | No |
-| active_interaction | [DifyBuilderActiveInteractionResponse](#difybuilderactiveinteractionresponse) |  | No |
-| app_revision | [DifyBuilderAppRevisionResponse](#difybuilderapprevisionresponse) |  | No |
-| attachments | [ [DifyBuilderMaterialReceiptResponse](#difybuildermaterialreceiptresponse) ] |  | No |
-| canvas_read_only | boolean |  | Yes |
-| command_id | string |  | Yes |
-| command_pending | boolean |  | No |
-| conversation_cleared | boolean |  | No |
-| conversation_last_seq | integer |  | Yes |
-| decision | [Decision](#decision) |  | No |
-| diagnostics | [ object ] |  | No |
-| interrupted | boolean |  | Yes |
-| lifecycle_settlement | string, <br>**Available values:** "pending", "settled", "unknown" | Known execution state of the current clear/abandon control, not physical cleanup proof. Null means no applicable control; missing applicable evidence is unknown. Clear retains its durable acknowledgment state without inferring later cleanup. | No |
-| model | [SessionModel](#sessionmodel) |  | No |
-| pending_fix_context | [RunContextCard](#runcontextcard)<br>[PreflightContextCard](#preflightcontextcard) |  | No |
-| phase | [Phase](#phase) |  | Yes |
-| post_canvas_action_id | string |  | No |
-| recovery | [RecoveryRef](#recoveryref) |  | No |
-| reply_language | string | Detected user-input language (BCP-47); empty until a user language is detected. | Yes |
-| run_status | [RunStatus](#runstatus) |  | Yes |
-| session_id | string |  | Yes |
-| task_id | string |  | No |
-| task_status | string, <br>**Available values:** "abandoned", "active", "completed", "paused", <br>**Default:** active | *Enum:* `"abandoned"`, `"active"`, `"completed"`, `"paused"` | No |
-| task_summaries | [ [TaskSummary](#tasksummary) ] |  | No |
-| version | integer |  | Yes |
-
-#### DifyBuilderCommandFinishedEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderCommandFinishedEventData](#difybuildercommandfinishedeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderCommandStartedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| command_id | string |  | Yes |
-| phase | [Phase](#phase) |  | Yes |
-| run_status | [RunStatus](#runstatus) |  | Yes |
-| session_id | string |  | Yes |
-| version | integer |  | Yes |
-
-#### DifyBuilderCommandStartedEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderCommandStartedEventData](#difybuildercommandstartedeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderCommandSubmissionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| command_id | string |  | Yes |
-| pending | boolean |  | Yes |
-| session | [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse) |  | No |
-
-#### DifyBuilderConversationItemAppendedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| command_id | string |  | Yes |
-| item | [DifyBuilderUserConversationItemResponse](#difybuilderuserconversationitemresponse)<br>[DifyBuilderDecisionConversationItemResponse](#difybuilderdecisionconversationitemresponse)<br>[DifyBuilderInteractionResponseConversationItemResponse](#difybuilderinteractionresponseconversationitemresponse)<br>[DifyBuilderNoticeConversationItemResponse](#difybuildernoticeconversationitemresponse)<br>[DifyBuilderRunContextConversationItemResponse](#difybuilderruncontextconversationitemresponse)<br>[DifyBuilderPreflightContextConversationItemResponse](#difybuilderpreflightcontextconversationitemresponse)<br>[DifyBuilderAssistantTurnConversationItemResponse](#difybuilderassistantturnconversationitemresponse)<br>[DifyBuilderPlanConversationItemResponse](#difybuilderplanconversationitemresponse)<br>[DifyBuilderFormConversationItemResponse](#difybuilderformconversationitemresponse)<br>[DifyBuilderResourceSelectConversationItemResponse](#difybuilderresourceselectconversationitemresponse)<br>[DifyBuilderTestResultConversationItemResponse](#difybuildertestresultconversationitemresponse) |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderConversationItemAppendedEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderConversationItemAppendedEventData](#difybuilderconversationitemappendedeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderConversationLifecyclePayload
-
-Lifecycle control uses Session CAS, never a graph revision.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| base_version | integer |  | Yes |
-| client_action_id | string |  | Yes |
-| expected_task_id | string |  | No |
-
-#### DifyBuilderConversationLifecycleResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_cleared | boolean |  | Yes |
-| conversation_last_seq | integer |  | Yes |
-| last_command_id | string |  | Yes |
-| session_id | string |  | Yes |
-| settlement | string, <br>**Available values:** "pending", "settled", "unknown" | *Enum:* `"pending"`, `"settled"`, `"unknown"` | Yes |
-| task_id | string |  | Yes |
-| task_status | string |  | Yes |
-| version | integer |  | Yes |
-
-#### DifyBuilderConversationPageResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [DifyBuilderUserConversationItemResponse](#difybuilderuserconversationitemresponse)<br>[DifyBuilderDecisionConversationItemResponse](#difybuilderdecisionconversationitemresponse)<br>[DifyBuilderInteractionResponseConversationItemResponse](#difybuilderinteractionresponseconversationitemresponse)<br>[DifyBuilderNoticeConversationItemResponse](#difybuildernoticeconversationitemresponse)<br>[DifyBuilderRunContextConversationItemResponse](#difybuilderruncontextconversationitemresponse)<br>[DifyBuilderPreflightContextConversationItemResponse](#difybuilderpreflightcontextconversationitemresponse)<br>[DifyBuilderAssistantTurnConversationItemResponse](#difybuilderassistantturnconversationitemresponse)<br>[DifyBuilderPlanConversationItemResponse](#difybuilderplanconversationitemresponse)<br>[DifyBuilderFormConversationItemResponse](#difybuilderformconversationitemresponse)<br>[DifyBuilderResourceSelectConversationItemResponse](#difybuilderresourceselectconversationitemresponse)<br>[DifyBuilderTestResultConversationItemResponse](#difybuildertestresultconversationitemresponse) ] |  | Yes |
-| first_seq | integer |  | Yes |
-| has_more | boolean |  | Yes |
-| last_seq | integer |  | Yes |
-
-#### DifyBuilderCreateBuildSessionPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| attachments | [ [DifyBuilderAttachmentPayload](#difybuilderattachmentpayload) ] |  | No |
-| goal_text | string |  | No |
-| model_config | [SessionModel](#sessionmodel) |  | No |
-| scenario | string |  | Yes |
-
-#### DifyBuilderCreateChecklistFixSessionPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| attachments | [ [DifyBuilderAttachmentPayload](#difybuilderattachmentpayload) ] |  | No |
-| checklist_errors | [ [DifyBuilderChecklistErrorPayload](#difybuilderchecklisterrorpayload) ] |  | Yes |
-| client_action_id | string |  | No |
-| failed_run_id | string |  | No |
-| model_config | [SessionModel](#sessionmodel) |  | No |
-| scenario | string |  | Yes |
-| session_id | string |  | No |
-
-#### DifyBuilderCreateEditSessionPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| attachments | [ [DifyBuilderAttachmentPayload](#difybuilderattachmentpayload) ] |  | No |
-| goal_text | string |  | No |
-| model_config | [SessionModel](#sessionmodel) |  | No |
-| scenario | string |  | Yes |
-
-#### DifyBuilderCreateFixSessionPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| attachments | [ [DifyBuilderAttachmentPayload](#difybuilderattachmentpayload) ] |  | No |
-| client_action_id | string |  | No |
-| failed_run_id | string |  | Yes |
-| model_config | [SessionModel](#sessionmodel) |  | No |
-| scenario | string |  | Yes |
-| session_id | string |  | No |
-
-#### DifyBuilderCreateSessionPayload
-
-Create a Build, Edit, failed-run Fix, or checklist Fix session.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DifyBuilderCreateSessionPayload | [DifyBuilderCreateBuildSessionPayload](#difybuildercreatebuildsessionpayload)<br>[DifyBuilderCreateEditSessionPayload](#difybuildercreateeditsessionpayload)<br>[DifyBuilderCreateFixSessionPayload](#difybuildercreatefixsessionpayload)<br>[DifyBuilderCreateChecklistFixSessionPayload](#difybuildercreatechecklistfixsessionpayload) | Create a Build, Edit, failed-run Fix, or checklist Fix session. |  |
-
-#### DifyBuilderCreatedSessionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| requires_start | boolean |  | Yes |
-| session | [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse) |  | Yes |
-
-#### DifyBuilderDecisionConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [DecisionItem](#decisionitem) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderEditTargetsChangedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| event | string |  | Yes |
-| node_ids | [ string ] |  | Yes |
-| operation_id | string |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderErrorEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | string |  | No |
-| command_id | string |  | No |
-| message | string |  | Yes |
-| reason_code | string |  | No |
-| recoverable | boolean |  | No |
-| session_id | string |  | No |
-
-#### DifyBuilderErrorEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderErrorEventData](#difybuildererroreventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderErrorResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | [BuilderErrorCode](#buildererrorcode) |  | Yes |
-| message | string |  | No |
-| reason_code | string |  | No |
-| recoverable | boolean |  | No |
-
-#### DifyBuilderExecutionActivityResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| parent_id | string |  | No |
-| state | string, <br>**Available values:** "active", "done", "failed", "stopped" | *Enum:* `"active"`, `"done"`, `"failed"`, `"stopped"` | Yes |
-
-#### DifyBuilderExecutionProgressResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| activities | [ [DifyBuilderExecutionActivityResponse](#difybuilderexecutionactivityresponse) ] |  | No |
-| status | string, <br>**Available values:** "completed", "error", "running", "stopped" | *Enum:* `"completed"`, `"error"`, `"running"`, `"stopped"` | Yes |
-
-#### DifyBuilderFeatureUnavailableResponse
-
-Builder is not enabled for the workspace (the shared ``dify_builder_required`` gate).
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | string |  | Yes |
-
-#### DifyBuilderFixControlResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| acknowledged | boolean |  | Yes |
-| base_version | integer |  | Yes |
-| client_action_id | string |  | Yes |
-| fix_intent_id | string |  | Yes |
-| operation | string, <br>**Available values:** "dismiss_fix", "fix", "stop_and_switch_fix" | *Enum:* `"dismiss_fix"`, `"fix"`, `"stop_and_switch_fix"` | Yes |
-| session_id | string |  | Yes |
-| status | string |  | Yes |
-| target_task_id | string |  | Yes |
-
-#### DifyBuilderFixIntentPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| base_version | integer |  | Yes |
-| checklist_errors | [ [DifyBuilderChecklistErrorPayload](#difybuilderchecklisterrorpayload) ] |  | No |
-| client_action_id | string |  | Yes |
-| failed_run_id | string |  | No |
-| model_config | [SessionModel](#sessionmodel) |  | No |
-
-#### DifyBuilderFixIntentResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| fix_intent_id | string |  | Yes |
-| session | [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse) |  | Yes |
-| status | string |  | Yes |
-
-#### DifyBuilderFormConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [FormCard](#formcard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderGraphChangedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| cause | string, <br>**Available values:** "apply", "restore" | *Enum:* `"apply"`, `"restore"` | Yes |
-| event | string |  | Yes |
-| operation_id | string |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderInteractionResponseConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [InteractionResponseItem](#interactionresponseitem) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderMaterialReceiptResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| attachments | [ [DifyBuilderAttachmentStateResponse](#difybuilderattachmentstateresponse) ] |  | Yes |
-| client_turn_id | string |  | Yes |
-| consumed_version | integer |  | Yes |
-| generation | integer |  | Yes |
-| id | string (uuid) |  | Yes |
-| seq | integer |  | Yes |
-| session_id | string |  | Yes |
-| status | string, <br>**Available values:** "consumed", "pending", "rejected", "superseded", "truncated" | *Enum:* `"consumed"`, `"pending"`, `"rejected"`, `"superseded"`, `"truncated"` | Yes |
-| task_id | string |  | Yes |
-| test_input_candidate | boolean |  | Yes |
-
-#### DifyBuilderNoticeConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [NoticeItem](#noticeitem) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderPlanConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [PlanCard](#plancard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderPolicyPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default_model_id | string |  | Yes |
-| enabled | boolean |  | Yes |
-| expected_revision | integer |  | Yes |
-| fallback_model_ids | [ string ] |  | No |
-| models | [ [CognitionModelPayload](#cognitionmodelpayload) ] |  | Yes |
-
-#### DifyBuilderPolicyResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| available | boolean |  | Yes |
-| default_model_id | string |  | Yes |
-| enabled | boolean |  | Yes |
-| fallback_model_ids | [ string ] |  | Yes |
-| models | [ [CognitionModelResponse](#cognitionmodelresponse) ] |  | Yes |
-| reason_code | string, <br>**Available values:** "builder_disabled", "model_availability_unknown", "model_unavailable" |  | Yes |
-| revision | integer |  | Yes |
-| source | string, <br>**Available values:** "explicit", "workspace_default" | *Enum:* `"explicit"`, `"workspace_default"` | Yes |
-
-#### DifyBuilderPreflightContextConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [PreflightContextCard](#preflightcontextcard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderProgressEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| activity | [DifyBuilderExecutionActivityResponse](#difybuilderexecutionactivityresponse) |  | Yes |
-| at_version | integer |  | Yes |
-| operation_id | string |  | Yes |
-| reply_language | string |  | No |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-| status | string, <br>**Available values:** "completed", "error", "running", "stopped" | *Enum:* `"completed"`, `"error"`, `"running"`, `"stopped"` | Yes |
-
-#### DifyBuilderProgressEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderProgressEventData](#difybuilderprogresseventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderProgressSnapshotEventData
-
-Complete observed activity state before subsequent live progress deltas.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| execution | [DifyBuilderExecutionProgressResponse](#difybuilderexecutionprogressresponse) |  | Yes |
-| operation_id | string |  | Yes |
-| reply_language | string |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderProgressSnapshotEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderProgressSnapshotEventData](#difybuilderprogresssnapshoteventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderPublishedEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| event | string |  | Yes |
-| operation_id | string |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderReasoningEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| delta | string |  | Yes |
-| operation_id | string |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderReasoningEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderReasoningEventData](#difybuilderreasoningeventdata) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderReceiptFieldSnapshot
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| display_value | string |  | Yes |
-| key | string |  | Yes |
-| label | string |  | Yes |
-
-#### DifyBuilderReceiptSnapshot
-
-Localized display only; submitted values remain in action.payload.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| answer | string |  | No |
-| fields | [ [DifyBuilderReceiptFieldSnapshot](#difybuilderreceiptfieldsnapshot) ] |  | No |
-| interaction_kind | string, <br>**Available values:** "choice", "form", "resource" | *Enum:* `"choice"`, `"form"`, `"resource"` | Yes |
-| question | string |  | Yes |
-| reply_language | string |  | Yes |
-
-#### DifyBuilderResourceSelectConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [ResourceSelectCard](#resourceselectcard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderRunContextConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [RunContextCard](#runcontextcard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderSessionReadyEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderSessionStateEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderSessionViewResponse](#difybuildersessionviewresponse) |  | Yes |
-| event | string |  | Yes |
-
-#### DifyBuilderSessionViewResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| actions | [ [DifyBuilderActionResponse](#difybuilderactionresponse) ] |  | No |
-| active_interaction | [DifyBuilderActiveInteractionResponse](#difybuilderactiveinteractionresponse) |  | No |
-| app_revision | [DifyBuilderAppRevisionResponse](#difybuilderapprevisionresponse) |  | No |
-| attachments | [ [DifyBuilderMaterialReceiptResponse](#difybuildermaterialreceiptresponse) ] |  | No |
-| canvas_read_only | boolean |  | Yes |
-| command_pending | boolean |  | No |
-| conversation_cleared | boolean |  | No |
-| conversation_last_seq | integer |  | Yes |
-| decision | [Decision](#decision) |  | No |
-| diagnostics | [ object ] |  | No |
-| interrupted | boolean |  | Yes |
-| last_command_id | string |  | No |
-| lifecycle_settlement | string, <br>**Available values:** "pending", "settled", "unknown" | Known execution state of the current clear/abandon control, not physical cleanup proof. Null means no applicable control; missing applicable evidence is unknown. Clear retains its durable acknowledgment state without inferring later cleanup. | No |
-| model | [SessionModel](#sessionmodel) |  | No |
-| pending_fix_context | [RunContextCard](#runcontextcard)<br>[PreflightContextCard](#preflightcontextcard) |  | No |
-| phase | [Phase](#phase) |  | Yes |
-| recovery | [RecoveryRef](#recoveryref) |  | No |
-| reply_language | string | Detected user-input language (BCP-47); empty until a user language is detected. | Yes |
-| run_status | [RunStatus](#runstatus) |  | Yes |
-| session_id | string |  | Yes |
-| task_id | string |  | No |
-| task_status | string, <br>**Available values:** "abandoned", "active", "completed", "paused", <br>**Default:** active | *Enum:* `"abandoned"`, `"active"`, `"completed"`, `"paused"` | No |
-| task_summaries | [ [TaskSummary](#tasksummary) ] |  | No |
-| version | integer |  | Yes |
-
-#### DifyBuilderStreamEventResponse
-
-One JSON object carried by an SSE ``data:`` frame.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DifyBuilderStreamEventResponse | [DifyBuilderCommandStartedEventResponse](#difybuildercommandstartedeventresponse)<br>[DifyBuilderWorkflowEventResponse](#difybuilderworkfloweventresponse)<br>[DifyBuilderCanvasEventResponse](#difybuildercanvaseventresponse)<br>[DifyBuilderAgentMessageEventResponse](#difybuilderagentmessageeventresponse)<br>[DifyBuilderConversationItemAppendedEventResponse](#difybuilderconversationitemappendedeventresponse)<br>[DifyBuilderReasoningEventResponse](#difybuilderreasoningeventresponse)<br>[DifyBuilderProgressEventResponse](#difybuilderprogresseventresponse)<br>[DifyBuilderProgressSnapshotEventResponse](#difybuilderprogresssnapshoteventresponse)<br>[DifyBuilderCommandFinishedEventResponse](#difybuildercommandfinishedeventresponse)<br>[DifyBuilderSessionReadyEventResponse](#difybuildersessionreadyeventresponse)<br>[DifyBuilderSessionStateEventResponse](#difybuildersessionstateeventresponse)<br>[DifyBuilderErrorEventResponse](#difybuildererroreventresponse) | One JSON object carried by an SSE ``data:`` frame. |  |
-
-#### DifyBuilderSubmitActionPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action_id | string |  | Yes |
-| base_app_revision | string |  | Yes |
-| base_version | integer |  | Yes |
-| client_action_id | string |  | No |
-| payload | object |  | No |
-| receipt_snapshot | [DifyBuilderReceiptSnapshot](#difybuilderreceiptsnapshot) |  | No |
-
-#### DifyBuilderSubmitMessagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| attachments | [ [DifyBuilderAttachmentPayload](#difybuilderattachmentpayload) ] |  | No |
-| base_version | integer |  | Yes |
-| client_turn_id | string |  | Yes |
-| text | string |  | No |
-
-#### DifyBuilderTaskControlPayload
-
-Control the current task with a durable client replay identity.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| base_app_revision | string |  | No |
-| base_version | integer |  | Yes |
-| client_action_id | string |  | Yes |
-
-#### DifyBuilderTestResultConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [TestResultCard](#testresultcard) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderUserConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| kind | string |  | Yes |
-| payload | [UserItem](#useritem) |  | Yes |
-| seq | integer |  | Yes |
-
-#### DifyBuilderWorkflowEventData
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| at_version | integer |  | Yes |
-| operation_id | string |  | Yes |
-| payload | [WorkflowStreamEvent_Literal__workflow_started___Data_](#workflowstreamevent_literal__workflow_started___data_)<br>[WorkflowStreamEvent_Literal__workflow_finished___Data_](#workflowstreamevent_literal__workflow_finished___data_)<br>[WorkflowStreamEvent_Literal__workflow_paused___Data_](#workflowstreamevent_literal__workflow_paused___data_)<br>[WorkflowStreamEvent_Literal__node_started___Data_](#workflowstreamevent_literal__node_started___data_)<br>[WorkflowStreamEvent_Literal__node_finished___Data_](#workflowstreamevent_literal__node_finished___data_)<br>[WorkflowStreamEvent_Literal__node_retry___Data_](#workflowstreamevent_literal__node_retry___data_)<br>[WorkflowStreamEvent_Literal__iteration_started___Data_](#workflowstreamevent_literal__iteration_started___data_)<br>[WorkflowStreamEvent_Literal__iteration_next___Data_](#workflowstreamevent_literal__iteration_next___data_)<br>[WorkflowStreamEvent_Literal__iteration_completed___Data_](#workflowstreamevent_literal__iteration_completed___data_)<br>[WorkflowStreamEvent_Literal__loop_started___Data_](#workflowstreamevent_literal__loop_started___data_)<br>[WorkflowStreamEvent_Literal__loop_next___Data_](#workflowstreamevent_literal__loop_next___data_)<br>[WorkflowStreamEvent_Literal__loop_completed___Data_](#workflowstreamevent_literal__loop_completed___data_)<br>[WorkflowStreamDataEvent_Literal__text_chunk___Data_](#workflowstreamdataevent_literal__text_chunk___data_)<br>[WorkflowStreamDataEvent_Literal__text_replace___Data_](#workflowstreamdataevent_literal__text_replace___data_)<br>[WorkflowStreamDataEvent_Literal__reasoning_chunk___Data_](#workflowstreamdataevent_literal__reasoning_chunk___data_)<br>[WorkflowStreamDataEvent_Literal__agent_log___Data_](#workflowstreamdataevent_literal__agent_log___data_)<br>[WorkflowStreamEvent_Literal__human_input_required___Data_](#workflowstreamevent_literal__human_input_required___data_)<br>[WorkflowStreamEvent_Literal__human_input_form_filled___Data_](#workflowstreamevent_literal__human_input_form_filled___data_)<br>[WorkflowStreamEvent_Literal__human_input_form_timeout___Data_](#workflowstreamevent_literal__human_input_form_timeout___data_)<br>[WorkflowStreamMessage](#workflowstreammessage)<br>[WorkflowStreamMessageReplace](#workflowstreammessagereplace)<br>[WorkflowStreamError](#workflowstreamerror) |  | Yes |
-| revision | integer |  | Yes |
-| session_id | string |  | Yes |
-
-#### DifyBuilderWorkflowEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [DifyBuilderWorkflowEventData](#difybuilderworkfloweventdata) |  | Yes |
-| event | string |  | Yes |
 
 #### DingTalkCredentialsInput
 
@@ -30483,6 +30231,44 @@ The uploaded file for file documents; Notion and website documents repeat their 
 | tokens | integer |  | No |
 | total_segments | integer |  | No |
 | word_count | integer |  | No |
+
+#### DraftGraph
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conversation_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| environment_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+
+#### DraftLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handle | string, <br>**Default:** source |  | No |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### DraftNode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | object |  | Yes |
+| handles | [ string ] |  | No |
+| id | string |  | Yes |
+| outputs | [ string ] |  | No |
+| parent | string |  | No |
+| protected | boolean |  | No |
+
+#### DraftVariable
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | No |
+| id | string |  | No |
+| name | string |  | Yes |
+| value |  |  | No |
+| value_type | string |  | Yes |
 
 #### DraftWorkflowNodeRunPayload
 
@@ -31094,12 +30880,6 @@ declaration of an endpoint group
 | name | string |  | Yes |
 | settings | object |  | Yes |
 
-#### EntryMode
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| EntryMode | string, <br>**Available values:** "build", "edit", "fix", "fix_checklist" |  |  |
-
 #### EnvironmentVariableItemPayload
 
 | Name | Type | Description | Required |
@@ -31482,28 +31262,11 @@ The type of the parameter
 | ---- | ---- | ----------- | -------- |
 | EventStreamResponse | string |  |  |
 
-#### ExecutionActivity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| kind | string, <br>**Available values:** "node", "stage", <br>**Default:** stage | *Enum:* `"node"`, `"stage"` | No |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| parent_id | string |  | No |
-| state | string, <br>**Available values:** "active", "done", "failed", "stopped" | *Enum:* `"active"`, `"done"`, `"failed"`, `"stopped"` | Yes |
-
 #### ExecutionContentType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ExecutionContentType | string, <br>**Available values:** "human_input" |  |  |
-
-#### ExecutionProgress
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| activities | [ [ExecutionActivity](#executionactivity) ] |  | No |
-| status | string, <br>**Available values:** "completed", "error", "running", "stopped" | *Enum:* `"completed"`, `"error"`, `"running"`, `"stopped"` | Yes |
 
 #### ExpiredError
 
@@ -31559,6 +31322,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
 | app_id | string |  | Yes |
 | icon | string | Current App emoji, image upload ID or link; null when unset. | Yes |
 | icon_background | string | Current App icon background; null when unset. | Yes |
@@ -32566,38 +32330,6 @@ You don't have the permission to access the requested resource.
 | email | string |  | Yes |
 | language | string |  | No |
 
-#### FormCard
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| fields | [ [FormField](#formfield) ] |  | No |
-| frozen | boolean |  | No |
-| reply_language | string |  | No |
-| title | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| values | object |  | No |
-| variant | string |  | Yes |
-
-#### FormField
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ string ] |  | No |
-| allowed_file_upload_methods | [ string ] |  | No |
-| default | string<br>integer<br>number<br>boolean |  | No |
-| hint | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| json_schema | string<br>object |  | No |
-| key | string |  | Yes |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| max_length | integer |  | No |
-| number_limits | integer |  | No |
-| options | [ string ] |  | No |
-| placeholder | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| required | boolean |  | No |
-| type | string |  | Yes |
-| unit | string |  | No |
-
 #### FormInputConfig
 
 | Name | Type | Description | Required |
@@ -32630,6 +32362,147 @@ Enum class for form type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | FormType | string, <br>**Available values:** "radio", "secret-input", "select", "switch", "text-input" | Enum class for form type. |  |
+
+#### FragmentBatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentDependency
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| identifier | string |  | Yes |
+| plugin_id | string |  | Yes |
+| provider | string |  | Yes |
+| tools | [ [FragmentTool](#fragmenttool) ] |  | Yes |
+
+#### FragmentFailure
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| message | string |  | Yes |
+| repairable | boolean |  | No |
+
+#### FragmentField
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
+#### FragmentInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| output | string, <br>**Default:** text |  | No |
+| source | string |  | No |
+| value | string |  | No |
+
+#### FragmentOperation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | No |
+| config | object |  | No |
+| dx | integer |  | No |
+| dy | integer |  | No |
+| fields | [ [FragmentField](#fragmentfield) ] |  | No |
+| handle | string, <br>**Default:** source |  | No |
+| id | string |  | Yes |
+| inputs | [ [FragmentInput](#fragmentinput) ] |  | No |
+| kind | string |  | Yes |
+| node_type | string |  | No |
+| parent | string |  | No |
+| prompt | string |  | No |
+| provider | string |  | No |
+| target | string |  | No |
+| title | string |  | No |
+| tool | string |  | No |
+
+#### FragmentOutline
+
+A public outline contains only recognized workflow block types, never free text.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| steps | [ string ] |  | Yes |
+
+#### FragmentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| apply_error | string |  | No |
+| available_types | [ string ] |  | No |
+| conversation_variables | [ [CanvasVariableSummary](#canvasvariablesummary) ] |  | No |
+| draft | [DraftGraph](#draftgraph) |  | No |
+| environment_variables | [ [CanvasVariableSummary](#canvasvariablesummary) ] |  | No |
+| focused_id | string |  | No |
+| focused_settings | object |  | No |
+| instruction | string |  | Yes |
+| links | [ [CanvasLink](#canvaslink) ] |  | Yes |
+| nodes | [ [CanvasNodeSummary](#canvasnodesummary) ] |  | Yes |
+| origin | [CanvasPoint](#canvaspoint) |  | Yes |
+| previous_turns | [ [ClarificationTurn](#clarificationturn) ] |  | No |
+| reasoning_effort | string, <br>**Default:** low |  | No |
+
+#### FragmentProgress
+
+Output updates since the last sample; only cumulative provider usage can supply a rate.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| tokens_per_second | number |  | Yes |
+| updates | integer |  | Yes |
+
+#### FragmentResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentStreamEventResponse
+
+Activity is informational. Cumulative operations extend the draft once; result terminates the stream.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure)<br>[FragmentOutline](#fragmentoutline)<br>[FragmentProgress](#fragmentprogress)<br>[FragmentToolStarted](#fragmenttoolstarted)<br>[FragmentToolFinished](#fragmenttoolfinished) | Activity is informational. Cumulative operations extend the draft once; result terminates the stream. |  |
+
+#### FragmentTool
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| parameters | [ [MarketplaceParameter](#marketplaceparameter) ] |  | Yes |
+
+#### FragmentToolFinished
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| elapsed_ms | integer |  | Yes |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| success | boolean |  | Yes |
+
+#### FragmentToolStarted
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| tool | string |  | Yes |
 
 #### GenerateSummaryPayload
 
@@ -32679,6 +32552,18 @@ How a connection was made: an OAuth sign-in, or a personal token minted in the C
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | GrantScope | string, <br>**Available values:** "knowledge:read", "openapi:read", "openapi:write" |  |  |
+
+#### GraphChanges
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conversation_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| environment_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+| placements | [ [Placement](#placement) ] |  | Yes |
+| removed | [ string ] |  | Yes |
+| unlinked | [ [DraftLink](#draftlink) ] |  | Yes |
 
 #### HitTestingChildChunk
 
@@ -32862,20 +32747,6 @@ Concrete contact classification resolved in one workspace.
 | ---- | ---- | ----------- | -------- |
 | HumanInputFormExpiredError |  |  |  |
 
-#### HumanInputFormFilledResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action_id | string |  | Yes |
-| action_text | string |  | Yes |
-| form_id | string |  | Yes |
-| node_id | string |  | Yes |
-| node_title | string |  | Yes |
-| rendered_content | string |  | Yes |
-| submitted_data | object |  | No |
-
 #### HumanInputFormPreviewPayload
 
 | Name | Type | Description | Required |
@@ -32939,17 +32810,6 @@ This form has already been submitted by another user, form_id={form_id}
 | ---- | ---- | ----------- | -------- |
 | HumanInputFormSubmittedError |  | This form has already been submitted by another user, form_id={form_id} |  |
 
-#### HumanInputFormTimeoutResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expiration_time | integer |  | Yes |
-| form_id | string |  | Yes |
-| node_id | string |  | Yes |
-| node_title | string |  | Yes |
-
 #### HumanInputNodeData
 
 Human Input node data.
@@ -32980,26 +32840,6 @@ Human Input node data.
 | form_id | string |  | Yes |
 | form_version | string, <br>**Available values:** "1", "2", <br>**Default:** 1 | *Enum:* `"1"`, `"2"` | No |
 | type | string |  | Yes |
-
-#### HumanInputRequiredResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| actions | [ [UserActionConfig](#useractionconfig) ] |  | No |
-| approval_channels | [ string ] |  | No |
-| display_in_ui | boolean |  | No |
-| expiration_time | integer | Unix timestamp in seconds | Yes |
-| form_content | string |  | Yes |
-| form_id | string |  | Yes |
-| form_token | string |  | No |
-| form_version | string, <br>**Available values:** "1", "2", <br>**Default:** 1 | *Enum:* `"1"`, `"2"` | No |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | No |
-| node_execution_id | string |  | No |
-| node_id | string |  | Yes |
-| node_title | string |  | Yes |
-| resolved_default_values | object |  | No |
 
 #### HumanInputTestChannelsResponse
 
@@ -33591,26 +33431,6 @@ The app is not available in this app library.
 | ---- | ---- | ----------- | -------- |
 | type | string | Instruction template type | Yes |
 
-#### InteractionResponseField
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| display_value | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| key | string |  | Yes |
-| label | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| value |  |  | Yes |
-
-#### InteractionResponseItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| answer | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| fields | [ [InteractionResponseField](#interactionresponsefield) ] |  | No |
-| interaction_kind | string, <br>**Available values:** "choice", "form", "resource" | *Enum:* `"choice"`, `"form"`, `"resource"` | Yes |
-| question | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| reply_language | string |  | No |
-| submitted_data | object |  | No |
-
 #### InteractiveSurfaceDeliveryMethod
 
 | Name | Type | Description | Required |
@@ -33619,6 +33439,14 @@ The app is not available in this app library.
 | enabled | boolean, <br>**Default:** true |  | No |
 | id | string (uuid) |  | No |
 | type | string, <br>**Default:** webapp |  | No |
+
+#### InternalServerError
+
+Unable to read Call Agent targets. Try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InternalServerError |  | Unable to read Call Agent targets. Try again. |  |
 
 #### InvalidAccountDeletionCodeError
 
@@ -33744,65 +33572,11 @@ This invitation was sent to another account. Please sign in with the invited acc
 | ---- | ---- | ----------- | -------- |
 | InvitationAccountMismatchError |  | This invitation was sent to another account. Please sign in with the invited account. |  |
 
-#### IterationNodeCompletedStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| elapsed_time | number |  | Yes |
-| error | string |  | No |
-| execution_metadata | object |  | No |
-| extras | object |  | No |
-| finished_at | integer |  | Yes |
-| id | string |  | Yes |
-| inputs | object |  | No |
-| inputs_truncated | boolean |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| outputs | object |  | No |
-| outputs_truncated | boolean |  | No |
-| status | [WorkflowNodeExecutionStatus](#workflownodeexecutionstatus) |  | Yes |
-| steps | integer |  | Yes |
-| title | string |  | Yes |
-| total_tokens | integer |  | Yes |
-
-#### IterationNodeNextStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| extras | object |  | No |
-| id | string |  | Yes |
-| index | integer |  | Yes |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| title | string |  | Yes |
-
 #### IterationNodeRunPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | inputs | object |  | No |
-
-#### IterationNodeStartStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| extras | object |  | No |
-| id | string |  | Yes |
-| inputs | object, <br>**Default:** [object Object] |  | No |
-| inputs_truncated | boolean |  | No |
-| metadata | object, <br>**Default:** [object Object] |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| title | string |  | Yes |
 
 #### JSONValueType
 
@@ -33935,12 +33709,6 @@ Attributes:
 | ---- | ---- | ----------- | -------- |
 | agent_access_enabled | boolean | The workspace switch | Yes |
 | blocked_knowledge_base_ids | [ string ] | Bases the member can read but agents may not | Yes |
-
-#### KnowledgeChoiceDisabledReason
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeChoiceDisabledReason | string, <br>**Available values:** "permission", "unavailable", "workflow_disabled" |  |  |
 
 #### KnowledgeConfig
 
@@ -37707,6 +37475,15 @@ Paginated response body for organization candidate search.
 | configs | [ object ] |  | No |
 | enabled | boolean |  | No |
 
+#### LogExportDownloadUrlResponse
+
+Short-lived URL for downloading a completed CSV export.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download_url | string | Short-lived CSV download URL. | Yes |
+| expires_at | dateTime | UTC timestamp when the download URL expires. | Yes |
+
 #### LogExportEmailNotificationPayload
 
 Set the requester's mail preference for a single export.
@@ -37846,66 +37623,11 @@ Only queued log export tasks can be canceled.
 | password | string |  | Yes |
 | remember_me | boolean | Remember me flag | No |
 
-#### LoopNodeCompletedStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| elapsed_time | number |  | Yes |
-| error | string |  | No |
-| execution_metadata | object |  | No |
-| extras | object |  | No |
-| finished_at | integer |  | Yes |
-| id | string |  | Yes |
-| inputs | object |  | No |
-| inputs_truncated | boolean |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| outputs | object |  | No |
-| outputs_truncated | boolean |  | No |
-| status | [WorkflowNodeExecutionStatus](#workflownodeexecutionstatus) |  | Yes |
-| steps | integer |  | Yes |
-| title | string |  | Yes |
-| total_tokens | integer |  | Yes |
-
-#### LoopNodeNextStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| extras | object |  | No |
-| id | string |  | Yes |
-| index | integer |  | Yes |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| pre_loop_output |  |  | No |
-| title | string |  | Yes |
-
 #### LoopNodeRunPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | inputs | object |  | No |
-
-#### LoopNodeStartStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| extras | object |  | No |
-| id | string |  | Yes |
-| inputs | object, <br>**Default:** [object Object] |  | No |
-| inputs_truncated | boolean |  | No |
-| metadata | object, <br>**Default:** [object Object] |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| title | string |  | Yes |
 
 #### MCPAuthPayload
 
@@ -38021,6 +37743,15 @@ Data entity
 | client_secret | [_RequiredSecret](#_requiredsecret)<br>[UnchangedInput](#unchangedinput) |  | Yes |
 | provider | string |  | Yes |
 | tenant_id | [_UUIDString](#_uuidstring)<br>[UnchangedInput](#unchangedinput) |  | Yes |
+
+#### MarketplaceParameter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | string<br>integer<br>number<br>boolean |  | No |
+| form | string |  | Yes |
+| name | string |  | Yes |
+| type | string |  | Yes |
 
 #### MaxKeysExceededError
 
@@ -38225,6 +37956,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_calls | [ [CallLogExchange](#calllogexchange) ] | Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces. | No |
 | agent_thoughts | [ [AgentThought](#agentthought) ] |  | Yes |
 | annotation | [ConversationAnnotation](#conversationannotation) |  | No |
 | annotation_hit_history | [ConversationAnnotationHitHistory](#conversationannotationhithistory) |  | No |
@@ -38254,6 +37986,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_calls | [ [CallLogExchange](#calllogexchange) ] | Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces. | No |
 | agent_thoughts | [ [AgentThought](#agentthought) ] |  | Yes |
 | annotation | [ConversationAnnotation](#conversationannotation) |  | No |
 | annotation_hit_history | [ConversationAnnotationHitHistory](#conversationannotationhithistory) |  | No |
@@ -38661,31 +38394,18 @@ Model with provider entity.
 | dataset | [ResourcePermissionSnapshot](#resourcepermissionsnapshot) |  | No |
 | workspace | [WorkspacePermissionSnapshot](#workspacepermissionsnapshot) |  | No |
 
-#### NativeCanvasEdge
+#### NativeCallLogResponse
+
+The exact target's recorded execution, without the caller's internal state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| edge_id | string |  | Yes |
-| source | string |  | Yes |
-| source_handle | string |  | Yes |
-| source_status | [NativeCanvasNodeStatus](#nativecanvasnodestatus) |  | No |
-| target | string |  | Yes |
-| target_handle | string |  | Yes |
-| target_status | [NativeCanvasNodeStatus](#nativecanvasnodestatus) |  | No |
-
-#### NativeCanvasNodeStatus
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| NativeCanvasNodeStatus | string, <br>**Available values:** "exception", "failed", "paused", "retry", "running", "stopped", "succeeded" |  |  |
-
-#### NativeCanvasPath
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| edges | [ [NativeCanvasEdge](#nativecanvasedge) ] |  | Yes |
-| native_run_id | string |  | Yes |
-| revision | integer |  | Yes |
+| agent_id | string |  | Yes |
+| conversation_id | string |  | Yes |
+| execution_id | string |  | Yes |
+| message_id | string |  | Yes |
+| status | [CallStatus](#callstatus) |  | Yes |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 
 #### NeedAddIdsError
 
@@ -38958,34 +38678,6 @@ One converted node returned with its frontend correlation identifier.
 | node_data | [HumanInputNodeData](#humaninputnodedata) | The complete converted Human Input v2 node data. | Yes |
 | node_id | string | The identifier of the migrated node. | Yes |
 
-#### NodeFinishStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| elapsed_time | number |  | Yes |
-| error | string |  | No |
-| execution_metadata | object |  | No |
-| files | [ object ] |  | No |
-| finished_at | integer |  | Yes |
-| id | string |  | Yes |
-| index | integer |  | Yes |
-| inputs | object |  | No |
-| inputs_truncated | boolean |  | No |
-| iteration_id | string |  | No |
-| loop_id | string |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| outputs | object |  | No |
-| outputs_truncated | boolean, <br>**Default:** true |  | No |
-| predecessor_node_id | string |  | No |
-| process_data | object |  | No |
-| process_data_truncated | boolean |  | No |
-| status | [WorkflowNodeExecutionStatus](#workflownodeexecutionstatus) |  | Yes |
-| title | string |  | Yes |
-
 #### NodeIdQuery
 
 | Name | Type | Description | Required |
@@ -39048,35 +38740,6 @@ Lifecycle status of a single declared output within a run.
 | node_status | [NodeStatus](#nodestatus) |  | Yes |
 | outputs | [ [NodeOutputView](#nodeoutputview) ] |  | No |
 
-#### NodeRetryStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| elapsed_time | number |  | Yes |
-| error | string |  | No |
-| execution_metadata | object |  | No |
-| files | [ object ] |  | No |
-| finished_at | integer |  | Yes |
-| id | string |  | Yes |
-| index | integer |  | Yes |
-| inputs | object |  | No |
-| inputs_truncated | boolean |  | No |
-| iteration_id | string |  | No |
-| loop_id | string |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| outputs | object |  | No |
-| outputs_truncated | boolean |  | No |
-| predecessor_node_id | string |  | No |
-| process_data | object |  | No |
-| process_data_truncated | boolean |  | No |
-| retry_index | integer |  | No |
-| status | [WorkflowNodeExecutionStatus](#workflownodeexecutionstatus) |  | Yes |
-| title | string |  | Yes |
-
 #### NodeRunPayload
 
 | Name | Type | Description | Required |
@@ -39088,26 +38751,6 @@ Data entity
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | inputs | object |  | Yes |
-
-#### NodeStartStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_strategy | [AgentStrategyInfo](#agentstrategyinfo) |  | No |
-| created_at | integer |  | Yes |
-| extras | object |  | No |
-| id | string |  | Yes |
-| index | integer |  | Yes |
-| inputs | object |  | No |
-| inputs_truncated | boolean |  | No |
-| iteration_id | string |  | No |
-| loop_id | string |  | No |
-| node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| predecessor_node_id | string |  | No |
-| title | string |  | Yes |
 
 #### NodeStatus
 
@@ -39155,6 +38798,14 @@ Not Completion App
 | ---- | ---- | ----------- | -------- |
 | NotCompletionAppError |  | Not Completion App |  |
 
+#### NotFoundError
+
+Call Agent target not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| NotFoundError |  | Call Agent target not found. |  |
+
 #### NotOwnerError
 
 You are not the owner of the workspace.
@@ -39170,14 +38821,6 @@ Only support workflow app.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | NotWorkflowAppError |  | Only support workflow app. |  |
-
-#### NoticeItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| reply_language | string |  | No |
-| text | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
-| tone | string, <br>**Default:** neutral |  | No |
 
 #### NotificationItemResponse
 
@@ -39422,15 +39065,6 @@ OAuth schema
 | ---- | ---- | ----------- | -------- |
 | label | [I18nObject](#i18nobject) | The label of the option | Yes |
 | value | string | The value of the option | Yes |
-
-#### OptionInput
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| max_length | integer, <br>**Default:** 100 |  | No |
-| min_length | integer |  | No |
-| placeholder | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| required | boolean, <br>**Default:** true |  | No |
 
 #### OrganizationCandidate
 
@@ -40129,14 +39763,6 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | mode | string, <br>**Available values:** "all", "none", "selected", <br>**Default:** all | *Enum:* `"all"`, `"none"`, `"selected"` | No |
 | workspace_ids | [ string (uuid) ] |  | No |
 
-#### Phase
-
-Coarse UX phase shown in the panel header (spec §2).
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| Phase | string, <br>**Available values:** "clarify", "complete", "modify", "plan", "publish", "resources", "review", "test", "understand" | Coarse UX phase shown in the panel header (spec §2). |  |
-
 #### PipelineDataset
 
 | Name | Type | Description | Required |
@@ -40239,6 +39865,15 @@ Pipeline not found.
 | unit | string |  | No |
 | variable | string |  | Yes |
 
+#### Placement
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dx | number |  | No |
+| dy | number |  | No |
+| id | string |  | Yes |
+| target | string |  | No |
+
 #### PlaintextSecretNotAllowedError
 
 Plaintext secret values are not allowed in Agent config.
@@ -40246,16 +39881,6 @@ Plaintext secret values are not allowed in Agent config.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | PlaintextSecretNotAllowedError |  | Plaintext secret values are not allowed in Agent config. |  |
-
-#### PlanCard
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| input_summary | string |  | Yes |
-| items | [ string ] |  | No |
-| output_summary | string |  | Yes |
-| reply_language | string |  | No |
-| title | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | Yes |
 
 #### PlanningStrategy
 
@@ -40804,24 +40429,37 @@ Verification of the plugin.
 | ---- | ---- | ----------- | -------- |
 | PreProcessingRuleKey | string, <br>**Available values:** "remove_extra_spaces", "remove_stopwords", "remove_urls_emails" |  |  |
 
-#### PreflightContextCard
+#### PreviewCallStatus
+
+Only execution identities and lifecycle facts, never the contents of a handoff.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| issue_count | integer |  | Yes |
-| issues | [ [PreflightIssue](#preflightissue) ] |  | No |
-| node_count | integer |  | Yes |
-
-#### PreflightIssue
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| messages | [ string ] |  | No |
+| call_id | string |  | Yes |
+| graph_node_execution_id | string | Graph attempt ID used by the live stream, when retained. | Yes |
+| node_execution_id | string | Persisted Workflow node execution record ID. | Yes |
 | node_id | string |  | Yes |
-| node_type | string |  | Yes |
-| plugin_missing | boolean |  | No |
-| title | string |  | Yes |
-| unconnected | boolean |  | No |
+| status | [CallStatus](#callstatus) | Child lifecycle, independent of the parent result. A stop request is not confirmation. | Yes |
+| stop_confirmed_at | string |  | Yes |
+| stop_requested_at | string |  | Yes |
+| terminal_at | string |  | Yes |
+
+#### PreviewCallStatusPage
+
+One ordered read of an admitted draft run. Start each fresh poll without a cursor.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [PreviewCallStatus](#previewcallstatus) ] |  | Yes |
+| next_call_id | string | Pass as after_call_id for the next page of this poll. Null on the last page. | Yes |
+| workflow_run_id | string |  | Yes |
+
+#### PreviewCallStatusQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after_call_id | string |  | No |
+| limit | integer, <br>**Default:** 100 |  | No |
 
 #### PreviewDetail
 
@@ -41089,6 +40727,43 @@ Model class for provider with models response.
 | status | [CustomConfigurationStatus](#customconfigurationstatus) | Provider status. `active` when credentials are configured and valid. | Yes |
 | tenant_id | string |  | Yes |
 
+#### PublicationCheckStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PublicationCheckStatus | string, <br>**Available values:** "incomplete", "invalid", "valid" |  |  |
+
+#### PublicationFindingResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| fix | [PublicationFixResponse](#publicationfixresponse) |  | Yes |
+| node_id | string |  | No |
+| node_title | string |  | No |
+| reason | [CallAgentFindingReason](#callagentfindingreason) |  | Yes |
+| reference | [PublicationReferenceResponse](#publicationreferenceresponse) |  | No |
+| source_agent_id | string |  | No |
+| source_agent_name | string |  | No |
+| source_snapshot_id | string |  | No |
+
+#### PublicationFixResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| kind | [CallAgentFixKind](#callagentfixkind) |  | Yes |
+| maintainer_id | string |  | No |
+| node_id | string |  | No |
+
+#### PublicationReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| name | string |  | No |
+
 #### PublishWorkflowPayload
 
 | Name | Type | Description | Required |
@@ -41339,17 +41014,6 @@ Which workspaces a connection covers.
 | ---- | ---- | ----------- | -------- |
 | Reach | string, <br>**Available values:** "all", "workspace" | Which workspaces a connection covers. |  |
 
-#### ReasoningChunkStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| is_final | boolean |  | No |
-| message_id | string |  | No |
-| node_id | string |  | No |
-| reasoning | string |  | Yes |
-
 #### RecentAppListResponse
 
 | Name | Type | Description | Required |
@@ -41440,14 +41104,6 @@ Recommended app not found.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | language | string, <br>**Default:** en-US | Language code for recommended app localization | No |
-
-#### RecoveryRef
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| can_continue | boolean |  | Yes |
-| can_restart | boolean |  | Yes |
-| recovery_class | string |  | Yes |
 
 #### RecursiveJSONValue
 
@@ -41675,6 +41331,17 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | parts | [ [ResolvedPartResponse](#resolvedpartresponse) ] |  | Yes |
 | title | string |  | Yes |
 
+#### ResolvedFragmentPlan
+
+Only server-resolved dependencies reach the editor; these are never model input fields.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| changes | [GraphChanges](#graphchanges) |  | No |
+| clarification | string |  | No |
+| dependencies | [ [FragmentDependency](#fragmentdependency) ] |  | No |
+| operations | [ [FragmentOperation](#fragmentoperation) ] |  | Yes |
+
 #### ResolvedMarkdownResponse
 
 | Name | Type | Description | Required |
@@ -41773,16 +41440,6 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | name | string |  | Yes |
 | resources | [ [ResourceAccessTokenResourcePayload](#resourceaccesstokenresourcepayload) ] |  | Yes |
 
-#### ResourceOption
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| kind | string |  | Yes |
-| label | string |  | Yes |
-| meta | string |  | Yes |
-| readiness | string |  | Yes |
-
 #### ResourcePermissionKeys
 
 | Name | Type | Description | Required |
@@ -41796,15 +41453,6 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | ---- | ---- | ----------- | -------- |
 | default_permission_keys | [ string ] |  | No |
 | overrides | [ [ResourcePermissionKeys](#resourcepermissionkeys) ] |  | No |
-
-#### ResourceSelectCard
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| recommended | [ [ResourceOption](#resourceoption) ] |  | No |
-| reply_language | string |  | No |
-| title | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
 
 #### ResourceUserAccessPolicies
 
@@ -41846,13 +41494,6 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | result | string |  | Yes |
-
-#### ResumedTestProgress
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| execution | [ExecutionProgress](#executionprogress) |  | Yes |
-| source_seq | integer |  | Yes |
 
 #### RetrievalMethod
 
@@ -42044,28 +41685,6 @@ The Roster Agent package exceeds the size limit.
 | ---- | ---- | ----------- | -------- |
 | instruction | string | Structured output generation instruction | Yes |
 | model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-
-#### RunContextCard
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| error_code | string |  | Yes |
-| message | string |  | Yes |
-| run_id | string |  | Yes |
-| title | string |  | Yes |
-| trace_ref | string |  | No |
-
-#### RunStatus
-
-Widened run-status vocabulary (spec §2).
-
-``processing`` => ``canvas_read_only = true`` (WORKING).
-``waiting_*``/``paused`` => editable (WAITING).
-``complete``/``failed`` => terminal.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| RunStatus | string, <br>**Available values:** "complete", "failed", "paused", "processing", "waiting_confirmation", "waiting_input" | Widened run-status vocabulary (spec §2).  ``processing`` => ``canvas_read_only = true`` (WORKING). ``waiting_*``/``paused`` => editable (WAITING). ``complete``/``failed`` => terminal. |  |
 
 #### SSOProtocol
 
@@ -42306,15 +41925,6 @@ Counts refer to data records. Headers and file-level diagnostics are not records
 | option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
-
-#### SessionModel
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| completion_params | object |  | No |
-| mode | string |  | No |
-| name | string |  | Yes |
-| provider | string |  | Yes |
 
 #### SetContactIMOverrideRequest
 
@@ -43400,36 +43010,17 @@ Tag type
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name | Yes |
 
-#### TaskSummary
+#### TargetKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| change_summary | string |  | No |
-| changed_node_ids | [ string ] |  | No |
-| completion_version | integer |  | No |
-| constraints | object |  | No |
-| entry_mode | [EntryMode](#entrymode) |  | No |
-| goal | string |  | No |
-| outcome | string, <br>**Available values:** "kept_draft", "published", <br>**Default:** kept_draft | *Enum:* `"kept_draft"`, `"published"` | No |
-| output_contract | string |  | No |
-| resource_ids | [ string ] |  | No |
-| schema_version | integer, <br>**Default:** 1 |  | No |
-| task_id | string |  | No |
-| test_evidence | [TaskTestEvidence](#tasktestevidence) |  | No |
-| unresolved_risks | [ string ] |  | No |
+| TargetKind | string, <br>**Available values:** "dify", "external", "temporary" |  |  |
 
-#### TaskTestEvidence
+#### TargetState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| execution_revision | string |  | No |
-| graph_revision | string |  | No |
-| mode | string |  | No |
-| native_run_id | string |  | No |
-| run_id | string |  | No |
-| safety_outcome | string |  | No |
-| sealed | boolean |  | No |
-| status | string, <br>**Available values:** "failed", "not_run", "running", "stopped", "succeeded", "unknown", <br>**Default:** not_run | *Enum:* `"failed"`, `"not_run"`, `"running"`, `"stopped"`, `"succeeded"`, `"unknown"` | No |
+| TargetState | string, <br>**Available values:** "available", "deleted", "disabled", "forbidden", "not_connected", "unavailable", "unpublished", "version_unavailable" |  |  |
 
 #### TenantAccountRole
 
@@ -43549,42 +43140,6 @@ Required test credentials are not ready.
 | ---- | ---- | ----------- | -------- |
 | TestCredentialsNotReadyError |  | Required test credentials are not ready. |  |
 
-#### TestResultCard
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action_reason_code | string |  | No |
-| action_state | string, <br>**Available values:** "completed", "failed", "unknown" |  | No |
-| blocked_node_ids | [ string ] |  | No |
-| consent_id | string |  | No |
-| dify_run_id | string |  | No |
-| executed_node_ids | [ string ] |  | No |
-| execution_mode | string, <br>**Available values:** "confirmed_run", "confirmed_tool", "mock", "restricted" |  | No |
-| failure_code | string, <br>**Available values:** "authentication", "authorization_lookup_failed", "connection_refused", "credential_unavailable", "permission_denied", "rate_limit", "service_unavailable", "timeout", "unknown" |  | No |
-| failure_node_ids | [ string ] |  | No |
-| failure_phase | string, <br>**Available values:** "execution", "preparation" |  | No |
-| failure_reason | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| failure_resource | string |  | No |
-| native_canvas_path | [NativeCanvasPath](#nativecanvaspath) |  | No |
-| outcome | string, <br>**Available values:** "execution_failed", "execution_succeeded_needs_review", "execution_unknown", "required_output_unresolved" |  | No |
-| policy_version | string, <br>**Available values:** "builder-confirmed-gmail-read-v1", "builder-confirmed-run-v1", "builder-json-parse-v1", "builder-restricted-v1" |  | No |
-| reply_language | string |  | No |
-| resumed_progress | [ResumedTestProgress](#resumedtestprogress) |  | No |
-| review_note | string<br>[BuilderCopy](#buildercopy)<br>[BuilderTextParts](#buildertextparts) |  | No |
-| safety_outcome | string, <br>**Available values:** "confirmed_run_completed", "confirmed_tool_completed", "execution_blocked", "execution_evidence_unknown", "native_failed", "preparation_failed", "restricted_execution_completed", "simulation_completed", "unsupported_safe_execution" |  | No |
-| simulated_node_ids | [ string ] |  | No |
-| status | string, <br>**Available values:** "failed", "succeeded" | *Enum:* `"failed"`, `"succeeded"` | Yes |
-| terminal_outputs | object |  | No |
-
-#### TextChunkStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| from_variable_selector | [ string ] |  | No |
-| text | string |  | Yes |
-
 #### TextContentResponse
 
 | Name | Type | Description | Required |
@@ -43596,14 +43151,6 @@ Data entity
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | TextFileResponse | string |  |  |
-
-#### TextReplaceStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| text | string |  | Yes |
 
 #### TextToAudioPayload
 
@@ -44802,13 +44349,6 @@ User action configuration.
 | id | string |  | Yes |
 | title | string |  | Yes |
 
-#### UserItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| text | string |  | Yes |
-| turn_id | string |  | Yes |
-
 #### UserSatisfactionRateStatisticItem
 
 | Name | Type | Description | Required |
@@ -45150,13 +44690,16 @@ How a workflow node is bound to an Agent.
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
 | binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |
 | effective_declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
 | hidden_app_backed | boolean |  | No |
 | impact_summary | [AgentComposerImpactResponse](#agentcomposerimpactresponse) |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | node_id | string |  | No |
 | node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | Yes |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
@@ -45198,6 +44741,20 @@ Data entity
 | total_steps | integer |  | Yes |
 | total_tokens | integer |  | Yes |
 | workflow_id | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| node_execution_id | string | Persisted node execution record ID used in Agent Call logs | Yes |
+| node_id | string |  | Yes |
+| title | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [WorkflowAppLogAgentCallNodeResponse](#workflowapplogagentcallnoderesponse) ] |  | Yes |
 
 #### WorkflowAppLogEvaluationItemResponse
 
@@ -45268,6 +44825,13 @@ Data entity
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [WorkflowAverageAppInteractionStatisticItem](#workflowaverageappinteractionstatisticitem) ] |  | Yes |
+
+#### WorkflowCallSource
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| run_id | string |  | Yes |
 
 #### WorkflowCommentAccount
 
@@ -45614,26 +45178,6 @@ Data entity
 | number_limits | integer |  | No |
 | transfer_methods | [ string ] |  | No |
 
-#### WorkflowFinishStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| created_by | object |  | No |
-| elapsed_time | number |  | Yes |
-| error | string |  | No |
-| exceptions_count | integer |  | No |
-| files | [ object ] |  | No |
-| finished_at | integer |  | Yes |
-| id | string |  | Yes |
-| outputs | object |  | No |
-| status | [WorkflowExecutionStatus](#workflowexecutionstatus) |  | Yes |
-| total_steps | integer |  | Yes |
-| total_tokens | integer |  | Yes |
-| workflow_id | string |  | Yes |
-
 #### WorkflowGenerateErrorCode
 
 | Name | Type | Description | Required |
@@ -45767,33 +45311,6 @@ request validation and response serialization.
 | x | number |  | Yes |
 | y | number |  | Yes |
 | zoom | number |  | Yes |
-
-#### WorkflowInstructionImprovePayload
-
-Payload for the workflow-generator instruction-improvement endpoint.
-
-Backs the composer's "Add missing details" action. It runs before an app
-exists and before the user picks a model, so the rewrite comes from the
-tenant's default model. The underlying generator never raises -- the
-original text with ``changed: false`` is a valid 200 (soft-fail).
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| instruction | string | The build instruction to expand | Yes |
-| language | string | Optional language to write the rewrite in | No |
-| mode | string, <br>**Available values:** "advanced-chat", "workflow", <br>**Default:** workflow | Target app mode the instruction is written for<br>*Enum:* `"advanced-chat"`, `"workflow"` | No |
-
-#### WorkflowInstructionImproveResponse
-
-``instruction`` is always usable: the rewrite, or the caller's own text.
-
-``changed`` is what distinguishes the two, so a client can tell an
-improvement from a soft failure without diffing the strings itself.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| changed | boolean |  | Yes |
-| instruction | string |  | Yes |
 
 #### WorkflowInstructionSuggestionsPayload
 
@@ -45948,23 +45465,6 @@ The Workflow log export is not ready for download.
 | status | string |  | Yes |
 | task_id | string |  | Yes |
 
-#### WorkflowNodeExecutionMetadataKey
-
-Node Run Metadata Key.
-
-Values in this enum are persisted as execution metadata and must stay in sync
-with every node that writes `NodeRunResult.metadata`.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowNodeExecutionMetadataKey | string, <br>**Available values:** "agent_log", "completed_reason", "currency", "datasource_info", "error_strategy", "iteration_duration_map", "iteration_id", "iteration_index", "loop_duration_map", "loop_id", "loop_index", "loop_variable_map", "parallel_id", "parallel_mode_run_id", "parallel_start_node_id", "parent_parallel_id", "parent_parallel_start_node_id", "tool_info", "total_price", "total_tokens", "trigger_info" | Node Run Metadata Key.  Values in this enum are persisted as execution metadata and must stay in sync with every node that writes `NodeRunResult.metadata`. |  |
-
-#### WorkflowNodeExecutionStatus
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowNodeExecutionStatus | string, <br>**Available values:** "exception", "failed", "paused", "pending", "retry", "running", "stopped", "succeeded" |  |  |
-
 #### WorkflowNodeJobConfig
 
 | Name | Type | Description | Required |
@@ -46072,22 +45572,6 @@ Enabled routes require at least two exits; drafts may omit conditions.
 | ---- | ---- | ----------- | -------- |
 | paused_at | string |  | No |
 | paused_nodes | [ [PausedNodeResponse](#pausednoderesponse) ] |  | Yes |
-
-#### WorkflowPauseStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| elapsed_time | number |  | Yes |
-| outputs | object |  | No |
-| paused_nodes | [ string ] |  | No |
-| reasons | [ object ] |  | No |
-| status | [WorkflowExecutionStatus](#workflowexecutionstatus) |  | Yes |
-| total_steps | integer |  | Yes |
-| total_tokens | integer |  | Yes |
-| workflow_run_id | string |  | Yes |
 
 #### WorkflowPlanNodeResponse
 
@@ -46390,234 +45874,12 @@ Workflow run not found.
 | enabled | boolean |  | No |
 | type | string |  | No |
 
-#### WorkflowStartReason
-
-Reason for workflow start events across graph/queue/SSE layers.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowStartReason | string, <br>**Available values:** "initial", "resumption" | Reason for workflow start events across graph/queue/SSE layers. |  |
-
-#### WorkflowStartStreamResponseData
-
-Data entity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| id | string |  | Yes |
-| inputs | object |  | Yes |
-| reason | [WorkflowStartReason](#workflowstartreason) |  | No |
-| workflow_id | string |  | Yes |
-
 #### WorkflowStatisticQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | end | string | End date and time (YYYY-MM-DD HH:MM) | No |
 | start | string | Start date and time (YYYY-MM-DD HH:MM) | No |
-
-#### WorkflowStreamDataEvent_Literal__agent_log___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [AgentLogStreamResponseData](#agentlogstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamDataEvent_Literal__reasoning_chunk___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ReasoningChunkStreamResponseData](#reasoningchunkstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamDataEvent_Literal__text_chunk___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [TextChunkStreamResponseData](#textchunkstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamDataEvent_Literal__text_replace___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [TextReplaceStreamResponseData](#textreplacestreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamError
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | string |  | Yes |
-| event | string |  | Yes |
-| message | string |  | Yes |
-| status | integer |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamEvent_Literal__human_input_form_filled___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [HumanInputFormFilledResponseData](#humaninputformfilledresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__human_input_form_timeout___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [HumanInputFormTimeoutResponseData](#humaninputformtimeoutresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__human_input_required___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [HumanInputRequiredResponseData](#humaninputrequiredresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__iteration_completed___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [IterationNodeCompletedStreamResponseData](#iterationnodecompletedstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__iteration_next___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [IterationNodeNextStreamResponseData](#iterationnodenextstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__iteration_started___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [IterationNodeStartStreamResponseData](#iterationnodestartstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__loop_completed___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [LoopNodeCompletedStreamResponseData](#loopnodecompletedstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__loop_next___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [LoopNodeNextStreamResponseData](#loopnodenextstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__loop_started___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [LoopNodeStartStreamResponseData](#loopnodestartstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__node_finished___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [NodeFinishStreamResponseData](#nodefinishstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__node_retry___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [NodeRetryStreamResponseData](#noderetrystreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__node_started___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [NodeStartStreamResponseData](#nodestartstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__workflow_finished___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [WorkflowFinishStreamResponseData](#workflowfinishstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__workflow_paused___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [WorkflowPauseStreamResponseData](#workflowpausestreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamEvent_Literal__workflow_started___Data_
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [WorkflowStartStreamResponseData](#workflowstartstreamresponsedata) |  | Yes |
-| event | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | Yes |
-
-#### WorkflowStreamMessage
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| answer | string |  | Yes |
-| event | string |  | Yes |
-| from_variable_selector | [ string ] |  | No |
-| id | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
-
-#### WorkflowStreamMessageReplace
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| answer | string |  | Yes |
-| event | string |  | Yes |
-| reason | string |  | Yes |
-| task_id | string |  | Yes |
-| workflow_run_id | string |  | No |
 
 #### WorkflowSuggestedQuestionsAfterAnswerPayload
 

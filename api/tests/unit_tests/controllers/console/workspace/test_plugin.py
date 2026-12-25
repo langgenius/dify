@@ -956,6 +956,37 @@ class _PluginSessionHarness:
     session_factory: sessionmaker[Session]
 
 
+_PLUGIN_SESSION_APP: Flask | None = None
+
+
+def _get_plugin_session_app() -> Flask:
+    global _PLUGIN_SESSION_APP
+    if _PLUGIN_SESSION_APP is None:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        login_manager = DifyLoginManager()
+        login_manager.request_loader(load_user_from_request)
+        login_manager.unauthorized_handler(unauthorized_handler)
+        login_manager.init_app(app)
+
+        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+        api = ExternalApi(blueprint)
+        api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
+        api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
+        api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
+        api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+        api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
+        api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
+        api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
+        api.add_resource(PluginUploadFromBundleApi, "/workspaces/current/plugin/upload/bundle")
+        api.add_resource(PluginInstallFromPkgApi, "/workspaces/current/plugin/install/pkg")
+        api.add_resource(PluginInstallFromGithubApi, "/workspaces/current/plugin/install/github")
+        api.add_resource(PluginUpgradeFromGithubApi, "/workspaces/current/plugin/upgrade/github")
+        app.register_blueprint(blueprint)
+        _PLUGIN_SESSION_APP = app
+    return _PLUGIN_SESSION_APP
+
+
 def _make_plugin_session_harness(
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
@@ -992,29 +1023,9 @@ def _make_plugin_session_harness(
         )
         account_id, tenant_id = account.id, tenant.id
 
-    app = Flask(__name__)
-    app.config["TESTING"] = True
+    app = _get_plugin_session_app()
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
-    login_manager = DifyLoginManager()
-    login_manager.request_loader(load_user_from_request)
-    login_manager.unauthorized_handler(unauthorized_handler)
-    login_manager.init_app(app)
-
-    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-    api = ExternalApi(blueprint)
-    api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
-    api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
-    api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
-    api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
-    api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
-    api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
-    api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
-    api.add_resource(PluginUploadFromBundleApi, "/workspaces/current/plugin/upload/bundle")
-    api.add_resource(PluginInstallFromPkgApi, "/workspaces/current/plugin/install/pkg")
-    api.add_resource(PluginInstallFromGithubApi, "/workspaces/current/plugin/install/github")
-    api.add_resource(PluginUpgradeFromGithubApi, "/workspaces/current/plugin/upgrade/github")
-    app.register_blueprint(blueprint)
 
     client = app.test_client()
     csrf_token = generate_csrf_token(account_id)

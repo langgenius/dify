@@ -12,7 +12,6 @@ const panelProps = {
   getInputVars: () => [],
   toVarInputs: () => [],
   runInputData: {},
-  runInputDataRef: { current: {} },
   setRunInputData: () => {},
   runResult: null,
 }

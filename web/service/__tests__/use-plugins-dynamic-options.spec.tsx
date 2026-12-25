@@ -51,22 +51,18 @@ describe('dynamic plugin option hooks', () => {
 
   it('should request dynamic options with credential and sibling parameter values', async () => {
     mockDynamicOptionsGet.mockResolvedValue({ options: [] })
-    const { result } = renderHook(
-      () =>
-        useMutation(
-          pluginDynamicOptionsMutationOptions({
-            plugin_id: 'plugin-1',
-            provider: 'provider-1',
-            action: 'search',
-            parameter: 'region',
-            credential_id: 'credential-1',
-            parameter_values: { region: 'us' },
-          }),
-        ),
-      { wrapper: createWrapper() },
-    )
+    const { result } = renderHook(() => useMutation(pluginDynamicOptionsMutationOptions()), {
+      wrapper: createWrapper(),
+    })
 
-    await result.current.mutateAsync()
+    await result.current.mutateAsync({
+      plugin_id: 'plugin-1',
+      provider: 'provider-1',
+      action: 'search',
+      parameter: 'region',
+      credential_id: 'credential-1',
+      parameter_values: { region: 'us' },
+    })
 
     expect(mockDynamicOptionsGet).toHaveBeenCalledWith({
       query: {
@@ -83,21 +79,17 @@ describe('dynamic plugin option hooks', () => {
 
   it('should omit empty credential and parameter values from dynamic option requests', async () => {
     mockDynamicOptionsGet.mockResolvedValue({ options: [] })
-    const { result } = renderHook(
-      () =>
-        useMutation(
-          pluginDynamicOptionsMutationOptions({
-            plugin_id: 'plugin-1',
-            provider: 'provider-1',
-            action: 'search',
-            parameter: 'region',
-            parameter_values: {},
-          }),
-        ),
-      { wrapper: createWrapper() },
-    )
+    const { result } = renderHook(() => useMutation(pluginDynamicOptionsMutationOptions()), {
+      wrapper: createWrapper(),
+    })
 
-    await result.current.mutateAsync()
+    await result.current.mutateAsync({
+      plugin_id: 'plugin-1',
+      provider: 'provider-1',
+      action: 'search',
+      parameter: 'region',
+      parameter_values: {},
+    })
 
     expect(mockDynamicOptionsGet).toHaveBeenCalledWith({
       query: {
@@ -132,22 +124,18 @@ describe('dynamic plugin option hooks', () => {
         },
       ],
     })
-    const { result } = renderHook(
-      () =>
-        useMutation(
-          pluginDynamicTreeOptionsMutationOptions({
-            plugin_id: 'plugin-1',
-            provider: 'provider-1',
-            action: 'search',
-            parameter: 'category',
-            credential_id: 'credential-1',
-            parameter_values: { region: 'us' },
-          }),
-        ),
-      { wrapper: createWrapper() },
-    )
+    const { result } = renderHook(() => useMutation(pluginDynamicTreeOptionsMutationOptions()), {
+      wrapper: createWrapper(),
+    })
 
-    const data = await result.current.mutateAsync()
+    const data = await result.current.mutateAsync({
+      plugin_id: 'plugin-1',
+      provider: 'provider-1',
+      action: 'search',
+      parameter: 'category',
+      credential_id: 'credential-1',
+      parameter_values: { region: 'us' },
+    })
 
     expect(mockDynamicTreeGet).toHaveBeenCalledWith({
       query: {

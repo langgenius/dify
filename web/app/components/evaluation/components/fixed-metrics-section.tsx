@@ -45,10 +45,7 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
   )
   // Agent node titles are the agent's name, which can change after the config is saved.
   useSyncNodeTitles(resourceType, resourceId, agentDefaultMetrics)
-  const agentNodeInfoMap = useMemo(
-    () => getDefaultMetricNodeInfoMap(agentDefaultMetrics ?? []),
-    [agentDefaultMetrics],
-  )
+  const agentNodeInfoMap = getDefaultMetricNodeInfoMap(agentDefaultMetrics ?? [])
   const availableBuiltinMetrics = useMemo(() => {
     const options = new Map<string, MetricOption>()
 
@@ -118,7 +115,7 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
   }
 
   return (
-    <section className="py-4 xl:max-w-[700px]">
+    <section className="py-4 xl:max-w-175">
       <InlineSectionHeader
         title={t(($) => $['metrics.title'])}
         tooltip={t(($) => $['metrics.description'])}

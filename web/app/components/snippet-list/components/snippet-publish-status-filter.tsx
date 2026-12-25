@@ -8,7 +8,6 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SnippetPublishStatusFilterProps = {
@@ -22,15 +21,11 @@ const chipClassName =
 const SnippetPublishStatusFilter = ({ value, onChange }: SnippetPublishStatusFilterProps) => {
   const { t } = useTranslation(['app', 'snippet', 'workflow'])
 
-  const options = useMemo(
-    () =>
-      [
-        { value: 'all', text: t(($) => $['types.all'], { ns: 'app' }) },
-        { value: 'published', text: t(($) => $['common.published'], { ns: 'workflow' }) },
-        { value: 'draft', text: t(($) => $.draft, { ns: 'snippet' }) },
-      ] satisfies Array<{ value: SnippetPublishStatus; text: string }>,
-    [t],
-  )
+  const options = [
+    { value: 'all', text: t(($) => $['types.all'], { ns: 'app' }) },
+    { value: 'published', text: t(($) => $['common.published'], { ns: 'workflow' }) },
+    { value: 'draft', text: t(($) => $.draft, { ns: 'snippet' }) },
+  ] satisfies Array<{ value: SnippetPublishStatus; text: string }>
 
   const activeOption = options.find((option) => option.value === value)
   const isSelected = value !== 'all'

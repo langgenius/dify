@@ -64,7 +64,7 @@ const MappingRow = ({ inputVariable, source, value, onUpdate }: MappingRowProps)
         <span aria-hidden="true">→</span>
       </div>
 
-      <div className="flex h-8 w-[200px] shrink-0 items-center rounded-md px-2">
+      <div className="flex h-8 w-50 shrink-0 items-center rounded-md px-2">
         <div className="flex min-w-0 items-center gap-0.5 px-1">
           <span
             aria-hidden="true"

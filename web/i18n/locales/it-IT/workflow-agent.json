@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Contatta il responsabile della manutenzione dell’agente.",
+  "nodes.agent.checklist.incomplete": "Impossibile completare la verifica dei riferimenti agli agenti. Riprova prima di pubblicare.",
   "nodes.agent.clickToViewParameterSchema": "Clicca per visualizzare lo schema dei parametri",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> contiene {{original}} caratteri e supera il limite di {{limit}} caratteri per variabile. L’agente ha ricevuto solo i primi {{sent}} caratteri.",
   "nodes.agent.installPlugin.cancel": "Annulla",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Una configurazione una tantum che vive solo in questo nodo",
   "nodes.agent.roster.inlineSetup.name": "Configurazione inline",
   "nodes.agent.roster.inlineSetup.type": "Solo in questo nodo",
+  "nodes.agent.roster.loadFailed": "Impossibile caricare i dettagli dell’agente",
   "nodes.agent.roster.makeCopy": "Crea una copia",
   "nodes.agent.roster.openPanel": "Apri i dettagli di {{name}}",
   "nodes.agent.roster.panelLabel": "Dettagli di {{name}}",
+  "nodes.agent.roster.unavailable": "Agente non disponibile",
   "nodes.agent.sessionContinuity.description": "Se attivo, l’agente conserva la cronologia all’interno di questa chat. Se disattivato, avvia una nuova sessione per ogni messaggio dell’utente.",
   "nodes.agent.sessionContinuity.title": "Continua la sessione dell’agente",
   "nodes.agent.strategy.configureTip": "Configurare la strategia agentic.",

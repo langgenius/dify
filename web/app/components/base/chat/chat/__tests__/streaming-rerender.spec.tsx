@@ -6,14 +6,13 @@ import { memo, Profiler, useState } from 'react'
 import MarkdownButton from '@/app/components/base/markdown-blocks/button'
 import MarkdownLink from '@/app/components/base/markdown-blocks/link'
 import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Answer from '../answer'
 import Operation from '../answer/operation'
 import SuggestedQuestions from '../answer/suggested-questions'
-import { ChatContext, useChatContext } from '../context'
+import { ChatContext, useChatConfigContext, useChatIsResponding } from '../context'
 import { ChatContextProvider } from '../context-provider'
 import Chat from '../index'
 import Question from '../question'
@@ -36,6 +35,9 @@ vi.mock('../content-switch', async (importOriginal) => {
     },
   }
 })
+
+const QUESTION_ICON = <span>You</span>
+const ANSWER_ICON = <span>AI</span>
 
 const createConversation = (turns = 10): ChatItem[] => {
   const items: ChatItem[] = []
@@ -84,6 +86,8 @@ describe('Chat streaming re-render isolation', () => {
         chatList={messages}
         isResponding={isResponding}
         config={config}
+        questionIcon={QUESTION_ICON}
+        answerIcon={ANSWER_ICON}
         onSend={() => {}}
         onRegenerate={() => {}}
         switchSibling={() => {}}
@@ -253,7 +257,6 @@ describe('Chat streaming re-render isolation', () => {
             Stream chunk
           </button>
           <ChatContextProvider
-            chatList={messages}
             isResponding={isResponding}
             config={config}
             onSend={() => {}}
@@ -310,13 +313,13 @@ describe('Chat streaming re-render isolation', () => {
     expect(profilerCounts.get('streaming-answer')).toBe(4)
   })
 
-  it('preserves useChatContext compatibility for both ChatContextProvider and direct ChatContext.Provider', () => {
+  it('preserves chat context hooks compatibility for both ChatContextProvider and direct ChatContext', () => {
     const ContextReader = () => {
-      const { chatList, isResponding, readonly, onSend } = useChatContext()
+      const { readonly, onSend } = useChatConfigContext()
+      const isResponding = useChatIsResponding()
       return (
         <div
           data-testid="ctx-summary"
-          data-count={chatList.length}
           data-responding={String(isResponding)}
           data-readonly={String(readonly)}
           data-has-send={String(Boolean(onSend))}
@@ -326,28 +329,148 @@ describe('Chat streaming re-render isolation', () => {
 
     const onSend = vi.fn()
     const { rerender } = render(
-      <ChatContextProvider chatList={createConversation(1)} isResponding readonly onSend={onSend}>
+      <ChatContextProvider isResponding readonly onSend={onSend}>
         <ContextReader />
       </ChatContextProvider>,
     )
 
     const summary = screen.getByTestId('ctx-summary')
-    expect(summary).toHaveAttribute('data-count', '2')
     expect(summary).toHaveAttribute('data-responding', 'true')
     expect(summary).toHaveAttribute('data-readonly', 'true')
     expect(summary).toHaveAttribute('data-has-send', 'true')
 
     rerender(
-      <ContextSelectorProvider
-        context={ChatContext}
-        value={{ chatList: createConversation(2), isResponding: false, onSend }}
-      >
+      <ChatContext value={{ isResponding: false, onSend }}>
         <ContextReader />
-      </ContextSelectorProvider>,
+      </ChatContext>,
     )
 
-    expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-count', '4')
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-responding', 'false')
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-has-send', 'true')
+  })
+
+  it('updates Operation log visibility when canOpenLog predicate changes while staying truthy', () => {
+    const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+    const item: ChatItem = {
+      id: 'a-1',
+      isAnswer: true,
+      content: 'Answer with log',
+      workflow_run_id: 'run-1',
+    }
+    const config = createChatConfigFixture()
+    const onOpenLog = vi.fn()
+
+    const { rerender } = render(
+      <ChatContextProvider config={config} onOpenLog={onOpenLog} canOpenLog={() => false}>
+        <Operation
+          item={item}
+          question="Question"
+          index={0}
+          maxSize={400}
+          contentWidth={200}
+          hasWorkflowProcess={false}
+        />
+      </ChatContextProvider>,
+      { wrapper: QueryWrapper },
+    )
+
+    expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
+
+    rerender(
+      <ChatContextProvider
+        config={config}
+        onOpenLog={onOpenLog}
+        canOpenLog={(entry) => Boolean(entry.workflow_run_id)}
+      >
+        <Operation
+          item={item}
+          question="Question"
+          index={0}
+          maxSize={400}
+          contentWidth={200}
+          hasWorkflowProcess={false}
+        />
+      </ChatContextProvider>,
+    )
+
+    expect(screen.getByRole('button', { name: 'common.operation.log' })).toBeInTheDocument()
+  })
+
+  it('does not re-render ThinkBlock when ChatContext config updates while ChatRespondingContext is provided', () => {
+    const profilerCounts = new Map<string, number>()
+    const recordRender: ProfilerOnRenderCallback = (id) => {
+      profilerCounts.set(id, (profilerCounts.get(id) ?? 0) + 1)
+    }
+
+    const StaticThink = memo(() => (
+      <Profiler id="think-block" onRender={recordRender}>
+        <ThinkBlock data-think>Thought[ENDTHINKFLAG]</ThinkBlock>
+      </Profiler>
+    ))
+
+    const { rerender } = render(
+      <ChatContextProvider
+        isResponding={false}
+        config={createChatConfigFixture({ supportFeedback: false })}
+      >
+        <StaticThink />
+      </ChatContextProvider>,
+    )
+
+    expect(profilerCounts.get('think-block')).toBeGreaterThanOrEqual(1)
+    profilerCounts.clear()
+
+    rerender(
+      <ChatContextProvider
+        isResponding={false}
+        config={createChatConfigFixture({ supportFeedback: true })}
+      >
+        <StaticThink />
+      </ChatContextProvider>,
+    )
+
+    expect(profilerCounts.get('think-block') ?? 0).toBe(0)
+  })
+
+  it('does not bust ChatContext when questionIcon and answerIcon change on Chat', () => {
+    const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+    const messages = createConversation(1)
+    const config = createChatConfigFixture({ supportFeedback: true })
+    const configConsumerRenderSpy = vi.fn()
+
+    const ConfigConsumer = memo(() => {
+      const { readonly } = useChatConfigContext()
+      configConsumerRenderSpy()
+      return <span data-testid="config-consumer">{String(readonly)}</span>
+    })
+    const staticChatNode = <ConfigConsumer />
+
+    const { rerender } = render(
+      <Chat
+        chatList={messages}
+        isResponding={false}
+        config={config}
+        questionIcon={<span>You 1</span>}
+        answerIcon={<span>AI 1</span>}
+        chatNode={staticChatNode}
+      />,
+      { wrapper: QueryWrapper },
+    )
+
+    expect(configConsumerRenderSpy).toHaveBeenCalledTimes(1)
+    configConsumerRenderSpy.mockClear()
+
+    rerender(
+      <Chat
+        chatList={messages}
+        isResponding={false}
+        config={config}
+        questionIcon={<span>You 2</span>}
+        answerIcon={<span>AI 2</span>}
+        chatNode={staticChatNode}
+      />,
+    )
+
+    expect(configConsumerRenderSpy).toHaveBeenCalledTimes(0)
   })
 })

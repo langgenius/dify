@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
-import RootLayout from '../layout'
+import { RootLayout } from '../routes/root'
 
 setupFakeApi({
   console: {

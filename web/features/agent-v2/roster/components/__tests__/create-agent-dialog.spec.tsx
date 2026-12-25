@@ -58,25 +58,10 @@ function Owner({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    const unexpectedFetch = globalThis.fetch
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((input, init) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-        if (url.includes('/agent-faces/model5/'))
-          return Promise.resolve(new Response(null, { status: 404 }))
-        return unexpectedFetch(input, init)
-      }),
-    )
     mutateRequest.mockReset().mockResolvedValue({
       id: 'agent-1',
       binding: { agent_id: 'roster-agent-1', binding_type: 'roster_agent' },
     })
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
   })
 
   it('creates an agent with trimmed fields and default icon, then opens its configure page', async () => {

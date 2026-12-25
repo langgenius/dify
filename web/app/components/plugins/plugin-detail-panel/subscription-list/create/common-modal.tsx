@@ -1,3 +1,4 @@
+import type { TriggerPlugin } from '../types'
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,13 +22,14 @@ import {
 } from './hooks/use-common-modal-state'
 
 type Props = {
+  plugin: TriggerPlugin
   open?: boolean
   onClose: () => void
   createType: SupportedCreationMethods
   builder?: TriggerSubscriptionBuilder
 }
 
-export const CommonCreateModal = ({ open = true, onClose, createType, builder }: Props) => {
+export const CommonCreateModal = ({ plugin, open = true, onClose, createType, builder }: Props) => {
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} disablePointerDismissal>
       <DialogContent
@@ -36,13 +38,18 @@ export const CommonCreateModal = ({ open = true, onClose, createType, builder }:
           createType === SupportedCreationMethods.MANUAL && 'w-160',
         )}
       >
-        <CommonCreateModalContent createType={createType} builder={builder} onClose={onClose} />
+        <CommonCreateModalContent
+          plugin={plugin}
+          createType={createType}
+          builder={builder}
+          onClose={onClose}
+        />
       </DialogContent>
     </Dialog>
   )
 }
 
-function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 'open'>) {
+function CommonCreateModalContent({ plugin, onClose, createType, builder }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
 
   const {
@@ -51,7 +58,6 @@ function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 
     isVerifyingCredentials,
     isBuilding,
     formRefs,
-    detail,
     manualPropertiesSchema,
     autoCommonParametersSchema,
     apiKeyCredentialsSchema,
@@ -61,6 +67,7 @@ function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 
     handleManualPropertiesChange,
     handleApiKeyCredentialsChange,
   } = useCommonModalState({
+    plugin,
     createType,
     builder,
     onClose,
@@ -102,9 +109,9 @@ function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 
             manualPropertiesFormRef={formRefs.manualPropertiesFormRef}
             onManualPropertiesChange={handleManualPropertiesChange}
             logs={logData?.logs || []}
-            pluginId={detail?.plugin_id || ''}
-            pluginName={detail?.name || ''}
-            provider={detail?.provider || ''}
+            pluginId={plugin.pluginId}
+            pluginName={plugin.name}
+            provider={plugin.provider}
           />
         )}
       </DialogBody>

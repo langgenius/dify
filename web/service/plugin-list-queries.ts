@@ -30,6 +30,16 @@ export function installedPluginsByIdsQueryOptions({
   })
 }
 
+/** The installed plugin that a package belongs to. Its identifier reads `<plugin id>:<version>@<hash>`. */
+export function installedPluginOfPackageQueryOptions(uniqueIdentifier: string) {
+  const pluginId = uniqueIdentifier.split(':')[0]!
+  return consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
+    input: pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
+    staleTime: 0,
+    select: ({ plugins }) => plugins.find((plugin) => plugin.plugin_id === pluginId) ?? null,
+  })
+}
+
 const selectCollectionPluginCards = (response: CollectionPluginsResponse) =>
   (response.data?.plugins ?? []).map((plugin) => toPluginCard(plugin))
 
@@ -86,12 +96,12 @@ export const dynamicParameterQuery = ({
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-export function pluginDynamicOptionsMutationOptions({
-  provider_type = 'tool',
-  ...input
-}: PluginDynamicParameterInput & { provider_type?: 'tool' | 'trigger' }) {
+export function pluginDynamicOptionsMutationOptions() {
   return mutationOptions({
-    mutationFn: () =>
+    mutationFn: ({
+      provider_type = 'tool',
+      ...input
+    }: PluginDynamicParameterInput & { provider_type?: 'tool' | 'trigger' }) =>
       consoleClient.workspaces.current.plugin.parameters.dynamicOptions
         .get({ query: { ...dynamicParameterQuery(input), provider_type } })
         .then(({ options }) => ({ options: selectDynamicOptions({ options }) })),
@@ -106,9 +116,9 @@ const toTreeFormOption = (option: PluginParameterOption): FormOption => ({
 export const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toTreeFormOption)
 
-export function pluginDynamicTreeOptionsMutationOptions(input: PluginDynamicParameterInput) {
+export function pluginDynamicTreeOptionsMutationOptions() {
   return mutationOptions({
-    mutationFn: () =>
+    mutationFn: (input: PluginDynamicParameterInput) =>
       consoleClient.workspaces.current.plugin.parameters.dynamicTreeOptions
         .get({ query: dynamicParameterQuery(input) })
         .then(({ options }) => ({ options: selectDynamicTreeOptions({ options }) })),

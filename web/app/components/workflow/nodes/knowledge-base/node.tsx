@@ -125,11 +125,9 @@ const Node = ({ data }: NodeProps<KnowledgeBaseNodeType>) => {
     rerankModelList,
   ])
 
-  const validationIssue = useMemo(() => {
-    return getKnowledgeBaseValidationIssue({
-      ...validationPayload,
-    })
-  }, [validationPayload])
+  const validationIssue = getKnowledgeBaseValidationIssue({
+    ...validationPayload,
+  })
 
   const validationIssueMessage = useMemo(() => {
     return getKnowledgeBaseValidationMessage(validationIssue, t)

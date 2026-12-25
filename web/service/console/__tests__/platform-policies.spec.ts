@@ -42,6 +42,24 @@ const track = (value: unknown) => {
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+it.each([true, false])(
+  'refreshes available tools only for completed marketplace installs (all_installed=%s)',
+  async (allInstalled) => {
+    const { client, context } = setup()
+    const workspace = consoleQuery.workspaces.current
+    const key = workspace.tools.builtin.get.queryKey()
+    client.setQueryData(key, [])
+    const { onSuccess } = workspace.plugin.install.marketplace.post.mutationOptions()
+    await (onSuccess as Callback)(
+      { all_installed: allInstalled, task_id: allInstalled ? '' : 'task-1' },
+      { body: {} },
+      undefined,
+      context,
+    )
+    expect(client.getQueryState(key)?.isInvalidated).toBe(allInstalled)
+  },
+)
+
 describe('sign-in policies', () => {
   const signIns = [
     ['login.post', consoleQuery.login.post],
@@ -169,17 +187,10 @@ describe('access rule delete', () => {
         pagination: { total_count: ids.length, current_page: 1, per_page: 20, total_pages: 1 },
       })
     const keys = [
-      lists.apps.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
-        initialPageParam: 1,
-      }),
-      lists.datasets.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'ja', page: pageParam } }),
-        initialPageParam: 1,
-      }),
+      lists.apps.accessPolicy.get.queryKey({ input: { query: { language: 'en' } } }),
+      lists.datasets.accessPolicy.get.queryKey({ input: { query: { language: 'ja' } } }),
     ]
-    for (const key of keys)
-      client.setQueryData(key, { pages: [page(['rule-1', 'rule-2'])], pageParams: [1] })
+    for (const key of keys) client.setQueryData(key, page(['rule-1', 'rule-2']))
 
     const { onSuccess } =
       consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.delete.mutationOptions()
@@ -190,38 +201,7 @@ describe('access rule delete', () => {
       context,
     )
 
-    for (const key of keys) expect(client.getQueryData(key)?.pages).toEqual([page(['rule-2'])])
-  })
-
-  it('drops the total on every page when the rule is on a later page', async () => {
-    const { client, context } = setup()
-    const key = consoleQuery.workspaces.current.rbac.workspace.apps.accessPolicy.get.infiniteKey({
-      input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
-      initialPageParam: 1,
-    })
-    const page = (ids: string[], current_page: number) =>
-      zWorkspaceAccessMatrix.parse({
-        items: ids.map((id) => ({ policy: { id, name: id, resource_type: 'app' } })),
-        pagination: { total_count: 3, current_page, per_page: 2, total_pages: 2 },
-      })
-    client.setQueryData(key, {
-      pages: [page(['rule-1', 'rule-2'], 1), page(['rule-3'], 2)],
-      pageParams: [1, 2],
-    })
-
-    const { onSuccess } =
-      consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.delete.mutationOptions()
-    await (onSuccess as Callback)(
-      undefined,
-      { params: { policy_id: 'rule-3' } },
-      undefined,
-      context,
-    )
-
-    // The section shows the first page's total.
-    const pages = client.getQueryData(key)?.pages
-    expect(pages?.map((item) => item.pagination?.total_count)).toEqual([2, 2])
-    expect(pages?.[1]?.items).toEqual([])
+    for (const key of keys) expect(client.getQueryData(key)?.items).toEqual(page(['rule-2']).items)
   })
 })
 

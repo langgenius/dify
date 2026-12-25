@@ -21,24 +21,7 @@ const toastSuccessSpy = vi.spyOn(toast, 'success')
 // Mock document context
 let mockParentMode = 'paragraph'
 vi.mock('../../context', () => ({
-  useDocumentContext: (selector: (state: { parentMode: string }) => unknown) => {
-    return selector({ parentMode: mockParentMode })
-  },
-}))
-
-// Mock segment list context
-let mockFullScreen = false
-const mockToggleFullScreen = vi.fn()
-vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => {
-    const state = {
-      fullScreen: mockFullScreen,
-      toggleFullScreen: mockToggleFullScreen,
-    }
-    return selector(state)
-  },
+  useDocumentContext: () => ({ parentMode: mockParentMode }),
 }))
 
 // Mock useAddChildSegment
@@ -76,7 +59,6 @@ const save = () => screen.getByRole('button', { name: /common.operation.save/ })
 beforeEach(() => {
   vi.clearAllMocks()
   toast.dismiss()
-  mockFullScreen = false
   mockParentMode = 'paragraph'
   mockAddChildSegment.mockReset().mockResolvedValue({ data: child })
 })
@@ -156,13 +138,12 @@ it('closes the modal after saving when add-another is unchecked', async () => {
 it('deduplicates full-doc child saves into one toast, opens the child from the action, and dismisses the toast', async () => {
   const user = userEvent.setup()
   mockParentMode = 'full-doc'
-  mockFullScreen = true
   render(
     <>
       <AppToaster timeout={0} />
       <Sheet open>
         <SheetContent>
-          <NewChildSegmentModal {...props} />
+          <NewChildSegmentModal {...props} fullScreen />
         </SheetContent>
       </Sheet>
     </>,

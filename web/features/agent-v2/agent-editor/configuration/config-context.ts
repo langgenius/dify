@@ -20,6 +20,8 @@ const AgentConfigApiContext = createContext<AgentConfigApiContext | null>(null)
 
 export const AgentConfigApiContextProvider = AgentConfigApiContext.Provider
 
+export const useWorkflowConfig = () => use(AgentConfigApiContext)?.workflow
+
 export const useAgentConfigApiContext = () => {
   const context = use(AgentConfigApiContext)
   if (!context) throw new Error('AgentConfigApiContextProvider is required for config-backed UI.')

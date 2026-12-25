@@ -6,11 +6,10 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
-import { memo, useCallback, useId, useMemo, useRef } from 'react'
+import { memo, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import ChunkingModeLabel from '@/app/components/datasets/common/chunking-mode-label'
@@ -21,9 +20,8 @@ import {
   serializeDocumentListQuery,
 } from '@/app/components/datasets/documents/route-query'
 import StatusItem from '@/app/components/datasets/documents/status-item'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import useTimestamp from '@/hooks/use-timestamp'
 import { DataSourceType, isDocumentDisplayStatus } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -71,21 +69,9 @@ const DocumentTableRow = memo(
     const [listQuery] = useQueryStates(documentListParsers)
     const rowRef = useRef<HTMLTableRowElement>(null)
     const documentNameId = useId()
-    const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-    const { data: currentUserId } = useSuspenseQuery({
-      ...userProfileQueryOptions(),
-      select: (data) => data.profile.id,
-    })
-    const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const datasetACLCapabilities = useMemo(
-      () =>
-        getDatasetACLCapabilities(dataset?.permission_keys, {
-          currentUserId,
-          resourceMaintainer: dataset?.maintainer,
-          workspacePermissionKeys,
-        }),
-      [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
-    )
+    const { dataset } = useDatasetDetailContext()
+    const permissionContext = useAtomValue(permissionContextAtom)
+    const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
 
     const isFile = doc.data_source_type === DataSourceType.FILE
     const fileType = isFile ? doc.data_source_detail_dict?.upload_file?.extension : ''
@@ -94,17 +80,14 @@ const DocumentTableRow = memo(
       `/datasets/${datasetId}/documents/${doc.id}`,
       listQuery,
     )
-    const handleRowClick = useCallback(
-      (event: MouseEvent<HTMLTableRowElement>) => {
-        if ((event.target as HTMLElement).closest('a, button, input')) return
-        void navigate(documentHref)
-      },
-      [navigate, documentHref],
-    )
+    const handleRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+      if ((event.target as HTMLElement).closest('a, button, input')) return
+      void navigate(documentHref)
+    }
 
-    const stopPropagation = useCallback((e: SyntheticEvent) => {
+    const stopPropagation = (e: SyntheticEvent) => {
       e.stopPropagation()
-    }, [])
+    }
 
     return (
       <tr

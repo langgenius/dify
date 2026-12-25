@@ -50,11 +50,13 @@ function LayoutHarness({
     })
 
   const metricsRef = useRef(metrics)
-  metricsRef.current = metrics
   const onScrollTopWriteRef = useRef(onScrollTopWrite)
-  onScrollTopWriteRef.current = onScrollTopWrite
   const onFooterWidthWriteRef = useRef(onFooterWidthWrite)
-  onFooterWidthWriteRef.current = onFooterWidthWrite
+  useLayoutEffect(() => {
+    metricsRef.current = metrics
+    onScrollTopWriteRef.current = onScrollTopWrite
+    onFooterWidthWriteRef.current = onFooterWidthWrite
+  })
 
   useLayoutEffect(() => {
     const containerEl = chatContainerRef.current

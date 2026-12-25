@@ -37,7 +37,7 @@ WorkplaceSelectorItem.displayName = 'WorkplaceSelectorItem'
 export const WorkplaceSelectorContent = memo(
   ({
     workspaces,
-    popupClassName = 'w-[280px] transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
+    popupClassName = 'w-70 transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
   }: WorkplaceSelectorContentProps) => {
     const { t } = useTranslation(['common'])
 

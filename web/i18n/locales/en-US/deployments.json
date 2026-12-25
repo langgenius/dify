@@ -45,7 +45,7 @@
   "studio.accessControl.description": "Control access to this app by applying an IP policy.",
   "studio.accessControl.downgradeDescription": "Access control is available on Professional and Team plans.",
   "studio.accessControl.downgradeTitle": "This app is no longer protected",
-  "studio.accessControl.emptyPoliciesReadOnly": "Ask a workspace owner or admin to create one.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Ask a workspace member who can manage IP policies to create one.",
   "studio.accessControl.emptyPoliciesTitle": "No IP policies in this workspace yet",
   "studio.accessControl.entryLabel": "Access Control",
   "studio.accessControl.ipPolicy": "IP Policy",

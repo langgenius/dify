@@ -12,9 +12,7 @@ import ProcessDocuments from '../index'
 // Mock dataset detail context - required for useInputVariables hook
 const mockPipelineId = 'pipeline-123'
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { pipeline_id: string } }) => string,
-  ) => selector({ dataset: { pipeline_id: mockPipelineId } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: mockPipelineId } }),
 }))
 
 const variables = [

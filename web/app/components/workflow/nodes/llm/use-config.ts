@@ -118,56 +118,50 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     [applyModelIdentity],
   )
 
-  const handleModelSourceChange = useCallback(
-    (useEnvironmentVariable: boolean) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        if (useEnvironmentVariable) draft.model_selector = []
-        else {
-          const currentModel = resolveLLMNodeModel(
-            inputRef.current.model,
-            inputRef.current.model_selector,
-            environmentVariables,
-          )
-          if (currentModel) {
-            draft.model.provider = currentModel.provider
-            draft.model.name = currentModel.name
-            draft.model.mode = currentModel.mode
-            draft.model.completion_params = currentModel.completion_params
-          }
-          draft.model_selector = undefined
+  const handleModelSourceChange = (useEnvironmentVariable: boolean) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      if (useEnvironmentVariable) draft.model_selector = []
+      else {
+        const currentModel = resolveLLMNodeModel(
+          inputRef.current.model,
+          inputRef.current.model_selector,
+          environmentVariables,
+        )
+        if (currentModel) {
+          draft.model.provider = currentModel.provider
+          draft.model.name = currentModel.name
+          draft.model.mode = currentModel.mode
+          draft.model.completion_params = currentModel.completion_params
         }
+        draft.model_selector = undefined
+      }
+    })
+    setInputs(nextInputs)
+  }
+
+  const handleModelSelectorChange = (
+    modelSelector: ValueSelector,
+    completionParams?: LLMNodeType['model']['completion_params'],
+  ) => {
+    const selectedModel = getLLMEnvironmentModel(modelSelector, environmentVariables)
+    if (!selectedModel) {
+      const nextInputs = produce(inputRef.current, (draft) => {
+        draft.model_selector = modelSelector
       })
       setInputs(nextInputs)
-    },
-    [environmentVariables, inputRef, setInputs],
-  )
+      return
+    }
 
-  const handleModelSelectorChange = useCallback(
-    (
-      modelSelector: ValueSelector,
-      completionParams?: LLMNodeType['model']['completion_params'],
-    ) => {
-      const selectedModel = getLLMEnvironmentModel(modelSelector, environmentVariables)
-      if (!selectedModel) {
-        const nextInputs = produce(inputRef.current, (draft) => {
-          draft.model_selector = modelSelector
-        })
-        setInputs(nextInputs)
-        return
-      }
-
-      applyModelIdentity(
-        {
-          provider: selectedModel.provider,
-          modelId: selectedModel.name,
-          mode: selectedModel.mode,
-        },
-        modelSelector,
-        selectedModel.completion_params ?? completionParams,
-      )
-    },
-    [applyModelIdentity, environmentVariables, inputRef, setInputs],
-  )
+    applyModelIdentity(
+      {
+        provider: selectedModel.provider,
+        modelId: selectedModel.name,
+        mode: selectedModel.mode,
+      },
+      modelSelector,
+      selectedModel.completion_params ?? completionParams,
+    )
+  }
 
   useEffect(() => {
     if (
@@ -184,15 +178,12 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     }
   }, [model.provider, currentProvider, currentModel, handleModelChanged, isEnvironmentModelSource])
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: LLMNodeType['model']['completion_params']) => {
-      const newInputs = produce(inputRef.current, (draft) => {
-        draft.model.completion_params = newParams
-      })
-      setInputs(newInputs)
-    },
-    [inputRef, setInputs],
-  )
+  const handleCompletionParamsChange = (newParams: LLMNodeType['model']['completion_params']) => {
+    const newInputs = produce(inputRef.current, (draft) => {
+      draft.model.completion_params = newParams
+    })
+    setInputs(newInputs)
+  }
 
   const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
     handleVisionConfigAfterModelChanged()
@@ -210,7 +201,7 @@ const useConfig = (id: string, payload: LLMNodeType) => {
       return
     pendingVisionSyncModelRef.current = null
     syncVisionConfigAfterModelChanged()
-  }, [isVisionModel, model.provider, model.name, model.mode])
+  }, [model.provider, model.name, model.mode])
   const promptConfig = useLLMPromptConfig({
     inputs,
     inputRef,

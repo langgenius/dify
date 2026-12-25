@@ -10,7 +10,6 @@ import { consoleQuery } from '@/service/console'
 import { LogExportProgress } from './progress-content'
 import { logExportResultApi, logExportResultInput } from './result-state'
 import { useLogExportCancellation } from './use-log-export'
-import { logExportDownloadHref } from './utils'
 
 type RetryProps = {
   open: boolean
@@ -80,17 +79,12 @@ function RetryProgress<TParams extends Record<string, string>, TError>({
       key={task.task_id}
       kind={result.kind}
       targetId={result.app_id}
+      workspaceId={scope.workspace_id}
       byTaskId={byTaskId}
       params={{ ...targetParams, task_id: task.task_id }}
       open={open}
       appName={result.app_name}
       initialTask={task}
-      fileUrl={logExportDownloadHref({
-        workspaceId: scope.workspace_id,
-        kind: result.kind,
-        appId: result.app_id,
-        taskId: task.task_id,
-      })}
       cancellation={cancellation}
       retryExport={{
         pending: retry.isPending,

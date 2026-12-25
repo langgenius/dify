@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
+import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import common from '@/i18n/locales/en-US/common.json'
 import dataset from '@/i18n/locales/en-US/dataset.json'
 import share from '@/i18n/locales/en-US/share.json'
@@ -13,7 +14,7 @@ export async function renderChat(ui: ReactElement) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { common, dataset, share, tools, workflow } },
+    resources: { 'en-US': { agentV2, common, dataset, share, tools, workflow } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
