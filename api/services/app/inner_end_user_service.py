@@ -52,11 +52,11 @@ class InnerEndUserGetOrCreateInput:
 class InnerEndUserRepository(Protocol):
     """Persistence port for inner end-user read and get-or-create operations."""
 
-    def get(self, end_user_id: str) -> InnerEndUserRecord | None: ...
+    def get_end_user(self, end_user_id: str) -> InnerEndUserRecord | None: ...
 
-    def batch_get(self, ids: Sequence[str]) -> tuple[InnerEndUserRecord, ...]: ...
+    def batch_get_end_users(self, ids: Sequence[str]) -> tuple[InnerEndUserRecord, ...]: ...
 
-    def get_or_create(self, data: InnerEndUserGetOrCreateInput) -> tuple[InnerEndUserRecord, bool]: ...
+    def get_or_create_end_user(self, data: InnerEndUserGetOrCreateInput) -> tuple[InnerEndUserRecord, bool]: ...
 
 
 class InnerEndUserService:
@@ -67,14 +67,14 @@ class InnerEndUserService:
 
     def get(self, end_user_id: str) -> InnerEndUserRecord | None:
         """Fetch a single end user by UUID."""
-        return self._repository.get(end_user_id)
+        return self._repository.get_end_user(end_user_id)
 
     def batch_get(self, ids: Sequence[str]) -> tuple[InnerEndUserRecord, ...]:
         """Batch-fetch end users by deduplicated UUIDs."""
         unique_ids = dedupe_ids(ids)
         if not unique_ids:
             return ()
-        return self._repository.batch_get(unique_ids)
+        return self._repository.batch_get_end_users(unique_ids)
 
     def get_or_create(self, data: InnerEndUserGetOrCreateInput) -> tuple[InnerEndUserRecord, bool]:
         """Idempotently find or create an app-scoped end user.
@@ -85,4 +85,4 @@ class InnerEndUserService:
             Returns ``(record, created)``; raises ``InnerEndUserAppNotFoundError`` if the
             app does not exist in ``data.tenant_id``.
         """
-        return self._repository.get_or_create(data)
+        return self._repository.get_or_create_end_user(data)

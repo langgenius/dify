@@ -24,9 +24,10 @@ from typing_extensions import TypedDict
 from libs.datetime_utils import ensure_aware_utc, utc_now
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.grant_repository import live_grant, lock_grant, revoke_grant_rows
-from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT, TokenCacheClient
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT, TokenCacheClient, invalidate_oauth_token_cache
 from services.account_ports import AccountSessionRepository
 from services.authorization_server.contracts import StoredGrant, StoredToken, TokenLookup
+from services.authorization_server.inner_token_service import InnerOAuthAccessTokenRecord
 from services.entities.account_access_entities import AccountSessionRevocation, AccountSessionSnapshot
 
 logger = logging.getLogger(__name__)
@@ -229,6 +230,60 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
                     .values(revoked_at=revoked_at, token_hash=None)
                 )
             return AccountSessionRevocation(owned=True, token_hash=token_hash)
+
+    def lookup_by_hash(self, token_hash: str) -> InnerOAuthAccessTokenRecord | None:
+        """Find an unrevoked ``OAuthAccessToken`` by exact ``token_hash``."""
+        with self._sessions() as session:
+            row = session.scalar(
+                sa.select(OAuthAccessToken).where(
+                    OAuthAccessToken.token_hash == token_hash,
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+            )
+            if row is None:
+                return None
+            return InnerOAuthAccessTokenRecord(
+                id=row.id,
+                subject_email=row.subject_email,
+                subject_issuer=row.subject_issuer,
+                account_id=row.account_id,
+                client_id=row.client_id,
+                device_label=row.device_label,
+                prefix=row.prefix,
+                expires_at=row.expires_at,
+                last_used_at=row.last_used_at,
+                created_at=row.created_at,
+            )
+
+    def revoke_by_id(self, token_id: str) -> bool:
+        """Atomically mark an unrevoked ``OAuthAccessToken`` revoked and clear its ``token_hash``."""
+        now = self._now()
+        token_hash: str | None = None
+        revoked = False
+        with self._sessions.begin() as session:
+            row = session.execute(
+                sa.select(OAuthAccessToken.token_hash)
+                .where(
+                    OAuthAccessToken.id == token_id,
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+                .with_for_update()
+            ).one_or_none()
+            if row is None:
+                return False
+            token_hash = row.token_hash
+            result = session.execute(
+                sa.update(OAuthAccessToken)
+                .where(
+                    OAuthAccessToken.id == token_id,
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now, token_hash=None)
+            )
+            revoked = isinstance(result, CursorResult) and (result.rowcount or 0) > 0
+        if revoked and token_hash is not None:
+            invalidate_oauth_token_cache(self._redis, token_hash)
+        return revoked
 
     def _load(self, token_hash: str) -> StoredToken | None:
         now = utc_now()

@@ -1,4 +1,4 @@
-"""SQLAlchemy inner command repository for the workspace domain (parallel to workspace_repository)."""
+"""SQLAlchemy repository for atomic workspace member resource ownership transfer."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
-from models.account import Tenant, TenantAccountJoin, TenantStatus
+from models.account import TenantAccountJoin
 from models.dataset import (
     ChildChunk,
     Dataset,
@@ -52,20 +52,10 @@ from models.tools import (
 from models.trigger import TriggerSubscription, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowRun
-from repositories.inner_query_helpers import chunked_in
-from repositories.workspace.inner_query_repository import _to_member_record, _to_workspace_record
 from services.workspace.inner_command_service import (
     InnerMemberResourceTransferResult,
-    InnerWorkspaceMemberAddInput,
-    InnerWorkspaceMemberBatchDeleteInput,
-    InnerWorkspaceMemberConflictError,
     InnerWorkspaceMemberNotFoundError,
-    InnerWorkspaceMemberUpdateInput,
-    InnerWorkspaceNotFoundError,
-    InnerWorkspaceOwnershipTransferInput,
-    InnerWorkspaceUpdateInput,
 )
-from services.workspace.inner_query_service import InnerWorkspaceMemberRecord, InnerWorkspaceRecord
 
 
 def _rowcount(result: Any) -> int:
@@ -91,132 +81,11 @@ def _reassign_column(
     return _rowcount(result)
 
 
-class SQLAlchemyInnerWorkspaceCommandRepository:
-    """SQLAlchemy implementation of ``InnerWorkspaceCommandRepository``."""
+class WorkspaceResourceTransferRepository:
+    """SQLAlchemy implementation of ``InnerWorkspaceResourceTransferRepository``."""
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
-
-    def update_workspace(self, workspace_id: str, data: InnerWorkspaceUpdateInput) -> InnerWorkspaceRecord:
-        """Update non-None fields of ``Tenant`` in one transaction."""
-        with self._session_factory.begin() as session:
-            tenant = session.get(Tenant, workspace_id)
-            if tenant is None:
-                raise InnerWorkspaceNotFoundError("workspace not found")
-            if data.name is not None:
-                tenant.name = data.name
-            if data.status is not None:
-                tenant.status = TenantStatus(data.status)
-            session.flush()
-            session.refresh(tenant)
-            return _to_workspace_record(tenant)
-
-    def delete_workspace(self, workspace_id: str) -> None:
-        """Delete ``Tenant`` and all its ``TenantAccountJoin`` rows atomically."""
-        with self._session_factory.begin() as session:
-            tenant = session.get(Tenant, workspace_id)
-            if tenant is None:
-                raise InnerWorkspaceNotFoundError("workspace not found")
-            session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.tenant_id == workspace_id))
-            session.delete(tenant)
-
-    def add_member(self, data: InnerWorkspaceMemberAddInput) -> InnerWorkspaceMemberRecord:
-        """Idempotently add an account to a workspace."""
-        with self._session_factory.begin() as session:
-            existing = session.scalar(
-                select(TenantAccountJoin).where(
-                    TenantAccountJoin.tenant_id == data.workspace_id,
-                    TenantAccountJoin.account_id == data.account_id,
-                )
-            )
-            if existing is not None:
-                if data.current and not existing.current:
-                    existing.current = True
-                    session.flush()
-                    session.refresh(existing)
-                return _to_member_record(existing)
-
-            join = TenantAccountJoin(
-                tenant_id=data.workspace_id,
-                account_id=data.account_id,
-                role=TenantAccountRole(data.role),
-                current=data.current,
-                invited_by=data.invited_by,
-            )
-            session.add(join)
-            session.flush()
-            session.refresh(join)
-            return _to_member_record(join)
-
-    def update_member(self, join_id: str, data: InnerWorkspaceMemberUpdateInput) -> InnerWorkspaceMemberRecord:
-        """Update a workspace membership row with optional ``expected_role`` CAS guard."""
-        with self._session_factory.begin() as session:
-            join = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.id == join_id).with_for_update())
-            if join is None:
-                raise InnerWorkspaceMemberNotFoundError("workspace member not found")
-            if data.expected_role is not None and str(join.role) != data.expected_role:
-                raise InnerWorkspaceMemberConflictError("workspace member role changed concurrently")
-            if data.role is not None:
-                join.role = TenantAccountRole(data.role)
-            if data.current is not None:
-                join.current = data.current
-            session.flush()
-            session.refresh(join)
-            return _to_member_record(join)
-
-    def delete_member(self, join_id: str) -> None:
-        """Delete a single membership row by primary key."""
-        with self._session_factory.begin() as session:
-            join = session.get(TenantAccountJoin, join_id)
-            if join is None:
-                raise InnerWorkspaceMemberNotFoundError("workspace member not found")
-            session.delete(join)
-
-    def batch_delete_members(self, data: InnerWorkspaceMemberBatchDeleteInput) -> int:
-        """Delete membership rows matching constrained scope predicates."""
-        conditions: list[ColumnElement[bool]] = []
-        if data.workspace_id is not None:
-            conditions.append(TenantAccountJoin.tenant_id == data.workspace_id)
-        if data.account_id is not None:
-            conditions.append(TenantAccountJoin.account_id == data.account_id)
-        if data.join_ids:
-            conditions.append(chunked_in(TenantAccountJoin.id, data.join_ids))
-        if data.role_neq is not None:
-            conditions.append(TenantAccountJoin.role != TenantAccountRole(data.role_neq))
-
-        with self._session_factory.begin() as session:
-            result = session.execute(delete(TenantAccountJoin).where(*conditions))
-            return _rowcount(result)
-
-    def transfer_ownership(
-        self, data: InnerWorkspaceOwnershipTransferInput
-    ) -> tuple[InnerWorkspaceMemberRecord, InnerWorkspaceMemberRecord]:
-        """Atomically transfer workspace ownership under row locks on the workspace's joins."""
-        with self._session_factory.begin() as session:
-            joins = list(
-                session.scalars(
-                    select(TenantAccountJoin)
-                    .where(TenantAccountJoin.tenant_id == data.workspace_id)
-                    .order_by(TenantAccountJoin.id.asc())
-                    .with_for_update()
-                ).all()
-            )
-            owners = [row for row in joins if row.role == TenantAccountRole.OWNER]
-            if len(owners) != 1 or owners[0].account_id != data.from_account_id:
-                raise InnerWorkspaceMemberConflictError("workspace owner does not match from_account_id")
-
-            target_matches = [row for row in joins if row.account_id == data.to_account_id]
-            if not target_matches:
-                raise InnerWorkspaceMemberNotFoundError("target account is not a member of the workspace")
-
-            former_owner = owners[0]
-            new_owner = target_matches[0]
-            former_owner.role = TenantAccountRole(data.from_new_role)
-            new_owner.role = TenantAccountRole.OWNER
-            session.flush()
-            session.refresh(former_owner)
-            session.refresh(new_owner)
-            return (_to_member_record(former_owner), _to_member_record(new_owner))
 
     def transfer_member_resources(
         self,

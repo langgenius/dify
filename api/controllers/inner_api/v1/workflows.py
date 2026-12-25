@@ -43,6 +43,7 @@ from controllers.inner_api.v1.workflows_schemas import (
 )
 from controllers.inner_api.wraps import inner_api_only
 from extensions.ext_application_services import application_services
+from libs.datetime_utils import ensure_naive_utc, to_utc_iso
 from services.app.inner_query_service import InnerAppModelConfigSearchParams, InnerMessageSearchParams
 from services.workflow.inner_query_service import (
     InnerWorkflowAppLogSearchParams,
@@ -83,14 +84,6 @@ def _uuid_tuple(values: list[UUID] | None) -> tuple[str, ...] | None:
 
 def _opt_dt(ts: int | None) -> datetime | None:
     return None if ts is None else datetime.fromtimestamp(ts, tz=UTC).replace(tzinfo=None)
-
-
-def _naive_utc(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is not None:
-        return dt.astimezone(UTC).replace(tzinfo=None)
-    return dt
 
 
 @inner_api_ns.route("/v1/workflows:search")
@@ -224,7 +217,9 @@ class InnerV1WorkflowRunSearch(Resource):
                 created_by_in=_uuid_tuple(args.created_by_in),
                 created_at_gte=_opt_dt(args.created_at_gte),
                 created_at_lt=_opt_dt(args.created_at_lt),
-                cursor_created_at=_naive_utc(args.cursor_created_at),
+                cursor_created_at=ensure_naive_utc(args.cursor_created_at)
+                if args.cursor_created_at is not None
+                else None,
                 cursor_id=str(args.cursor_id) if args.cursor_id is not None else None,
                 include_payload=args.include_payload,
                 sort_order=args.sort_order,
@@ -237,7 +232,7 @@ class InnerV1WorkflowRunSearch(Resource):
             items=[InnerWorkflowRunResponse.from_record(item) for item in result.items],
             total=result.total,
             limit=result.limit,
-            next_cursor_created_at=last_item.created_at.isoformat() if last_item is not None else None,
+            next_cursor_created_at=to_utc_iso(last_item.created_at) if last_item is not None else None,
             next_cursor_id=last_item.id if last_item is not None else None,
         ).model_dump(mode="json")
 
@@ -316,7 +311,9 @@ class InnerV1MessageSearch(Resource):
                 from_end_user_id=str(args.from_end_user_id) if args.from_end_user_id is not None else None,
                 created_at_gte=_opt_dt(args.created_at_gte),
                 created_at_lt=_opt_dt(args.created_at_lt),
-                cursor_created_at=_naive_utc(args.cursor_created_at),
+                cursor_created_at=ensure_naive_utc(args.cursor_created_at)
+                if args.cursor_created_at is not None
+                else None,
                 cursor_id=str(args.cursor_id) if args.cursor_id is not None else None,
                 sort_order=args.sort_order,
                 limit=args.limit,
@@ -328,6 +325,6 @@ class InnerV1MessageSearch(Resource):
             items=[InnerMessageResponse.from_record(item) for item in result.items],
             total=result.total,
             limit=result.limit,
-            next_cursor_created_at=last_item.created_at.isoformat() if last_item is not None else None,
+            next_cursor_created_at=to_utc_iso(last_item.created_at) if last_item is not None else None,
             next_cursor_id=last_item.id if last_item is not None else None,
         ).model_dump(mode="json")

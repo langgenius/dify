@@ -18,7 +18,6 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
-from repositories.app.inner_end_user_repository import SQLAlchemyInnerEndUserRepository
 from repositories.app.inner_query_repository import SQLAlchemyInnerAppQueryRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
@@ -130,6 +129,7 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    inner_apps = SQLAlchemyInnerAppQueryRepository(session_factory=database_client)
     workspaces = WorkspaceRepository(database_client)
     member_permissions = MemberAppPermissions(resources=rbac_resources, workspaces=workspaces)
     return AppServices(
@@ -178,10 +178,10 @@ def build_app_services(
             now=naive_utc_now,
         ),
         inner_queries=InnerAppQueryService(
-            repository=SQLAlchemyInnerAppQueryRepository(session_factory=database_client),
+            repository=inner_apps,
         ),
         inner_end_users=InnerEndUserService(
-            repository=SQLAlchemyInnerEndUserRepository(session_factory=database_client),
+            repository=inner_apps,
         ),
         triggers=triggers,
         trigger_status=AppTriggerService(triggers=triggers),

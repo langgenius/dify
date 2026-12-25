@@ -3733,13 +3733,8 @@ name = Domain inner query repositories do not depend on transport, framework, or
 type = forbidden
 source_modules =
     repositories.inner_query_helpers
-    repositories.account.inner_query_repository
-    repositories.account.inner_command_repository
-    repositories.workspace.inner_query_repository
-    repositories.workspace.inner_command_repository
+    repositories.workspace.resource_transfer_repository
     repositories.app.inner_query_repository
-    repositories.app.inner_end_user_repository
-    repositories.oauth.inner_token_repository
     repositories.credentials.inner_repository
     repositories.workflow.inner_query_repository
     repositories.knowledge.inner_query_repository

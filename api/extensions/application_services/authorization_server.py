@@ -16,7 +16,6 @@ from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowled
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
 from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
-from repositories.oauth.inner_token_repository import SQLAlchemyInnerOAuthTokenRepository
 from services.authorization_server.adapters import (
     RedisAuthorizationCodeStore,
     RedisRegistrationRateLimit,
@@ -95,6 +94,9 @@ def build_authorization_server_services(
     resources = ResourceRegistry([knowledge, openapi], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
     urls = authorization_url_settings()
     grants = SQLAlchemyGrantRepository(session_factory=database_client, redis_client=redis, clock=utc_now)
+    oauth_tokens = SQLAlchemyOAuthAccessTokenRepository(
+        session_factory=database_client, redis_client=redis, clock=utc_now
+    )
     connections = Connections(resources=resources, grants=grants, clock=utc_now)
     return AuthorizationServerServices(
         server=AuthorizationServer(
@@ -114,7 +116,7 @@ def build_authorization_server_services(
         ),
         # A token with no grant works only on openapi.
         verifier=TokenVerifier(
-            lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=database_client, redis_client=redis),
+            lookup=oauth_tokens,
             resources=resources,
             ungranted_path=OPENAPI_RESOURCE.path,
         ),
@@ -123,6 +125,6 @@ def build_authorization_server_services(
         urls=urls,
         openapi=openapi,
         inner_tokens=InnerOAuthTokenService(
-            repository=SQLAlchemyInnerOAuthTokenRepository(session_factory=database_client, clock=utc_now),
+            repository=oauth_tokens,
         ),
     )

@@ -66,11 +66,11 @@ class InnerAccountSearchParams:
 class InnerAccountQueryRepository(Protocol):
     """Read-only persistence port for inner account queries."""
 
-    def search(self, params: InnerAccountSearchParams) -> PageResult[InnerAccountRecord]: ...
+    def search_accounts(self, params: InnerAccountSearchParams) -> PageResult[InnerAccountRecord]: ...
 
-    def batch_get(self, ids: Sequence[str]) -> tuple[InnerAccountRecord, ...]: ...
+    def batch_get_accounts(self, ids: Sequence[str]) -> tuple[InnerAccountRecord, ...]: ...
 
-    def get(self, account_id: str) -> InnerAccountRecord | None: ...
+    def get_account_record(self, account_id: str) -> InnerAccountRecord | None: ...
 
 
 class InnerAccountQueryService:
@@ -87,7 +87,7 @@ class InnerAccountQueryService:
         Postconditions:
             Returns a ``PageResult`` of ``InnerAccountRecord`` without credential fields.
         """
-        return self._repository.search(params)
+        return self._repository.search_accounts(params)
 
     def batch_get(self, ids: Sequence[str]) -> tuple[InnerAccountRecord, ...]:
         """Fetch accounts matching the deduplicated ``ids`` sequence.
@@ -100,7 +100,7 @@ class InnerAccountQueryService:
         unique_ids = dedupe_ids(ids)
         if not unique_ids:
             return ()
-        return self._repository.batch_get(unique_ids)
+        return self._repository.batch_get_accounts(unique_ids)
 
     def get(self, account_id: str) -> InnerAccountRecord | None:
         """Fetch a single account by ID.
@@ -110,4 +110,4 @@ class InnerAccountQueryService:
         Postconditions:
             Returns the ``InnerAccountRecord`` if found, otherwise ``None``.
         """
-        return self._repository.get(account_id)
+        return self._repository.get_account_record(account_id)

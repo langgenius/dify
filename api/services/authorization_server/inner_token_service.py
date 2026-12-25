@@ -34,7 +34,7 @@ class InnerOAuthTokenRepository(Protocol):
 
     def lookup_by_hash(self, token_hash: str) -> InnerOAuthAccessTokenRecord | None: ...
 
-    def revoke(self, token_id: str) -> bool: ...
+    def revoke_by_id(self, token_id: str) -> bool: ...
 
 
 class InnerOAuthTokenService:
@@ -65,4 +65,4 @@ class InnerOAuthTokenService:
             Returns ``True`` if this call transitioned the row from active to revoked,
             or ``False`` if the row was missing or already revoked.
         """
-        return self._repository.revoke(token_id)
+        return self._repository.revoke_by_id(token_id)

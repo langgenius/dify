@@ -61,11 +61,11 @@ class InnerAccountUpdateInput:
 class InnerAccountCommandRepository(Protocol):
     """Write persistence port for inner account lifecycle operations."""
 
-    def create(self, data: InnerAccountCreateInput) -> InnerAccountRecord: ...
+    def create_account_record(self, data: InnerAccountCreateInput) -> InnerAccountRecord: ...
 
-    def update(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord: ...
+    def update_account_record(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord: ...
 
-    def delete(self, account_id: str) -> None: ...
+    def delete_account_record(self, account_id: str) -> None: ...
 
 
 class InnerAccountCommandService:
@@ -83,7 +83,7 @@ class InnerAccountCommandService:
             Persists both rows in one transaction and returns ``InnerAccountRecord`` without
             password fields; raises ``InnerAccountEmailConflictError`` on duplicate email.
         """
-        return self._repository.create(data)
+        return self._repository.create_account_record(data)
 
     def update(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord:
         """Apply partial updates to an existing account.
@@ -95,7 +95,7 @@ class InnerAccountCommandService:
             Commits updated fields (keeping ``normalized_email`` synchronized when ``email``
             changes) and returns the updated ``InnerAccountRecord``.
         """
-        return self._repository.update(account_id, data)
+        return self._repository.update_account_record(account_id, data)
 
     def delete(self, account_id: str) -> None:
         """Atomically delete an account, its workspace memberships, and its integrations.
@@ -106,4 +106,4 @@ class InnerAccountCommandService:
             Removes the account and dependent join/integration rows in one transaction;
             raises ``InnerAccountNotFoundError`` if the account does not exist.
         """
-        self._repository.delete(account_id)
+        self._repository.delete_account_record(account_id)

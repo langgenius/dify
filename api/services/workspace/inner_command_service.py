@@ -117,6 +117,10 @@ class InnerWorkspaceCommandRepository(Protocol):
         self, data: InnerWorkspaceOwnershipTransferInput
     ) -> tuple[InnerWorkspaceMemberRecord, InnerWorkspaceMemberRecord]: ...
 
+
+class InnerWorkspaceResourceTransferRepository(Protocol):
+    """Cross-table persistence port for atomic workspace member resource transfer."""
+
     def transfer_member_resources(
         self,
         *,
@@ -129,8 +133,14 @@ class InnerWorkspaceCommandRepository(Protocol):
 class InnerWorkspaceCommandService:
     """Thin write application service for inner workspace and membership operations."""
 
-    def __init__(self, *, repository: InnerWorkspaceCommandRepository) -> None:
+    def __init__(
+        self,
+        *,
+        repository: InnerWorkspaceCommandRepository,
+        resource_transfers: InnerWorkspaceResourceTransferRepository,
+    ) -> None:
         self._repository = repository
+        self._resource_transfers = resource_transfers
 
     def update_workspace(self, workspace_id: str, data: InnerWorkspaceUpdateInput) -> InnerWorkspaceRecord:
         """Partially update a workspace's name or status."""
@@ -196,7 +206,7 @@ class InnerWorkspaceCommandService:
             Reassigns all workspace-scoped resource ownership columns in one transaction and
             deletes ``dataset_permissions`` for ``member_account_id``.
         """
-        return self._repository.transfer_member_resources(
+        return self._resource_transfers.transfer_member_resources(
             workspace_id=workspace_id,
             member_account_id=member_account_id,
             target_account_id=target_account_id,
