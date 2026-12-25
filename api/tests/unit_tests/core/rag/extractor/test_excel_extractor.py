@@ -153,6 +153,30 @@ class TestExcelExtractor:
             '"Topic":"internal";"Reference":"Policy"',
         ]
 
+    @pytest.mark.parametrize(
+        ("target", "location", "expected"),
+        [
+            ("https://example.org/a", "#a b(1)", "https://example.org/a#a%20b%281%29"),
+            ("https://example.org/a", "章%20二", "https://example.org/a#%E7%AB%A0%20%E4%BA%8C"),
+            ("https://example.org/a", "#", "https://example.org/a"),
+            ("https://example.org/a", "   ", "https://example.org/a"),
+            ("https://[invalid", "part", "https://[invalid"),
+            ("http:relative", "part", "http:relative"),
+            ("mailto:user@example.org", "part", "mailto:user@example.org"),
+        ],
+    )
+    def test_extract_xlsx_encodes_web_locations_only(
+        self, tmp_path: Path, target: str, location: str, expected: str
+    ) -> None:
+        workbook, sheet = _workbook_with_rows([("Reference",), ("Policy",)])
+        sheet["A2"].hyperlink = Hyperlink(ref="A2", target=target, location=location)
+        path = tmp_path / "links.xlsx"
+        workbook.save(path)
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [f'"Reference":"[Policy]({expected})"']
+
     def test_extract_xlsx_turns_embedded_images_into_markdown_links(
         self,
         tmp_path: Path,
