@@ -1,4 +1,7 @@
-import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppMode,
+  WorkflowAgentComposerResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import { act, waitFor } from '@testing-library/react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
@@ -7,6 +10,7 @@ import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store
 import { useWorkflowInlineAgentConfigureSync } from '@/features/agent-v2/agent-editor/workflow-sync'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createDefaultModelFixture } from '@/test/console/model-provider'
 import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -465,6 +469,104 @@ describe('useCreateInlineAgentBinding', () => {
 describe('useWorkflowInlineAgentConfigureSync', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  const initial = {
+    variant: 'workflow',
+    config_revision: 'r1',
+    agent_soul: { prompt: { system_prompt: 'Original' } },
+    agent: {
+      id: 'agent-1',
+      name: 'Research',
+      description: '',
+      scope: 'workflow_only',
+      status: 'active',
+    },
+    binding: {
+      id: 'binding-1',
+      binding_type: 'inline_agent',
+      agent_id: 'agent-1',
+      node_id: 'node-1',
+      workflow_id: 'workflow-1',
+    },
+    node_job: { workflow_prompt: 'Original task' },
+    soul_lock: { locked: false },
+    save_options: [],
+  } satisfies WorkflowAgentComposerResponse
+
+  function editInlinePrompt() {
+    const { result } = renderWorkflowHook(
+      () => ({
+        ...useWorkflowInlineAgentConfigureSync({
+          resource: useAtomValue(editorResourceAtom),
+          nodeId: 'node-1',
+          composer: initial,
+          baseConfig: initial.agent_soul,
+          enabled: true,
+        }),
+        setDraft: useSetAtom(agentComposerDraftAtom),
+      }),
+      {
+        queryClient: createTestQueryClient(),
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      },
+    )
+    act(() => result.current.setDraft({ ...defaultAgentSoulConfigFormState, prompt: 'New prompt' }))
+    return result
+  }
+
+  it('retries an inline prompt autosave with the task and revision from a completed canvas save', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const latest = { ...initial, config_revision: 'r2', node_job: { workflow_prompt: 'New task' } }
+    mockComposerMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 })),
+    )
+    mockAppComposerQueryFn.mockResolvedValueOnce(latest)
+    editInlinePrompt()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(mockComposerMutationFn).toHaveBeenCalledTimes(2)
+    expect(mockComposerMutationFn.mock.calls[1]?.[0]).toMatchObject({
+      body: {
+        expected_config_revision: 'r2',
+        node_job: latest.node_job,
+        agent_soul: { prompt: { system_prompt: 'New prompt' } },
+      },
+    })
+  })
+
+  it.each([
+    { agent_soul: { prompt: { system_prompt: 'Another editor' } } },
+    { soul_lock: { locked: true } },
+    { binding: { ...initial.binding, id: 'rebound' } },
+  ])('refuses to replay an inline prompt against a conflicting composer %j', async (changes) => {
+    const error = createHttpError(new Response(null, { status: 409 }))
+    const latest = { ...initial, ...changes, config_revision: 'r2' }
+    mockComposerMutationFn.mockRejectedValueOnce(error)
+    mockAppComposerQueryFn.mockResolvedValueOnce(latest)
+    const result = editInlinePrompt()
+    await act(async () => {
+      await expect(result.current.saveDraft()).rejects.toBe(error)
+    })
+    expect(mockComposerMutationFn).toHaveBeenCalledOnce()
+  })
+
+  it('stops after one retry if the inline revision changes again', async () => {
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    const repeated = createHttpError(new Response(null, { status: 409 }))
+    const latest = { ...initial, config_revision: 'r2', node_job: { workflow_prompt: 'New task' } }
+    mockComposerMutationFn.mockRejectedValueOnce(conflict).mockRejectedValueOnce(repeated)
+    mockAppComposerQueryFn.mockResolvedValueOnce(latest)
+    const result = editInlinePrompt()
+    await act(async () => {
+      await expect(result.current.saveDraft()).rejects.toBe(repeated)
+    })
+    expect(mockAppComposerQueryFn).toHaveBeenCalledOnce()
+    expect(mockComposerMutationFn).toHaveBeenCalledTimes(2)
   })
 
   it('saves inline agent composer changes through the workflow node composer API', async () => {

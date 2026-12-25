@@ -267,7 +267,6 @@ export default defineConfig(({ mode }) => {
               'react-dom/client',
               'react-i18next/initReactI18next',
               'react-router',
-              'react-textarea-autosize',
               'vite-plus/test/browser',
             ],
           },

@@ -44,8 +44,7 @@ type ListeningStateActions = {
   setWorkflowRunningData: (
     data:
       | ReturnType<typeof createRunningWorkflowState>
-      | ReturnType<typeof createFailedWorkflowState>
-      | ReturnType<typeof createStoppedWorkflowState>,
+      | ReturnType<typeof createFailedWorkflowState>,
   ) => void
   setIsListening: (value: boolean) => void
   setShowVariableInspectPanel: (value: boolean) => void
@@ -82,19 +81,6 @@ const createRunningWorkflowState = () => {
     resultText: '',
     reasoningContent: {},
     reasoningFinished: false,
-  }
-}
-
-const createStoppedWorkflowState = () => {
-  return {
-    result: {
-      status: WorkflowRunningStatus.Stopped,
-      inputs_truncated: false,
-      process_data_truncated: false,
-      outputs_truncated: false,
-    },
-    tracing: [],
-    resultText: '',
   }
 }
 
@@ -262,11 +248,6 @@ export const clearListeningState = (
   actions.setListeningTriggerNodeId(null)
   actions.setListeningTriggerNodeIds([])
   actions.setListeningTriggerIsAll(false)
-}
-
-export const applyStoppedState = (actions: ListeningStateActions) => {
-  actions.setWorkflowRunningData(createStoppedWorkflowState())
-  clearListeningState(actions)
 }
 
 export const buildTTSConfig = (resolvedParams: TTSParamsLike, pathname: string) => {

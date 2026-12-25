@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Зверніться до особи, відповідальної за підтримку агента.",
+  "nodes.agent.checklist.incomplete": "Не вдалося завершити перевірку посилань на агентів. Повторіть спробу перед публікацією.",
   "nodes.agent.clickToViewParameterSchema": "Натисніть, щоб переглянути схему параметрів",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> містить {{original}} симв., що перевищує обмеження в {{limit}} симв. на змінну. Агент отримав лише перші {{sent}} симв.",
   "nodes.agent.installPlugin.cancel": "Скасувати",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Одноразове налаштування, що існує лише в цьому вузлі",
   "nodes.agent.roster.inlineSetup.name": "Вбудоване налаштування",
   "nodes.agent.roster.inlineSetup.type": "Лише в цьому вузлі",
+  "nodes.agent.roster.loadFailed": "Не вдалося завантажити відомості про агента",
   "nodes.agent.roster.makeCopy": "Зробити копію",
   "nodes.agent.roster.openPanel": "Відкрити деталі {{name}}",
   "nodes.agent.roster.panelLabel": "Деталі {{name}}",
+  "nodes.agent.roster.unavailable": "Агент недоступний",
   "nodes.agent.sessionContinuity.description": "Якщо увімкнено, агент зберігає історію в межах цього чату. Якщо вимкнено, для кожного повідомлення користувача починається новий сеанс.",
   "nodes.agent.sessionContinuity.title": "Продовжувати сеанс агента",
   "nodes.agent.strategy.configureTip": "Будь ласка, налаштуйте агентичну стратегію.",

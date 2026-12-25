@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Obrnite se na skrbnika agenta.",
+  "nodes.agent.checklist.incomplete": "Preverjanja sklicev na agente ni bilo mogoče dokončati. Pred objavo poskusite znova.",
   "nodes.agent.clickToViewParameterSchema": "Kliknite za prikaz sheme parametrov",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> vsebuje {{original}} znakov in presega omejitev {{limit}} znakov na spremenljivko. Agent je prejel samo prvih {{sent}} znakov.",
   "nodes.agent.installPlugin.cancel": "Prekliči",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Enkratna namestitev, ki obstaja le v tem vozlišču",
   "nodes.agent.roster.inlineSetup.name": "Vgrajena nastavitev",
   "nodes.agent.roster.inlineSetup.type": "Samo v tem vozlišču",
+  "nodes.agent.roster.loadFailed": "Podrobnosti agenta ni bilo mogoče naložiti",
   "nodes.agent.roster.makeCopy": "Naredi kopijo",
   "nodes.agent.roster.openPanel": "Odpri podrobnosti {{name}}",
   "nodes.agent.roster.panelLabel": "Podrobnosti {{name}}",
+  "nodes.agent.roster.unavailable": "Agent ni na voljo",
   "nodes.agent.sessionContinuity.description": "Ko je vklopljeno, agent ohrani svojo zgodovino v tem klepetu. Ko je izklopljeno, za vsako sporočilo uporabnika začne novo sejo.",
   "nodes.agent.sessionContinuity.title": "Nadaljuj sejo agenta",
   "nodes.agent.strategy.configureTip": "Prosimo, konfigurirajte agentno strategijo.",

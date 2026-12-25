@@ -19,6 +19,8 @@ function renderLastRun(execution: WorkflowRunNodeExecutionResponse) {
     const url = new URL(sent.url)
     urls.push(url)
     if (url.pathname.endsWith('/last-run')) return Response.json(execution)
+    if (url.pathname.endsWith(`/last-run/${execution.id}/agent-calls`))
+      return Response.json({ page: { items: [] } })
     if (url.pathname.endsWith(`/trace-runs/node/${execution.id}`)) {
       return Response.json({
         source_kind: 'node',
@@ -62,7 +64,9 @@ describe('LastRun external tracing', () => {
           name: 'app.tracing.run.viewSpan common.operation.opensInNewTab',
         }),
       ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/frozen?observation=agent')
-      expect(urls.map((url) => url.pathname)).toEqual([
+      expect(
+        urls.filter((url) => !url.pathname.endsWith('/agent-calls')).map((url) => url.pathname),
+      ).toEqual([
         expect.stringMatching(/\/apps\/app-1\/workflows\/draft\/nodes\/node-1\/last-run$/),
         expect.stringMatching(/\/apps\/app-1\/trace-runs\/node\/execution-1$/),
       ])

@@ -40,10 +40,10 @@ def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
     selectors: list[Sequence[str]] = []
     match data.type:
         case BuiltinNodeTypes.END:
-            end = EndNodeData.model_validate(data.model_dump())
+            end = EndNodeData.model_validate(data, from_attributes=True)
             selectors.extend(output.value_selector for output in end.outputs)
         case BuiltinNodeTypes.VARIABLE_AGGREGATOR:
-            aggregator = VariableAggregatorNodeData.model_validate(data.model_dump())
+            aggregator = VariableAggregatorNodeData.model_validate(data, from_attributes=True)
             if aggregator.advanced_settings and aggregator.advanced_settings.group_enabled:
                 selectors.extend(
                     selector for group in aggregator.advanced_settings.groups for selector in group.variables
@@ -51,7 +51,7 @@ def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
             else:
                 selectors.extend(aggregator.variables)
         case BuiltinNodeTypes.LIST_OPERATOR:
-            operator = ListOperatorNodeData.model_validate(data.model_dump())
+            operator = ListOperatorNodeData.model_validate(data, from_attributes=True)
             selectors.append(operator.variable)
             templates = []
             if operator.filter_by.enabled:
@@ -69,7 +69,7 @@ def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
                 for selector in VariableTemplateParser(template=template).extract_variable_selectors()
             )
         case BuiltinNodeTypes.HUMAN_INPUT:
-            human_input = HumanInputNodeData.model_validate(data.model_dump())
+            human_input = HumanInputNodeData.model_validate(data, from_attributes=True)
             mapping = dict(get_human_input_form_variable_mapping(node_id, human_input))
             for method in parse_human_input_delivery_methods(data):
                 if method.enabled and isinstance(method, EmailDeliveryMethod):
@@ -84,7 +84,7 @@ def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
                     )
             return mapping
         case _ if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
-            knowledge_index = KnowledgeIndexNodeData.model_validate(data.model_dump())
+            knowledge_index = KnowledgeIndexNodeData.model_validate(data, from_attributes=True)
             return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
     return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in selectors}
 

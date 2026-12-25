@@ -104,6 +104,69 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
   expect(onOpenChange).not.toHaveBeenCalled()
 })
 
+// spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
+// spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
+// spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
+it('marks delegated titles and shows the immediate caller only when available', async () => {
+  const direct: AgentLogConversationItemResponse = {
+    id: 'direct',
+    conversation_id: 'direct',
+    title: 'Agent Call context',
+    is_sub_agent: false,
+    message_count: 1,
+    unread: false,
+    status: 'success',
+  }
+  const delegated = {
+    ...direct,
+    id: 'delegated',
+    conversation_id: 'delegated',
+    title: 'Review the delivery schedule for all outstanding orders',
+    is_sub_agent: true,
+    caller_agent_name: 'Reviewer',
+  }
+  const hidden = {
+    ...delegated,
+    id: 'hidden',
+    conversation_id: 'hidden',
+    title: 'Check inventory',
+    caller_agent_name: null,
+  }
+  const onOpenChange = vi.fn()
+  const logSheet = createSheetHandle<AgentLogConversationItemResponse>()
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  await render(
+    <Providers>
+      <I18nextProvider i18n={await createLogsI18n()}>
+        <Sheet handle={logSheet} onOpenChange={onOpenChange}>
+          <AgentLogsTable
+            agentId={TEST_AGENT_ID}
+            logs={{ ...emptyLogs, total: 3, data: [direct, delegated, hidden] }}
+            isPending={false}
+            isPlaceholderData={false}
+            sort={{ field: 'created_at', order: 'desc' }}
+            logSheet={logSheet}
+            onRefresh={vi.fn()}
+          />
+        </Sheet>
+      </I18nextProvider>
+    </Providers>,
+  )
+  const directTitle = page.getByRole('button', { name: 'Agent Call context', exact: true })
+  await expect.element(directTitle).toBeVisible()
+  await expect.element(directTitle.getByRole('img')).not.toBeInTheDocument()
+  const delegatedTitle = page.getByRole('button', { name: /Review the delivery/ })
+  const marker = delegatedTitle.getByRole('img', { name: 'Called by Reviewer' })
+  await expect.element(marker).toBeVisible()
+  await marker.hover()
+  await expect.element(page.getByText('Called by Reviewer', { exact: true })).toBeVisible()
+  await delegatedTitle.click()
+  expect(onOpenChange).toHaveBeenCalledWith(true, expect.anything())
+  await userEvent.tab()
+  await expect.element(page.getByText('Subagent conversation', { exact: true })).toBeVisible()
+  await expect.element(page.getByRole('img', { name: 'Subagent conversation' })).toBeVisible()
+})
+
 // spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
 it('localizes untitled delegations in the list and detail without naming hidden callers', async () => {
   await page.viewport(1200, 720)
@@ -141,9 +204,11 @@ it('localizes untitled delegations in the list and detail without naming hidden 
     </Providers>,
   )
 
-  await expect.element(screen.getByRole('button', { name: 'Check delivery' })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'Check delivery Called by Planner' }))
+    .toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Subagent conversation' })).toBeVisible()
-  await screen.getByRole('button', { name: 'Called by Planner' }).click()
+  await screen.getByRole('button', { name: 'Called by Planner', exact: true }).click()
   await expect.element(screen.getByRole('dialog', { name: 'Called by Planner' })).toBeVisible()
   await i18n.changeLanguage('zh-Hans')
   await expect.element(screen.getByRole('dialog', { name: '由 Planner 调用' })).toBeVisible()
