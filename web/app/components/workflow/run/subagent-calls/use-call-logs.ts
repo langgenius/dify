@@ -1,9 +1,13 @@
 import type {
   CallLogSummary,
   ConsoleCallLogsResponse,
+  PreviewCallStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
+import type { NodeTracing } from '@/types/workflow'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
+import { mergeCallStatus, normalizeId } from '../../hooks/preview-call-status'
 
 const workflowNodeCallLogs =
   consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
@@ -22,6 +26,39 @@ export type CallLogSource =
   | { kind: 'draft'; params: { app_id: string; node_id: string; node_execution_id: string } }
   | { kind: 'message'; params: { agent_id: string; conversation_id: string; message_id: string } }
   | { kind: 'native'; params: { agent_id: string; source_call_id: string } }
+
+export function updateDraftCallCache(
+  queryClient: QueryClient,
+  appId: string,
+  trace: NodeTracing,
+  statuses: ReadonlyMap<string, PreviewCallStatus>,
+) {
+  const queryKey = draftNodeCallLogs.key({
+    type: 'infinite',
+    input: { params: { app_id: appId, node_id: trace.node_id, node_execution_id: trace.id } },
+  })
+  queryClient.setQueriesData<InfiniteData<ConsoleCallLogsResponse>>(
+    // A status check does not grant access to a previously denied detail.
+    { queryKey, predicate: (query) => query.state.status === 'success' },
+    (data) => {
+      if (!data) return
+      let changed = false
+      function update<T extends CallLogSummary>(call: T) {
+        const next = mergeCallStatus(call, statuses.get(normalizeId(call.call_id)))
+        if (next !== call) changed = true
+        return next
+      }
+      const pages = data.pages.map((response) => ({
+        ...response,
+        ...(response.detail && { detail: update(response.detail) }),
+        ...(response.page?.items && {
+          page: { ...response.page, items: response.page.items.map(update) },
+        }),
+      }))
+      if (changed) return { ...data, pages }
+    },
+  )
+}
 
 export function useCallAgent(call: CallLogSummary) {
   const { target_id: agentId, target_kind: kind } = call

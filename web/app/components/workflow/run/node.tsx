@@ -327,6 +327,9 @@ const NodePanel = ({
                     }}
                     source={subagentCallSource}
                     liveCalls={liveSubagentCalls}
+                    previewStatuses={
+                      subagentCalls?.kind === 'draft' ? nodeInfo.previewCallStatuses : undefined
+                    }
                     stopRequested={stopRequested}
                   />
                 )}

@@ -17,6 +17,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
+import { usePreviewCallStatuses } from '../hooks/use-preview-call-statuses'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import { EmptyTracing } from '../run/empty-tracing'
@@ -60,6 +61,12 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
+  usePreviewCallStatuses({
+    appId,
+    runId: workflowRunningData?.result.id,
+    status: workflowRunningData?.result.status,
+    tracing: workflowRunningData?.tracing,
+  })
   const isRunActive =
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
     workflowRunningData?.result.status === WorkflowRunningStatus.Paused

@@ -532,7 +532,10 @@ describe('useChat – handleSend SSE callbacks', () => {
             target_id: 'agent-1',
             created_at: '2026-12-14T01:00:00Z',
             status: 'stopped',
-            status_details: { lifecycle_status: 'stopped' },
+            status_details: {
+              lifecycle_status: 'stopped',
+              stop_confirmed_at: '2026-12-14T01:00:04Z',
+            },
             status_message: 'Stopped because the parent run ended.',
             reply_state: 'no_reply',
           },

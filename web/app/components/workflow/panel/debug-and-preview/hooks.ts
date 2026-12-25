@@ -1,4 +1,5 @@
 import type { SuggestedQuestionsResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { CallStatusLookup } from '../../hooks/preview-call-status'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
@@ -53,8 +54,10 @@ import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
 import { DEFAULT_ITER_TIMES, DEFAULT_LOOP_TIMES } from '../../constants'
 import { useHooksStore } from '../../hooks-store/store'
+import { applyCallStatuses } from '../../hooks/preview-call-status'
 import { useEdgesInteractionsWithoutSync } from '../../hooks/use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from '../../hooks/use-nodes-interactions-without-sync'
+import { usePreviewCallStatuses } from '../../hooks/use-preview-call-statuses'
 import { useSetWorkflowVarsWithValue } from '../../hooks/use-set-workflow-vars-with-value'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import {
@@ -296,7 +299,11 @@ export const useChat = (
   // Both streams can still publish after the answer has stopped responding.
   // Keep the active stream and an already open log on the same immutable snapshot.
   const updateStoppedPreview = useCallback(
-    (messageId: string, runId: string, event?: AgentLogResponse | WorkflowFinishedResponse) => {
+    (
+      messageId: string,
+      runId: string,
+      event?: AgentLogResponse | WorkflowFinishedResponse | { callStatuses: CallStatusLookup },
+    ) => {
       if (event && 'workflow_run_id' in event && event.workflow_run_id !== runId) return
       const message =
         responseRef.current?.item ??
@@ -308,6 +315,10 @@ export const useChat = (
       )
         return
       const next = produce(message, (item) => {
+        if (event && 'callStatuses' in event) {
+          applyCallStatuses(item.workflowProcess?.tracing, event.callStatuses)
+          return
+        }
         const data = event?.data
         if (data && 'node_execution_id' in data)
           recordAgentTraceLog(item.workflowProcess?.tracing, data)
@@ -324,6 +335,18 @@ export const useChat = (
     },
     [updateChatTreeNode, workflowStore],
   )
+
+  const answer = chatList.at(-1)
+  usePreviewCallStatuses({
+    appId: resource.kind === 'app' ? resource.appId : undefined,
+    runId: answer?.workflow_run_id,
+    status: answer?.workflowProcess?.status,
+    tracing: answer?.workflowProcess?.tracing,
+    updateAnswer: (callStatuses) => {
+      if (answer?.workflow_run_id)
+        updateStoppedPreview(answer.id, answer.workflow_run_id, { callStatuses })
+    },
+  })
 
   const finishStoppedPreview = useCallback(
     (messageId: string, runId: string, event: WorkflowFinishedResponse) => {

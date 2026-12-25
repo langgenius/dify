@@ -6,6 +6,7 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { z } from 'zod'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { isPendingCall } from '../preview-call-status'
 
 // Live files can lack viewer permissions. Keep the call and defer those files to the detail query.
 const liveCallSchema = zConsoleCallLogDetail.extend({
@@ -64,7 +65,7 @@ function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) 
   // Merge missing exchanges, but never roll a confirmed outcome back to a pending one.
   const keepCurrent =
     current &&
-    needsCallConfirmation(snapshot) &&
+    isPendingCall(snapshot) &&
     (!needsCallConfirmation(current) ||
       (current.status === 'stop_unconfirmed' && snapshot.status !== 'stop_unconfirmed'))
   if (keepCurrent && !snapshot.messages?.length) return
