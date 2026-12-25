@@ -273,7 +273,7 @@ class TestVectorizeSummary:
             sessions.append(session)
             return session
 
-        def assert_released(*args: object) -> None:
+        def assert_released() -> None:
             assert sessions
             assert all(not session.in_transaction() for session in sessions)
 
@@ -282,14 +282,19 @@ class TestVectorizeSummary:
             if vector.add_texts.call_count == 1:
                 raise ConnectionError("connection timeout")
 
+        retry_delays: list[float] = []
+
+        def record_delay(seconds: float) -> None:
+            assert_released()
+            retry_delays.append(seconds)
+
         vector.add_texts.side_effect = write_vector
-        sleep = MagicMock(side_effect=assert_released)
-        monkeypatch.setattr(knowledge, "sleep", sleep)
+        monkeypatch.setattr(knowledge, "sleep", record_delay)
 
         knowledge.build_summary_index_adapter(new_session).vectorize_summary(summary, segment, dataset)
 
         assert vector.add_texts.call_count == 2
-        sleep.assert_called_once_with(2.0)
+        assert retry_delays == [2.0]
         sqlite_session.refresh(summary)
         assert (summary.status, summary.summary_index_node_id, summary.summary_index_node_hash, summary.tokens) == (
             SummaryStatus.COMPLETED,
