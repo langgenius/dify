@@ -267,8 +267,7 @@ function PickerRoot({
     })
   })
 
-  // The DOM owns the effective disabled state and form owner: a fieldset or a form id can change
-  // either without rendering the picker. Read them after ancestor refs attach, including Form's.
+  // An ancestor fieldset or a form id can change these without rendering the picker.
   React.useEffect(() => {
     const input = inputRef.current
     if (!input) return

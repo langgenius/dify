@@ -442,7 +442,6 @@ type PageJumpEditorProps = Pick<PaginationPageJumpProps, 'inputLabel'> & {
   onClose: (restoreFocus?: boolean) => void
 }
 
-/** One editing session. The caller keys it by page, so a page change starts a new one. */
 function PageJumpEditor({ inputLabel, onClose }: PageJumpEditorProps) {
   const pagination = usePaginationContext('PaginationPageJump')
   const pendingKeyboardValueRef = React.useRef<number | null>(null)
