@@ -25,6 +25,7 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ChatflowAgentLog } from '../chatflow-agent-log'
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 const workflowRunId = '019a0000-0000-7000-8000-000000000002'
 const otherRunId = '019a0000-0000-7000-8000-000000000003'

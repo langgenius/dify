@@ -5,7 +5,7 @@ import { defaultNS, namespaces } from './resources'
 export function getInitOptions(requiredNamespaces: readonly Namespace[] = namespaces): InitOptions {
   return {
     load: 'currentOnly',
-    // The build fills untranslated messages with English, so no page downloads English as well.
+    // The build fails on missing translations, so no page downloads English as well.
     fallbackLng: false,
     // Empty translations intentionally hide optional labels and sentence fragments.
     returnEmptyString: true,

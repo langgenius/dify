@@ -5,10 +5,15 @@ import { ROUTE_PRELOADS_TYPE } from '@/utils/document-markers'
 const ROUTE_PRELOADS_RE = new RegExp(`<script type="${ROUTE_PRELOADS_TYPE}">(.*?)</script>`, 's')
 const IMPORT_MAP_TAG = '<script type="importmap">'
 
+function getDestination(file: string) {
+  if (file.endsWith('.css')) return 'style'
+  return file.endsWith('.json') ? 'fetch' : 'script'
+}
+
 // Not `modulepreload`: browsers without support for multiple import maps ignore a map that follows
 // the first module request, and these links come before it to fit in the first packets.
 const toLink = (file: string) =>
-  `<link rel="preload" as="${file.endsWith('.css') ? 'style' : 'script'}" crossorigin href="${file}">`
+  `<link rel="preload" as="${getDestination(file)}" crossorigin href="${file}">`
 
 function parseTemplate(source: string) {
   const match = ROUTE_PRELOADS_RE.exec(source)
@@ -40,8 +45,9 @@ export function injectRoutePreloads(
   const route = matchRoutes(preloads.routes, request.pathname)?.at(-1)?.route
   if (!route) return html
 
-  const translationFile = preloads.translations.find(({ routes }) => routes.includes(route.path))
-    ?.files[request.locale]
+  const translationFile = preloads.translations.routes.includes(route.path)
+    ? preloads.translations.files[request.locale]
+    : undefined
   const links = [...route.files, ...(translationFile === undefined ? [] : [translationFile])]
     .map((index) => toLink(preloads.files[index]!))
     .join('')
