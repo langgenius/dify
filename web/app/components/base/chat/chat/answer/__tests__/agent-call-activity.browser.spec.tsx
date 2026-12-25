@@ -248,68 +248,75 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
   await expect.element(page.getByText(/parent_input_unavailable/)).not.toBeInTheDocument()
 })
 
-// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
-it.each<[CallInputGap['reason'], string]>([
+const inputGapCases: Array<[CallInputGap['reason'], string]> = [
   [
     'parent_input_unavailable',
     'Not completed: the parent agent couldn’t provide the required information',
   ],
   ['parent_input_timeout', 'Not completed: timed out waiting for the parent agent'],
   ['parent_input_unconfirmed', 'Not completed: couldn’t confirm a reply from the parent agent'],
-])('shows %s once and preserves identical business JSON on continuation', async (reason, label) => {
-  const gap = {
-    reason,
-    missing_input: 'Which batch?',
-    completed_work: 'Checked stock',
-    artifacts:
-      reason === 'parent_input_timeout' ? [{ name: 'report.csv', description: '**draft**' }] : [],
-  }
-  const output = JSON.stringify(gap)
-  const first = {
-    ...call,
-    target_kind: 'temporary' as const,
-    task_name: 'Batch check',
-    input_gap: gap,
-    output:
-      reason === 'parent_input_timeout'
-        ? [gap]
-        : reason === 'parent_input_unconfirmed'
-          ? gap
-          : output,
-    messages: [
-      {
-        sequence: 1,
-        created_at: call.created_at,
-        role: 'subagent' as const,
-        type: 'progress' as const,
-        payload: { text: output },
-      },
-    ],
-  }
-  const next = {
-    ...call,
-    target_kind: first.target_kind,
-    task_name: first.task_name,
-    previous_call_id: first.call_id,
-    call_id: 'call-2',
-    output,
-  }
-  const item = chatItem({ agent_calls: [first, next] })
-  await renderChatOwner(<AgentRosterResponseContent item={item} />)
-  await page.getByRole('button', { name: 'Thinking' }).click()
-  await page.getByRole('button', { name: 'Batch check' }).click()
-  const note = page.getByRole('note')
-  await expect.element(note.getByText(label)).toBeVisible()
-  await expect.element(note.getByText('Missing information: Which batch?')).toBeVisible()
-  const completed = page.getByText('Completed: Checked stock')
-  await expect.element(completed).toBeVisible()
-  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
-    completed.element().getBoundingClientRect().bottom,
-  )
-  expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(gap.artifacts.length)
-  expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
-  await expect.element(page.getByText(output, { exact: true })).toBeVisible()
-})
+]
+
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it.each(inputGapCases)(
+  'shows %s once and preserves identical business JSON on continuation',
+  async (reason, label) => {
+    const gap = {
+      reason,
+      missing_input: 'Which batch?',
+      completed_work: 'Checked stock',
+      artifacts:
+        reason === 'parent_input_timeout' ? [{ name: 'report.csv', description: '**draft**' }] : [],
+    }
+    const output = JSON.stringify(gap)
+    const first = {
+      ...call,
+      target_kind: 'temporary' as const,
+      task_name: 'Batch check',
+      input_gap: gap,
+      output:
+        reason === 'parent_input_timeout'
+          ? [gap]
+          : reason === 'parent_input_unconfirmed'
+            ? gap
+            : output,
+      messages: [
+        {
+          sequence: 1,
+          created_at: call.created_at,
+          role: 'subagent' as const,
+          type: 'progress' as const,
+          payload: { text: output },
+        },
+      ],
+    }
+    const next = {
+      ...call,
+      target_kind: first.target_kind,
+      task_name: first.task_name,
+      previous_call_id: first.call_id,
+      call_id: 'call-2',
+      output,
+    }
+    const item = chatItem({ agent_calls: [first, next] })
+    await renderChatOwner(<AgentRosterResponseContent item={item} />)
+    await page.getByRole('button', { name: 'Thinking' }).click()
+    await page.getByRole('button', { name: 'Batch check' }).click()
+    const note = page.getByRole('note')
+    await expect.element(note.getByText(label)).toBeVisible()
+    await expect.element(note.getByText('Missing information: Which batch?')).toBeVisible()
+    const completed = page.getByText('Completed: Checked stock')
+    await expect.element(completed).toBeVisible()
+    expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+      completed.element().getBoundingClientRect().bottom,
+    )
+    expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(
+      gap.artifacts.length,
+    )
+    expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
+    await expect.element(page.getByText(output, { exact: true })).toBeVisible()
+  },
+)
 
 // spec: agent-v2-conversation-runtime/explain-external-authorization
 it('keeps the provider reply and offers only confirmed authorization paths after a stop', async () => {
