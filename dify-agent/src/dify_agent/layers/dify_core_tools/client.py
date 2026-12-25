@@ -73,6 +73,8 @@ class _DifyCoreToolsRequestTool(BaseModel):
     provider_id: str
     tool_name: str
     credential_id: str | None = None
+    # An opaque API-owned reference, omitted for tools without dynamic MCP headers.
+    mcp_header_token: str | None = Field(default=None, repr=False, exclude_if=lambda value: value is None)
     tool_parameters: dict[str, JsonValue] = Field(default_factory=dict)
     runtime_parameters: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -145,6 +147,7 @@ class DifyCoreToolsClient:
                 provider_id=tool_config.provider_id,
                 tool_name=tool_config.tool_name,
                 credential_id=tool_config.credential_id,
+                mcp_header_token=tool_config.mcp_header_token,
                 tool_parameters=tool_parameters,
                 runtime_parameters=tool_config.runtime_parameters,
             ),

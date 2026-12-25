@@ -74,6 +74,8 @@ class MCPTool(Tool):
         self.server_url = server_url
         self.server_identifier = server_identifier
         self.headers = headers or {}
+        # None preserves in-process resolution. An empty binding never falls back to Flask.
+        self.caller_headers: Mapping[str, str] | None = None
         self.timeout = timeout
         self.sse_read_timeout = sse_read_timeout
         self.identity_mode: IdentityMode = identity_mode
@@ -314,6 +316,7 @@ class MCPTool(Tool):
         user_id: str | None = None,
         app_id: str | None = None,
     ) -> CallToolResult:
+        """Invoke with freshly loaded provider settings and a single caller identity on retries."""
         # Fail closed: forwarding requires user_id (refuse before any DB I/O).
         if self._forwarding_requested and not user_id:
             raise ToolInvokeError(
@@ -365,11 +368,14 @@ class MCPTool(Tool):
                 sse_read_timeout=self.sse_read_timeout,
                 provider_entity=provider_entity,
                 forward_identity_active=forward_identity_active,
+                caller_headers=self.caller_headers,
             ) as mcp_client:
                 return mcp_client.invoke_tool(tool_name=self.entity.identity.name, tool_args=tool_parameters)
-        except MCPConnectionError as e:
-            raise ToolInvokeError(f"Failed to connect to MCP server: {e}") from e
         except Exception as e:
+            if self.caller_headers is not None:
+                raise ToolInvokeError("Failed to invoke MCP tool with caller headers.") from None
+            if isinstance(e, MCPConnectionError):
+                raise ToolInvokeError(f"Failed to connect to MCP server: {e}") from e
             raise ToolInvokeError(f"Failed to invoke tool: {e}") from e
 
     def _inject_forwarded_identity(

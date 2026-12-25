@@ -1127,3 +1127,30 @@ def test_empty_string_is_an_opaque_continuation_cursor() -> None:
         assert len(requests) == 2
         assert requests[1].params is not None
         assert requests[1].params.cursor == ""
+
+
+def test_agent_mcp_uses_caller_values_once_even_inside_a_different_request() -> None:
+    from flask import Flask
+
+    templates = {
+        "X-Result": "{{request.headers.X-Source}}",
+        "X-Missing": "{{request.header.X-Other}}",
+        "X-Static": "constant",
+    }
+    with Flask(__name__).test_request_context(headers={"X-Source": "callback", "X-Other": "internal"}):
+        transport = _FakeTransportFactory((Queue(), Queue(), None))
+        with MCPClient(
+            "https://example.org/mcp",
+            headers=templates,
+            caller_headers={"X_SOURCE": "{{request.headers.X-Other}}"},
+            streamable_transport=transport,
+            session_factory=_FakeSessionFactory(),
+        ) as client:
+            assert client.list_tools() == []
+        assert transport.calls[0]["headers"] == {
+            "X-Result": "{{request.headers.X-Other}}",
+            "X-Missing": "",
+            "X-Static": "constant",
+        }
+        assert MCPClient("https://example.org/mcp", headers=templates, caller_headers={}).headers["X-Result"] == ""
+        assert MCPClient("https://example.org/mcp", headers=templates).headers["X-Result"] == "callback"

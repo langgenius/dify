@@ -6,7 +6,7 @@ authentication failures and retries operations after refreshing tokens.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, override
 
 from sqlalchemy.orm import Session
@@ -40,6 +40,7 @@ class MCPClientWithAuthRetry(MCPClient):
         provider_entity: MCPProviderEntity | None = None,
         authorization_code: str | None = None,
         forward_identity_active: bool = False,
+        caller_headers: Mapping[str, str] | None = None,
     ):
         """
         Initialize the MCP client with auth retry capability.
@@ -51,14 +52,15 @@ class MCPClientWithAuthRetry(MCPClient):
             sse_read_timeout: SSE read timeout
             provider_entity: Provider entity for authentication
             authorization_code: Optional authorization code for initial auth
+            caller_headers: Explicit Agent caller values, isolated from the current request.
             forward_identity_active: If True, suppress the static-OAuth retry
                 on 401 — the forwarded identity must propagate as-is.
         """
-        super().__init__(server_url, headers, timeout, sse_read_timeout)
+        super().__init__(server_url, headers, timeout, sse_read_timeout, caller_headers=caller_headers)
 
         self.provider_entity = provider_entity
         self.authorization_code = authorization_code
-        self.forward_identity_active = forward_identity_active
+        self.forward_identity_active = forward_identity_active or caller_headers is not None
         self._has_retried = False
 
     def _handle_auth_error(self, error: MCPAuthError) -> None:

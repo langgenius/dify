@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext, suppress
 from decimal import Decimal
 from typing import Any, Literal
 
+from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
     AgentToolActivity,
@@ -880,7 +881,11 @@ class AgentAppRunner:
         event_adapter: AgentBackendRunEventAdapter,
         session_store: AgentAppWorkspaceStore,
         text_delta_debounce_seconds: float,
+        bind_headers: Callable[[CreateRunRequest, DifyRunContext], AbstractContextManager[CreateRunRequest]]
+        | None = None,
     ) -> None:
+        """Use a per-turn binding scope for HTTP runs. Other runners need no caller context."""
+        self._bind_headers = bind_headers
         self._request_builder = request_builder
         self._agent_backend_client = agent_backend_client
         self._event_adapter = event_adapter
@@ -937,18 +942,22 @@ class AgentAppRunner:
             difyctl_pat_encrypted=difyctl_pat_encrypted,
         )
 
-        create_response = self._agent_backend_client.create_run(runtime.request)
-        terminal, process_recorder = self._consume_stream(
-            create_response.run_id,
-            dify_context=dify_context,
-            message_id=message_id,
-            queue_manager=queue_manager,
-            model_name=model_name,
-            query=query,
-            session_scope=scope,
-            binding_id=runtime.binding_id,
-            tool_labels=runtime.tool_labels,
+        binding = (
+            self._bind_headers(runtime.request, dify_context) if self._bind_headers else nullcontext(runtime.request)
         )
+        with binding as run_request:
+            create_response = self._agent_backend_client.create_run(run_request)
+            terminal, process_recorder = self._consume_stream(
+                create_response.run_id,
+                dify_context=dify_context,
+                message_id=message_id,
+                queue_manager=queue_manager,
+                model_name=model_name,
+                query=query,
+                session_scope=scope,
+                binding_id=runtime.binding_id,
+                tool_labels=runtime.tool_labels,
+            )
 
         terminal_usage = None
         if isinstance(
