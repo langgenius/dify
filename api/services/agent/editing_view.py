@@ -1,8 +1,8 @@
 """What an Agent's settings show in an app folder, and how the rest comes back when the folder is saved.
 
 ``_AGENT`` lists every setting the folder shows. Anything it does not list is hidden: accounts, secret values,
-approvals, a CLI tool's call settings, and every extra field this server does not know. A new setting is one line
-beside its group.
+approvals, a CLI tool's call settings, the Agents it may call, and every extra field this server does not
+know. A new setting is one line beside its group.
 
 - ``shown_settings`` is what export writes.
 - ``refused_settings`` names what a sent folder sets although it is hidden.

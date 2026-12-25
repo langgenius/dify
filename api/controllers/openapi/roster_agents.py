@@ -8,6 +8,7 @@ from flask_restx import Resource
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.call_agent_publication import CALL_AGENT_PUBLICATION_ERRORS, call_agent_publication_http_error
 from controllers.common.fields import Parameters
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
@@ -37,6 +38,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.roster_agent_package import RosterAgentPackageExportApi
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.model import AppMode
@@ -58,6 +60,7 @@ from services.agent.errors import (
     InvalidComposerConfigError,
 )
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
+from services.agent_call_publication import CallAgentPublicationError
 from services.entities.app_entities import CreateAppParams
 from services.feature_service import FeatureService
 
@@ -190,6 +193,7 @@ class RosterAgentPublishApi(Resource):
     publication also switches the web page and the API on.
     """
 
+    @error_responses(*CALL_AGENT_PUBLICATION_ERRORS)
     @endpoint(
         context="workspace",
         op="publish.roster_agent",
@@ -211,6 +215,8 @@ class RosterAgentPublishApi(Resource):
         agent = _roster_agent(ctx, app_id)
         try:
             published = application_services().agent_apps.composer.publish(ctx, agent.agent_id, body.version_note)
+        except CallAgentPublicationError as exc:
+            raise call_agent_publication_http_error(exc, ctx) from exc
         except AgentComposerAgentMissingError as exc:
             raise AgentNotFoundError() from exc
         except AgentComposerSnapshotMissingError as exc:

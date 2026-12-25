@@ -19,6 +19,7 @@ import {
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { getAgentLogEndUser } from '../log-filters'
+import { getAgentLogTitle } from '../log-title'
 import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
@@ -108,7 +109,7 @@ function AgentLogsTableBody({
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
-              value={log.title}
+              value={getAgentLogTitle(log, t)}
               fallbackId={log.conversation_id}
               render={<SheetTrigger handle={logSheet} payload={log} />}
             />

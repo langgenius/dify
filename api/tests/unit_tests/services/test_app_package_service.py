@@ -59,6 +59,7 @@ from repositories.agent.agent_skill_bindings import (
     exported_shared_skills,
     restore_package_workspace_skill_bindings,
 )
+from repositories.agent.composer_candidate_repository import read_composer_revision, workflow_composer_scope
 from services.agent.dsl_entities import AgentPackage, AgentPackageWorkspaceSkill
 from services.agent.errors import (
     InvalidRosterAgentPackageError,
@@ -1652,6 +1653,11 @@ class _BindingFacts:
     job: dict[str, object]
 
 
+def _step_revision(session: Session, app_id: str) -> str:
+    binding = _bindings_by_node(session, app_id)["node-1"]
+    return read_composer_revision(session, tenant_id=binding.tenant_id, scope=workflow_composer_scope(binding.id))
+
+
 def _binding_facts(session: Session, app_id: str) -> dict[str, _BindingFacts]:
     return {
         node: _BindingFacts(row.id, row.agent_id, row.current_snapshot_id, dict(row.node_job_config_dict))
@@ -2026,12 +2032,26 @@ class TestInPlaceUpdateCases:
         sqlite_session: Session, storage: _MemoryStorage, app_id: str
     ) -> None:
         was = {node: row.current_snapshot_id for node, row in _bindings_by_node(sqlite_session, app_id).items()}
+        revision = _step_revision(sqlite_session, app_id)
 
         result = _save_in_place(sqlite_session, _export_folder(sqlite_session, storage, app_id), app_id)
 
         assert result.status == ImportStatus.COMPLETED, result.error
         assert storage.saved == []
         assert {node: row.current_snapshot_id for node, row in _bindings_by_node(sqlite_session, app_id).items()} == was
+        assert _step_revision(sqlite_session, app_id) == revision
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
+    def test_an_open_editor_of_a_changed_step_has_to_reload(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        revision = _step_revision(sqlite_session, app_id)
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+
+        assert _save_in_place(sqlite_session, folder, app_id).status == ImportStatus.COMPLETED
+
+        assert _step_revision(sqlite_session, app_id) != revision
 
     @staticmethod
     @pytest.mark.usefixtures("retired")

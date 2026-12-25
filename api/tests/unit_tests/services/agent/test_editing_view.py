@@ -10,6 +10,8 @@ from services.agent.editing_view import refused_settings, shown_settings, unconn
 _UNKNOWN = "from_a_newer_server"
 # Every setting a folder leaves out. A new setting belongs either here or in the view.
 _HIDDEN = {
+    "call_agents",
+    "allow_temporary_agents",
     "model.credential_ref",
     "tools.dify_tools[0].credential_type",
     "tools.dify_tools[0].credential_ref",

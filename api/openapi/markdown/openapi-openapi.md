@@ -296,7 +296,9 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Published | **application/json**: [PublishRosterAgentResponse](#publishrosteragentresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/agent:run
@@ -1689,8 +1691,10 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Published | **application/json**: [PublishResponse](#publishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorBody](#errorbody)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /mcp
@@ -4195,6 +4199,14 @@ mode is a closed enum of listable app types.
 | test_url | string | Starts a test of the draft while someone listens on the canvas | Yes |
 | url | string | Starts the published app | Yes |
 
+#### BadRequestError
+
+An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BadRequestError |  | An Agent referenced by this configuration is unavailable. Fix the references before publishing. |  |
+
 #### BinaryFileResponse
 
 | Name | Type | Description | Required |
@@ -5031,6 +5043,14 @@ Model class for i18n object.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ImportStatus | string, <br>**Available values:** "completed", "completed-with-warnings", "failed", "pending" |  |  |
+
+#### InternalServerError
+
+Call Agent check incomplete. Try again before publishing.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InternalServerError |  | Call Agent check incomplete. Try again before publishing. |  |
 
 #### InvalidInputError
 

@@ -4,7 +4,9 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zAlreadySubmittedError,
+  zBadRequestError,
   zExpiredError,
+  zInternalServerError,
   zInvalidInputError,
   zPaidPlanRequiredError,
   zWorkflowNotActiveError,
@@ -733,6 +735,10 @@ export const post4 = oc
     z.object({ body: zPostAppsByAppIdAgentPublishBody, params: zPostAppsByAppIdAgentPublishPath }),
   )
   .output(zPostAppsByAppIdAgentPublishResponse)
+  .errors({
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
+  })
 
 export const publish = {
   post: post4,
@@ -2211,7 +2217,11 @@ export const post25 = oc
   })
   .input(z.object({ body: zPostAppsByAppIdPublishBody, params: zPostAppsByAppIdPublishPath }))
   .output(zPostAppsByAppIdPublishResponse)
-  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+  .errors({
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
 
 export const publish2 = {
   post: post25,

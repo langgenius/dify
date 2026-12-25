@@ -7,8 +7,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any, override
+from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import (
@@ -22,6 +25,7 @@ from dify_agent.protocol import (
     RunFailedEvent,
     RunFailedEventData,
     RunFailureType,
+    RunLayerSpec,
     RunStartedEvent,
     RunSucceededEvent,
     RunSucceededEventData,
@@ -49,8 +53,9 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_launch import AgentCallLaunch
 from clients.agent_backend import (
     AgentBackendError,
     AgentBackendRunCancelledInternalEvent,
@@ -66,6 +71,7 @@ from core.app.apps.agent_app import app_runner as app_runner_module
 from core.app.apps.agent_app.app_runner import AgentAppRunner
 from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
+    AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
 from core.app.apps.agent_app.session_store import (
@@ -73,11 +79,14 @@ from core.app.apps.agent_app.session_store import (
     AgentAppWorkspaceStore,
     StoredAgentAppSession,
 )
+from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGenerateResponseConverter
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRunContext, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
@@ -90,6 +99,7 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLay
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageContentUnionTypes
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
+from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
@@ -99,6 +109,30 @@ from models.agent_config_entities import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    ResultOffer,
+    Target,
+    TargetKind,
+    TemporaryCallConfiguration,
+    TerminalResult,
+)
+from services.agent_calls.logs import AgentCallLogs
+from services.agent_calls.service import AgentCallService
+from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import (
+    _make_entity,
+    _make_pipeline,
+    _publish,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -1934,3 +1968,255 @@ def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_
     assert activity.tool_name == "search"
     assert activity.status == "succeeded"
     assert activity.call_limit is None
+
+
+class _DelegationCallPolicy:
+    """The Child target is authorized in this isolated App lifecycle fixture."""
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        return PolicyDecision(True, pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        return PolicyDecision(True, queued.pinned_snapshot_id or "published-fixture")
+
+
+@pytest.fixture
+def delegated_app_turn(sqlite_session_factory: sessionmaker[Session]) -> tuple[AgentCallLaunch, ResultOffer, str]:
+    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    service = AgentCallService(repository, _DelegationCallPolicy())
+    run = str(uuid4())
+    scope = ParentScope(
+        tenant_id=str(uuid4()),
+        app_id=str(uuid4()),
+        root_run_id=run,
+        parent_run_id=run,
+        parent_agent_id=str(uuid4()),
+        principal_kind=PrincipalKind.END_USER,
+        principal_id=str(uuid4()),
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=str(uuid4()),
+    )
+    service.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=1)))
+    target = Target(TargetKind.DIFY, str(uuid4()))
+    finished = service.admit(scope, AdmissionRequest("finished", target, "prepare the data"))
+    dispatch = service.dispatch(scope, finished.call_id)
+    assert dispatch is not None
+    service.record_started(scope, finished.call_id, dispatch.dispatch_token, str(uuid4()))
+    service.finish_call(scope, finished.call_id, dispatch.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED))
+    offer = service.offer_result(scope, finished.call_id)
+    assert offer is not None
+    queued = service.admit(scope, AdmissionRequest("queued", target, "a second part"))
+    return AgentCallLaunch(scope, service, RunLayerSpec(name="agent_call"), {}), offer, queued.call_id
+
+
+class _DelegatingRequestBuilder(AgentAppRuntimeRequestBuilder):
+    def __init__(self, launch: AgentCallLaunch) -> None:
+        super().__init__(dify_tools_builder=_NoToolsBuilder())
+        self._launch = launch
+
+    def _prepare_delegation(self, capture: TemporaryCallConfiguration | None) -> AgentCallLaunch:
+        return self._launch
+
+    @override
+    def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
+        return super().build(replace(context, prepare_child_delegation=self._prepare_delegation))
+
+
+class _CheckpointedDelegationClient(FakeAgentBackendRunClient):
+    def __init__(self, offer: ResultOffer) -> None:
+        super().__init__()
+        self._offer = offer
+
+    @override
+    def stream_events(
+        self, run_id: str, *, after: str | None = None, should_stop: Callable[[], bool] | None = None
+    ) -> Iterator[RunEvent]:
+        for frame in super().stream_events(run_id, after=after, should_stop=should_stop):
+            if isinstance(frame, RunSucceededEvent):
+                snapshot = SessionSnapshot(
+                    layers={
+                        "agent_call": {
+                            "run_id": run_id,
+                            "receipts": [
+                                {"call_id": self._offer.call_id, "delivery_token": self._offer.delivery_token}
+                            ],
+                        }
+                    }
+                )
+                frame = frame.model_copy(update={"data": frame.data.model_copy(update={"session_snapshot": snapshot})})
+            yield frame
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_agent_app_sse_uses_own_call_ledger_without_repeating_delegation_tool_data(
+    delegated_app_turn: tuple[AgentCallLaunch, ResultOffer, str],
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
+) -> None:
+    launch, _, _ = delegated_app_turn
+    launch = replace(launch, logs=AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)))
+    scope, writer = launch.scope, launch.calls
+    own = writer.admit(
+        scope,
+        AdmissionRequest(
+            "sse-proof",
+            Target(TargetKind.DIFY, str(uuid4())),
+            {"task": "check delivery", "Authorization": "private-ledger-input"},
+        ),
+    )
+    other_root = str(uuid4())
+    other = replace(scope, parent_run_id=other_root, root_run_id=other_root)
+    writer.register_parent(ParentRegistration(other, naive_utc_now() + timedelta(minutes=1)))
+    foreign = writer.admit(
+        other, AdmissionRequest("other-run", Target(TargetKind.DIFY, str(uuid4())), "other turn only")
+    )
+
+    class CallStream(FakeAgentBackendRunClient):
+        @override
+        def stream_events(
+            self, run_id: str, *, after: str | None = None, should_stop: Callable[[], bool] | None = None
+        ) -> Iterator[RunEvent]:
+            yield RunStartedEvent(run_id=run_id)
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=PartDeltaEvent(index=0, delta=ToolCallPartDelta(args_delta="private-native-delta")),
+            )
+            permit = writer.dispatch(scope, own.call_id)
+            assert permit is not None
+            writer.record_started(scope, own.call_id, permit.dispatch_token, str(uuid4()))
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=FunctionToolCallEvent(
+                    part=ToolCallPart(
+                        tool_name="call_agent", args={"input": "private-native-args"}, tool_call_id="delegation"
+                    )
+                ),
+            )
+            writer.finish_call(
+                scope,
+                own.call_id,
+                permit.dispatch_token,
+                TerminalResult(
+                    "completed", CallStatus.SUCCEEDED, {"result": "delivered", "cookie": "private-ledger-output"}
+                ),
+            )
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=FunctionToolResultEvent(
+                    part=ToolReturnPart(
+                        tool_name="call_agent", content="private-native-result", tool_call_id="delegation"
+                    )
+                ),
+            )
+            yield _activity_call("normal-search")
+            yield _activity_result("normal-search")
+            yield RunSucceededEvent(
+                run_id=run_id, data=RunSucceededEventData(output="done", session_snapshot=SessionSnapshot(layers={}))
+            )
+
+    queue = _FakeQueueManager()
+    runner = AgentAppRunner(
+        request_builder=_DelegatingRequestBuilder(launch),
+        agent_backend_client=CallStream(run_id=_ACTIVITY_RUN_ID),
+        event_adapter=AgentBackendRunEventAdapter(),
+        session_store=_FakeSessionStore(),
+        text_delta_debounce_seconds=0,
+    )
+    _run(runner, queue)
+
+    pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, AppMode.AGENT))
+    _publish(
+        pipeline,
+        *(event for event in queue.events if isinstance(event, (QueueAgentCallEvent, QueueAgentThoughtEvent))),
+    )
+    pipeline.queue_manager.stop_listen(execution_state=AppExecutionState.TERMINAL)
+    output = list(
+        AgentChatAppGenerateResponseConverter.convert_stream_full_response(
+            pipeline._to_stream_response(pipeline._process_stream_events(publisher=None))
+        )
+    )
+    transport = json.dumps(output)
+    assert "private-" not in transport
+    assert foreign.call_id not in transport
+    assert "other turn only" not in transport
+    own_updates = [
+        update["data"]
+        for update in output
+        if isinstance(update, dict) and update["event"] == "agent_call" and update["data"]["call_id"] == own.call_id
+    ]
+    assert [update["status"] for update in own_updates] == ["queued", "running", "succeeded"]
+    assert own_updates[0]["input"] == {"task": "check delivery", "Authorization": "[redacted]"}
+    assert own_updates[-1]["output"] == {"result": "delivered", "cookie": "[redacted]"}
+    thoughts = [update for update in output if isinstance(update, dict) and update["event"] == "agent_thought"]
+    assert thoughts
+    assert {thought["tool"] for thought in thoughts} == {"search"}
+    assert {row.tool for row in _thought_rows(sqlite_session)} == {"search"}
+
+
+@pytest.mark.parametrize("when", ["terminal-publication", "before-submit", "terminal-flush-race"])
+def test_delegated_app_turn_closes_its_children_at_the_earliest_safe_boundary(
+    delegated_app_turn: tuple[AgentCallLaunch, ResultOffer, str], when: str
+) -> None:
+    launch, finished, queued_id = delegated_app_turn
+    storage = _FakeSessionStore()
+
+    def assert_stopped_calls() -> None:
+        queued = launch.calls.get_call(launch.scope, queued_id)
+        assert queued.parent_closed_at is not None
+        assert queued.status == CallStatus.NOT_EXECUTED
+
+    class InspectTerminalQueue(_FakeQueueManager):
+        @override
+        def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+            if isinstance(event, QueueMessageEndEvent):
+                assert storage.saved
+                view = launch.calls.get_call(launch.scope, finished.call_id)
+                assert view.delivery_consumed_at is not None
+                assert_stopped_calls()
+            super().publish(event, pub_from)
+
+    queue = InspectTerminalQueue(reject_when_stopped=True)
+    client: FakeAgentBackendRunClient = _CheckpointedDelegationClient(finished)
+    if when == "before-submit":
+        queue.request_stop()
+    elif when == "terminal-flush-race":
+        client = _ActivityEventClient(terminal_status="succeeded", stop_queue=queue, pending_text=True)
+    runner = AgentAppRunner(
+        request_builder=_DelegatingRequestBuilder(launch),
+        agent_backend_client=client,
+        event_adapter=AgentBackendRunEventAdapter(),
+        session_store=storage,
+        text_delta_debounce_seconds=60,
+    )
+
+    if when == "terminal-publication":
+        _run(runner, queue)
+        assert _message_end(queue)
+    else:
+        with pytest.raises(GenerateTaskStoppedError):
+            _run(runner, queue)
+        assert not any(isinstance(event, QueueMessageEndEvent) for event in queue.events)
+        if when == "before-submit":
+            assert client.request is None
+        else:
+            assert client.request is not None
+            assert isinstance(client, _ActivityEventClient)
+            assert client.cancelled_run_ids == []
+    assert_stopped_calls()
+
+
+# spec: agent-v2-conversation-runtime/explain-stopped-executions-in-history
+def test_confirmed_stop_survives_late_usage_without_an_answer(sqlite_session: Session) -> None:
+    """A confirmed cancellation is durable even before usage arrives."""
+    message = _message_record()
+    message.message_metadata = '{"agent_stop_requested": true}'
+    sqlite_session.add(message)
+    sqlite_session.commit()
+    AgentAppRunner._persist_message_usage(message_id=message.id, usage=None, stopped=True)
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, message.id)
+    metadata = json.loads(stored.message_metadata or "{}")
+    assert metadata["agent_stop_confirmed"] is True
+    assert metadata["agent_stop_requested"] is True

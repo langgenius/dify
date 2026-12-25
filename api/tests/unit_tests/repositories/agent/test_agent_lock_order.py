@@ -1,4 +1,4 @@
-"""Every writer of a standalone Agent locks the Agent first, then its App, then its draft."""
+"""Every writer of a standalone Agent locks the Agent first, then its App, then its draft, then the draft's revision."""
 
 from collections.abc import Callable, Iterator
 
@@ -9,6 +9,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from machinery.context import RequestContext
 from models.agent import Agent, AgentConfigDraft, AgentConfigRevision, AgentConfigRevisionOperation, AgentSource
+from models.composer_candidate import ComposerDraftRevision
 from models.model import App, AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
@@ -55,7 +56,7 @@ WRITES: dict[str, tuple[Write, list[str]]] = {
         lambda factory: SQLAlchemyAgentVersionRepository(session_factory=factory).restore_version(
             tenant_id="tenant-1", agent_id="agent-1", version_id="snapshot-1", account_id="account-1"
         ),
-        [ORDER[0], ORDER[2]],
+        [ORDER[0], ORDER[2], ComposerDraftRevision.__tablename__],
     ),
     "the shared skills are replaced": (
         lambda factory: SkillManagementService(session=factory()).replace_agent_bindings(

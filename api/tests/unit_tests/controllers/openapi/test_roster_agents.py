@@ -6,6 +6,11 @@ from datetime import datetime
 
 import pytest
 
+from controllers.common import call_agent_publication
+from controllers.common.call_agent_publication import (
+    CallAgentPublicationIncompleteHTTPError,
+    CallAgentPublicationInvalidHTTPError,
+)
 from controllers.openapi import roster_agents
 from controllers.openapi._models import (
     CreatedRosterAgentResponse,
@@ -40,6 +45,12 @@ from services.agent.errors import (
     InvalidComposerConfigError,
 )
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
+from services.agent_call_publication import (
+    CallAgentPublicationError,
+    PublicationCheckResult,
+    PublicationCheckStatus,
+    incomplete_publication_check,
+)
 from services.entities.app_entities import CreateAppParams
 from tests.unit_tests.controllers.openapi.conftest import openapi_handler
 
@@ -272,6 +283,32 @@ def test_each_refused_publication_has_its_own_answer(
     agents: _AgentApps, error: Exception, answer: type[Exception]
 ) -> None:
     agents.composer.error = error
+
+    with pytest.raises(answer):
+        _publish()
+
+
+@pytest.mark.parametrize(
+    ("report", "answer"),
+    [
+        (PublicationCheckResult(PublicationCheckStatus.INVALID), CallAgentPublicationInvalidHTTPError),
+        (incomplete_publication_check(), CallAgentPublicationIncompleteHTTPError),
+    ],
+)
+def test_an_agent_it_calls_that_is_unavailable_stops_the_publication(
+    agents: _AgentApps,
+    monkeypatch: pytest.MonkeyPatch,
+    report: PublicationCheckResult,
+    answer: type[Exception],
+) -> None:
+    def render(
+        context: RequestContext, found: PublicationCheckResult, *, inline_edit_allowed: bool
+    ) -> dict[str, object]:
+        assert (context, found, inline_edit_allowed) == (_CONTEXT, report, False)
+        return {"status": found.status.value}
+
+    monkeypatch.setattr(call_agent_publication, "render_call_agent_check", render)
+    agents.composer.error = CallAgentPublicationError(report)
 
     with pytest.raises(answer):
         _publish()

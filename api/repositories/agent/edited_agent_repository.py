@@ -13,6 +13,11 @@ from repositories.agent.agent_app_queries import lock_app_with_agent
 from repositories.agent.agent_drafts import agent_soul_matches_active_config, save_agent_draft
 from repositories.agent.agent_editing_state import agent_editing_token
 from repositories.agent.agent_package_resources import load_package_soul_facts
+from repositories.agent.composer_candidate_repository import (
+    advance_composer_revision,
+    agent_composer_scope,
+    delegation_config_changed,
+)
 from repositories.app.console_repository import ConsoleAppRepository
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.package_soul import resolve_package_soul
@@ -85,6 +90,12 @@ class EditedAgentRepository(EditedAgentStore):
             agent=agent,
             agent_soul=AgentSoulConfig.model_validate(draft.config_snapshot_dict),
             home_snapshot_id=draft.home_snapshot_id,
+        )
+        advance_composer_revision(
+            session,
+            tenant_id=tenant_id,
+            scope=agent_composer_scope(agent.id),
+            managed=delegation_config_changed(edited.previous, soul),
         )
         if edited.identity:
             ConsoleAppRepository.stage_app_fields(app, agent, edited.identity, account_id=account_id, session=session)

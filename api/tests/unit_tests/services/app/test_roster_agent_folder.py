@@ -22,6 +22,8 @@ from models.agent import (
     AgentIconType,
 )
 from models.agent_config_entities import (
+    AgentCallCandidateKind,
+    AgentCallCandidateRef,
     AgentCliToolConfig,
     AgentHumanContactConfig,
     AgentKnowledgeSpaceConfig,
@@ -35,6 +37,7 @@ from repositories.agent.agent_package_resources import (
     read_agent_package_configuration,
 )
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.composer_candidate_repository import agent_composer_scope, read_composer_revision
 from repositories.agent.edited_agent_repository import EditedAgentRepository
 from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.app_composer import AgentAppComposer
@@ -243,6 +246,10 @@ class _Desk:
     def soul(self, app_id: str) -> AgentSoulConfig:
         with self.sessions() as session:
             return AgentSoulConfig.model_validate(self._draft(session, app_id).config_snapshot_dict)
+
+    def config_revision(self, app_id: str) -> str:
+        with self.sessions() as session:
+            return read_composer_revision(session, tenant_id=_TENANT, scope=agent_composer_scope(self.agent(app_id).id))
 
     def change_soul(self, app_id: str, change: Callable[[AgentSoulConfig], None]) -> None:
         """Save the draft the way another person would, behind the folder's back."""
@@ -550,6 +557,25 @@ def test_a_contact_mentioned_by_its_id_counts_as_mentioned(desk: _Desk) -> None:
     messages = [issue.message for issue in desk.check(app_id, desk.export(app_id)).issues]
 
     assert not [message for message in messages if "human" in message]
+
+
+def test_the_agents_it_may_call_stay_hidden_and_kept_and_an_open_editor_has_to_reload(desk: _Desk) -> None:
+    target = "11111111-1111-4111-8111-111111111111"
+    app_id = desk.add_agent(soul={"prompt": {"system_prompt": f"Ask [§agent:{target}§]."}})
+    ref = AgentCallCandidateRef(agent_id=target, kind=AgentCallCandidateKind.DIFY)
+    before = desk.export(app_id)
+    unresolved = [issue.code for issue in desk.check(app_id, before).issues]
+    desk.change_soul(app_id, lambda soul: soul.call_agents.append(ref))
+    folder = desk.export(app_id)
+    assert "call_agents" not in app_document(folder)["agent_packages"]["agent_1"]["soul"]
+    assert FolderIssueCode.MENTION_MISSING in unresolved
+    assert FolderIssueCode.MENTION_MISSING not in [issue.code for issue in desk.check(app_id, folder).issues]
+
+    revision = desk.config_revision(app_id)
+    assert desk.save(app_id, _with_soul(folder, config_note="Shorter")).saved
+
+    assert desk.soul(app_id).call_agents == [ref]
+    assert desk.config_revision(app_id) != revision
 
 
 def test_a_listener_that_fails_after_the_commit_is_a_warning(desk: _Desk) -> None:

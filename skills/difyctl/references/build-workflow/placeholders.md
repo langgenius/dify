@@ -58,6 +58,7 @@ In `soul.prompt.system_prompt`. The thing must also be in the Agent's settings. 
 | `[§cli_tool:<name>§]`                | a command-line tool                                                         |
 | `[§knowledge:<id>§]`                 | an entry of `knowledge.sets`, by its `id`                                   |
 | `[§human:<id>§]`                     | a person. The folder leaves out people's ids: keep it as exported           |
+| `[§agent:<id>§]`                     | another Agent it may call, chosen in the console only: keep it as exported  |
 
 An export can add a label, as in `[§knowledge:returns:Returns§]`. It is only there to read. A mention of something missing reaches the model as its plain label or id.
 

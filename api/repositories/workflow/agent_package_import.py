@@ -42,6 +42,11 @@ from repositories.agent.agent_skill_bindings import (
     exported_shared_skills,
     restore_package_workspace_skill_bindings,
 )
+from repositories.agent.composer_candidate_repository import (
+    advance_composer_revision,
+    delegation_config_changed,
+    workflow_composer_scope,
+)
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentPackageMetadata, agent_package_metadata
 from services.agent.package_store import PackageSoulFacts
@@ -425,6 +430,8 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
                     .where(UploadFile.tenant_id == self._workflow.tenant_id, UploadFile.id.in_(upload_file_ids))
                     .values(used=True, used_by=self._account_id, used_at=naive_utc_now())
                 )
+            if binding.current_snapshot_id != snapshot.id or binding.node_job_config != item.node_job:
+                self._advance_revision(binding, soul=item.soul)
             binding.current_snapshot_id = snapshot.id
             binding.node_job_config = item.node_job
             binding.updated_by = self._account_id
@@ -445,6 +452,17 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
                 )
             )
         return materialized, retirement_candidates
+
+    def _advance_revision(self, binding: WorkflowAgentNodeBinding, *, soul: AgentSoulConfig) -> None:
+        """Make an open editor of the kept ``binding``, still on its previous snapshot, reload before it saves."""
+        previous = self._session.get(AgentConfigSnapshot, binding.current_snapshot_id)
+        advance_composer_revision(
+            self._session,
+            tenant_id=binding.tenant_id,
+            scope=workflow_composer_scope(binding.id),
+            managed=previous is not None
+            and delegation_config_changed(AgentSoulConfig.model_validate(previous.config_snapshot_dict), soul),
+        )
 
     def persist_workflow_graph(self, *, graph: Mapping[str, Any]) -> None:
         """Write serialized ``graph`` onto ``self._workflow`` and flush inside ``self._session``.
