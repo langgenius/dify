@@ -38,6 +38,20 @@ from services.workspace.contracts import (
     WorkspaceMemberRoleSubject,
 )
 from services.workspace.gateways import DeploymentWorkspaceMemberRoleResolver
+from services.workspace.inner_command_service import (
+    InnerWorkspaceMemberAddInput,
+    InnerWorkspaceMemberBatchDeleteInput,
+    InnerWorkspaceMemberConflictError,
+    InnerWorkspaceMemberNotFoundError,
+    InnerWorkspaceMemberUpdateInput,
+    InnerWorkspaceNotFoundError,
+    InnerWorkspaceOwnershipTransferInput,
+    InnerWorkspaceUpdateInput,
+)
+from services.workspace.inner_query_service import (
+    InnerWorkspaceMemberSearchParams,
+    InnerWorkspaceSearchParams,
+)
 from services.workspace.member_service import WorkspaceMemberQueryService
 from services.workspace.service import (
     WorkspaceFeatureGateway,
@@ -1152,3 +1166,164 @@ class TestWorkspaceRepositoryCases:
         finally:
             event.remove(sqlite_engine, "checkout", checkout)
             event.remove(sqlite_engine, "checkin", checkin)
+
+
+class TestWorkspaceInnerRepositoryMethods:
+    @staticmethod
+    def test_inner_workspace_queries_and_commands_cover_filters_cas_and_knowledge_fs(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        now = datetime(2026, 6, 1, 12, 0, 0)
+        owner = make_account("owner-1", status=AccountStatus.ACTIVE, created_at=now)
+        member = make_account("member-1", status=AccountStatus.ACTIVE, created_at=now)
+        extra = make_account("member-2", status=AccountStatus.ACTIVE, created_at=now)
+        ws1 = make_tenant("ws-inner-1")
+        ws1.name = "Alpha Team"
+        ws1.encrypt_public_key = "pub-pem"
+        ws2 = make_tenant("ws-inner-2")
+        ws2.name = "Beta Team"
+        ws2.status = TenantStatus.ARCHIVE
+        space = KnowledgeFSControlSpace(
+            tenant_id=ws1.id,
+            owner_account_id=owner.id,
+            provisioning_key="inner-test-space",
+            knowledge_space_id="20000000-0000-4000-8000-000000000001",
+            state=KnowledgeFSControlSpaceState.ACTIVE,
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add_all([owner, member, extra, ws1, ws2, space])
+            session.flush()
+            session.add(
+                KnowledgeFSAuthorizationRevision(
+                    tenant_id=ws1.id,
+                    control_space_id=space.id,
+                    membership_epoch=1,
+                    space_acl_epoch=1,
+                )
+            )
+            session.add(
+                TenantAccountJoin(tenant_id=ws1.id, account_id=owner.id, role=TenantAccountRole.OWNER, current=True)
+            )
+
+        repo = WorkspaceRepository(sqlite_session_factory)
+
+        # Workspace queries
+        assert repo.get_workspace("missing") is None
+        got = repo.get_workspace(ws1.id)
+        assert got is not None
+        assert got.encrypt_public_key == "pub-pem"
+        assert {w.id for w in repo.batch_get_workspaces((ws1.id, ws2.id))} == {ws1.id, ws2.id}
+
+        page = repo.search_workspaces(
+            InnerWorkspaceSearchParams(
+                id_in=(ws1.id, ws2.id),
+                name="Alpha Team",
+                name_ieq="alpha team",
+                name_icontains="alpha",
+                status=TenantStatus.NORMAL.value,
+                created_at_gte=datetime(2020, 1, 1),
+                include_count=True,
+            )
+        )
+        assert page.total == 1
+        assert page.items[0].id == ws1.id
+
+        # Workspace update & not-found
+        updated_ws = repo.update_workspace(ws2.id, InnerWorkspaceUpdateInput(name="Beta Renamed", status="normal"))
+        assert updated_ws.name == "Beta Renamed"
+        assert updated_ws.status == "normal"
+        with pytest.raises(InnerWorkspaceNotFoundError):
+            repo.update_workspace("missing", InnerWorkspaceUpdateInput(name="X"))
+        with pytest.raises(InnerWorkspaceNotFoundError):
+            repo.delete_workspace("missing")
+
+        # Member add (idempotent + current flag upgrade) & search
+        join1 = repo.add_member(
+            InnerWorkspaceMemberAddInput(
+                workspace_id=ws1.id, account_id=member.id, role="normal", current=False, invited_by=owner.id
+            )
+        )
+        join1_again = repo.add_member(
+            InnerWorkspaceMemberAddInput(workspace_id=ws1.id, account_id=member.id, role="normal", current=True)
+        )
+        assert join1_again.id == join1.id
+        assert join1_again.current is True
+        join2 = repo.add_member(
+            InnerWorkspaceMemberAddInput(workspace_id=ws1.id, account_id=extra.id, role="editor", current=False)
+        )
+
+        members_page = repo.search_members(
+            InnerWorkspaceMemberSearchParams(
+                workspace_id_in=(ws1.id,),
+                account_id_in=(member.id,),
+                role="normal",
+                invited_by=owner.id,
+                current=True,
+                include_count=True,
+            )
+        )
+        assert members_page.total == 1
+        assert members_page.items[0].id == join1.id
+
+        # Member update (CAS guard, role change, not-found)
+        with pytest.raises(InnerWorkspaceMemberNotFoundError):
+            repo.update_member("missing", InnerWorkspaceMemberUpdateInput(role="admin"))
+        with pytest.raises(InnerWorkspaceMemberConflictError):
+            repo.update_member(join1.id, InnerWorkspaceMemberUpdateInput(role="admin", expected_role="editor"))
+        join1_upd = repo.update_member(
+            join1.id, InnerWorkspaceMemberUpdateInput(role="admin", current=False, expected_role="normal")
+        )
+        assert join1_upd.role == "admin"
+        assert join1_upd.current is False
+
+        # Ownership transfer (conflict, not-found, success)
+        with pytest.raises(InnerWorkspaceMemberConflictError):
+            repo.transfer_ownership(
+                InnerWorkspaceOwnershipTransferInput(
+                    workspace_id=ws1.id, from_account_id=member.id, to_account_id=owner.id
+                )
+            )
+        with pytest.raises(InnerWorkspaceMemberNotFoundError):
+            repo.transfer_ownership(
+                InnerWorkspaceOwnershipTransferInput(
+                    workspace_id=ws1.id, from_account_id=owner.id, to_account_id="not-a-member"
+                )
+            )
+        former, new_owner = repo.transfer_ownership(
+            InnerWorkspaceOwnershipTransferInput(
+                workspace_id=ws1.id, from_account_id=owner.id, to_account_id=member.id, from_new_role="admin"
+            )
+        )
+        assert former.role == "admin"
+        assert new_owner.role == "owner"
+
+        # Single delete + batch delete (including empty match)
+        with pytest.raises(InnerWorkspaceMemberNotFoundError):
+            repo.delete_member("missing")
+        repo.delete_member(join2.id)
+        assert (
+            repo.batch_delete_members(
+                InnerWorkspaceMemberBatchDeleteInput(
+                    workspace_id=ws1.id, account_id="nobody", join_ids=("none",), role_neq="owner"
+                )
+            )
+            == 0
+        )
+        assert (
+            repo.batch_delete_members(
+                InnerWorkspaceMemberBatchDeleteInput(workspace_id=ws1.id, account_id=owner.id, role_neq="owner")
+            )
+            == 1
+        )
+
+        # KnowledgeFS membership_epoch bumped by inner membership writes
+        with sqlite_session_factory() as session:
+            rev = session.scalar(
+                select(KnowledgeFSAuthorizationRevision).where(KnowledgeFSAuthorizationRevision.tenant_id == ws1.id)
+            )
+            assert rev is not None
+            assert rev.membership_epoch > 1
+
+        # Delete workspace
+        repo.delete_workspace(ws2.id)
+        assert repo.get_workspace(ws2.id) is None

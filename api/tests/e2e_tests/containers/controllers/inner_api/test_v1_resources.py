@@ -202,7 +202,8 @@ def test_inner_v1_auth_and_feature_gate(
     assert disabled.status_code == 404
 
     monkeypatch.setattr(dify_config, "INNER_API", True)
-    for bad_headers in ({}, {"X-Inner-Api-Key": "wrong-key"}):
+    bad_header_cases: tuple[dict[str, str], ...] = ({}, {"X-Inner-Api-Key": "wrong-key"})
+    for bad_headers in bad_header_cases:
         unauthorized = test_client_with_containers.get(f"/inner/api/v1/accounts/{ids['acc1']}", headers=bad_headers)
         assert unauthorized.status_code == 401
 
