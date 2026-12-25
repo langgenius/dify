@@ -4,6 +4,7 @@ import type {
   FileType,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
+import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -14,9 +15,11 @@ import {
   useSetAppFeatures,
 } from '@/features/agent-v2/agent-composer/store-modules/app-features'
 import { Resolution, TransferMethod } from '@/types/app'
+import { AgentVisionSettings } from './agent-vision-settings'
 
 type AgentChatFeaturesPanelProps = {
   appFeatures?: AgentSoulAppFeaturesConfig
+  model?: DefaultModel
   disabled?: boolean
   show: boolean
   onClose: () => void
@@ -133,6 +136,7 @@ function toAppFeatures(
 
 function AgentChatFeaturesPanelContent({
   appFeatures,
+  model,
   disabled,
   show,
   onClose,
@@ -158,6 +162,9 @@ function AgentChatFeaturesPanelContent({
       disabled={!!disabled}
       inWorkflow={false}
       showThoughtsToggle
+      fileUploadExtra={
+        <AgentVisionSettings model={model} disabled={!!disabled} onChange={handleChange} />
+      }
       showModeration={false}
       showAnnotationReply={false}
       title={t(($) => $['agentDetail.configure.chatFeatures.title'])}

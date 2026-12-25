@@ -38,6 +38,7 @@ type Props = {
   onClose: () => void
   inWorkflow?: boolean
   showFileUpload?: boolean
+  fileUploadExtra?: ReactNode
   showThoughtsToggle?: boolean
   showModeration?: boolean
   showAnnotationReply?: boolean
@@ -84,6 +85,7 @@ const NewFeaturePanel = ({
   onClose,
   inWorkflow = true,
   showFileUpload = true,
+  fileUploadExtra,
   showThoughtsToggle = false,
   showModeration = true,
   showAnnotationReply = true,
@@ -130,6 +132,7 @@ const NewFeaturePanel = ({
             onChange={onChange}
           />
           {showFileUpload && isChatMode && <FileUpload disabled={disabled} onChange={onChange} />}
+          {showFileUpload && isChatMode && fileUploadExtra}
           {showFileUpload && !isChatMode && <ImageUpload disabled={disabled} onChange={onChange} />}
           {isChatMode && <Citation disabled={disabled} onChange={onChange} />}
           {isChatMode && showThoughtsToggle && (
