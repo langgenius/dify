@@ -1,6 +1,5 @@
 import type { AvatarProps } from '@langgenius/dify-ui/avatar'
 import type { ImageIconInputValue } from '@/app/components/base/icon-picker/image-input'
-import type { ImageFile } from '@/types/app'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -13,16 +12,21 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ImageIconInput } from '@/app/components/base/icon-picker/image-input'
-import { useLocalFileUploader } from '@/app/components/base/image-uploader/hooks'
 import { toast } from '@/app/notifications'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
+import { isAppAccessError } from '@/features/app-access-error/state'
+import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAvatarInitial } from '@/utils/avatar'
 import { getErrorMessage } from '@/utils/error-message'
 import { createAvatarImageFile, createCroppedAvatarImage } from './avatar-image'
+
+const AVATAR_MAX_FILE_SIZE_MB = 3
+const AVATAR_MAX_FILE_SIZE_BYTES = AVATAR_MAX_FILE_SIZE_MB * 1024 * 1024
 
 type AvatarWithEditProps = {
   avatar: string | null
@@ -32,8 +36,14 @@ type AvatarWithEditProps = {
 
 const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
   const { t } = useTranslation(['app', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { mutateAsync: updateProfile } = useMutation(
     consoleQuery.account.profile.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: uploadFile } = useMutation(
+    consoleQuery.files.upload.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
@@ -42,20 +52,22 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
   const [isShowAvatarPicker, setIsShowAvatarPicker] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [isShowDeleteConfirm, setIsShowDeleteConfirm] = useState(false)
+  const uploadRequestIdRef = useRef(0)
 
   const canDeleteAvatar = !!avatar
 
-  const handleSaveAvatar = useCallback(
-    async (uploadedFileId: string) => {
-      try {
-        await updateProfile({ body: { avatar: uploadedFileId } })
-        setIsShowAvatarPicker(false)
-      } catch (e) {
-        toast.error(getErrorMessage(e))
-      }
+  useEffect(
+    () => () => {
+      uploadRequestIdRef.current += 1
     },
-    [updateProfile],
+    [],
   )
+
+  const closeAvatarPicker = useCallback(() => {
+    uploadRequestIdRef.current += 1
+    setIsShowAvatarPicker(false)
+    setUploading(false)
+  }, [])
 
   const handleDeleteAvatar = useCallback(async () => {
     try {
@@ -67,40 +79,80 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
   }, [updateProfile])
 
   const handleDeleteAvatarClick = useCallback(() => {
-    setIsShowAvatarPicker(false)
+    closeAvatarPicker()
     setIsShowDeleteConfirm(true)
-  }, [])
-
-  const { handleLocalFileUpload } = useLocalFileUploader({
-    limit: 3,
-    disabled: false,
-    onUpload: (imageFile: ImageFile) => {
-      if (imageFile.progress === 100 && imageFile.fileId) {
-        setUploading(false)
-        setInputImageInfo(null)
-        handleSaveAvatar(imageFile.fileId)
-      }
-
-      // Error
-      if (imageFile.progress === -1) setUploading(false)
-    },
-  })
+  }, [closeAvatarPicker])
 
   const handleSelect = useCallback(async () => {
-    if (!inputImageInfo) return
+    if (!inputImageInfo || uploading) return
+    const requestId = ++uploadRequestIdRef.current
     setUploading(true)
-    if ('file' in inputImageInfo) {
-      handleLocalFileUpload(inputImageInfo.file)
-      return
+    try {
+      let file: File
+      try {
+        if (inputImageInfo.type === 'file') {
+          file = inputImageInfo.file
+        } else {
+          const blob = await createCroppedAvatarImage(
+            inputImageInfo.url,
+            inputImageInfo.area,
+            inputImageInfo.fileName,
+          )
+          file = createAvatarImageFile(blob, inputImageInfo.fileName)
+        }
+      } catch {
+        if (uploadRequestIdRef.current === requestId)
+          toast.error(t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }))
+        return
+      }
+
+      if (uploadRequestIdRef.current !== requestId) return
+
+      if (file.size > AVATAR_MAX_FILE_SIZE_BYTES) {
+        toast.error(
+          t(($) => $['imageUploader.uploadFromComputerLimit'], {
+            ns: 'common',
+            size: AVATAR_MAX_FILE_SIZE_MB,
+          }),
+        )
+        return
+      }
+
+      let uploadedFileId: string
+      try {
+        const uploaded = await uploadFile({ body: { file } })
+        uploadedFileId = uploaded.id
+      } catch (error) {
+        if (
+          uploadRequestIdRef.current === requestId &&
+          !isAppAccessError(error) &&
+          !isAbortError(error)
+        ) {
+          toast.error(
+            describeRequestError(
+              error,
+              t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+            ),
+          )
+        }
+        return
+      }
+
+      if (uploadRequestIdRef.current !== requestId) return
+
+      try {
+        await updateProfile({ body: { avatar: uploadedFileId } })
+        if (uploadRequestIdRef.current === requestId) {
+          setInputImageInfo(null)
+          setIsShowAvatarPicker(false)
+        }
+      } catch (error) {
+        if (uploadRequestIdRef.current === requestId) toast.error(getErrorMessage(error))
+      }
+    } finally {
+      if (uploadRequestIdRef.current === requestId) setUploading(false)
     }
-    const blob = await createCroppedAvatarImage(
-      inputImageInfo.url,
-      inputImageInfo.area,
-      inputImageInfo.fileName,
-    )
-    const file = createAvatarImageFile(blob, inputImageInfo.fileName)
-    handleLocalFileUpload(file)
-  }, [handleLocalFileUpload, inputImageInfo])
+  }, [describeRequestError, inputImageInfo, t, updateProfile, uploadFile, uploading])
 
   if (DISABLE_UPLOAD_IMAGE_AS_ICON) {
     return (
@@ -133,15 +185,12 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
         </button>
       </div>
 
-      <Dialog
-        open={isShowAvatarPicker}
-        onOpenChange={(open) => !open && setIsShowAvatarPicker(false)}
-      >
+      <Dialog open={isShowAvatarPicker} onOpenChange={(open) => !open && closeAvatarPicker()}>
         <DialogContent className="w-90.5">
           <DialogTitle className="sr-only">
             {t(($) => $['avatar.editAction'], { ns: 'common' })}
           </DialogTitle>
-          <ImageIconInput onChange={setInputImageInfo} cropShape="round" />
+          <ImageIconInput onChange={setInputImageInfo} cropShape="round" disabled={uploading} />
           <Separator decorative className="m-0 h-[0.5px]" />
 
           <div className="flex w-full items-center justify-center gap-2 p-3">
@@ -150,7 +199,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
                 {t(($) => $['operation.delete'], { ns: 'common' })}
               </Button>
             )}
-            <Button className="min-w-0 flex-1" onClick={() => setIsShowAvatarPicker(false)}>
+            <Button className="min-w-0 flex-1" onClick={closeAvatarPicker}>
               {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
             </Button>
 
@@ -159,7 +208,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
               className="min-w-0 flex-1"
               disabled={!inputImageInfo}
               loading={uploading}
-              onClick={handleSelect}
+              onClick={() => void handleSelect()}
             >
               {t(($) => $['iconPicker.ok'], { ns: 'app' })}
             </Button>
@@ -189,7 +238,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
               variant="primary"
               tone="destructive"
               className="w-full"
-              onClick={handleDeleteAvatar}
+              onClick={() => void handleDeleteAvatar()}
             >
               {t(($) => $['operation.delete'], { ns: 'common' })}
             </Button>
