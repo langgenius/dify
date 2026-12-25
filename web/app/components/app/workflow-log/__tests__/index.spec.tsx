@@ -14,10 +14,13 @@ import dayjs from 'dayjs'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
@@ -39,18 +42,6 @@ vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal
     useCloudSandboxPlanStatus: () => mockPlanState.value,
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
 
 vi.mock('../../log/retention-upgrade-notice', () => ({
   RetentionUpgradeNotice: () => <div>retention-upgrade-notice</div>,

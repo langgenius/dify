@@ -701,6 +701,7 @@ export const zAgentConfigSnapshotSummaryResponse = z.object({
  * ComposerSaveStrategy
  */
 export const zComposerSaveStrategy = z.enum([
+  'add_call_agent',
   'node_job_only',
   'save_as_new_agent',
   'save_as_new_version',
@@ -1397,6 +1398,34 @@ export const zAgentSoulPromptConfig = z.object({
 })
 
 /**
+ * AgentCallCandidateKind
+ */
+export const zAgentCallCandidateKind = z.enum(['dify', 'external'])
+
+/**
+ * ComposerCandidateReceipt
+ *
+ * Original outcome of one candidate addition, separate from current draft state.
+ */
+export const zComposerCandidateReceipt = z.object({
+  applied: z.boolean(),
+  candidate_agent_id: z.string(),
+  candidate_kind: zAgentCallCandidateKind.optional(),
+  config_revision: z.string(),
+  idempotency_key: z.string(),
+})
+
+/**
+ * AgentCallCandidateRef
+ *
+ * A stable candidate reference inside one Agent configuration.
+ */
+export const zAgentCallCandidateRef = z.object({
+  agent_id: z.string(),
+  kind: zAgentCallCandidateKind,
+})
+
+/**
  * AgentConfigDraftType
  *
  * Editable Agent Soul draft workspace type.
@@ -1832,6 +1861,28 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AgentToolModelSelection
+ */
+export const zAgentToolModelSelection = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  language: z.string().optional(),
+  mode: z.string().optional(),
+  model: z.string(),
+  model_type: z.string(),
+  provider: z.string(),
+  voice: z.string().optional(),
+})
+
+/**
+ * AgentToolAppSelection
+ */
+export const zAgentToolAppSelection = z.object({
+  app_id: z.string(),
+  files: z.array(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AgentSoulDifyToolConfig
  *
  * One Dify tool configured on Agent Soul.
@@ -1871,6 +1922,8 @@ export const zAgentSoulDifyToolConfig = z.object({
           z.array(z.int()),
           z.array(z.number()),
           z.array(z.boolean()),
+          zAgentToolModelSelection,
+          zAgentToolAppSelection,
         ])
         .nullable(),
     )
@@ -2098,8 +2151,10 @@ export const zAgentSoulKnowledgeConfig = z.object({
  * AgentSoulConfig
  */
 export const zAgentSoulConfig = z.object({
+  allow_temporary_agents: z.boolean().optional(),
   app_features: zAgentSoulAppFeaturesConfig.optional(),
   app_variables: z.array(zAppVariableConfig).optional(),
+  call_agents: z.array(zAgentCallCandidateRef).optional(),
   config_files: z.array(zAgentConfigFileRefConfig).optional(),
   config_note: z.string().optional().default(''),
   config_skills: z.array(zAgentConfigSkillRefConfig).optional(),
@@ -2125,9 +2180,12 @@ export const zAgentAppComposerResponse = z.object({
   agent_soul: zAgentSoulConfig,
   app_id: z.string().nullish(),
   backing_app_id: z.string().nullish(),
+  candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
+  config_revision: z.string().optional(),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
+  invalid_call_agent_ids: z.array(z.string()).optional(),
   save_options: z.array(zComposerSaveStrategy),
   validation: zComposerValidationFindingsResponse.nullish(),
   variant: z.literal('agent_app'),

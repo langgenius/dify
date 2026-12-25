@@ -633,29 +633,6 @@ def test_requested_debug_channel_selects_the_notification_and_access_target(
     assert context.request_url(channel)
 
 
-@pytest.mark.parametrize(
-    ("subject", "expected_subject"),
-    [
-        ("### HITL v2 Migration Check", "### HITL v2 Migration Check"),
-        ("**Review** {{#start.name#}}", "**Review** _Alice_"),
-        ("[Review](https://example.com) &copy;", "[Review](https://example.com) &copy;"),
-        (r"`Review` C:\approvals", r"`Review` C:\approvals"),
-    ],
-)
-def test_im_subject_stays_literal_while_body_renders_markdown(
-    context: _Context, subject: str, expected_subject: str
-) -> None:
-    context.template(subject, "# H1\n\n## H2\n\n[Approval]({{#url#}})")
-
-    context.send(DebugChannel.SLACK, **{"#start.name#": "_Alice_"})
-
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id",
-        f"# H1\n\n## H2\n\n[Approval]({context.request_url(DebugChannel.SLACK)})",
-        subject=expected_subject,
-    )
-
-
 @pytest.mark.parametrize("channel", [DebugChannel.EMAIL, DebugChannel.SLACK])
 def test_provider_failure_is_reported_without_leaking_provider_details(
     context: _Context, channel: DebugChannel

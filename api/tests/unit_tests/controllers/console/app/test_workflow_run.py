@@ -7,6 +7,8 @@ from inspect import unwrap
 from types import SimpleNamespace
 from typing import Any, Literal
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from flask import Flask, request
@@ -19,12 +21,17 @@ from controllers.common.errors import NotFoundError
 from controllers.common.rbac import locators as rbac_locators
 from controllers.console.app import workflow_run as workflow_run_module
 from core.rbac import RBACPermission, RBACResourceScope
+from core.tools.signature import verify_tool_file_signature
+from core.workflow.file_reference import build_file_reference
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from fields.workflow_run_fields import node_execution_response_source
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.file import FILE_MODEL_IDENTITY
 from machinery.context import RequestContext
 from models import Account, App, AppMode
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.tools import ToolFile
 from models.workflow import (
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
@@ -401,13 +408,14 @@ class TestWorkflowRunApiCases:
 
     @staticmethod
     def test_workflow_run_detail_returns_frontend_detail_contract(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        application_service_graph: ApplicationServices,
     ) -> None:
         _account(sqlite_session)
-        workflow_run = _workflow_run_summary(sqlite_session)
-        workflow_runs = Mock()
-        workflow_runs.get_workflow_run.return_value = workflow_run
-        _workflow_run_api_mock_application_services(monkeypatch, workflow_runs)
+        _workflow_run_summary(sqlite_session)
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
         request_context = _workflow_run_api_request_context()
 
         api = workflow_run_module.WorkflowRunDetailApi()
@@ -436,11 +444,79 @@ class TestWorkflowRunApiCases:
             "finished_at": 1767323045,
             "exceptions_count": 0,
         }
-        workflow_runs.get_workflow_run.assert_called_once_with(
-            request_context,
-            app_id="app-1",
-            run_id="run-1",
-        )
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("creator_role", "creator_id", "should_refresh"),
+        [
+            (CreatorUserRole.ACCOUNT, "account-1", True),
+            (CreatorUserRole.ACCOUNT, "account-2", False),
+            (CreatorUserRole.END_USER, "account-1", False),
+        ],
+    )
+    def test_run_detail_refreshes_only_the_runners_own_tool_videos(
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        application_service_graph: ApplicationServices,
+        creator_role: CreatorUserRole,
+        creator_id: str,
+        should_refresh: bool,
+    ) -> None:
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+        _account(sqlite_session)
+        run = _workflow_run_summary(sqlite_session)
+        caller = _workflow_run_api_request_context()
+
+        def store(tenant: str, owner: str, mime: str) -> str:
+            """Persist an independent file row and return its generated ID."""
+            row = ToolFile(tenant_id=tenant, user_id=owner, mimetype=mime, conversation_id=None, file_key=str(uuid4()))
+            sqlite_session.add(row)
+            sqlite_session.flush()
+            return row.id
+
+        owned = store("tenant-1", "account-1", "video/mp4")
+        video = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "video",
+            "transfer_method": "tool_file",
+            "mime_type": "video/mp4",
+            "related_id": owned,
+            "url": "/files/tools/expired.mp4",
+        }
+        excluded = [
+            {**video, "related_id": store("tenant-2", "account-1", "video/mp4")},
+            {**video, "related_id": store("tenant-1", "account-2", "video/mp4")},
+            {**video, "related_id": store("tenant-1", "account-1", "text/plain")},
+            {**video, "related_id": str(uuid4())},
+            {**video, "related_id": "invalid"},
+            {**video, "url": None},
+            {**video, "transfer_method": "remote_url"},
+            {**video, "dify_model_identity": "custom"},
+        ]
+        canonical = {**video, "related_id": None, "reference": build_file_reference(record_id=owned)}
+        outputs = {"single": video, "clips": [canonical, *excluded]}
+        run.created_by_role = creator_role
+        run.created_by = creator_id
+        run.outputs = json.dumps(outputs)
+        sqlite_session.commit()
+        api = workflow_run_module.WorkflowRunDetailApi()
+        with app.test_request_context("/apps/app-1/workflow-runs/run-1"):
+            response = unwrap(api.get)(api, sqlite_session, caller, app_model=_app(), run_id=run.id)
+        result = response["outputs"]
+        sqlite_session.refresh(run)
+        assert run.outputs_dict == outputs
+        if not should_refresh:
+            assert result == outputs
+            return
+        for item in (result["single"], result["clips"][0]):
+            url = urlsplit(item["url"])
+            assert url.path == f"/files/tools/{owned}.mp4"
+            query = parse_qs(url.query)
+            assert verify_tool_file_signature(
+                file_id=owned, timestamp=query["timestamp"][0], nonce=query["nonce"][0], sign=query["sign"][0]
+            )
+        assert result["clips"][1:] == excluded
 
     @staticmethod
     def test_workflow_run_detail_maps_missing_run_to_not_found(

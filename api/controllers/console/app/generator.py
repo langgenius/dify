@@ -1,6 +1,7 @@
 import json
+import logging
 from collections.abc import Generator, Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -8,7 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from controllers.common.fields import ErrorMessageResponse, SimpleDataResponse
-from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
+from controllers.common.rbac import PlainApp, RBACCheck
+from controllers.common.schema import (
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+    typed_event_stream_response,
+)
 from controllers.console import console_ns
 from controllers.console.app.error import (
     CompletionRequestError,
@@ -16,12 +23,15 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.wraps import with_session
+from controllers.console.app.wraps import get_app_model, with_session
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
+    RBACPermission,
     account_initialization_required,
     model_validate,
     setup_required,
     with_current_tenant_id,
+    workflow_point_and_talk_required,
 )
 from core.app.app_config.entities import ModelConfig
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
@@ -31,15 +41,116 @@ from core.helper.code_executor.python3.python3_code_provider import Python3CodeP
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
 from libs.login import login_required
-from models import App
+from machinery.context import RequestContext
+from models import App, AppMode
+from services.knowledge.datasets.contracts import DatasetListFilter
+from services.workflow_generation.editor import DraftGraph
+from services.workflow_generation.fragment import (
+    FragmentError,
+    FragmentOutline,
+    FragmentProgress,
+    FragmentToolFinished,
+    FragmentToolStarted,
+    RejectedOperationError,
+    ResolvedFragmentPlan,
+    fragment_model,
+    generate_fragment,
+)
 from services.workflow_generator_service import WorkflowGeneratorService
 from services.workflow_service import WorkflowService
+
+
+class CanvasPoint(BaseModel):
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+
+
+class CanvasLink(BaseModel):
+    source: str = Field(max_length=128)
+    target: str = Field(max_length=128)
+    handle: str = Field(max_length=128)
+
+
+class CanvasVariableSummary(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    value_type: str = Field(min_length=1, max_length=32)
+
+
+class CanvasNodeSummary(BaseModel):
+    references: list[Annotated[list[Annotated[str, Field(max_length=128)]], Field(min_length=2, max_length=8)]] = Field(
+        default_factory=list, max_length=32
+    )
+    distance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    parent: str = Field(default="", max_length=128)
+    handles: list[str] = Field(default_factory=list, max_length=128)
+    id: str = Field(max_length=128)
+    title: str = Field(max_length=256)
+    type: str = Field(max_length=64)
+    position: CanvasPoint
+    outputs: list[str] = Field(max_length=64)
+
+
+class ClarificationTurn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=3000)
+    clarification: str = Field(min_length=1, max_length=500)
+
+
+class FragmentPayload(BaseModel):
+    draft: DraftGraph | None = None
+    reasoning_effort: str = Field(default="low", max_length=32)
+    apply_error: str = Field(default="", max_length=1000)
+    previous_turns: list[ClarificationTurn] = Field(default_factory=list, max_length=6)
+    focused_id: str = Field(default="", max_length=128)
+    focused_settings: dict[str, object] = Field(default_factory=dict, max_length=20)
+    available_types: list[str] = Field(default_factory=list, max_length=100)
+    instruction: str = Field(min_length=1, max_length=3000)
+    nodes: list[CanvasNodeSummary] = Field(max_length=150)
+    origin: CanvasPoint
+    links: list[CanvasLink] = Field(max_length=500)
+    environment_variables: list[CanvasVariableSummary] = Field(default_factory=list, max_length=256)
+    conversation_variables: list[CanvasVariableSummary] = Field(default_factory=list, max_length=256)
+
+
+class FragmentResponse(ResponseModel):
+    plan: ResolvedFragmentPlan
+    provider: str
+    model: str
+
+
+class FragmentBatch(FragmentResponse):
+    event: Literal["plan"] = "plan"
+
+
+class FragmentResult(FragmentResponse):
+    event: Literal["result"] = "result"
+
+
+class FragmentFailure(ResponseModel):
+    event: Literal["error"] = "error"
+    repairable: bool = False
+    message: str
+
+
+class FragmentStreamEventResponse(
+    RootModel[
+        FragmentBatch
+        | FragmentResult
+        | FragmentFailure
+        | FragmentOutline
+        | FragmentProgress
+        | FragmentToolStarted
+        | FragmentToolFinished
+    ]
+):
+    """Activity is informational. Cumulative operations extend the draft once; result terminates the stream."""
 
 
 class InstructionGeneratePayload(BaseModel):
@@ -147,22 +258,6 @@ class WorkflowInstructionSuggestionsPayload(BaseModel):
     count: int = Field(default=4, ge=1, le=6, description="Number of suggestions to return (1-6)")
 
 
-class WorkflowInstructionImprovePayload(BaseModel):
-    """Payload for the workflow-generator instruction-improvement endpoint.
-
-    Backs the composer's "Add missing details" action. It runs before an app
-    exists and before the user picks a model, so the rewrite comes from the
-    tenant's default model. The underlying generator never raises -- the
-    original text with ``changed: false`` is a valid 200 (soft-fail).
-    """
-
-    instruction: str = Field(..., description="The build instruction to expand")
-    mode: WorkflowGraphMode = Field(
-        default=WorkflowGraphMode.WORKFLOW, description="Target app mode the instruction is written for"
-    )
-    language: str | None = Field(default=None, description="Optional language to write the rewrite in")
-
-
 class WorkflowGenerateErrorResponse(ResponseModel):
     code: WorkflowGenerateErrorCode
     detail: str
@@ -223,17 +318,6 @@ class WorkflowInstructionSuggestionsResponse(ResponseModel):
     suggestions: list[str]
 
 
-class WorkflowInstructionImproveResponse(ResponseModel):
-    """``instruction`` is always usable: the rewrite, or the caller's own text.
-
-    ``changed`` is what distinguishes the two, so a client can tell an
-    improvement from a soft failure without diffing the strings itself.
-    """
-
-    instruction: str
-    changed: bool
-
-
 class GeneratorResponse(RootModel[Any]):
     root: Any
 
@@ -257,15 +341,16 @@ register_schema_models(
     RuleCodeGeneratePayload,
     RuleStructuredOutputPayload,
     InstructionGeneratePayload,
+    FragmentPayload,
     InstructionTemplatePayload,
     WorkflowGeneratePayload,
     WorkflowInstructionSuggestionsPayload,
-    WorkflowInstructionImprovePayload,
     ModelConfig,
 )
 register_response_schema_models(
     console_ns,
     GeneratorResponse,
+    FragmentStreamEventResponse,
     RuleGenerateResponse,
     StructuredOutputGenerateResponse,
     SimpleDataResponse,
@@ -276,7 +361,6 @@ register_response_schema_models(
     WorkflowGenerateResultEventResponse,
     WorkflowGenerateStreamEventResponse,
     WorkflowInstructionSuggestionsResponse,
-    WorkflowInstructionImproveResponse,
 )
 
 
@@ -529,32 +613,6 @@ class InstructionGenerationTemplateApi(Resource):
                 raise ValueError(f"Invalid type: {req_data.type}")
 
 
-def _instruction_text_guard(instruction: str) -> tuple[dict, int] | None:
-    """Reject an empty / oversized instruction with the shared error codes.
-
-    Separate from ``_workflow_instruction_guard`` because the improvement
-    endpoint carries no ``ideal_output`` field, and that guard's wording names
-    both. Rejecting here keeps a whitespace-only or pasted-document input from
-    spending an LLM round-trip.
-    """
-    if not instruction.strip():
-        return {
-            "error": "Instruction is required",
-            "errors": [{"code": WorkflowGenerateErrorCode.EMPTY_INSTRUCTION, "detail": "Instruction is required"}],
-        }, 400
-    if len(instruction) > _MAX_INSTRUCTION_LENGTH:
-        return {
-            "error": "Instruction is too long",
-            "errors": [
-                {
-                    "code": WorkflowGenerateErrorCode.INSTRUCTION_TOO_LONG,
-                    "detail": f"Instruction must be at most {_MAX_INSTRUCTION_LENGTH} characters",
-                }
-            ],
-        }, 400
-    return None
-
-
 def _workflow_instruction_guard(args: WorkflowGeneratePayload) -> tuple[dict, int] | None:
     """Shared boundary guard for the workflow-generate endpoints.
 
@@ -581,6 +639,104 @@ def _workflow_instruction_guard(args: WorkflowGeneratePayload) -> tuple[dict, in
             ],
         }, 400
     return None
+
+
+# Legacy edit_permission_required parity: owners, admins and editors when RBAC is disabled.
+_APP_EDITOR_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflow-fragment")
+class WorkflowFragmentApi(Resource):
+    @error_responses(CompletionRequestError, ProviderNotInitializeError, ProviderQuotaExceededError)
+    @console_ns.doc("generate_workflow_fragment")
+    @console_ns.expect(console_ns.models[FragmentPayload.__name__])
+    @typed_event_stream_response(console_ns, FragmentStreamEventResponse)
+    @console_ns.response(200, "Canvas edits", console_ns.models[FragmentStreamEventResponse.__name__])
+    @workflow_point_and_talk_required
+    @console_account_admission(
+        allowed_roles=_APP_EDITOR_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
+    @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    @model_validate(FragmentPayload)
+    def post(self, req_data: FragmentPayload, request_context: RequestContext, app_model: App):
+        """Stream private draft changes for an admitted editor. Exclude raw graph data from model context."""
+        tenant_id = app_model.tenant_id
+        is_chatflow = app_model.mode == AppMode.ADVANCED_CHAT
+        try:
+            instance = fragment_model(tenant_id, is_chatflow=is_chatflow)
+        except ProviderTokenNotInitError as ex:
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as ex:
+            raise ProviderQuotaExceededError() from ex
+        except InvokeError as ex:
+            raise CompletionRequestError(ex.description) from ex
+
+        def search_knowledge_bases(query: str = "", page: int = 1) -> dict[str, object]:
+            limit = 20
+            page_num = max(1, page)
+            result = application_services().knowledge.datasets.list_accessible_datasets(
+                request_context,
+                DatasetListFilter(page=page_num, limit=limit, keyword=query.strip() or None),
+            )
+            items = [
+                {
+                    "id": str(row["id"]),
+                    "name": str(row["name"]),
+                    "description": str(row.get("description") or "")[:300],
+                    "indexing_technique": row.get("indexing_technique"),
+                    "document_count": int(row.get("document_count") or 0),
+                    "usable": row.get("embedding_available") is not False,
+                }
+                for row in result["data"]
+            ]
+            total = int(result["total"])
+            next_page = page_num + 1 if page_num * limit < total else None
+            return {"knowledge_bases": items, "total": total, "next_page": next_page}
+
+        def generate() -> Generator[str]:
+            try:
+                for item in generate_fragment(
+                    instance,
+                    tenant_id,
+                    req_data.instruction,
+                    req_data.model_dump_json(
+                        exclude={"instruction", "previous_turns", "apply_error", "reasoning_effort", "draft"}
+                    ),
+                    reasoning_effort=req_data.reasoning_effort,
+                    is_chatflow=is_chatflow,
+                    apply_error=req_data.apply_error,
+                    previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
+                    draft=req_data.draft,
+                    knowledge_base_search=search_knowledge_bases,
+                ):
+                    if isinstance(item, tuple):
+                        plan, complete = item
+                        if plan.changes is not None:
+                            # New clients project deltas only; do not send the cumulative operation log.
+                            plan = plan.model_copy(update={"operations": []})
+                        frame = FragmentResult if complete else FragmentBatch
+                        payload = frame(plan=plan, provider=instance.provider, model=instance.model_name)
+                    else:
+                        payload = item
+                    yield f"data: {payload.model_dump_json()}\n\n"
+            except ValueError as exc:
+                logging.getLogger(__name__).warning(
+                    "Workflow fragment generation failed: model=%s error=%s cause=%s",
+                    instance.model_name,
+                    type(exc).__name__,
+                    type(exc.__cause__).__name__,
+                )
+                if isinstance(exc, FragmentError):
+                    message = str(exc)
+                elif isinstance(exc, InvokeError):
+                    message = exc.description or "The model invocation failed."
+                else:
+                    message = f"Could not validate the generated canvas edits ({type(exc).__name__})."
+                error = FragmentFailure(message=message, repairable=isinstance(exc, RejectedOperationError))
+                yield f"data: {error.model_dump_json()}\n\n"
+
+        return compact_generate_response(generate())
 
 
 @console_ns.route("/workflow-generate")
@@ -699,49 +855,6 @@ class WorkflowInstructionSuggestionsApi(Resource):
         }
         suggestions = LLMGenerator.generate_workflow_instruction_suggestions(**call)
         return dump_response(WorkflowInstructionSuggestionsResponse, {"suggestions": suggestions})
-
-
-@console_ns.route("/workflow-generate/improve")
-class WorkflowInstructionImproveApi(Resource):
-    """Expand a build instruction with the details it leaves unstated.
-
-    Backs the composer's "Add missing details" action. Runs before an app exists
-    and before a model is selected, so it is tenant-scoped and uses the tenant's
-    default model. The underlying generator never raises: when it cannot improve
-    the text this returns the caller's own instruction with ``changed: false``
-    rather than an error, so the action can never strand what the user typed.
-    """
-
-    @console_ns.doc("improve_workflow_instruction")
-    @console_ns.doc(description="Expand a workflow-generator instruction with the details it leaves unstated")
-    @console_ns.expect(console_ns.models[WorkflowInstructionImprovePayload.__name__])
-    @console_ns.response(
-        200,
-        "Instruction returned successfully",
-        console_ns.models[WorkflowInstructionImproveResponse.__name__],
-    )
-    @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @model_validate(WorkflowInstructionImprovePayload)
-    def post(self, req_data: WorkflowInstructionImprovePayload, current_tenant_id: str):
-        guard = _instruction_text_guard(req_data.instruction)
-        if guard is not None:
-            return guard
-
-        original = req_data.instruction.strip()
-        improved = LLMGenerator.improve_workflow_instruction(
-            tenant_id=current_tenant_id,
-            instruction=original,
-            mode=req_data.mode,
-            language=req_data.language,
-        )
-        return dump_response(
-            WorkflowInstructionImproveResponse,
-            {"instruction": improved or original, "changed": bool(improved)},
-        )
 
 
 @console_ns.route("/workflow-generate/stream")

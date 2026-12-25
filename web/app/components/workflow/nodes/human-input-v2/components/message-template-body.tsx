@@ -129,7 +129,7 @@ const MessageTemplateBody = ({ nodeId, error, ...props }: MessageTemplateBodyPro
         </FieldLabel>
         <div ref={setToolbar} />
       </div>
-      <div className="[&>div>[contenteditable]]:min-h-[118px]">
+      <div className="[&>div>[contenteditable]]:min-h-29.5">
         <MailBodyInput
           {...props}
           aria-labelledby={`${nodeId}-message-body-label`}

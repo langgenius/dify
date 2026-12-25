@@ -1,7 +1,9 @@
 import type { ComponentProps } from 'react'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -88,11 +90,15 @@ const releases = [
     assets: [{ downloadUrl: 'https://github.com/owner/repo/releases/download/v0.9.0/old.difypkg' }],
   },
 ]
-const renderInstaller = (props: Partial<ComponentProps<typeof InstallFromGitHub>> = {}) => {
+const renderInstaller = (
+  props: Partial<ComponentProps<typeof InstallFromGitHub>> = {},
+  options: ConsoleQueryTestOptions = { workspacePermissionKeys: ['plugin.install'] },
+) => {
   const onSuccess = vi.fn()
   const onClose = vi.fn()
   const { queryClient } = renderWithConsoleQuery(
     <InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />,
+    options,
   )
   return { onSuccess, onClose, queryClient }
 }
@@ -387,10 +393,6 @@ it('waits for the installed version before upgrading the package selected from G
   existing.declaration.version = '0.9.0'
   const lookup = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
   installed.mockReturnValueOnce(lookup.promise)
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   const { onSuccess } = renderInstaller()
   const button = await loadPackage(user)
   expect(button).toBeDisabled()
@@ -416,6 +418,23 @@ it('waits for the installed version before upgrading the package selected from G
   expect(install).not.toHaveBeenCalled()
 })
 
+it('does not upgrade an installed package for a member who may not update', async () => {
+  const user = userEvent.setup()
+  const existing = createPluginEntity({
+    plugin_id: 'test/github',
+    plugin_unique_identifier: 'test/github:0.9.0',
+  })
+  existing.declaration.version = '0.9.0'
+  installed.mockResolvedValue({ plugins: [existing] })
+  renderInstaller(
+    {},
+    { systemFeatures: { rbac_enabled: true }, workspacePermissionKeys: ['plugin.install'] },
+  )
+  const button = await loadPackage(user)
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(button).toBeDisabled()
+})
+
 it('finishes without an install or upgrade when the selected GitHub package is already installed', async () => {
   const user = userEvent.setup()
   installed.mockResolvedValueOnce({
@@ -426,10 +445,6 @@ it('finishes without an install or upgrade when the selected GitHub package is a
       }),
     ],
   })
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   const { onSuccess } = renderInstaller()
   await submitRepo(user)
   await selectPackage(user)
@@ -438,4 +453,36 @@ it('finishes without an install or upgrade when the selected GitHub package is a
   expect(onSuccess).toHaveBeenCalledOnce()
   expect(upgrade).not.toHaveBeenCalled()
   expect(install).not.toHaveBeenCalled()
+})
+
+it('reports a finished upgrade once when the installed version refreshes before the dialog moves on', async () => {
+  const user = userEvent.setup()
+  const existing = (identifier: string, version: string) => {
+    const plugin = createPluginEntity({
+      plugin_id: 'test/github',
+      plugin_unique_identifier: identifier,
+    })
+    plugin.declaration.version = version
+    return { plugins: [plugin] }
+  }
+  installed.mockResolvedValue(existing('test/github:0.9.0', '0.9.0'))
+  const saved = createDeferred<void>()
+  const onSuccess = vi.fn(() => saved.promise)
+  const { queryClient } = renderInstaller({ onSuccess })
+  const button = await loadPackage(user)
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(screen.getByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  await user.click(button)
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+
+  installed.mockResolvedValue(existing(uploadedPackage.unique_identifier, '1.0.0'))
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+    }),
+  )
+  await waitFor(() => expect(screen.queryByText('0.9.0 -> 1.0.0')).not.toBeInTheDocument())
+  await act(async () => saved.resolve())
+  await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
+  expect(onSuccess).toHaveBeenCalledOnce()
 })

@@ -6,8 +6,7 @@ import { getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
  * `check-i18n.js` compares key sets, so a translation can drop, invent or rename
  * an interpolation variable and still pass. Those breakages reach the user as a
  * raw `{{name}}` in the UI, or as a sentence missing the value it was meant to
- * show. The translation sync workflow asks its agent to preserve placeholders
- * exactly, and these functions are what verifies that it did.
+ * show.
  */
 
 export type ValueIssueKind = 'placeholder' | 'tag'

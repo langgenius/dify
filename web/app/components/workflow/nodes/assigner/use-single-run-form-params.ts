@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { AssignerNodeType } from './types'
 import type { InputVar, ValueSelector, Variable } from '@/app/components/workflow/types'
 import { useMemo } from 'react'
@@ -9,7 +8,6 @@ type Params = {
   id: string
   payload: AssignerNodeType
   runInputData: Record<string, unknown>
-  runInputDataRef: RefObject<Record<string, unknown>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, unknown>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]

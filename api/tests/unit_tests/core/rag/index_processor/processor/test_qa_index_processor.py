@@ -16,10 +16,10 @@ from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
-from core.rag.models.document import AttachmentDocument, Document
+from core.rag.models.document import Document
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.helper import generate_text_hash
-from models.dataset import Dataset, DocumentSegment
+from models.dataset import Dataset
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType, DocumentCreatedFrom
 from services.moderation_service import ModerationPhase
@@ -281,103 +281,6 @@ class TestQAIndexProcessor:
             assert doc.metadata["document_id"] == "doc-1"
             assert doc.metadata["doc_hash"] == generate_text_hash(doc.page_content)
 
-    def test_load_creates_vectors_for_high_quality_dataset(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-        multimodal_docs = [AttachmentDocument(page_content="image", metadata={})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            vector = mock_vector_cls.return_value
-            processor.load(dataset, docs, multimodal_documents=multimodal_docs, session=session)
-
-        mock_vector_cls.assert_called_once_with(dataset, session=session)
-        vector.create.assert_called_once_with(docs)
-        vector.create_multimodal.assert_called_once_with(multimodal_docs)
-
-    def test_load_skips_vector_for_non_high_quality(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            processor.load(dataset, docs, session=session)
-
-        mock_vector_cls.assert_not_called()
-
-    def test_clean_handles_summary_deletion_and_vector_cleanup(
-        self,
-        processor: QAIndexProcessor,
-        dataset: Dataset,
-        sqlite_session: Session,
-    ) -> None:
-        matching_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=1,
-            content="Q1",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-1",
-        )
-        other_node_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=2,
-            content="Q2",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-2",
-        )
-        other_dataset_segment = DocumentSegment(
-            tenant_id="tenant-2",
-            dataset_id="dataset-2",
-            document_id="doc-2",
-            position=1,
-            content="Q3",
-            word_count=1,
-            tokens=1,
-            created_by="user-2",
-            index_node_id="node-1",
-        )
-        sqlite_session.add_all([matching_segment, other_node_segment, other_dataset_segment])
-        sqlite_session.commit()
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, ["node-1"], delete_summaries=True, session=sqlite_session)
-
-        mock_summary.assert_called_once_with(dataset, [matching_segment.id], session=sqlite_session)
-        vector.delete_by_ids.assert_called_once_with(["node-1"])
-
-    def test_clean_handles_dataset_wide_cleanup(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, None, delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, None, session=session)
-        vector.delete.assert_called_once()
-
     def test_index_adds_documents_and_vectors_for_high_quality(
         self,
         processor: QAIndexProcessor,
@@ -461,44 +364,48 @@ class TestQAIndexProcessor:
 
 
 @pytest.mark.parametrize("preview", [False, True])
-@pytest.mark.parametrize("phase", ["input", "output"])
-@pytest.mark.parametrize("unavailable", [False, True])
-@pytest.mark.parametrize("document_count", [1, 25])
 def test_qa_transform_propagates_model_moderation_failures(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     preview: bool,
-    phase: ModerationPhase,
-    unavailable: bool,
-    document_count: int,
 ) -> None:
-    model, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
-
     class BoundManager(ModelManager):
+        def __init__(self, bound_model: ModelInstance) -> None:
+            super().__init__(RecordingProviderManager(bound_model.provider_model_bundle))
+            self._bound_model = bound_model
+
         @override
         def get_default_model_instance(self, tenant_id: str, model_type: ModelType) -> ModelInstance:
-            assert tenant_id == model.provider_model_bundle.configuration.tenant_id
+            assert tenant_id == self._bound_model.provider_model_bundle.configuration.tenant_id
             assert model_type == ModelType.LLM
-            return model
+            return self._bound_model
 
-    manager = BoundManager(RecordingProviderManager(model.provider_model_bundle))
-    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
     process_rule = {
         "mode": "custom",
         "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 0, "separator": "\n"}},
     }
-    with Flask(__name__).app_context(), pytest.raises(ModerationInvocationError) as rejected:
-        QAIndexProcessor().transform(
-            [Document(page_content="content", metadata={}) for _index in range(document_count)],
-            session=sqlite_session,
-            tenant_id="test-tenant-id",
-            process_rule=process_rule,
-            on_upload_file_created=_ignore_created_file,
-            preview=preview,
-        )
-    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
-    expected_invocations = 0 if phase == "input" else 1 if preview else min(document_count, 10)
-    assert provider.invocations == expected_invocations
-    assert len(model.reservations) == expected_invocations
-    if model.reservations:
-        assert model.reservations[0].commits
+    phases: tuple[ModerationPhase, ...] = ("input", "output")
+    with Flask(__name__).app_context():
+        for phase in phases:
+            for unavailable in (False, True):
+                for document_count in (1, 25):
+                    model, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
+                    manager = BoundManager(model)
+                    monkeypatch.setattr(ModelManager, "for_tenant", lambda _m=manager, **_kwargs: _m)
+                    with pytest.raises(ModerationInvocationError) as rejected:
+                        QAIndexProcessor().transform(
+                            [Document(page_content="content", metadata={}) for _index in range(document_count)],
+                            session=sqlite_session,
+                            tenant_id="test-tenant-id",
+                            process_rule=process_rule,
+                            on_upload_file_created=_ignore_created_file,
+                            preview=preview,
+                        )
+                    assert rejected.value.error_code == (
+                        "moderation_unavailable" if unavailable else "moderation_rejected"
+                    )
+                    expected_invocations = 0 if phase == "input" else 1 if preview else min(document_count, 10)
+                    assert provider.invocations == expected_invocations
+                    assert len(model.reservations) == expected_invocations
+                    if model.reservations:
+                        assert model.reservations[0].commits

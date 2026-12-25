@@ -47,7 +47,8 @@ function TrendingNavigation({
   onPausedChange?: (paused: boolean) => void
 }) {
   const { t } = useTranslation(['plugin'])
-  const progressRef = useRef<HTMLSpanElement>(null)
+  // The progress bar remounts for each slide, which restarts its animation.
+  const [progressElement, setProgressElement] = useState<HTMLSpanElement | null>(null)
   const progressAnimationRef = useRef<Animation | null>(null)
   const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
   const [prevPrefersReducedMotion, setPrevPrefersReducedMotion] = useState(prefersReducedMotion)
@@ -89,7 +90,6 @@ function TrendingNavigation({
   }, [interactionPaused, setPauseReason])
 
   useEffect(() => {
-    const progressElement = progressRef.current
     if (!progressElement?.animate) return
 
     const progressAnimation = progressElement.animate(
@@ -112,7 +112,7 @@ function TrendingNavigation({
       progressAnimation.cancel()
       if (progressAnimationRef.current === progressAnimation) progressAnimationRef.current = null
     }
-  }, [onNext, selectedIndex, pauseReasonsRef])
+  }, [onNext, progressElement, pauseReasonsRef])
 
   useEffect(() => {
     const carouselRoot = carouselRootRef.current
@@ -207,7 +207,7 @@ function TrendingNavigation({
       aria-label={t(($) => $['marketplace.home.trendingPaginationLabel'])}
       className={cn(
         styles.navigation,
-        'absolute inset-e-0 z-10 flex h-[22px] items-center gap-2 px-5 py-2',
+        'absolute inset-e-0 z-10 flex h-5.5 items-center gap-2 px-5 py-2',
       )}
     >
       <div className="relative h-1.5 shrink-0" style={{ width: paginationWidth }}>
@@ -220,7 +220,7 @@ function TrendingNavigation({
         >
           <span
             key={selectedIndex}
-            ref={progressRef}
+            ref={setProgressElement}
             data-carousel-progress
             className="h-full w-full origin-left rounded-full bg-text-accent rtl:origin-right"
             style={{ transform: 'scaleX(0)' }}

@@ -115,9 +115,9 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
   const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
-  const setFocusTarget = useCallback((element: HTMLElement | null) => {
+  const setFocusTarget = (element: HTMLElement | null) => {
     focusTargetRef.current = element
-  }, [])
+  }
   return (
     <DialogContent
       ref={popupRef}

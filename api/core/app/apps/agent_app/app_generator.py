@@ -21,7 +21,7 @@ from flask import Flask, current_app
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from clients.agent_backend import AgentBackendRunEventAdapter
+from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendRunFailedError
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
@@ -50,6 +50,7 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
+from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
@@ -94,6 +95,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         session: Session,
         streaming: bool = True,
     ) -> Mapping[str, Any] | Generator[Mapping | str]:
+        """Generate a streaming Agent turn with request trace IDs preserved in its entity and trace scope."""
         if not streaming:
             raise AgentAppGeneratorError("Agent App only supports streaming mode")
 
@@ -152,7 +154,11 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 else []
             )
 
-        extras = {"auto_generate_conversation_name": args.get("auto_generate_name", True)}
+        extras = {
+            "auto_generate_conversation_name": args.get("auto_generate_name", True),
+            **extract_external_trace_id_from_args(args),
+            **extract_trace_session_id_from_args(args),
+        }
         trace_scope = create_trace_scope(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -241,12 +247,12 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         user_from: UserFrom,
         session_cleanup: Callable[[], None],
     ) -> None:
-        """Run the background generation and release its scoped session.
+        """Run the background generation, log correlated failures, and release its scoped session.
 
         Preconditions: identifiers and worker entities are valid, and session_cleanup closes
         the session scoped to this worker context.
-        Postconditions: generation results or errors are published; session_cleanup is called
-        once when the worker exits.
+        Postconditions: generation results or errors are published (with correlated context
+        logged on unexpected failure); session_cleanup is called once when the worker exits.
         """
         from libs.flask_utils import preserve_flask_contexts
 
@@ -325,6 +331,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     message_id=message.id,
                     model_name=application_generate_entity.model_conf.model,
                     queue_manager=queue_manager,
+                    app_task_id=application_generate_entity.task_id,
                     files=list(application_generate_entity.files),
                     image_detail_config=image_detail_config,
                     session_scope_snapshot_id=application_generate_entity.agent_session_scope_config_version_id,
@@ -349,7 +356,18 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                         outcome="failed",
                         output=None,
                     )
-                logger.exception("Unknown Error in Agent App generate worker")
+                backend_error = e if isinstance(e, AgentBackendRunFailedError) else e.__cause__
+                logger.exception(
+                    "Unknown Error in Agent App generate worker: agent_id=%s app_id=%s "
+                    "conversation_id=%s message_id=%s task_id=%s agent_run_id=%s agent_run_reason=%s",
+                    application_generate_entity.agent_id,
+                    application_generate_entity.app_config.app_id,
+                    conversation_id,
+                    message_id,
+                    application_generate_entity.task_id,
+                    backend_error.run_id if isinstance(backend_error, AgentBackendRunFailedError) else None,
+                    backend_error.reason if isinstance(backend_error, AgentBackendRunFailedError) else None,
+                )
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
             finally:
                 session_cleanup()
@@ -363,8 +381,10 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
     @staticmethod
     def _build_runner() -> AgentAppRunner:
+        from extensions.ext_application_services import application_agent_call_launch
+
         return AgentAppRunner(
-            request_builder=AgentAppRuntimeRequestBuilder(),
+            request_builder=AgentAppRuntimeRequestBuilder(call_launch=application_agent_call_launch()),
             agent_backend_client=create_agent_backend_run_client(
                 base_url=dify_config.AGENT_BACKEND_BASE_URL,
                 api_token=dify_config.AGENT_BACKEND_API_TOKEN,

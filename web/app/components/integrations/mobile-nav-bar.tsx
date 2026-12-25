@@ -14,9 +14,9 @@ import {
   DrawerTrigger,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { useIntegrationNav } from './hooks/use-integration-nav'
 import { buildIntegrationPath } from './routes'
 import { IntegrationNavIcon } from './sidebar-nav-item'
@@ -92,7 +92,7 @@ function MobileIntegrationNavItem({
   return (
     <Link
       ref={isActive ? activeRef : undefined}
-      href={buildIntegrationPath(item.section)}
+      to={buildIntegrationPath(item.section)}
       aria-current={isActive ? 'page' : undefined}
       className={rowClassName}
     >
@@ -138,9 +138,9 @@ export function IntegrationsMobileNav({
   const mobileTitleId = useId()
   const toolsGroupId = useId()
   const activeNavItemRef = useRef<HTMLAnchorElement | HTMLButtonElement | null>(null)
-  const setActiveNavItemRef = useCallback<ActiveNavItemRef>((node) => {
+  const setActiveNavItemRef: ActiveNavItemRef = (node) => {
     activeNavItemRef.current = node
-  }, [])
+  }
   const [navigationOpenedOn, setNavigationOpenedOn] = useState<{
     section: IntegrationSection
   } | null>(null)

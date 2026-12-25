@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
-import { useMemo } from 'react'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { ChatContext, ChatListContext, ChatRespondingContext, EMPTY_CHAT_LIST } from './context'
-import { useStableCallback } from './use-stable-callback'
+import { useStableCallback } from '@/hooks/use-stable-callback'
+import { ChatContext, ChatRespondingContext } from './context'
 
 type ChatContextProviderProps = {
   children: ReactNode
@@ -14,11 +12,8 @@ export const ChatContextProvider = ({
   readonly = false,
   config,
   isResponding,
-  chatList,
   onOpenLog,
   canOpenLog,
-  questionIcon,
-  answerIcon,
   onSend,
   onRegenerate,
   showRegenerate,
@@ -37,50 +32,25 @@ export const ChatContextProvider = ({
   const stableOnAnnotationRemoved = useStableCallback(onAnnotationRemoved)
   const stableOnFeedback = useStableCallback(onFeedback)
 
-  const configContextValue = useMemo<ChatConfigContextValue>(
-    () => ({
-      config,
-      readonly,
-      onOpenLog: stableOnOpenLog,
-      canOpenLog,
-      questionIcon,
-      answerIcon,
-      onSend: stableOnSend,
-      onRegenerate: stableOnRegenerate,
-      showRegenerate,
-      onAnnotationEdited: stableOnAnnotationEdited,
-      onAnnotationAdded: stableOnAnnotationAdded,
-      onAnnotationRemoved: stableOnAnnotationRemoved,
-      disableFeedback,
-      onFeedback: stableOnFeedback,
-      getHumanInputNodeData,
-    }),
-    [
-      config,
-      readonly,
-      stableOnOpenLog,
-      canOpenLog,
-      questionIcon,
-      answerIcon,
-      stableOnSend,
-      stableOnRegenerate,
-      showRegenerate,
-      stableOnAnnotationEdited,
-      stableOnAnnotationAdded,
-      stableOnAnnotationRemoved,
-      disableFeedback,
-      stableOnFeedback,
-      getHumanInputNodeData,
-    ],
-  )
-
-  const normalizedChatList = chatList ?? EMPTY_CHAT_LIST
+  const configContextValue: ChatConfigContextValue = {
+    config,
+    readonly,
+    onOpenLog: stableOnOpenLog,
+    canOpenLog,
+    onSend: stableOnSend,
+    onRegenerate: stableOnRegenerate,
+    showRegenerate,
+    onAnnotationEdited: stableOnAnnotationEdited,
+    onAnnotationAdded: stableOnAnnotationAdded,
+    onAnnotationRemoved: stableOnAnnotationRemoved,
+    disableFeedback,
+    onFeedback: stableOnFeedback,
+    getHumanInputNodeData,
+  }
 
   return (
-    <ContextSelectorProvider context={ChatContext} value={configContextValue}>
-      <ChatRespondingContext value={isResponding}>
-        <ChatListContext value={normalizedChatList}>{children}</ChatListContext>
-      </ChatRespondingContext>
-    </ContextSelectorProvider>
+    <ChatContext value={configContextValue}>
+      <ChatRespondingContext value={isResponding}>{children}</ChatRespondingContext>
+    </ChatContext>
   )
 }

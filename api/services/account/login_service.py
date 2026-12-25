@@ -33,6 +33,7 @@ from services.workspace.contracts import WorkspaceActivation
 
 _BANNED_ACCOUNT_STATUS = "banned"
 _EMAIL_DOMAIN_SUSPENDED = "email_domain_suspended"
+_UNINITIALIZED_ACCOUNT_STATUS = "uninitialized"
 
 
 class ConsoleAuthAccountRepository(Protocol):
@@ -40,7 +41,15 @@ class ConsoleAuthAccountRepository(Protocol):
 
     def complete_password_login(self, completion: PasswordLoginCompletion) -> bool: ...
 
-    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool: ...
+    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool:
+        """Record login metadata and conditionally activate pending or uninitialized accounts.
+
+        Locks the account row so conditional status transitions cannot race with
+        concurrent updates. Returns ``False`` if the account does not exist;
+        otherwise updates login timestamps/IP and transitions only the statuses
+        explicitly requested in ``preparation``.
+        """
+        ...
 
 
 class ConsoleAuthWorkspaceQuery(Protocol):
@@ -214,9 +223,14 @@ class ConsoleAuthenticationService:
     def login_with_password(self, command: PasswordLoginCommand) -> PasswordLoginResult:
         """Verify credentials and prepare a workspace only for ordinary Console sign-in.
 
+        Preconditions: ``command.mode == LoginMode.END_USER`` cannot carry ``invite_token``.
         An explicit invitation must be live and match the email before issuing a session.
         Invitation sign-in can provision a personal workspace when policy permits. The invitee joins
         the invited workspace only after accepting the invitation.
+        Postconditions: on Console sign-in, once the account holds (or has just provisioned)
+        an active workspace, an ``uninitialized`` account is activated to ``active`` in
+        ``prepare_session`` before tokens are issued; End User sessions and workspace-less
+        invitation sessions leave ``uninitialized`` accounts unchanged.
         """
         if command.mode == LoginMode.END_USER and command.invite_token is not None:
             raise ValueError("End User login cannot accept a workspace invitation.")
@@ -261,16 +275,20 @@ class ConsoleAuthenticationService:
             self._invalid_credentials(normalized_email, command.ip_address)
 
         workspace_found = None
+        activate_uninitialized_account = False
         if command.mode == LoginMode.CONSOLE:
             if invitation is not None and invitation.account_id == account.id:
                 if not invited_account_has_workspace:
                     self._provision_invitation_workspace_if_allowed(account.id)
+                else:
+                    activate_uninitialized_account = account.status == _UNINITIALIZED_ACCOUNT_STATUS
             else:
                 workspace_found = self._workspaces.has_active_for_account(account.id)
                 if not workspace_found:
                     if self._defer_workspace_creation:
                         self._activate_console_workspace(account.id)
                         workspace_found = True
+                        activate_uninitialized_account = account.status == _UNINITIALIZED_ACCOUNT_STATUS
                     else:
                         if (
                             self._policies.is_workspace_creation_allowed()
@@ -278,11 +296,14 @@ class ConsoleAuthenticationService:
                         ):
                             raise account_errors.LoginWorkspaceLimitError
                         return PasswordLoginResult(tokens=None, workspace_found=False)
+                else:
+                    activate_uninitialized_account = account.status == _UNINITIALIZED_ACCOUNT_STATUS
 
         tokens = self._issue_session(
             account_id=account.id,
             ip_address=command.ip_address,
             activate_pending_account=False,
+            activate_uninitialized_account=activate_uninitialized_account,
         )
         self._security.reset_login_failures(normalized_email)
         return PasswordLoginResult(tokens=tokens, workspace_found=workspace_found)
@@ -329,10 +350,15 @@ class ConsoleAuthenticationService:
     def login_with_email_code(self, command: EmailCodeLoginCommand) -> AccountSessionTokens:
         """Verify the challenge and prepare a personal workspace for Console sign-in.
 
+        Preconditions: ``command.mode == LoginMode.END_USER`` cannot carry ``invite_token``.
         A live matching invitation never joins the invited workspace here; it provisions a
         personal workspace only when policy and capacity allow and still issues a session
         otherwise. An invalid challenge, invitation, or ordinary Console admission never
         issues a session.
+        Postconditions: on Console sign-in, once the account holds (or has just provisioned)
+        an active workspace, an ``uninitialized`` account is activated to ``active`` in
+        ``prepare_session`` before tokens are issued; End User sessions and workspace-less
+        invitation sessions leave ``uninitialized`` accounts unchanged.
         """
         if command.mode == LoginMode.END_USER and command.invite_token is not None:
             raise ValueError("End User login cannot accept a workspace invitation.")
@@ -415,17 +441,26 @@ class ConsoleAuthenticationService:
                 except WorkspacesLimitExceededError as error:
                     raise account_errors.LoginWorkspaceLimitError from error
 
+        activate_uninitialized_account = False
         if command.mode == LoginMode.CONSOLE:
             if invitation is not None:
-                if not self._workspaces.has_active_for_account(account_id):
+                has_workspace = self._workspaces.has_active_for_account(account_id)
+                if not has_workspace:
                     self._provision_invitation_workspace_if_allowed(account_id)
-            elif self._defer_workspace_creation and not self._workspaces.has_active_for_account(account_id):
-                self._activate_console_workspace(account_id)
+                else:
+                    activate_uninitialized_account = (
+                        account is not None and account.status == _UNINITIALIZED_ACCOUNT_STATUS
+                    )
+            else:
+                if self._defer_workspace_creation and not self._workspaces.has_active_for_account(account_id):
+                    self._activate_console_workspace(account_id)
+                activate_uninitialized_account = account is None or account.status == _UNINITIALIZED_ACCOUNT_STATUS
 
         tokens = self._issue_session(
             account_id=account_id,
             ip_address=command.ip_address,
             activate_pending_account=account is not None and account.status == "pending",
+            activate_uninitialized_account=activate_uninitialized_account,
         )
         self._security.reset_login_failures(normalized_email)
         return tokens
@@ -513,13 +548,23 @@ class ConsoleAuthenticationService:
         account_id: str,
         ip_address: str,
         activate_pending_account: bool,
+        activate_uninitialized_account: bool,
     ) -> AccountSessionTokens:
+        """Prepare account session state and issue a fresh token pair.
+
+        Preconditions: ``account_id`` has been authenticated and admitted for the
+        requested login mode.
+        Postconditions: records login metadata, applies only the requested account
+        status activations, and returns issued session tokens; raises
+        ``AccountNotFoundError`` if the account no longer exists.
+        """
         prepared = self._accounts.prepare_session(
             account_id,
             AccountSessionPreparation(
                 logged_in_at=self._now(),
                 ip_address=ip_address,
                 activate_pending_account=activate_pending_account,
+                activate_uninitialized_account=activate_uninitialized_account,
             ),
         )
         if not prepared:

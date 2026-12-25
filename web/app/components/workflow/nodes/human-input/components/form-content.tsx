@@ -116,8 +116,8 @@ const FormContent = ({
   }, [onFormInputsChange, value])
 
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
 
   const workflowNodesMap = availableNodes.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -135,9 +135,7 @@ const FormContent = ({
     }
     return acc
   }, {})
-  const unavailableVariableNames = useMemo(() => {
-    return formInputs.map((input) => input.output_variable_name)
-  }, [formInputs])
+  const unavailableVariableNames = formInputs.map((input) => input.output_variable_name)
   const addInputFieldConfig = useMemo(
     () => ({
       nodeId,
@@ -152,7 +150,6 @@ const FormContent = ({
     return [
       {
         hotkey: INSERT_INPUT_FIELD_HOTKEY,
-        displayMode: 'workflow-panel-adjacent-center' as const,
         Popup: AddInputFieldShortcutPopup,
       },
     ]

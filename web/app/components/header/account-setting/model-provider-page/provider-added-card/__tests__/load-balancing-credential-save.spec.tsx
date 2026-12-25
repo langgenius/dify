@@ -89,7 +89,7 @@ function CredentialFlow({
   configurationMethod: ConfigurationMethodEnum
   hasExistingCredential: boolean
 }) {
-  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig | undefined>({
+  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig>({
     enabled: true,
     configs: [],
   })

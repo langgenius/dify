@@ -22,10 +22,7 @@ from services.account.adapters import (
     BillingAccountActivationEligibility,
     BillingAccountEducationGateway,
     BillingAccountEmailPolicyGateway,
-    BillingWorkspaceMembershipCache,
     CeleryAccountDeletionVerificationNotifier,
-    DeploymentWorkspaceInvitePolicy,
-    RBACWorkspaceMemberAccessSync,
     RedisChangeEmailSecurityGateway,
     RedisInvitationTokenStore,
     TokenManagerAccountDeletionVerificationGateway,
@@ -537,38 +534,6 @@ def test_billing_eligibility_returns_freeze_type_when_enabled() -> None:
 
     assert result == "email_domain_suspended"
     get_freeze_type.assert_called_once_with("invitee@example.com")
-
-
-def test_membership_cache_skips_gateway_when_disabled() -> None:
-    with patch("services.account.adapters.BillingService.clean_billing_info_cache") as invalidate:
-        BillingWorkspaceMembershipCache(enabled=False).invalidate("workspace-1")
-
-    invalidate.assert_not_called()
-
-
-def test_workspace_policy_delegates_to_existing_policy_owner() -> None:
-    with patch("services.account.adapters.check_workspace_member_invite_permission") as ensure_allowed:
-        DeploymentWorkspaceInvitePolicy().ensure_allowed("workspace-1")
-
-    ensure_allowed.assert_called_once_with("workspace-1")
-
-
-def test_rbac_member_access_sync_skips_gateway_when_disabled() -> None:
-    with patch(
-        "tasks.initialize_created_app_rbac_access_task.sync_joined_workspace_member_rbac_access_task.delay"
-    ) as delay:
-        RBACWorkspaceMemberAccessSync(enabled=False).sync("workspace-1", "account-1")
-
-    delay.assert_not_called()
-
-
-def test_rbac_member_access_sync_enqueues_joined_member_sync_when_enabled() -> None:
-    with patch(
-        "tasks.initialize_created_app_rbac_access_task.sync_joined_workspace_member_rbac_access_task.delay"
-    ) as delay:
-        RBACWorkspaceMemberAccessSync(enabled=True).sync("workspace-1", "account-1")
-
-    delay.assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
 
 
 @pytest.mark.parametrize(

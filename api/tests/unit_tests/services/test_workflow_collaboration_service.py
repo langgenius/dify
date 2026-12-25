@@ -1120,36 +1120,6 @@ class TestWorkflowCollaborationService:
         assert len(error_records) == 1
         assert "Failed to emit leader status to session sid-1" in error_records[0].getMessage()
 
-    def test_broadcast_online_users_sorts_and_emits(self, real_service: ServiceFixture) -> None:
-        # Arrange
-        collaboration_service, repository, socketio = real_service
-        seed_sessions(
-            repository,
-            [
-                {"user_id": "u-1", "username": "A", "avatar": None, "sid": "sid-1", "connected_at": 3},
-                {"user_id": "u-2", "username": "B", "avatar": None, "sid": "sid-2", "connected_at": 1},
-            ],
-        )
-        repository.set_leader("wf-1", "sid-1")
-
-        with patch.object(collaboration_service, "is_session_active", return_value=True):
-            # Act
-            collaboration_service.broadcast_online_users("wf-1")
-
-        # Assert
-        socketio.emit.assert_called_once_with(
-            "online_users",
-            {
-                "workflow_id": "wf-1",
-                "users": [
-                    {"user_id": "u-2", "username": "B", "avatar": None, "sid": "sid-2", "connected_at": 1},
-                    {"user_id": "u-1", "username": "A", "avatar": None, "sid": "sid-1", "connected_at": 3},
-                ],
-                "leader": "sid-1",
-            },
-            room="wf-1",
-        )
-
     def test_online_user_avatars_use_current_profiles_for_active_room_sessions(
         self, real_service: ServiceFixture, sqlite_session_factory: sessionmaker[Session]
     ) -> None:

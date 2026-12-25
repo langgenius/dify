@@ -7,11 +7,9 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { expectLoadingButton } from '@/test/button'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import { RETRIEVE_METHOD } from '@/types/app'
 import QueryInput from '../index'
 
@@ -38,9 +36,7 @@ const imageUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAA
 const dataset = createDatasetFixture({ is_multimodal: true })
 function render(ui: ReactElement) {
   const wrap = (view: ReactElement) => (
-    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
-      {view}
-    </ContextSelectorProvider>
+    <DatasetDetailContext value={{ dataset }}>{view}</DatasetDetailContext>
   )
   const view = renderWithConsoleQuery(wrap(ui))
   return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) }
@@ -103,7 +99,6 @@ describe('QueryInput', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     defaultProps = makeDefaultProps()
-    mockFixtureImageFetch()
     vi.mocked(fileUpload).mockImplementation(({ file, onSuccessCallback }) =>
       onSuccessCallback(uploadResponse(file)),
     )

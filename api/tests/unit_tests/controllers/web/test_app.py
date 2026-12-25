@@ -158,9 +158,7 @@ class TestAppParameterApi:
 
         monkeypatch.setattr(wraps, "decode_jwt_token", identity)
         monkeypatch.setattr(app_controller, "application_services", lambda: account_application_services)
-        flask_app = Flask(__name__)
-        flask_app.config["TESTING"] = True
-        flask_app.register_blueprint(bp)
+        flask_app = _get_web_app()
 
         response = flask_app.test_client().get("/api/parameters")
 
@@ -587,12 +585,25 @@ def asset_client(
         ),
     )
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    app = Flask(__name__)
-    app.extensions["application_services"] = replace(application_service_graph, app_definitions=definitions)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
+    app = _get_web_app()
+    monkeypatch.setitem(
+        app.extensions, "application_services", replace(application_service_graph, app_definitions=definitions)
+    )
     with app.test_client() as asset_client:
         yield asset_client
+
+
+_WEB_APP: Flask | None = None
+
+
+def _get_web_app() -> Flask:
+    global _WEB_APP
+    if _WEB_APP is None:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        app.register_blueprint(bp)
+        _WEB_APP = app
+    return _WEB_APP
 
 
 def test_asset_returns_package_bytes(

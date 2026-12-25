@@ -61,7 +61,7 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalV2NodeType>) => {
     () => spacesQuery.data?.pages.flatMap((page) => page.data) ?? [],
     [spacesQuery.data?.pages],
   )
-  const loadedSummaries = useMemo(() => loadedSpaces.map(toControlSpaceSummary), [loadedSpaces])
+  const loadedSummaries = loadedSpaces.map(toControlSpaceSummary)
   const metadataQueries = useQueries({
     queries: inputs.control_space_ids.map((controlSpaceId) =>
       knowledgeFsMetadataFieldsQueryOptions(controlSpaceId),

@@ -2,9 +2,7 @@ import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/co
 import type { Plugin } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
-import { PluginInstallPermissionProviderGuard } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import Empty from '../empty'
 import CardWrapper from './card-wrapper'
 import { GRID_CLASS } from './collection-constants'
@@ -23,6 +21,7 @@ type ListProps = {
   deferOffscreenCollections?: boolean
   cardSection?: string
 }
+/** Belongs in `PluginListDialogs`, which owns the dialogs that its cards open. */
 const List = ({
   marketplaceCollections,
   marketplaceCollectionPluginsMap,
@@ -36,7 +35,6 @@ const List = ({
   deferOffscreenCollections,
   cardSection = 'list',
 }: ListProps) => {
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const pluginIds = useMemo(() => {
     const ids = new Set<string>()
     const addPluginId = (plugin: Plugin) => ids.add(plugin.plugin_id)
@@ -50,19 +48,16 @@ const List = ({
     return [...ids].sort()
   }, [marketplaceCollectionPluginsMap, plugins])
 
-  const shouldCheckInstalled =
-    !!showInstallButton && canInstallPlugin && !cardRender && pluginIds.length > 0
+  const shouldCheckInstalled = !!showInstallButton && !cardRender && pluginIds.length > 0
   const { installedInfo } = useCheckInstalled({
     pluginIds,
     enabled: shouldCheckInstalled,
   })
-  const installedPluginIds = useMemo(
-    () => new Set(Object.keys(installedInfo ?? {})),
-    [installedInfo],
-  )
+  const installedPluginIds =
+    shouldCheckInstalled && !installedInfo ? undefined : new Set(Object.keys(installedInfo ?? {}))
 
   return (
-    <PluginInstallPermissionProviderGuard canInstallPlugin={!!showInstallButton}>
+    <>
       {!plugins && (
         <ListWithCollection
           marketplaceCollections={marketplaceCollections}
@@ -86,7 +81,7 @@ const List = ({
                 key={`${plugin.org}/${plugin.name}`}
                 plugin={plugin}
                 showInstallButton={showInstallButton}
-                isInstalled={installedPluginIds.has(plugin.plugin_id)}
+                isInstalled={installedPluginIds?.has(plugin.plugin_id)}
                 linkToMarketplaceDetail={linkToMarketplaceDetail}
                 section={cardSection}
               />
@@ -95,7 +90,7 @@ const List = ({
         </div>
       )}
       {plugins && !plugins.length && <Empty className={emptyClassName} />}
-    </PluginInstallPermissionProviderGuard>
+    </>
   )
 }
 

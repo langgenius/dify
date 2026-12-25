@@ -608,6 +608,11 @@ progress:
   record remains live returns HTTP `409 Conflict`. Empty or whitespace-only
   keys return HTTP `422` referencing `idempotency_key`; nonblank keys are used
   verbatim, including surrounding whitespace.
+- `GET /runs/admissions/{key_digest}` reads the original accepted run using the
+  lowercase SHA-256 digest of its exact create key. The authenticated endpoint
+  returns the original ID and status while the admission and run record are
+  retained. It only reads Redis. If the lookup returns `404`, the caller has
+  no retained admission to observe.
 - `GET /runs/{run_id}` returns `running`, `succeeded`, `failed`, or `cancelled`.
   Failed records can also expose a stable machine-readable `error_type` alongside
   the diagnostic `error` text.

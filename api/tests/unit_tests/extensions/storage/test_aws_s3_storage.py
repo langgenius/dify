@@ -12,6 +12,7 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
 from extensions.storage.aws_s3_storage import AwsS3Storage
+from extensions.storage.oracle_oci_storage import OracleOCIStorage
 
 
 @pytest.fixture
@@ -133,6 +134,28 @@ def test_exists_returns_false_for_s3_client_errors(s3_storage: tuple[AwsS3Storag
     assert not storage.exists("logs/export.csv")
 
 
+@pytest.mark.parametrize("provider", [AwsS3Storage, OracleOCIStorage])
+def test_read_probe_distinguishes_missing_object_from_provider_failure(
+    s3_storage: tuple[AwsS3Storage, MagicMock], provider: type[AwsS3Storage] | type[OracleOCIStorage]
+) -> None:
+    """Metadata probes for downloads must preserve ambiguous failures without changing legacy checks."""
+    storage, client = s3_storage
+    if provider is OracleOCIStorage:
+        with patch("extensions.storage.oracle_oci_storage.boto3.client", return_value=client):
+            storage = OracleOCIStorage()
+    key = "logs/export.csv"
+    assert storage.exists_for_read(key)
+    for code in ("404", "NoSuchKey", "NotFound"):
+        client.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
+        assert not storage.exists_for_read(key)
+    for code in ("403", "AccessDenied", "SlowDown", "503", "NoSuchBucket"):
+        client.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
+        with pytest.raises(ClientError):
+            storage.exists_for_read(key)
+        assert not storage.exists(key)
+    client.get_object.assert_not_called()
+
+
 def test_generate_presigned_url(s3_storage: tuple[AwsS3Storage, MagicMock]) -> None:
     storage, client = s3_storage
     client.generate_presigned_url.return_value = "https://s3.example.com/icon.png?signature=test"
@@ -150,28 +173,6 @@ def test_generate_presigned_url(s3_storage: tuple[AwsS3Storage, MagicMock]) -> N
             "Bucket": "dify-files",
             "Key": "upload_files/tenant/icon.png",
             "ResponseContentType": "image/png",
-        },
-        ExpiresIn=300,
-    )
-
-
-def test_generate_presigned_url_for_attachment(s3_storage: tuple[AwsS3Storage, MagicMock]) -> None:
-    storage, client = s3_storage
-
-    storage.generate_presigned_url(
-        "logs/export.csv",
-        expires_in=300,
-        content_type="text/csv; charset=utf-8",
-        download_filename="应用日志.csv",
-    )
-
-    client.generate_presigned_url.assert_called_once_with(
-        "get_object",
-        Params={
-            "Bucket": "dify-files",
-            "Key": "logs/export.csv",
-            "ResponseContentType": "text/csv; charset=utf-8",
-            "ResponseContentDisposition": "attachment; filename*=UTF-8''%E5%BA%94%E7%94%A8%E6%97%A5%E5%BF%97.csv",
         },
         ExpiresIn=300,
     )

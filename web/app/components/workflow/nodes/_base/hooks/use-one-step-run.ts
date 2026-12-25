@@ -62,7 +62,7 @@ import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
@@ -324,11 +324,6 @@ const useOneStepRun = <T>({
   const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
-  const runInputDataRef = useRef(runInputData)
-  const handleSetRunInputData = useCallback((data: Record<string, any>) => {
-    runInputDataRef.current = data
-    setRunInputData(data)
-  }, [])
   const iterationTimes = iteratorInputKey ? runInputData[iteratorInputKey]?.length : 0
   const loopTimes = loopInputKey ? runInputData[loopInputKey]?.length : 0
 
@@ -400,7 +395,6 @@ const useOneStepRun = <T>({
   useEffect(() => {
     isPausedRef.current = isPaused
   }, [isPaused])
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const isScheduleTriggerNode = data.type === BlockEnum.TriggerSchedule
   const isWebhookTriggerNode = data.type === BlockEnum.TriggerWebhook
@@ -1277,7 +1271,7 @@ const useOneStepRun = <T>({
       })
   }
 
-  eventEmitter?.useSubscription((v: any) => {
+  useEventEmitterSubscription((v: any) => {
     if (v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
@@ -1294,8 +1288,7 @@ const useOneStepRun = <T>({
     handleRun,
     handleStop,
     runInputData,
-    runInputDataRef,
-    setRunInputData: handleSetRunInputData,
+    setRunInputData,
     runResult: externalRun ? externalRun.runResult : runResult,
     setRunResult: externalRun?.setRunResult ?? doSetRunResult,
     completeExternalRun: externalRun?.complete ?? setRunResult,

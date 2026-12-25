@@ -6,11 +6,9 @@ import {
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
@@ -53,8 +51,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -62,11 +59,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.workflow.delete.post': api.workflowRemove,
       'workspaces.current.toolProvider.api.update.post': api.customUpdate,
       'workspaces.current.toolProvider.workflow.update.post': api.workflowUpdate,
-      // The action settings drawer reads the same lists through queries.
-      'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
-      'workspaces.current.toolProvider.api.tools.get': api.customTools,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.toolProvider.api.tools.get': api.customTools,
       'workspaces.current.toolProvider.api.get.get': api.customDetail,
@@ -103,6 +95,7 @@ const customDetail = zApiProviderDetailResponse.parse({
   schema,
   schema_type: 'openapi',
   tools: [],
+  labels: ['search'],
 })
 const workflowDetail = zWorkflowToolDetailResponse.parse({
   workflow_app_id: 'workflow-app',
@@ -144,24 +137,26 @@ const workflow = selectToolProvider(
   }),
 )
 
+const customCatalogKey = consoleQuery.workspaces.current.tools.api.get.queryKey()
+const workflowCatalogKey = consoleQuery.workspaces.current.tools.workflow.get.queryKey()
+
 const renderDetail = (collection: Collection, permissions = ['tool.manage']) => {
   // The app's client refreshes the tool-provider reads after a successful write.
   const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
-  seedModelProviderQueries(queryClient)
-  const onRefreshData = vi.fn()
-  renderWithConsoleQuery(
-    <ProviderDetail collection={collection} onHide={vi.fn()} onRefreshData={onRefreshData} />,
-    {
-      queryClient,
-      workspacePermissionKeys: permissions,
-    },
+  queryClient.setQueryData(customCatalogKey, [])
+  queryClient.setQueryData(workflowCatalogKey, [])
+  const onHide = vi.fn()
+  const { rerender } = renderWithConsoleQuery(
+    <ProviderDetail collection={collection} onHide={onHide} />,
+    { queryClient, workspacePermissionKeys: permissions },
   )
-  return { onRefreshData, queryClient }
+  return {
+    onHide,
+    queryClient,
+    select: (next: Collection) => rerender(<ProviderDetail collection={next} onHide={onHide} />),
+  }
 }
 
-const customActionsKey = consoleQuery.workspaces.current.toolProvider.api.tools.get.queryKey({
-  input: { query: { provider: 'Search API' } },
-})
 const workflowActionsKey = consoleQuery.workspaces.current.toolProvider.workflow.tools.get.queryKey(
   { input: { query: { workflow_tool_id: 'workflow-id' } } },
 )
@@ -200,15 +195,55 @@ it('shows builtin actions when their request completes without offering unnecess
   ).not.toBeInTheDocument()
 })
 
-it('reports a failed action list request and stops loading', async () => {
-  const toastError = vi.spyOn(toast, 'error')
-  api.builtinTools.mockRejectedValue(
-    createHttpError(new Response(null, { status: 500 }), { message: 'Tool list unavailable' }),
-  )
+const unavailable = () =>
+  createHttpError({ status: 503, statusText: '', headers: new Headers() }, { message: 'Down' })
+
+it('offers to retry a failed action list instead of reporting no actions', async () => {
+  const user = userEvent.setup()
+  api.builtinTools.mockRejectedValueOnce(unavailable())
   renderDetail(builtin)
-  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Tool list unavailable'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText(/plugin.detailPanel.actionNum/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('does not show the actions of the previous provider while the next one loads or fails', async () => {
+  const { select } = renderDetail(custom)
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  const response = createDeferred<Awaited<ReturnType<typeof api.customTools>>>()
+  api.customTools.mockReturnValueOnce(response.promise)
+  select({ ...custom, id: 'other-id', name: 'Other API' })
   expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
-  toastError.mockRestore()
+  await act(async () => response.reject(unavailable()))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(api.customTools).toHaveBeenLastCalledWith({ query: { provider: 'Other API' } })
+  expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
+})
+
+it('keeps the actions on screen while a renamed provider reloads', async () => {
+  const { select } = renderDetail(custom)
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  const reload = createDeferred<Awaited<ReturnType<typeof api.customTools>>>()
+  api.customTools.mockReturnValueOnce(reload.promise)
+  select({ ...custom, name: 'Renamed API' })
+  await waitFor(() =>
+    expect(api.customTools).toHaveBeenLastCalledWith({ query: { provider: 'Renamed API' } }),
+  )
+  expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+  await act(async () => reload.resolve([{ ...tool, label: { en_US: 'Lookup' } }]))
+  expect(await screen.findByRole('button', { name: 'Lookup' })).toBeInTheDocument()
+})
+
+it('reuses the loaded actions when a provider is opened again', async () => {
+  const { select } = renderDetail(custom)
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  select(builtin)
+  await waitFor(() => expect(api.builtinTools).toHaveBeenCalledOnce())
+  select(custom)
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  expect(api.customTools).toHaveBeenCalledOnce()
 })
 
 it('lets a read-only user inspect custom tools without fetching editable credentials', async () => {
@@ -233,12 +268,12 @@ it('lets a read-only user inspect workflow inputs and open the owning app in Stu
   expect(screen.getByRole('button', { name: 'tools.createTool.editAction' })).toBeDisabled()
 })
 
-it('persists custom tool labels when the refreshed parent still has the old labels', async () => {
+it('reopens the custom tool editor with the saved labels before the catalog refreshes', async () => {
   const user = userEvent.setup()
-  const { onRefreshData } = renderDetail(custom)
+  const { queryClient } = renderDetail(custom)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
-  const tagsTrigger = within(editor).getByRole('combobox', {
+  const tagsTrigger = await within(editor).findByRole('combobox', {
     name: 'tools.createTool.toolInput.label',
   })
   expect(tagsTrigger).toHaveTextContent('pluginTags.tags.search')
@@ -247,6 +282,7 @@ it('persists custom tool labels when the refreshed parent still has the old labe
   await user.click(screen.getByRole('option', { name: 'pluginTags.tags.productivity' }))
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+  api.customDetail.mockResolvedValue({ ...customDetail, labels: ['productivity'] })
   await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() =>
     expect(api.customUpdate).toHaveBeenCalledWith({
@@ -265,24 +301,23 @@ it('persists custom tool labels when the refreshed parent still has the old labe
       screen.queryByRole('dialog', { name: 'tools.createTool.editTitle' }),
     ).not.toBeInTheDocument(),
   )
-  expect(onRefreshData).toHaveBeenCalledOnce()
+  expect(queryClient.getQueryState(customCatalogKey)?.isInvalidated).toBe(true)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const reopened = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
   expect(
-    within(reopened).getByRole('combobox', { name: 'tools.createTool.toolInput.label' }),
+    await within(reopened).findByRole('combobox', { name: 'tools.createTool.toolInput.label' }),
   ).toHaveTextContent('pluginTags.tags.productivity')
 })
 
 it('refreshes the cached custom tool actions after its schema is saved', async () => {
   const user = userEvent.setup()
-  const { queryClient } = renderDetail(custom)
-  queryClient.setQueryData(customActionsKey, [])
+  renderDetail(custom)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
-  expect(queryClient.getQueryState(customActionsKey)?.isInvalidated).toBe(false)
-  await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+  const reads = api.customTools.mock.calls.length
+  await user.click(await within(editor).findByRole('button', { name: 'common.operation.save' }))
   await waitFor(() => expect(api.customUpdate).toHaveBeenCalledOnce())
-  await waitFor(() => expect(queryClient.getQueryState(customActionsKey)?.isInvalidated).toBe(true))
+  await waitFor(() => expect(api.customTools).toHaveBeenCalledTimes(reads + 1))
 })
 
 it.each([
@@ -293,7 +328,7 @@ it.each([
   renderDetail(collection)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   let editor = await screen.findByRole('dialog', { name: title })
-  await user.clear(within(editor).getByRole('textbox', { name: /^tools.createTool.name\b/ }))
+  await user.clear(await within(editor).findByRole('textbox', { name: /^tools.createTool.name\b/ }))
   await user.type(
     within(editor).getByRole('textbox', { name: /^tools.createTool.name\b/ }),
     'Unsaved',
@@ -302,21 +337,21 @@ it.each([
   await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument())
   await user.click(screen.getByRole('button', { name: 'tools.createTool.editAction' }))
   editor = await screen.findByRole('dialog', { name: title })
-  expect(within(editor).getByRole('textbox', { name: /^tools.createTool.name\b/ })).toHaveValue(
-    name,
-  )
+  expect(
+    await within(editor).findByRole('textbox', { name: /^tools.createTool.name\b/ }),
+  ).toHaveValue(name)
   expect(api.customUpdate).not.toHaveBeenCalled()
   expect(api.workflowUpdate).not.toHaveBeenCalled()
 })
 
 it('updates a workflow tool only after confirmation and reloads the saved configuration', async () => {
   const user = userEvent.setup()
-  const { onRefreshData, queryClient } = renderDetail(workflow)
+  const { queryClient } = renderDetail(workflow)
   queryClient.setQueryData(workflowActionsKey, [])
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
   expect(
-    within(within(editor).getByRole('row', { name: /query/ })).getByRole('textbox'),
+    within(await within(editor).findByRole('row', { name: /query/ })).getByRole('textbox'),
   ).toHaveValue('Search query')
   await user.clear(within(editor).getByRole('textbox', { name: /^tools.createTool.name\b/ }))
   await user.type(
@@ -343,13 +378,13 @@ it('updates a workflow tool only after confirmation and reloads the saved config
       screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
     ).not.toBeInTheDocument(),
   )
-  expect(onRefreshData).toHaveBeenCalledOnce()
+  expect(queryClient.getQueryState(workflowCatalogKey)?.isInvalidated).toBe(true)
   expect(queryClient.getQueryState(workflowActionsKey)?.isInvalidated).toBe(true)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const reopened = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
-  expect(within(reopened).getByRole('textbox', { name: /^tools.createTool.name\b/ })).toHaveValue(
-    'Renamed Workflow',
-  )
+  expect(
+    await within(reopened).findByRole('textbox', { name: /^tools.createTool.name\b/ }),
+  ).toHaveValue('Renamed Workflow')
 })
 
 it.each([
@@ -357,6 +392,7 @@ it.each([
     collection: custom,
     title: 'tools.createTool.editTitle',
     kind: 'custom',
+    catalogKey: customCatalogKey,
     getRemoveApi: () => api.customRemove,
     getOtherApi: () => api.workflowRemove,
     expectedPayload: { body: { provider: 'Search API' } },
@@ -365,18 +401,19 @@ it.each([
     collection: workflow,
     title: 'navigation.common.workflowAsTool',
     kind: 'workflow',
+    catalogKey: workflowCatalogKey,
     getRemoveApi: () => api.workflowRemove,
     getOtherApi: () => api.customRemove,
     expectedPayload: { body: { workflow_tool_id: 'workflow-id' } },
   },
 ])(
-  'confirms deletion of a $kind tool and refreshes its owner',
-  async ({ collection, title, getRemoveApi, getOtherApi, expectedPayload }) => {
+  'confirms deletion of a $kind tool, closes its detail and refreshes the catalog',
+  async ({ collection, title, catalogKey, getRemoveApi, getOtherApi, expectedPayload }) => {
     const user = userEvent.setup()
-    const { onRefreshData } = renderDetail(collection)
+    const { onHide, queryClient } = renderDetail(collection)
     await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
     const editor = await screen.findByRole('dialog', { name: title })
-    await user.click(within(editor).getByRole('button', { name: 'common.operation.delete' }))
+    await user.click(await within(editor).findByRole('button', { name: 'common.operation.delete' }))
     let confirm = await screen.findByRole('alertdialog', {
       name: 'tools.createTool.deleteToolConfirmTitle',
     })
@@ -389,7 +426,8 @@ it.each([
       name: 'tools.createTool.deleteToolConfirmTitle',
     })
     await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
-    await waitFor(() => expect(onRefreshData).toHaveBeenCalledOnce())
+    await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
+    await waitFor(() => expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true))
     expect(getRemoveApi()).toHaveBeenCalledWith(expectedPayload)
     expect(getOtherApi()).not.toHaveBeenCalled()
     await waitFor(() =>
@@ -436,79 +474,152 @@ it('opens an action with read-only parameter details and returns to its provider
   expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
 })
 
-it('keeps the custom tool editor closed when its provider fails to load', async () => {
-  api.customDetail.mockRejectedValueOnce(
-    createHttpError({ status: 503, statusText: '', headers: new Headers() }, { message: 'Down' }),
-  )
-  const toastError = vi.spyOn(toast, 'error')
-  renderDetail(custom)
-
-  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Down'))
-  // Loaded tools remain visible once requests settle, while the editor stays hidden without provider data.
-  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
-  ).not.toBeInTheDocument()
-  toastError.mockRestore()
-})
-
-it('keeps the custom tool editor blocked when reloading after a save fails', async () => {
+it('does not open the custom tool form until its provider loads', async () => {
   const user = userEvent.setup()
-  const toastError = vi.spyOn(toast, 'error')
+  api.customDetail.mockRejectedValueOnce(unavailable())
   renderDetail(custom)
 
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
-  api.customDetail.mockRejectedValueOnce(
-    createHttpError(
-      { status: 503, statusText: '', headers: new Headers() },
-      { message: 'Reload failed' },
-    ),
-  )
-  await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+  expect(await within(editor).findByRole('alert')).toBeInTheDocument()
+  expect(
+    within(editor).queryByRole('button', { name: 'common.operation.save' }),
+  ).not.toBeInTheDocument()
 
-  await waitFor(() => expect(api.customUpdate).toHaveBeenCalledOnce())
-  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Reload failed'))
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'tools.createTool.editTitle' }),
-    ).not.toBeInTheDocument(),
-  )
-  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  await user.click(within(editor).getByRole('button', { name: 'common.operation.retry' }))
+  expect(
+    await within(editor).findByRole('textbox', { name: /^tools.createTool.name\b/ }),
+  ).toHaveValue('Search API')
+  expect(within(editor).getByRole('button', { name: 'common.operation.save' })).toBeInTheDocument()
+})
+
+it('does not reopen the custom tool form on the values it had before a save', async () => {
+  const user = userEvent.setup()
+  renderDetail(custom)
+  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
+  const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
+  await user.click(await within(editor).findByRole('button', { name: 'common.operation.save' }))
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+
+  api.customDetail.mockRejectedValue(unavailable())
+  await user.click(screen.getByRole('button', { name: 'tools.createTool.editAction' }))
+  const reopened = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
+  expect(await within(reopened).findByRole('alert')).toBeInTheDocument()
+  expect(
+    within(reopened).queryByRole('button', { name: 'common.operation.save' }),
+  ).not.toBeInTheDocument()
+})
+
+it('offers to retry a workflow tool that fails to load, without an editor', async () => {
+  const user = userEvent.setup()
+  api.workflowDetail.mockRejectedValueOnce(unavailable())
+  renderDetail(workflow)
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText('TOOLS.CREATETOOL.TOOLINPUT.TITLE')).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
   ).not.toBeInTheDocument()
-  toastError.mockRestore()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByText('query')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'tools.createTool.editAction' })).toBeEnabled()
+})
+
+const openWorkflowEditor = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
+  return screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
+}
+const nameField = /^tools.createTool.name\b/
+
+it('opens the workflow tool form on the current tool instead of the cached one', async () => {
+  const user = userEvent.setup()
+  renderDetail(workflow)
+  expect(await screen.findByText('query')).toBeInTheDocument()
+
+  // Someone else renames the tool after this page read it.
+  const reload = createDeferred<Awaited<ReturnType<typeof api.workflowDetail>>>()
+  api.workflowDetail.mockReturnValueOnce(reload.promise)
+  const editor = await openWorkflowEditor(user)
+  await waitFor(() => expect(api.workflowDetail).toHaveBeenCalledTimes(2))
+  expect(within(editor).queryByRole('textbox', { name: nameField })).not.toBeInTheDocument()
+
+  await act(async () => reload.resolve({ ...workflowDetail, label: 'Renamed elsewhere' }))
+  expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Renamed elsewhere',
+  )
+})
+
+it('does not open the workflow tool form on a read that was already under way', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderDetail(workflow)
+  expect(await screen.findByText('query')).toBeInTheDocument()
+  const earlier = createDeferred<Awaited<ReturnType<typeof api.workflowDetail>>>()
+  api.workflowDetail
+    .mockReturnValueOnce(earlier.promise)
+    .mockResolvedValueOnce({ ...workflowDetail, label: 'Renamed elsewhere' })
+  act(
+    () =>
+      void queryClient.refetchQueries({
+        queryKey: consoleQuery.workspaces.current.toolProvider.workflow.get.get.key(),
+      }),
+  )
+  await waitFor(() => expect(api.workflowDetail).toHaveBeenCalledTimes(2))
+
+  const editor = await openWorkflowEditor(user)
+  await act(async () => earlier.resolve(workflowDetail))
+  expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Renamed elsewhere',
+  )
 })
 
 it('keeps the workflow tool editor blocked when reloading after a save fails', async () => {
   const user = userEvent.setup()
-  const toastError = vi.spyOn(toast, 'error')
   renderDetail(workflow)
-
-  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
-  const editor = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
-  await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+  const editor = await openWorkflowEditor(user)
+  await user.click(await within(editor).findByRole('button', { name: 'common.operation.save' }))
   const confirm = await screen.findByRole('dialog', { name: 'tools.createTool.confirmTitle' })
-  api.workflowDetail.mockRejectedValueOnce(
-    createHttpError(
-      { status: 503, statusText: '', headers: new Headers() },
-      { message: 'Workflow reload failed' },
-    ),
-  )
+  api.workflowDetail.mockRejectedValue(unavailable())
   await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
 
-  await waitFor(() => expect(api.workflowUpdate).toHaveBeenCalledOnce())
-  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Workflow reload failed'))
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
-    ).not.toBeInTheDocument(),
-  )
-  expect(await screen.findByText('TOOLS.CREATETOOL.TOOLINPUT.TITLE')).toBeInTheDocument()
-  expect(screen.queryByText('query')).not.toBeInTheDocument()
+  const reopened = await openWorkflowEditor(user)
+  expect(await within(reopened).findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
   expect(
-    screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
+    within(reopened).queryByRole('button', { name: 'common.operation.save' }),
   ).not.toBeInTheDocument()
-  toastError.mockRestore()
+
+  api.workflowDetail.mockResolvedValue({ ...workflowDetail, label: 'Saved name' })
+  await user.click(within(reopened).getByRole('button', { name: 'common.operation.retry' }))
+  expect(await within(reopened).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Saved name',
+  )
+})
+
+it('keeps the workflow tool draft while the tool reloads in the background or fails to', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderDetail(workflow)
+  const editor = await openWorkflowEditor(user)
+  const name = await within(editor).findByRole('textbox', { name: nameField })
+  await user.clear(name)
+  await user.type(name, 'Draft')
+  const detailKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+    input: { query: { workflow_tool_id: 'workflow-id' } },
+  })
+
+  const reloadDetail = () =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: detailKey })
+      // TanStack Query notifies the components in a later task.
+      await new Promise((resolve) => setTimeout(resolve))
+    })
+
+  api.workflowDetail.mockResolvedValueOnce({ ...workflowDetail, label: 'Renamed elsewhere' })
+  await reloadDetail()
+  expect(name).toBeInTheDocument()
+  expect(name).toHaveValue('Draft')
+
+  api.workflowDetail.mockRejectedValueOnce(unavailable())
+  await reloadDetail()
+  expect(queryClient.getQueryState(detailKey)?.status).toBe('error')
+  expect(name).toBeInTheDocument()
+  expect(name).toHaveValue('Draft')
 })

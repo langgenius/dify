@@ -3,11 +3,11 @@ import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect } from 'react'
 import { isInitialSourceForOperation } from './source-models'
 import {
+  autoLoadAfterSourcePageCountAtom,
   currentSourcesAtom,
   fetchNextSourcePageAtom,
-  loadedSourcePageCountAtom,
   markSourcePollingTimedOutAtom,
-  shouldAutoLoadNextSourcePageAtom,
+  sourcesAwaitedOperationIdAtom,
   sourcesPollingPhaseAtom,
 } from './state'
 
@@ -21,8 +21,8 @@ export function SourcesRuntimeController() {
   const awaitedOperationId = awaitInitialSource?.trim()
   const currentSources = useAtomValue(currentSourcesAtom)
   const pollingPhase = useAtomValue(sourcesPollingPhaseAtom)
-  const shouldAutoLoadNextSourcePage = useAtomValue(shouldAutoLoadNextSourcePageAtom)
-  const loadedSourcePageCount = useAtomValue(loadedSourcePageCountAtom)
+  const polledOperationId = useAtomValue(sourcesAwaitedOperationIdAtom)
+  const autoLoadAfterPageCount = useAtomValue(autoLoadAfterSourcePageCountAtom)
   const fetchNextSourcePage = useSetAtom(fetchNextSourcePageAtom)
   const markPollingTimedOut = useSetAtom(markSourcePollingTimedOutAtom)
 
@@ -36,15 +36,16 @@ export function SourcesRuntimeController() {
 
   useEffect(() => {
     if (pollingPhase !== 'awaiting' && pollingPhase !== 'initializing') return
-    const timeout = globalThis.setTimeout(markPollingTimedOut, INITIAL_SOURCE_POLL_TIMEOUT)
+    const timeout = globalThis.setTimeout(
+      () => markPollingTimedOut(polledOperationId),
+      INITIAL_SOURCE_POLL_TIMEOUT,
+    )
     return () => globalThis.clearTimeout(timeout)
-  }, [awaitedOperationId, markPollingTimedOut, pollingPhase])
+  }, [markPollingTimedOut, polledOperationId, pollingPhase])
 
-  // Re-evaluate after every loaded page: a fast response can complete within one render, so the
-  // auto-load condition may stay true without ever flipping while the page is fetched.
   useEffect(() => {
-    if (shouldAutoLoadNextSourcePage) void fetchNextSourcePage()
-  }, [fetchNextSourcePage, loadedSourcePageCount, shouldAutoLoadNextSourcePage])
+    if (autoLoadAfterPageCount !== undefined) void fetchNextSourcePage()
+  }, [autoLoadAfterPageCount, fetchNextSourcePage])
 
   return null
 }

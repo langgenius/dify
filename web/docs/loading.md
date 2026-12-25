@@ -23,6 +23,6 @@ Draw every placeholder with [Skeleton]. Dify UI owns its color and motion; web p
 - Show as many rows as the content usually has, and every line a typical item has. Content that may be much taller loads inside an area with a fixed height.
 - Leave out optional content. Put a section that may not exist where its arrival pushes nothing.
 - Show a skeleton only while something is loading. A paused, failed or empty state has its own content.
-- A named region or table sets `aria-busy` until its content is ready. A skeleton that stands alone is `role="status"` with a translated name. Do not announce one wait twice.
+- A skeleton inside content that is already on screen needs no ARIA: its shapes are hidden from assistive technology. When a skeleton stands in for a whole view, wrap it in one `role="status"` with a translated name.
 
 [Skeleton]: ../../packages/dify-ui-docs/content/components/skeleton/index.mdx

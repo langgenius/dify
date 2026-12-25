@@ -33,6 +33,7 @@ from services.entities.account_oauth_entities import (
 
 _BANNED_ACCOUNT_STATUS = "banned"
 _PENDING_ACCOUNT_STATUS = "pending"
+_UNINITIALIZED_ACCOUNT_STATUS = "uninitialized"
 
 
 class OAuthProviderGateway(Protocol):
@@ -138,7 +139,13 @@ class AccountOAuthService:
         identity: OAuthIdentity,
         identity_claim: OAuthAccountClaimLease,
     ) -> OAuthCallbackResult:
-        """Bind the verified identity and prepare Console membership before issuing a session."""
+        """Bind the verified identity and prepare Console membership before issuing a session.
+
+        Postconditions: on Console sign-in, once an active workspace membership exists
+        (either pre-existing or provisioned here), an ``uninitialized`` account is
+        activated to ``active`` under the account claim lock before issuing a session;
+        End User sign-in leaves ``uninitialized`` accounts unchanged.
+        """
         if command.invite_token is not None:
             return self._complete_invitation(command, identity, identity_claim)
 
@@ -164,6 +171,10 @@ class AccountOAuthService:
                     self._provision_new_account_workspaces(account.id, account_claim)
                 else:
                     self._provision_owner_workspace_if_required(account.id, account_claim)
+                if account.status == _UNINITIALIZED_ACCOUNT_STATUS:
+                    account_claim.ensure_owned()
+                    self._accounts.activate_uninitialized(account.id, initialized_at=self._now())
+                    account_claim.ensure_owned()
             if account.status == _PENDING_ACCOUNT_STATUS:
                 account_claim.ensure_owned()
                 self._accounts.activate_pending(account.id, initialized_at=self._now())
@@ -245,6 +256,10 @@ class AccountOAuthService:
                 if self._workspace_policy.is_creation_allowed():
                     with suppress(OAuthWorkspaceCreationNotAllowedError):
                         self._workspaces.activate_default_workspace(invitation.account_id)
+                account_claim.ensure_owned()
+            elif invitation.account_status == _UNINITIALIZED_ACCOUNT_STATUS:
+                account_claim.ensure_owned()
+                self._accounts.activate_uninitialized(invitation.account_id, initialized_at=self._now())
                 account_claim.ensure_owned()
         identity_claim.ensure_owned()
         tokens = self._sessions.login(invitation.account_id, ip_address=command.ip_address)

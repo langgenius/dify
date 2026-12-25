@@ -59,6 +59,8 @@
   "dataset.create_and_management": "지식 베이스 생성",
   "dataset.external.connect": "외부 지식 베이스 연결",
   "dataset.tag.manage": "지식 베이스 태그 관리",
+  "ip_policy.manage": "IP 정책 생성, 편집 및 삭제",
+  "ip_policy.view": "IP 정책 보기",
   "mcp.manage": "MCP 관리",
   "plugin.debug": "플러그인 디버그",
   "plugin.delete": "플러그인 삭제",

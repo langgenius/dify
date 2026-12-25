@@ -15,6 +15,7 @@ from dify_trace_sdk.events import ModerationChecked, TraceCorrelation, TraceEven
 from dify_trace_sdk.model import Span, SpanKind, SpanStatus, Trace
 from kombu.message import Message
 from kombu.simple import SimpleQueue
+from opendal import Operator
 
 from extensions.storage.opendal_storage import OpenDALStorage
 from services.app_tracing_config_service import AppTraceSettings
@@ -55,13 +56,23 @@ class _NoPolicies(TracingPolicyQuery):
         raise AssertionError("an execution that holds its policy must not read it again")
 
 
-@pytest.fixture
-def broker() -> Iterator[Celery]:
+@pytest.fixture(scope="module")
+def _shared_broker() -> Iterator[Celery]:
     app = TestApp(config={"task_default_queue": f"tracing-{uuid4().hex}"})
     with setup_default_app(app):
         app.set_current()
         app.set_default()
         yield app
+        app.close()
+
+
+@pytest.fixture
+def broker(_shared_broker: Celery) -> Iterator[Celery]:
+    _shared_broker.conf.task_default_queue = f"tracing-{uuid4().hex}"
+    _shared_broker.set_current()
+    _shared_broker.set_default()
+    yield _shared_broker
+    published(_shared_broker)
 
 
 @pytest.fixture
@@ -210,8 +221,10 @@ def test_agent_trace_exports_run_on_the_trace_queue(broker: Celery) -> None:
 
 
 def test_blocked_publisher_does_not_block_producers_and_bounds_pending_events(
-    broker: Celery, caplog: pytest.LogCaptureFixture
+    broker: Celery, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    limit = 8
+    monkeypatch.setattr(adapters, "PENDING_EVENT_LIMIT", limit)
     entered, release, returned = Event(), Event(), Event()
 
     def hold_publication(**_: object) -> None:
@@ -231,7 +244,7 @@ def test_blocked_publisher_does_not_block_producers_and_bounds_pending_events(
         producer.start()
         assert entered.wait(5)
         assert returned.wait(1), "emit waited for broker publication"
-        for _ in range(PENDING_EVENT_LIMIT - 1):
+        for _ in range(limit - 1):
             emitter.emit(_event("buffered"))
         emitter.emit(_event("overflow"))
         assert "buffer full" in caplog.text
@@ -242,7 +255,7 @@ def test_blocked_publisher_does_not_block_producers_and_bounds_pending_events(
         emitter.shutdown()
         before_task_publish.disconnect(hold_publication, sender=DELIVER_TASK)  # type: ignore[attr-defined]  # Missing from celery-types.
 
-    assert len(published(broker)) == PENDING_EVENT_LIMIT
+    assert len(published(broker)) == limit
 
 
 def test_publication_snapshots_payload_and_preserves_callers_celery_app(broker: Celery) -> None:
@@ -268,6 +281,7 @@ def test_publication_snapshots_payload_and_preserves_callers_celery_app(broker: 
         emitter.shutdown()
         before_task_publish.disconnect(hold_publication, sender=DELIVER_TASK)  # type: ignore[attr-defined]  # Missing from celery-types.
         other.close()
+        broker.set_default()
 
     first, second = published(broker)
     assert TraceEvent.model_validate_json(first.payload[0][0]["event"]).payload == _event("first").payload
@@ -277,9 +291,11 @@ def test_publication_snapshots_payload_and_preserves_callers_celery_app(broker: 
 
 
 def test_failed_storage_publication_releases_capacity_and_later_events_continue(
-    broker: Celery, storage: OpenDALStorage, caplog: pytest.LogCaptureFixture
+    broker: Celery, storage: OpenDALStorage, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # A file in place of the payload directory makes the real filesystem write fail.
+    # Without the retry layer it fails at once, instead of after several seconds of backoff.
+    storage.op = Operator("fs", root=str(tmp_path))
     storage.save("trace_payloads", b"not a directory")
     emitter = CeleryTraceEmitter()
     emitter.emit(_event("x" * INLINE_EVENT_BYTES))
@@ -340,24 +356,18 @@ def test_forked_worker_has_its_own_publisher_and_drains_on_shutdown(broker: Cele
     assert event.payload.query == "parent after fork"
 
 
-@pytest.mark.parametrize(
-    ("stored", "traced"),
-    [
-        ('{"enabled": true, "tracing_provider": "langfuse"}', True),
-        ('{"enabled": "true", "tracing_provider": "langfuse"}', False),
-        ("not json", False),
-        (None, False),
-    ],
-    ids=["enabled", "not-a-boolean", "unparsable", "unset"],
-)
-def test_legacy_producers_hand_over_the_raw_stored_policy(stored: str | None, traced: bool) -> None:
+def test_legacy_producers_hand_over_the_raw_stored_policy() -> None:
     recorder = _Recorder()
     scopes = StoredPolicyTraceScopes(
         TraceScopes(emitter=recorder, policies=_NoPolicies(), enterprise_enabled=lambda: False)
     )
-
-    scope = scopes.for_execution(
-        tenant_id="tenant-1", app_id="app-1", app_tracing=stored, user_id=None, correlation=CORRELATION
-    )
-
-    assert (scope is not None) is traced
+    for stored, traced in (
+        ('{"enabled": true, "tracing_provider": "langfuse"}', True),
+        ('{"enabled": "true", "tracing_provider": "langfuse"}', False),
+        ("not json", False),
+        (None, False),
+    ):
+        scope = scopes.for_execution(
+            tenant_id="tenant-1", app_id="app-1", app_tracing=stored, user_id=None, correlation=CORRELATION
+        )
+        assert (scope is not None) is traced

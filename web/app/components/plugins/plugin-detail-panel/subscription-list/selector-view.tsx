@@ -1,25 +1,33 @@
+import type { SimpleSubscription, TriggerPlugin } from './types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import { AlertDialogTrigger, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 import { CreateSubscriptionButton } from './create'
 import { CreateButtonType } from './create/types'
-import { DeleteConfirm } from './delete-confirm'
-import { useSubscriptionList } from './use-subscription-list'
+import { DeleteSubscriptionDialog } from './delete-subscription-dialog'
 
 type SubscriptionSelectorProps = {
+  plugin: TriggerPlugin
   selectedId?: string
-  onSelect?: ({ id, name }: { id: string; name: string }) => void
+  onSelect: (subscription: SimpleSubscription) => void
 }
 
-export const SubscriptionSelectorView = ({ selectedId, onSelect }: SubscriptionSelectorProps) => {
+export const SubscriptionSelectorView = ({
+  plugin,
+  selectedId,
+  onSelect,
+}: SubscriptionSelectorProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const { subscriptions } = useSubscriptionList()
-  const [deletedSubscription, setDeletedSubscription] = useState<TriggerSubscription | null>(null)
+  const { data: subscriptions } = useQuery(triggerSubscriptionsQueryOptions(plugin.provider))
+  const [deleteDialog] = useState(() => createAlertDialogHandle<TriggerSubscription>())
   const subscriptionCount = subscriptions?.length || 0
 
   return (
@@ -37,7 +45,11 @@ export const SubscriptionSelectorView = ({ selectedId, onSelect }: SubscriptionS
               </InfotipContent>
             </Infotip>
           </div>
-          <CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} shape="circle" />
+          <CreateSubscriptionButton
+            plugin={plugin}
+            buttonType={CreateButtonType.ICON_BUTTON}
+            shape="circle"
+          />
         </div>
       )}
       <div className="max-h-80 overflow-y-auto">
@@ -53,7 +65,7 @@ export const SubscriptionSelectorView = ({ selectedId, onSelect }: SubscriptionS
             <button
               type="button"
               className="flex flex-1 items-center text-start"
-              onClick={() => onSelect?.(subscription)}
+              onClick={() => onSelect(subscription)}
             >
               <div className="flex items-center">
                 {selectedId === subscription.id && (
@@ -74,32 +86,31 @@ export const SubscriptionSelectorView = ({ selectedId, onSelect }: SubscriptionS
                 </span>
               </div>
             </button>
-            <IconButton
-              aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-              tone="destructive"
-              onClick={(e) => {
-                e.stopPropagation()
-                setDeletedSubscription(subscription)
-              }}
-              className="subscription-delete-btn hidden shrink-0 group-hover:flex"
-            >
-              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
-            </IconButton>
+            <div className="flex w-0 shrink-0 items-center overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 has-data-popup-open:w-auto has-data-popup-open:overflow-visible has-data-popup-open:opacity-100">
+              <AlertDialogTrigger
+                handle={deleteDialog}
+                payload={subscription}
+                render={
+                  <IconButton
+                    aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                    tone="destructive"
+                    className="subscription-delete-btn shrink-0"
+                  >
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                  </IconButton>
+                }
+              />
+            </div>
           </div>
         ))}
       </div>
-      {deletedSubscription && (
-        <DeleteConfirm
-          onClose={(deleted) => {
-            if (deleted) onSelect?.({ id: '', name: '' })
-            setDeletedSubscription(null)
-          }}
-          isShow={!!deletedSubscription}
-          currentId={deletedSubscription.id}
-          currentName={deletedSubscription.name}
-          workflowsInUse={deletedSubscription.workflows_in_use}
-        />
-      )}
+      <DeleteSubscriptionDialog
+        handle={deleteDialog}
+        provider={plugin.provider}
+        onDeleted={({ id }) => {
+          if (id === selectedId) onSelect({ id: '', name: '' })
+        }}
+      />
     </div>
   )
 }

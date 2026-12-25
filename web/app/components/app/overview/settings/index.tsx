@@ -59,6 +59,7 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { languages } from '@/i18n/language'
+import { normalizeLocale } from '@/i18n/locale'
 import { consoleQuery } from '@/service/console'
 
 type SettingsDialogProps = {
@@ -211,7 +212,9 @@ function SettingsForm({
   onSubmit: (params: AppSiteUpdatePayload) => Promise<void>
 }) {
   const [inputInfo, setInputInfo] = useState(() => createInputInfo(appInfo))
-  const [language, setLanguage] = useState(appInfo.site.default_language)
+  const [language, setLanguage] = useState<Language>(() =>
+    normalizeLocale(appInfo.site.default_language),
+  )
   const { t } = useTranslation(['app', 'appOverview', 'common'])
   const [appIcon, setAppIcon] = useState<SettingsAppIconSelection>(() => createAppIcon(appInfo))
   const settingsResetKey = getSettingsResetKey(appInfo)
@@ -220,7 +223,7 @@ function SettingsForm({
   if (previousSettingsResetKey !== settingsResetKey) {
     setPreviousSettingsResetKey(settingsResetKey)
     setInputInfo(createInputInfo(appInfo))
-    setLanguage(appInfo.site.default_language)
+    setLanguage(normalizeLocale(appInfo.site.default_language))
     setAppIcon(createAppIcon(appInfo))
   }
 

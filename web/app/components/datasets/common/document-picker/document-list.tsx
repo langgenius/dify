@@ -4,8 +4,8 @@ import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { getUploadFileExtension } from '@/app/components/datasets/documents/document-source'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import FileIcon from '../document-file-icon'
 
@@ -63,7 +63,7 @@ export default function DocumentList({
         {documents.map((document) => (
           <MenuLinkItem
             key={document.id}
-            render={<Link href={`/datasets/${datasetId}/documents/${document.id}`} />}
+            render={<Link to={`/datasets/${datasetId}/documents/${document.id}`} />}
             aria-current={document.id === currentDocumentId ? 'page' : undefined}
             className="gap-2 px-3"
           >

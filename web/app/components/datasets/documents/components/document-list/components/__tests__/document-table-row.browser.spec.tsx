@@ -1,7 +1,7 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ComponentType, ReactNode } from 'react'
 import type { DocumentToRename } from '../../../rename-document-form'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useQueryStates } from 'nuqs'
@@ -11,12 +11,11 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceType } from '@/models/datasets'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { documentListParsers } from '../../../../route-query'
 import DocumentTableRow from '../document-table-row'
@@ -43,8 +42,7 @@ const createWrapper = (Navigation?: ComponentType<{ children: ReactNode }>) => {
     return (
       <NavigationProvider>
         <QueryClientWrapper>
-          <ContextSelectorProvider
-            context={DatasetDetailContext}
+          <DatasetDetailContext
             value={{ dataset: createDatasetFixture({ permission_keys: ['dataset.acl.edit'] }) }}
           >
             <CheckboxGroup value={selected} onValueChange={setSelected} allValues={['doc-1']}>
@@ -52,7 +50,7 @@ const createWrapper = (Navigation?: ComponentType<{ children: ReactNode }>) => {
                 <tbody>{children}</tbody>
               </table>
             </CheckboxGroup>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </QueryClientWrapper>
       </NavigationProvider>
     )

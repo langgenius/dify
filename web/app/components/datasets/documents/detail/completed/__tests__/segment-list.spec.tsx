@@ -8,14 +8,15 @@ import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import SegmentList from '../segment-list'
 
 vi.mock('../../context', () => ({
-  useDocumentContext: (
-    select: (state: { docForm: ChunkingMode; parentMode: string; canEdit: boolean }) => unknown,
-  ) => select({ docForm: ChunkingMode.text, parentMode: 'paragraph', canEdit: true }),
+  useDocumentContext: () => ({
+    docForm: ChunkingMode.text,
+    parentMode: 'paragraph',
+    canEdit: true,
+  }),
 }))
 vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    select: (state: { currSegment: null; currChildChunk: null }) => unknown,
-  ) => select({ currSegment: null, currChildChunk: null }),
+  useSegmentListCollapsed: () => true,
+  useSegmentListSelection: () => ({ currSegment: null, currChildChunk: null }),
 }))
 const segment: SegmentResponse = {
   id: 'segment-1',

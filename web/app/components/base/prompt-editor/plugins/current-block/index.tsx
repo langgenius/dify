@@ -1,8 +1,9 @@
 import type { CurrentBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import { DELETE_CURRENT_BLOCK_COMMAND, INSERT_CURRENT_BLOCK_COMMAND } from './commands'
 import { $createCurrentBlockNode, CurrentBlockNode } from './node'
 
@@ -19,7 +20,7 @@ const CurrentBlock = memo(({ generatorType, onInsert, onDelete }: CurrentBlockTy
         () => {
           const currentBlockNode = $createCurrentBlockNode(generatorType)
 
-          $insertNodes([currentBlockNode])
+          $insertInlineBlockNode(currentBlockNode)
 
           if (onInsert) onInsert()
 
