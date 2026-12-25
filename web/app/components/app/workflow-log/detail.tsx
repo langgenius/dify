@@ -55,7 +55,12 @@ const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDe
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={null}>
           <WorkflowContextProvider>
-            <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
+            <Run
+              appId={appId}
+              runOwner={{ kind: 'app', appId }}
+              runId={runID}
+              subagentCalls="published"
+            />
           </WorkflowContextProvider>
         </Suspense>
       </div>

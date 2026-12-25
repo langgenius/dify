@@ -3,12 +3,16 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Final
 
+from pydantic import ValidationError
+
 from core.workflow.human_input_adapter import (
     EmailDeliveryMethod,
     adapt_node_config_for_graph,
     adapt_node_data_for_graph,
     parse_human_input_delivery_methods,
 )
+from core.workflow.node_validation_error import format_node_validation_error, raw_node_data_from_graph
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
@@ -98,13 +102,20 @@ def unlisted_selectors(data: Mapping[str, Any]) -> list[Sequence[str]]:
     return list(selectors(adapted)) if selectors is not None else []
 
 
-def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
+def _input_mappings(config: NodeConfigDict, *, raw_data: Mapping[str, Any]) -> Mapping[str, Sequence[str]]:
+    """Raise NodeConfigValidationError, naming the setting as ``raw_data`` spells it, if the step is not valid."""
     node_id = config["id"]
     data = config["data"]
-    if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
-        knowledge_index = KnowledgeIndexNodeData.model_validate(data, from_attributes=True)
-        return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
-    return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in unlisted_selectors(data.model_dump())}
+    dumped = data.model_dump(mode="python")
+    try:
+        if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
+            knowledge_index = KnowledgeIndexNodeData.model_validate(data, from_attributes=True)
+            return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
+        return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in unlisted_selectors(dumped)}
+    except (ValidationError, HumanInputInvalidConfigError) as error:
+        raise format_node_validation_error(
+            node_id=node_id, raw_data=raw_data, adapted_data=adapt_node_data_for_graph(dumped), error=error
+        ) from error
 
 
 def load_additional_node_variables(
@@ -132,7 +143,8 @@ def load_additional_node_variables(
     optional_keys: set[str] = set()
     for config in configs:
         prefix = f"{config['id']}." if config["id"] != node_config["id"] else ""
-        for key, selector in _input_mappings(config).items():
+        raw_node_data = raw_node_data_from_graph(graph_config, config["id"], config["data"].model_dump(mode="python"))
+        for key, selector in _input_mappings(config, raw_data=raw_node_data).items():
             key = prefix + key
             if key in variable_mapping or (selector and selector[0] in internal_ids):
                 continue

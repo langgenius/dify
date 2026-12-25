@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -41,6 +42,7 @@ from core.workflow.node_factory import (
 from core.workflow.node_runtime import (
     apply_dify_debug_email_recipient,
 )
+from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import retire_standalone_node_execution_workspaces
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
@@ -1589,7 +1591,11 @@ class WorkflowService:
                     workflow=draft_workflow,
                 )
                 if node_type == BuiltinNodeTypes.START:
-                    start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    try:
+                        start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    except ValidationError as exc:
+                        raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
+                        raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                     user_inputs = _rebuild_file_for_user_inputs_in_start_node(
                         tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
                     )
@@ -2363,7 +2369,7 @@ class WorkflowService:
 
         return new_app
 
-    def validate_graph_structure(self, graph: Mapping[str, Any]):
+    def validate_graph_structure(self, graph: Mapping[str, Any]) -> None:
         """Raise ValueError with the first reason Dify does not store ``graph`` as a draft."""
         for issue in draft_structure_issues(graph):
             raise ValueError(issue.message)

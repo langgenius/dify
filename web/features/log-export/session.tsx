@@ -11,18 +11,23 @@ import type {
 } from './types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { skipToken, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { LogExportFiltersForm } from './dialog'
+import { useLogExportDownload } from './download'
 import { LogExportProgress } from './progress-content'
 import {
   logExportLatestQueryConfig,
   logExportPreviewQueryConfig,
   useLogExportCancellation,
   useLogExportCreation,
-  useLogExportFileUrl,
   useLogExportFiltersPhase,
 } from './use-log-export'
 
-type LastLogExportSummary = Omit<LastLogExportDetails, 'task' | 'fileUrl' | 'onViewProgress'>
+type LastLogExportSummary = Omit<
+  LastLogExportDetails,
+  'task' | 'onDownload' | 'downloading' | 'onViewProgress'
+>
 
 export function LogExportSession<
   TParams extends Record<string, string>,
@@ -80,7 +85,8 @@ export function LogExportSession<
   children: (state: { disabled: boolean; requiresUpgrade: boolean }) => ReactNode
 }) {
   const requiresUpgrade = planState === 'sandbox'
-  const fileUrlForTask = useLogExportFileUrl(kind, targetId)
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom) || undefined
+  const { download, pending: downloading } = useLogExportDownload()
   const cancellation = useLogExportCancellation({
     cancel: exportsApi.byTaskId.cancel.post,
     onCanceled,
@@ -124,12 +130,12 @@ export function LogExportSession<
         key={progressTask.task_id}
         kind={kind}
         targetId={targetId}
+        workspaceId={workspaceId}
         open={open}
         byTaskId={exportsApi.byTaskId}
         params={{ ...params, task_id: progressTask.task_id }}
         appName={appName}
         initialTask={progressTask}
-        fileUrl={fileUrlForTask(progressTask.task_id)}
         cancellation={cancellation}
         retryExport={retryForProgress(
           markSubmitted,
@@ -146,7 +152,12 @@ export function LogExportSession<
     task && phase !== 'checking'
       ? {
           task,
-          fileUrl: fileUrlForTask(task.task_id),
+          onDownload: workspaceId
+            ? () => {
+                void download({ kind, workspaceId, appId: targetId, taskId: task.task_id })
+              }
+            : undefined,
+          downloading,
           onViewProgress: taskInProgress ? () => viewProgress(task) : undefined,
           ...getLastExportDetails(task),
         }

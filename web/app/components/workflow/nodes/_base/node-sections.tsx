@@ -4,6 +4,7 @@ import type { IterationNodeType } from '@/app/components/workflow/nodes/iteratio
 import type { NodeProps } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useTranslation } from 'react-i18next'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 
 type HeaderMetaProps = {
@@ -17,6 +18,7 @@ type HeaderMetaProps = {
 type WorkflowTranslator = TFunction<['workflow']>
 
 export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: HeaderMetaProps) => {
+  const { t: tAgent } = useTranslation(['agentV2'])
   return (
     <>
       {data.type === BlockEnum.Iteration && (data as IterationNodeType).is_parallel && (
@@ -63,6 +65,15 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
         (data._runningStatus === NodeRunningStatus.Succeeded ||
           (!data._runningStatus && hasVarValue)) && (
           <span className="i-ri-checkbox-circle-fill size-3.5 text-text-success" />
+        )}
+      {!isLoading &&
+        (data._runningStatus === NodeRunningStatus.Stopped ||
+          data._runningStatus === NodeRunningStatus.StopUnconfirmed) && (
+          <span className="system-xs-medium text-text-warning-secondary">
+            {data._runningStatus === NodeRunningStatus.Stopped
+              ? t(($) => $['tracing.status.stopped'], { ns: 'workflow' })
+              : tAgent(($) => $['toolCalls.stopUnconfirmed'])}
+          </span>
         )}
       {!isLoading && data._runningStatus === NodeRunningStatus.Paused && (
         <span className="i-ri-pause-circle-fill size-3.5 text-text-warning-secondary" />

@@ -20,19 +20,21 @@ function logQueries(client: QueryClient, kind: LogKind, id: string) {
     const input = { params: { agent_id: id } }
     const list = logs.get.key({ type: 'query', input })
     return {
-      detail: messages.key({ type: 'query', input }),
+      detail: messages.key({ type: 'infinite', input }),
       affectedPages(key: QueryKey) {
         function matches(row: AgentLogListResponse['data'][number]) {
           if (!row.unread || row.source?.type !== 'webapp') return false
           // A Workflow execution can share the same ID as a WebApp conversation.
-          return partialMatchKey(
-            key,
-            messages.key({
-              input: {
-                params: { conversation_id: row.conversation_id },
-                query: { sources: [row.source.id] },
-              },
-            }),
+          return [row.source.id, 'webapp'].some((source) =>
+            partialMatchKey(
+              key,
+              messages.key({
+                input: {
+                  params: { conversation_id: row.conversation_id },
+                  query: { sources: [source] },
+                },
+              }),
+            ),
           )
         }
         const pages = client.getQueriesData<AgentLogListResponse>({ queryKey: list })
@@ -65,7 +67,13 @@ function shouldReconcile(event: QueryCacheNotifyEvent, kind: LogKind) {
     if (event.action.type !== 'success' || event.action.manual) return false
     if (kind !== 'agent') return true
     const messages: unknown = event.action.data
-    return isPlainObject(messages) && Array.isArray(messages.data) && messages.data.length > 0
+    return (
+      isPlainObject(messages) &&
+      Array.isArray(messages.pages) &&
+      messages.pages.some(
+        (page) => isPlainObject(page) && Array.isArray(page.data) && page.data.length > 0,
+      )
+    )
   }
   // Leaving during the first request cancels it and reverts the query to pending/idle.
   // The server may already have committed the receipt. Ask the list instead of guessing.

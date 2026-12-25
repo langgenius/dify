@@ -32,6 +32,7 @@ export function AgentPreviewChatSession({
   answerActionPosition,
   agentName,
   agentSoulConfig,
+  canReadCallAgentReferences,
   clearChatList,
   controllerRef,
   conversationId,
@@ -57,6 +58,7 @@ export function AgentPreviewChatSession({
   answerActionPosition?: AgentChatRuntimeProps['answerActionPosition']
   agentName?: AgentChatRuntimeProps['agentName']
   agentSoulConfig?: AgentSoulConfig
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   conversationId?: string | null
@@ -195,6 +197,7 @@ export function AgentPreviewChatSession({
           answerActionPosition={answerActionPosition}
           agentSoulConfig={agentSoulConfig}
           chatContentClassName={chatContentClassName}
+          canReadCallAgentReferences={canReadCallAgentReferences}
           clearChatList={clearChatList}
           config={config}
           conversationId={conversationId}

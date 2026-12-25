@@ -40,8 +40,8 @@ const setup = async () => {
     options: { onSettled?: unknown },
     data: unknown,
     variables: unknown,
-    snapshot?: unknown,
-  ) => (options.onSettled as MutationCallback)(data, null, variables, snapshot, context)
+    error: unknown = null,
+  ) => (options.onSettled as MutationCallback)(data, error, variables, undefined, context)
   const invalidatedKeys = () =>
     invalidateQueries.mock.calls.map(([filters]) => filters?.queryKey as QueryKey)
   return {
@@ -123,6 +123,42 @@ describe('skill mutation policies', () => {
 })
 
 describe('app mutation policies', () => {
+  it.each([
+    { outcome: 'success', refreshReferences: true },
+    { outcome: 'conflict', refreshReferences: true },
+    { outcome: 'network failure', refreshReferences: false },
+  ])(
+    'refreshes the exact agent autosave queries once after $outcome',
+    async ({ outcome, refreshReferences }) => {
+      const { consoleQuery, invalidateQueries, settled } = await setup()
+      const { createHttpError } = await import('@/service/http-error')
+      const draft = consoleQuery.apps.byAppId.workflows.draft
+      const params = { app_id: 'app-1', node_id: 'node-1' }
+      const error =
+        outcome === 'conflict'
+          ? createHttpError(new Response(null, { status: 409 }))
+          : outcome === 'network failure'
+            ? new TypeError('Failed to fetch')
+            : null
+      await settled(
+        draft.nodes.byNodeId.agentComposer.put.mutationOptions(),
+        error ? undefined : { variant: 'workflow' },
+        { params, body: {} },
+        error,
+      )
+      const checklist = draft.callAgentChecklist.get.queryKey({
+        input: { params: { app_id: 'app-1' } },
+      })
+      const references = draft.nodes.byNodeId.agentComposer.callAgents.references.get.queryKey({
+        input: { params },
+      })
+      const expected = refreshReferences ? [checklist, references] : [checklist]
+      expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual(
+        expected.map((queryKey) => ({ queryKey, exact: true })),
+      )
+    },
+  )
+
   it('waits for the refreshed triggers, app detail, and custom config', async () => {
     const { consoleQuery, invalidatedKeys, success } = await setup()
     const params = { app_id: 'app-1' }
@@ -584,10 +620,10 @@ describe('policy writes and reads started before them', () => {
       options: (query) => query.agent.byAgentId.composer.put.mutationOptions(),
       key: (query) =>
         query.agent.byAgentId.composer.get.queryKey({ input: { params: { agent_id: 'a-1' } } }),
-      cached: { draft: 'before' },
-      data: { draft: 'autosaved' },
+      cached: { draft: 'before', agent_soul: {} },
+      data: { draft: 'autosaved', agent_soul: {} },
       variables: { params: { agent_id: 'a-1' }, body: { save_strategy: 'draft' } },
-      written: { draft: 'autosaved' },
+      written: { draft: 'autosaved', agent_soul: {} },
     },
     {
       // The shared helper cancels the list read before adding the created key.
