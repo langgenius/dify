@@ -531,7 +531,6 @@ export const consoleRoutes: ConsoleRoutes = {
       conversationVariables: { get: 'GET /apps/{app_id}/conversation-variables' },
       convertToWorkflow: { post: 'POST /apps/{app_id}/convert-to-workflow' },
       copy: { post: 'POST /apps/{app_id}/copy' },
-      difyBuilder: { availability: { get: 'GET /apps/{app_id}/dify-builder/availability' } },
       export: { get: 'GET /apps/{app_id}/export' },
       externalAgentInvocations: {
         byInvocationId: {
@@ -1061,28 +1060,6 @@ export const consoleRoutes: ConsoleRoutes = {
         get: 'GET /datasets/{resource_id}/api-keys',
         post: 'POST /datasets/{resource_id}/api-keys',
         byApiKeyId: { delete: 'DELETE /datasets/{resource_id}/api-keys/{api_key_id}' },
-      },
-    },
-  },
-  difyBuilder: {
-    agent: { ping: { post: 'POST /dify-builder/agent/ping' } },
-    knowledgeBases: { get: 'GET /dify-builder/knowledge-bases' },
-    sessions: {
-      post: 'POST /dify-builder/sessions',
-      bySessionId: {
-        get: 'GET /dify-builder/sessions/{session_id}',
-        abandon: { post: 'POST /dify-builder/sessions/{session_id}/abandon' },
-        actions: { post: 'POST /dify-builder/sessions/{session_id}/actions' },
-        clear: { post: 'POST /dify-builder/sessions/{session_id}/clear' },
-        conversation: { get: 'GET /dify-builder/sessions/{session_id}/conversation' },
-        fixIntents: {
-          get: 'GET /dify-builder/sessions/{session_id}/fix-intents',
-          post: 'POST /dify-builder/sessions/{session_id}/fix-intents',
-        },
-        messages: { post: 'POST /dify-builder/sessions/{session_id}/messages' },
-        resume: { post: 'POST /dify-builder/sessions/{session_id}/resume' },
-        stop: { post: 'POST /dify-builder/sessions/{session_id}/stop' },
-        stream: { get: 'GET /dify-builder/sessions/{session_id}/stream' },
       },
     },
   },
@@ -2075,7 +2052,6 @@ export const consoleRoutes: ConsoleRoutes = {
   },
   workflowGenerate: {
     post: 'POST /workflow-generate',
-    improve: { post: 'POST /workflow-generate/improve' },
     stream: { post: 'POST /workflow-generate/stream' },
     suggestions: { post: 'POST /workflow-generate/suggestions' },
   },
@@ -2136,12 +2112,6 @@ export const consoleRoutes: ConsoleRoutes = {
       defaultModel: {
         get: 'GET /workspaces/current/default-model',
         post: 'POST /workspaces/current/default-model',
-      },
-      difyBuilder: {
-        policy: {
-          get: 'GET /workspaces/current/dify-builder/policy',
-          put: 'PUT /workspaces/current/dify-builder/policy',
-        },
       },
       endpoints: {
         post: 'POST /workspaces/current/endpoints',

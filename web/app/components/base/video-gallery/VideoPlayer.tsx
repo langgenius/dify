@@ -1,8 +1,8 @@
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styles from './VideoPlayer.module.css'
 
 type VideoPlayerProps = {
   src?: string // Keep backward compatibility
@@ -364,28 +364,37 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
     [volume],
   )
 
+  const controlButtonClassName = cn(
+    'flex items-center justify-center border-none bg-transparent text-white hover:rounded-full hover:bg-white/10',
+    isSmallSize ? 'me-1 p-0.5 [&_svg]:size-4' : 'me-2.5 p-1',
+  )
+
   return (
     <div
       ref={containerRef}
-      className={styles.videoPlayer}
+      className="relative mx-auto w-full max-w-200 overflow-hidden rounded-lg"
       onMouseMove={showControls}
       onMouseEnter={showControls}
       data-testid="video-player-container"
     >
-      <video ref={videoRef} src={src} className={styles.video} data-testid="video-element">
+      <video ref={videoRef} src={src} className="block w-full" data-testid="video-element">
         {/* If srcs array is provided, render multiple source elements */}
         {srcs && srcs.map((srcUrl, index) => <source key={index} src={srcUrl} />)}
         <track kind="captions" />
       </video>
       <div
-        className={`${styles.controls} ${isControlsVisible ? styles.visible : styles.hidden} ${isSmallSize ? styles.smallSize : ''}`}
+        className={cn(
+          'absolute inset-x-0 bottom-0 flex size-full flex-col justify-end transition-opacity duration-300 ease-in-out',
+          isControlsVisible ? 'opacity-100' : 'opacity-0',
+        )}
         data-testid="video-controls"
         data-is-visible={isControlsVisible}
       >
-        <div className={styles.overlay}>
-          <div className={styles.progressBarContainer}>
+        <div className="flex flex-col bg-linear-to-t from-black/70 to-transparent p-5">
+          <div className={cn('w-full', isSmallSize ? 'mb-1' : 'mb-2.5')}>
             <div
               ref={progressRef}
+              dir="ltr"
               role="slider"
               tabIndex={0}
               aria-label={t(($) => $['operation.playbackProgress'], { ns: 'common' })}
@@ -393,7 +402,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
               aria-valuemax={Number.isFinite(duration) ? duration : 0}
               aria-valuenow={Number.isFinite(currentTime) ? currentTime : 0}
               aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration || 0)}`}
-              className={styles.progressBar}
+              className="relative h-1 w-full overflow-visible rounded-xs bg-white/30 transition-[height] duration-200 ease-in-out hover:h-1.5 focus-visible:h-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               onClick={handleProgressClick}
               onKeyDown={handleProgressKeyDown}
               onMouseMove={handleMouseMove}
@@ -402,12 +411,12 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
               data-testid="video-progress-bar"
             >
               <div
-                className={styles.progress}
+                className="h-full bg-white transition-[width] duration-100 ease-in-out"
                 style={{ width: `${(currentTime / duration) * 100}%` }}
               />
               {hoverTime !== null && (
                 <div
-                  className={styles.hoverTimeIndicator}
+                  className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-sm bg-black/70 px-2 py-1 text-xs whitespace-nowrap text-white after:absolute after:inset-s-1/2 after:top-full after:-ms-1 after:border-4 after:border-solid after:border-transparent after:border-t-black/70 after:content-['']"
                   style={{ left: `${(hoverTime / duration) * 100}%` }}
                   data-testid="video-hover-time"
                 >
@@ -416,36 +425,37 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
               )}
             </div>
           </div>
-          <div className={styles.controlsContent}>
-            <div className={styles.leftControls}>
+          <div className="flex items-center justify-between">
+            <div className={cn('flex items-center', isSmallSize && 'flex-none')}>
               <button
                 type="button"
                 aria-label={playPauseLabel}
-                className={styles.playPauseButton}
+                className={controlButtonClassName}
                 onClick={togglePlayPause}
               >
                 {isPlaying ? <PauseIcon /> : <PlayIcon />}
               </button>
               {!isSmallSize && (
-                <span className={styles.time} data-testid="video-time-display">
+                <span className="ms-2 text-sm text-white" data-testid="video-time-display">
                   {formatTime(currentTime)} / {formatTime(duration)}
                 </span>
               )}
             </div>
-            <div className={styles.rightControls}>
+            <div className={cn('flex items-center', isSmallSize && 'flex-none justify-end')}>
               <button
                 type="button"
                 aria-label={toggleMuteLabel}
                 aria-pressed={isMuted}
-                className={styles.muteButton}
+                className={cn(controlButtonClassName, isSmallSize && '-order-1')}
                 onClick={toggleMute}
               >
                 {isMuted ? <UnmuteIcon /> : <MuteIcon />}
               </button>
               {!isSmallSize && (
-                <div className={styles.volumeControl}>
+                <div className="me-4 flex items-center">
                   <div
                     ref={volumeRef}
+                    dir="ltr"
                     role="slider"
                     tabIndex={0}
                     aria-label={t(($) => $['operation.volume'], { ns: 'common' })}
@@ -453,7 +463,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
                     aria-valuemax={100}
                     aria-valuenow={Math.round(volume * 100)}
                     aria-valuetext={`${Math.round(volume * 100)}%`}
-                    className={styles.volumeSlider}
+                    className="relative ms-3 h-1 w-15 rounded-xs bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     onClick={handleVolumeChange}
                     onKeyDown={handleVolumeKeyDown}
                     onMouseDown={(e) => {
@@ -472,14 +482,17 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
                     }}
                     data-testid="video-volume-slider"
                   >
-                    <div className={styles.volumeLevel} style={{ width: `${volume * 100}%` }} />
+                    <div
+                      className="absolute inset-s-0 top-0 h-full rounded-xs bg-white"
+                      style={{ width: `${volume * 100}%` }}
+                    />
                   </div>
                 </div>
               )}
               <button
                 type="button"
                 aria-label={toggleFullscreenLabel}
-                className={styles.fullscreenButton}
+                className={controlButtonClassName}
                 onClick={toggleFullscreen}
               >
                 <FullscreenIcon />

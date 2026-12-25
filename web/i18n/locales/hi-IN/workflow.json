@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "बोलने के लिए दबाए रखें",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "संपादन अस्वीकार हुआ। संपादन लॉक जाँचकर फिर कोशिश करें।",
+  "pointAndTalk.maxLength": "अधिकतम {{limit}} वर्ण लिखें।",
   "pointAndTalk.readOnly": "कैनवास केवल पढ़ने के लिए है। संपादन चालू करके फिर कोशिश करें।",
   "pointAndTalk.renderFailed": "ड्राफ़्ट के बदलाव नहीं दिखाए जा सके।",
   "pointAndTalk.repair": "सुधार के लिए एजेंट को त्रुटि भेजें",

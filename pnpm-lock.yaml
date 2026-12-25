@@ -462,9 +462,6 @@ catalogs:
     cron-parser:
       specifier: 5.10.7
       version: 5.10.7
-    date-fns:
-      specifier: 4.4.0
-      version: 4.4.0
     dayjs:
       specifier: 1.11.23
       version: 1.11.23
@@ -1554,9 +1551,6 @@ importers:
       cron-parser:
         specifier: 'catalog:'
         version: 5.10.7
-      date-fns:
-        specifier: 'catalog:'
-        version: 4.4.0
       dayjs:
         specifier: 'catalog:'
         version: 1.11.23
@@ -15980,7 +15974,6 @@ time:
   concurrently@10.1.0: '2026-12-02T05:54:34.857Z'
   copy-to-clipboard@4.0.2: '2026-04-24T22:15:18.933Z'
   cron-parser@5.10.7: '2026-11-25T14:28:25.434Z'
-  date-fns@4.4.0: '2026-05-29T23:23:42.628Z'
   dayjs@1.11.23: '2026-08-17T11:52:35.217Z'
   decimal.js@10.6.0: '2025-07-06T22:50:38.844Z'
   dompurify@3.5.0: '2026-11-22T14:32:04.961Z'

@@ -32,11 +32,13 @@ const render = (
   ui: ReactElement,
   {
     cachedAppDetail,
+    enableAppDeploy = true,
     queryClient = createConsoleQueryClient(),
     accountProfile = { id: 'user-1' },
     workspacePermissionKeys = [],
   }: {
     cachedAppDetail?: AppDetailWithSite
+    enableAppDeploy?: boolean
     queryClient?: QueryClient
     accountProfile?: { id: string } | null
     workspacePermissionKeys?: string[]
@@ -50,6 +52,7 @@ const render = (
     workspacePermissionKeys: permissionsPending ? null : workspacePermissionKeys,
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      enable_app_deploy: enableAppDeploy,
       deployment_edition: mockDeploymentEdition,
     },
   })
@@ -160,6 +163,7 @@ describe('AppDetailLayout', () => {
       ['/app/app-1/configuration', 'common.appMenus.promptEng', 'chat'],
       ['/app/app-1/access-point', 'common.appMenus.accessPoint', 'workflow'],
       ['/app/app-1/deploy', 'common.appMenus.deploy', 'workflow'],
+      ['/app/app-1/deploy/', 'common.appMenus.deploy', 'workflow'],
       ['/app/app-1/evaluation', 'evaluation.title', 'workflow'],
       ['/app/app-1/logs', 'common.appMenus.logs', 'workflow'],
       ['/app/app-1/annotations', 'common.appMenus.annotations', 'chat'],
@@ -386,6 +390,20 @@ describe('AppDetailLayout', () => {
     await waitFor(() => {
       expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
+  it('falls back to Access Point when deployment is disabled despite deploy permission', async () => {
+    navigation.navigate('/app/app-1/deploy/')
+    render(<AppDetailLayout appId="app-1">App page content</AppDetailLayout>, {
+      enableAppDeploy: false,
+      cachedAppDetail: createAppDetail({
+        permission_keys: [AppACLPermission.Deploy, AppACLPermission.AccessPointView],
+      }),
+    })
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point'),
+    )
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 

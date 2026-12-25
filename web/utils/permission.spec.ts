@@ -17,6 +17,7 @@ const createPermissionContext = (
 ): PermissionContext => ({
   currentUserId: null,
   workspacePermissionKeys: [],
+  appDeployEnabled: true,
   resourceAccessConfigAvailable: false,
   ...overrides,
 })

@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Przytrzymaj, aby mówić",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Odrzucono edycję. Sprawdź blokadę edycji i spróbuj ponownie.",
+  "pointAndTalk.maxLength": "Użyj maksymalnie {{limit}} znaków.",
   "pointAndTalk.readOnly": "Obszar roboczy jest tylko do odczytu. Włącz edycję i spróbuj ponownie.",
   "pointAndTalk.renderFailed": "Nie można wyświetlić zmian wersji roboczej.",
   "pointAndTalk.repair": "Wyślij błąd do agenta w celu naprawy",

@@ -21,10 +21,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { memo, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EditAnnotationDialog from '@/app/components/app/annotation/edit-annotation-modal'
+import { AudioBtn } from '@/app/components/base/audio-btn'
 import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import { useChatConfigContext } from '../context'
 
 type OperationProps = {
@@ -41,10 +41,10 @@ type OperationProps = {
 export type AnswerActionPosition = 'auto' | 'below'
 
 const feedbackTooltipClassName = 'max-w-65'
-const answerActiveFlexClassName = 'group-hover:flex group-has-[[data-popup-open]]:flex'
-const answerActiveBlockClassName = 'group-hover:block group-has-[[data-popup-open]]:block'
+const answerActiveFlexClassName = 'group-hover:flex group-has-data-popup-open:flex'
+const answerActiveBlockClassName = 'group-hover:block group-has-data-popup-open:block'
 const feedbackActionsClassName =
-  'flex pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100'
+  'flex pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100'
 const accentPressedClassName =
   'data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-accent-active-alt'
 const destructivePressedClassName =
@@ -502,7 +502,7 @@ function Operation({
             {config?.text_to_speech?.enabled &&
               hasPublicContent &&
               !humanInputFormDataList?.length && (
-                <NewAudioButton id={id} value={content} voice={config?.text_to_speech?.voice} />
+                <AudioBtn id={id} value={content} voice={config?.text_to_speech?.voice} />
               )}
             {hasPublicContent && !humanInputFormDataList?.length && (
               <CopyFeedback content={content} />

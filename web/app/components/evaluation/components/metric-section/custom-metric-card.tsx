@@ -23,7 +23,7 @@ const CustomMetricCard = ({ resourceType, resourceId, metric }: CustomMetricCard
         <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
           <div
             className={cn(
-              'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px]',
+              'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px]',
               metricToneClasses.soft,
             )}
           >

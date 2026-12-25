@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Ține apăsat pentru a vorbi",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Editare respinsă. Verifică blocarea editării și încearcă din nou.",
+  "pointAndTalk.maxLength": "Folosiți cel mult {{limit}} caractere.",
   "pointAndTalk.readOnly": "Pânza este doar pentru citire. Reactivează editarea și încearcă din nou.",
   "pointAndTalk.renderFailed": "Nu se pot afișa modificările schiței.",
   "pointAndTalk.repair": "Trimite eroarea agentului pentru remediere",

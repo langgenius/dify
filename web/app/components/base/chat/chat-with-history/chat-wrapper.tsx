@@ -534,7 +534,7 @@ const ChatWrapper = () => {
         isResponding={respondingState}
         chatContainerClassName={showIntroduction ? 'flex flex-col' : undefined}
         chatContainerInnerClassName={cn(
-          'mx-auto w-full max-w-192',
+          'mx-auto w-full max-w-3xl',
           !showIntroduction && 'pt-6',
           isBelowSm && 'px-4',
         )}
@@ -542,7 +542,7 @@ const ChatWrapper = () => {
         chatFooterInnerClassName={
           showConnectionSignIn
             ? 'mx-auto w-full max-w-196 px-2'
-            : `mx-auto w-full max-w-[768px] ${isBelowSm ? 'px-2' : 'px-4'}`
+            : `mx-auto w-full max-w-3xl ${isBelowSm ? 'px-2' : 'px-4'}`
         }
         onSend={doSend}
         inputs={inputs}

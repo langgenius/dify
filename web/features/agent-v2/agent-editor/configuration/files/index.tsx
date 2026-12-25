@@ -566,7 +566,7 @@ export function AgentFiles() {
             files={visibleFiles}
             treeLabel={t(($) => $['agentDetail.configure.files.treeLabel'])}
             className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
-            scrollAreaClassName="max-h-[250px] flex-none"
+            scrollAreaClassName="max-h-62.5 flex-none"
             renderFile={({ depth, file, selected, children }) => {
               const isBuildNoteFile = file.id === BUILD_NOTE_FILE_ID
 
@@ -635,7 +635,7 @@ export function AgentTemplateFiles() {
             files={visibleFiles}
             treeLabelledBy={labelId}
             className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
-            scrollAreaClassName="max-h-[250px] flex-none"
+            scrollAreaClassName="max-h-62.5 flex-none"
             renderFile={({ depth, file, selected, children }) => (
               <AgentFileItem
                 depth={depth}

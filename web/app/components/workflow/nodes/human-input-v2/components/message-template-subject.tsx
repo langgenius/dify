@@ -124,7 +124,7 @@ const SubjectEditorControls = ({
       <PopoverTrigger
         render={
           <IconButton
-            className="absolute end-1 top-1/2 -translate-y-1/2"
+            className="absolute inset-e-1 top-1/2 -translate-y-1/2"
             type="button"
             size="xs"
             aria-label={insertVariableLabel}
@@ -206,7 +206,7 @@ const MessageTemplateSubject = ({
         'focus-within:border-components-input-border-active focus-within:bg-components-input-bg-active focus-within:shadow-xs',
         disabled && 'cursor-not-allowed opacity-50',
       )}
-      className="min-h-6 break-words [&_[data-lexical-decorator]]:h-lh [&_[data-lexical-decorator]]:align-top"
+      className="min-h-6 wrap-break-word **:data-lexical-decorator:h-lh **:data-lexical-decorator:align-top"
       placeholderClassName="truncate px-2 py-1 pe-8"
       placeholder={placeholder}
       editable={!disabled}
