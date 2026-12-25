@@ -260,7 +260,7 @@ function ContactRow({
           <span
             role="img"
             aria-label={t(($) => $['directory.channel.email'])}
-            className="flex size-6 items-center justify-center rounded-md border border-divider-regular bg-components-panel-on-panel-item-bg backdrop-blur-[4px]"
+            className="flex size-6 items-center justify-center rounded-md border border-divider-regular bg-components-panel-on-panel-item-bg backdrop-blur-xs"
           >
             <ContactChannelIcon provider="email" />
           </span>
@@ -269,7 +269,7 @@ function ContactRow({
               key={binding.id}
               role="img"
               aria-label={getContactChannelLabel(binding.provider)}
-              className="flex size-6 items-center justify-center rounded-md border border-divider-regular bg-components-panel-on-panel-item-bg backdrop-blur-[4px]"
+              className="flex size-6 items-center justify-center rounded-md border border-divider-regular bg-components-panel-on-panel-item-bg backdrop-blur-xs"
             >
               <ContactChannelIcon provider={binding.provider} />
             </span>

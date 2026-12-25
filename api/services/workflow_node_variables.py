@@ -46,16 +46,14 @@ def _input_mappings(
 ) -> Mapping[str, Sequence[str]]:
     node_id = config["id"]
     data = config["data"]
-    adapted_data = data.model_dump(mode="python")
-    effective_raw_data = raw_data if raw_data is not None else adapted_data
     selectors: list[Sequence[str]] = []
     try:
         match data.type:
             case BuiltinNodeTypes.END:
-                end = EndNodeData.model_validate(adapted_data)
+                end = EndNodeData.model_validate(data, from_attributes=True)
                 selectors.extend(output.value_selector for output in end.outputs)
             case BuiltinNodeTypes.VARIABLE_AGGREGATOR:
-                aggregator = VariableAggregatorNodeData.model_validate(adapted_data)
+                aggregator = VariableAggregatorNodeData.model_validate(data, from_attributes=True)
                 if aggregator.advanced_settings and aggregator.advanced_settings.group_enabled:
                     selectors.extend(
                         selector for group in aggregator.advanced_settings.groups for selector in group.variables
@@ -63,7 +61,7 @@ def _input_mappings(
                 else:
                     selectors.extend(aggregator.variables)
             case BuiltinNodeTypes.LIST_OPERATOR:
-                operator = ListOperatorNodeData.model_validate(adapted_data)
+                operator = ListOperatorNodeData.model_validate(data, from_attributes=True)
                 selectors.append(operator.variable)
                 templates = []
                 if operator.filter_by.enabled:
@@ -81,14 +79,15 @@ def _input_mappings(
                     for selector in VariableTemplateParser(template=template).extract_variable_selectors()
                 )
             case BuiltinNodeTypes.HUMAN_INPUT:
-                human_input = HumanInputNodeData.model_validate(adapted_data)
+                human_input = HumanInputNodeData.model_validate(data, from_attributes=True)
                 mapping = dict(get_human_input_form_variable_mapping(node_id, human_input))
                 try:
                     methods = parse_human_input_delivery_methods(data)
                 except ValidationError as exc:
+                    adapted_data = data.model_dump(mode="python")
                     raise format_node_validation_error(
                         node_id=node_id,
-                        raw_data=effective_raw_data,
+                        raw_data=raw_data if raw_data is not None else adapted_data,
                         adapted_data=adapt_human_input_node_data_for_graph(adapted_data),
                         error=exc,
                         loc_prefix=("delivery_methods",),
@@ -106,12 +105,13 @@ def _input_mappings(
                         )
                 return mapping
             case _ if data.type == KNOWLEDGE_INDEX_NODE_TYPE:
-                knowledge_index = KnowledgeIndexNodeData.model_validate(adapted_data)
+                knowledge_index = KnowledgeIndexNodeData.model_validate(data, from_attributes=True)
                 return {f"{node_id}.query": knowledge_index.index_chunk_variable_selector}
     except (ValidationError, HumanInputInvalidConfigError) as exc:
+        adapted_data = data.model_dump(mode="python")
         raise format_node_validation_error(
             node_id=node_id,
-            raw_data=effective_raw_data,
+            raw_data=raw_data if raw_data is not None else adapted_data,
             adapted_data=adapted_data,
             error=exc,
         ) from exc

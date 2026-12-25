@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Ingedrukt houden om te spreken",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Bewerking geweigerd. Controleer de bewerkingsvergrendeling en probeer het opnieuw.",
+  "pointAndTalk.maxLength": "Gebruik maximaal {{limit}} tekens.",
   "pointAndTalk.readOnly": "Het canvas is alleen-lezen. Schakel bewerken in en probeer het opnieuw.",
   "pointAndTalk.renderFailed": "De conceptwijzigingen kunnen niet worden weergegeven.",
   "pointAndTalk.repair": "Fout naar agent sturen voor herstel",

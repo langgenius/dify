@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Nhấn giữ để nói",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Chỉnh sửa bị từ chối. Hãy kiểm tra khóa chỉnh sửa và thử lại.",
+  "pointAndTalk.maxLength": "Nhập tối đa {{limit}} ký tự.",
   "pointAndTalk.readOnly": "Bảng vẽ ở chế độ chỉ đọc. Hãy bật chỉnh sửa và thử lại.",
   "pointAndTalk.renderFailed": "Không thể hiển thị thay đổi của bản nháp.",
   "pointAndTalk.repair": "Gửi lỗi cho tác tử để sửa",

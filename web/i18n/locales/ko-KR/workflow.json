@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "길게 눌러 말하기",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "편집이 거부되었습니다. 편집 잠금을 확인하고 다시 시도하세요.",
+  "pointAndTalk.maxLength": "최대 {{limit}}자까지 입력하세요.",
   "pointAndTalk.readOnly": "캔버스가 읽기 전용입니다. 편집을 활성화하고 다시 시도하세요.",
   "pointAndTalk.renderFailed": "초안 변경 사항을 표시할 수 없습니다.",
   "pointAndTalk.repair": "에이전트에 오류를 보내 수정 요청",

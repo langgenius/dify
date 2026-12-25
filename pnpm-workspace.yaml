@@ -110,7 +110,6 @@ catalog:
   concurrently: 10.1.0
   copy-to-clipboard: 4.0.2
   cron-parser: 5.10.7
-  date-fns: 4.4.0
   dayjs: 1.11.23
   decimal.js: 10.6.0
   dompurify: 3.5.0
@@ -192,7 +191,6 @@ catalog:
   react-pdf-highlighter: 8.0.0-rc.0
   react-router: 8.5.5
   react-sortablejs: 6.1.4
-  react-textarea-autosize: 8.5.9
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0

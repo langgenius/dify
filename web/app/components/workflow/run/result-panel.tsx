@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
@@ -6,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
@@ -53,7 +52,6 @@ export type ResultPanelProps = {
   liveExternalWait?: boolean
   externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
-  renderFailureActions?: (runId: string) => ReactNode
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
@@ -88,7 +86,6 @@ const ResultPanel = ({
   liveExternalWait = true,
   externalAgentCaptureSource,
   onOpenTracingTab,
-  renderFailureActions,
   handleShowIterationResultList,
   handleShowLoopResultList,
   onShowRetryDetail,
@@ -127,9 +124,6 @@ const ResultPanel = ({
           preserveUnknownTokens={Boolean(externalInvocationId)}
         />
       </div>
-      {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
-        <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
-      )}
       <div className="flex flex-col gap-1 px-4">
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger

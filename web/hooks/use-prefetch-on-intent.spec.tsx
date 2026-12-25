@@ -9,7 +9,7 @@ import {
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
-import { setPreloadableRoutes } from '@/app/route-code'
+import { setPreloadableRoutes } from '@/app/routes/preload'
 import { createTestQueryClient } from '@/test/query-client'
 import {
   DEFAULT_FOCUS_INTENT_DELAY_MS,

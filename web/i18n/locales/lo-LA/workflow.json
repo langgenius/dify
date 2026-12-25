@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "ກົດຄ້າງໄວ້ເພື່ອເວົ້າ",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "ການແກ້ໄຂຖືກປະຕິເສດ. ກວດສອບການລັອກແລ້ວລອງໃໝ່.",
+  "pointAndTalk.maxLength": "ໃຊ້ບໍ່ເກີນ {{limit}} ຕົວອັກສອນ.",
   "pointAndTalk.readOnly": "ຜ້າໃບອ່ານໄດ້ຢ່າງດຽວ. ເປີດການແກ້ໄຂແລ້ວລອງໃໝ່.",
   "pointAndTalk.renderFailed": "ບໍ່ສາມາດສະແດງການປ່ຽນແປງສະບັບຮ່າງໄດ້.",
   "pointAndTalk.repair": "ສົ່ງຂໍ້ຜິດພາດໃຫ້ເອເຈນແກ້ໄຂ",

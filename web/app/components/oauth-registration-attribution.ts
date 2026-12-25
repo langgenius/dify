@@ -1,6 +1,6 @@
 import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
-import { isEndUserSignIn } from '@/app/(auth)/signin/_utils/end-user-login'
+import { isEndUserSignIn } from '@/app/routes/auth/signin/utils/end-user-login'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   ATTRIBUTION_KEYS,

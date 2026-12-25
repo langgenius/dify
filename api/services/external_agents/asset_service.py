@@ -128,10 +128,11 @@ class ExternalAssetService:
             raise ExternalAgentForbiddenError("The workspace role does not allow this operation.")
         return role
 
-    def _visible(self, context: RequestContext, agent_id: str) -> None:
+    def _visible(self, context: RequestContext, agent_id: str) -> frozenset[str] | None:
         ids = self._access.visible_agent_ids(context)
         if ids is not None and agent_id not in ids:
             raise ExternalAgentForbiddenError("The External Agent is not accessible.")
+        return ids
 
     def list(
         self,
@@ -475,16 +476,18 @@ class ExternalAssetService:
         """Return deletion preflight without disclosing unreadable App details.
 
         Preconditions: an Owner/Admin/Editor can read this asset. Postcondition:
-        the App list uses the same admitted App scope as Monitoring; only an
+        the App list uses the Monitoring scope plus caller visibility. Only an
         asset-wide boolean warns about possible unresolved work elsewhere.
         Current icon metadata is read with the Apps; image URLs are refreshed
         after one tenant-owned file admission query over those visible Apps.
         This read does not reserve a revision, cancel work or authorize deletion.
         """
         self._require(context, manage=False)
-        self._visible(context, agent_id)
+        visible_ids = self._visible(context, agent_id)
         app_ids = self._reference_access.reference_app_ids(context, agent_id)
-        result = self._store.references(tenant_id=context.active_workspace_id, agent_id=agent_id, app_ids=app_ids)
+        result = self._store.references(
+            tenant_id=context.active_workspace_id, agent_id=agent_id, app_ids=app_ids, visible_ids=visible_ids
+        )
         image_ids = tuple(app.icon for app in result.apps if app.icon_type == "image" and app.icon is not None)
         owned = self._store.owned_icon_file_ids(tenant_id=context.active_workspace_id, file_ids=image_ids)
         urls = self._icons.image_urls(tuple(owned))

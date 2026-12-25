@@ -8,7 +8,6 @@ import { throttle, useQueryStates } from 'nuqs'
 import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
-import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
@@ -43,8 +42,6 @@ type Props = {
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
-    useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
   const normalizedQuery: AppListUrlQuery = supportsPublishStatusFilter(urlQuery.category)
@@ -175,8 +172,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             creatorIDs={creatorIDs}
             sortBy={sortBy}
             unpublishedOnly={published === 'unpublished'}
-            isBuilderEnabled={isBuilderEnabled}
-            isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
             onTagIDsChange={changeTagIDs}
             onKeywordsChange={changeKeywords}
@@ -193,8 +188,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
             hasActiveFilters={hasActiveFilters}
-            isBuilderEnabled={isBuilderEnabled}
-            isBuilderFeaturePending={isBuilderFeaturePending}
             onCreateBlank={openCreateBlankModal}
             onCreateLearnDify={onCreateLearnDify}
             onCreateTemplate={openCreateTemplateDialog}

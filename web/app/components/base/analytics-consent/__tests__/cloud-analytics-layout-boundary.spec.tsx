@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import type { RouteHandle } from '@/app/route-handle'
+import type { RouteHandle } from '@/app/routes/handle'
 import { act, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { CloudAnalyticsLayoutBoundary } from '../cloud-analytics-layout-boundary'
@@ -39,9 +39,9 @@ function renderAt(url: string, props: ComponentProps<typeof CloudAnalyticsLayout
       {
         element: <CloudAnalyticsLayoutBoundary {...props} />,
         children: [
-          { path: '/agents', handle: { routeGroup: '(console)' } satisfies RouteHandle },
-          { path: '/my-apps', handle: { routeGroup: '(end-user)' } satisfies RouteHandle },
-          { path: '*', handle: { routeGroup: '(webapp)' } satisfies RouteHandle },
+          { path: '/agents', handle: { routeGroup: 'console' } satisfies RouteHandle },
+          { path: '/my-apps', handle: { routeGroup: 'end-user' } satisfies RouteHandle },
+          { path: '*', handle: { routeGroup: 'webapp' } satisfies RouteHandle },
         ],
       },
     ],

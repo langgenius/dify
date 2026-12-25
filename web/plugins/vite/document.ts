@@ -1,40 +1,46 @@
 import type { HtmlTagDescriptor, Plugin, Rolldown } from 'vite'
+import type { I18nPreloadKind, RouteManifestNode } from '../../app/routes/handle.ts'
 import type { RoutePreloads } from '../../utils/document-markers.ts'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { BUILD_ID_META_NAME, ROUTE_PRELOADS_TYPE } from '../../utils/document-markers.ts'
 import { getBundledLocale } from './i18n-locale-bundles.ts'
+import { extractRouteManifest } from './route-manifest.ts'
 
 type Bundle = Record<string, Rolldown.OutputAsset | Rolldown.OutputChunk>
 type Chunk = Rolldown.OutputChunk
 
-const SIGNED_IN_DIRECTORIES = new Set(['(console)', 'account'])
 const LOCALE_RESOURCES_RE = /\/i18n\/locale-resources\/([^/]+)\.ts$/
 
-/** `app/(auth)/reset/[token]` serves `/reset/:token`. */
-const toRoutePath = (directory: string) =>
-  `/${directory
-    .split('/')
-    .filter((segment) => segment && !/^\(.+\)$/.test(segment))
-    .map((segment) =>
-      /^\[?\[\.\.\./.test(segment) ? '*' : segment.replace(/^\[(.+)\]$/, (_, name) => `:${name}`),
-    )
-    .join('/')}`
+function joinRoutePath(parent: string, segment?: string): string {
+  if (!segment) return parent || '/'
+  if (parent === '/' || !parent) return `/${segment}`
+  return `${parent}/${segment}`
+}
 
 /**
- * Lists the files each `page.tsx` needs, following the directory layout the router mirrors. A route
- * missing here still works; its files only load later.
+ * Lists the files each route in `routeManifest` needs for its first render. Derived directly from
+ * the single-source-of-truth route manifest rather than scanning directory names.
  */
-export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/'): RoutePreloads {
+export function collectRoutePreloads(
+  bundle: Bundle,
+  projectRoot: string,
+  base = '/',
+  manifestRoutes: readonly RouteManifestNode[] = extractRouteManifest(projectRoot).routes,
+): RoutePreloads {
   const chunks = Object.values(bundle).filter((output): output is Chunk => output.type === 'chunk')
   const chunkByFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
-  const routeChunks = new Map<string, Chunk>()
+  const chunkByModule = new Map<string, Chunk>()
   const namespaceChunks = new Map<string, Chunk>()
   const localeBundleChunks = new Map<string, Chunk>()
+
   for (const chunk of chunks) {
     const module = chunk.facadeModuleId
     if (!module) continue
-    routeChunks.set(path.relative(appDir, module), chunk)
+    if (!module.startsWith('\0')) {
+      const relativeModule = path.relative(projectRoot, module).replaceAll('\\', '/')
+      if (!relativeModule.startsWith('..')) chunkByModule.set(relativeModule, chunk)
+    }
     const locale = LOCALE_RESOURCES_RE.exec(module)?.[1]
     if (locale) namespaceChunks.set(locale, chunk)
     const bundledLocale = getBundledLocale(module)
@@ -47,6 +53,7 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
     chunk.viteMetadata?.importedCss.forEach((file) => files.add(file))
     chunk.imports.forEach((file) => collect(chunkByFile.get(file), files))
   }
+
   const entryFiles = new Set<string>()
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => collect(chunk, entryFiles))
 
@@ -55,25 +62,44 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
     if (!fileIndexes.has(file)) fileIndexes.set(file, fileIndexes.size)
     return fileIndexes.get(file)!
   }
+
   const routes: RoutePreloads['routes'] = []
   const namespaceRoutes: string[] = []
   const localeBundleRoutes: string[] = []
-  for (const [module, page] of routeChunks) {
-    if (path.basename(module) !== 'page.tsx' || module.startsWith('..')) continue
-    const directory = path.dirname(module)
-    const segments = directory.split('/')
-    const files = new Set(entryFiles)
-    if (segments[0] === '(console)') collect(routeChunks.get('console-route.tsx'), files)
-    segments.forEach((_, index) =>
-      collect(routeChunks.get(`${segments.slice(0, index + 1).join('/')}/layout.tsx`), files),
-    )
-    collect(page, files)
-    const routePath = toRoutePath(directory)
-    routes.push([routePath, Array.from(files, getIndex)])
-    if (segments[0] === '(auth)') namespaceRoutes.push(routePath)
-    // The route loaders wait for the whole bundle but only request it once the entry runs.
-    if (SIGNED_IN_DIRECTORIES.has(segments[0]!)) localeBundleRoutes.push(routePath)
+
+  const visit = (
+    nodes: readonly RouteManifestNode[],
+    parentPath: string,
+    inheritedModules: readonly string[],
+    inheritedI18n: I18nPreloadKind,
+  ) => {
+    for (const node of nodes) {
+      const routePath = node.index ? parentPath || '/' : joinRoutePath(parentPath, node.path)
+      const modules = node.preloadModules
+        ? [...inheritedModules, ...node.preloadModules]
+        : inheritedModules
+      const i18nPreload = node.i18nPreload ?? inheritedI18n
+
+      if (node.children) {
+        visit(node.children, routePath, modules, i18nPreload)
+        continue
+      }
+
+      // Skip root catch-all 404s and pure redirect routes that have no page chunk of their own.
+      // Nested splat routes (e.g. `/integrations/*`, `/templates/*`) have real page chunks and stay.
+      if (routePath === '/*' || !node.preloadModules?.length) continue
+
+      const files = new Set(entryFiles)
+      for (const modulePath of modules) collect(chunkByModule.get(modulePath), files)
+      routes.push([routePath, Array.from(files, getIndex)])
+
+      if (i18nPreload === 'namespaces') namespaceRoutes.push(routePath)
+      else if (i18nPreload === 'bundle') localeBundleRoutes.push(routePath)
+    }
   }
+
+  visit(manifestRoutes, '', [], 'none')
+
   const getFilesByLocale = (chunksByLocale: Map<string, Chunk>) =>
     Object.fromEntries(
       Array.from(chunksByLocale, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
@@ -89,7 +115,7 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
   }
 }
 
-export function documentPlugin(appDir: string): Plugin {
+export function documentPlugin(projectRoot: string): Plugin {
   let base = '/'
   return {
     name: 'dify-document',
@@ -119,7 +145,7 @@ export function documentPlugin(appDir: string): Plugin {
           {
             tag: 'script',
             attrs: { type: ROUTE_PRELOADS_TYPE },
-            children: JSON.stringify(collectRoutePreloads(bundle, appDir, base)),
+            children: JSON.stringify(collectRoutePreloads(bundle, projectRoot, base)),
             injectTo: 'head',
           },
         ]

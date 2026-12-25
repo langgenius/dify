@@ -207,7 +207,7 @@ function TrendingNavigation({
       aria-label={t(($) => $['marketplace.home.trendingPaginationLabel'])}
       className={cn(
         styles.navigation,
-        'absolute inset-e-0 z-10 flex h-[22px] items-center gap-2 px-5 py-2',
+        'absolute inset-e-0 z-10 flex h-5.5 items-center gap-2 px-5 py-2',
       )}
     >
       <div className="relative h-1.5 shrink-0" style={{ width: paginationWidth }}>
