@@ -37,7 +37,13 @@ from services.agent_calls.contracts import (
     TargetKind,
 )
 from services.agent_calls.files import CallLogFileAvailability
-from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage, call_error_message
+from services.agent_calls.logs import (
+    CallLogExchange,
+    CallLogFile,
+    CallLogPage,
+    PreviewCallStatusPage,
+    call_error_message,
+)
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
 from services.app.console_service import ConsoleAppNotFoundError
 from services.external_agents.observability import (
@@ -66,6 +72,13 @@ class CallLogSurface(StrEnum):
     WORKFLOW = "workflow"
     WORKFLOW_LAST_RUN = "workflow_last_run"
     NATIVE_AGENT = "native_agent"
+
+
+class PreviewCallStatusQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    after_call_id: UUID | None = None
+    limit: int = Field(default=100, ge=1, le=100)
 
 
 class CallLogQuery(BaseModel):
@@ -155,8 +168,8 @@ class ConsoleCallLogsResponse(ResponseModel):
     usage_summary: AgentCallUsageSummary | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-register_schema_models(console_ns, CallLogQuery)
-register_response_schema_models(console_ns, ConsoleCallLogsResponse)
+register_schema_models(console_ns, CallLogQuery, PreviewCallStatusQuery)
+register_response_schema_models(console_ns, ConsoleCallLogsResponse, PreviewCallStatusPage)
 
 
 def _native_response(target: NativeLogTarget) -> NativeCallLogResponse:
@@ -619,6 +632,46 @@ class WorkflowNodeCallLogsApi(Resource):
         except CallNotFoundError as exc:
             raise NotFound() from exc
         return _read_log(context, origin, scopes)
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:workflow_run_id>/agent-call-statuses")
+class PreviewCallStatusesApi(Resource):
+    @console_ns.doc("get_preview_agent_call_statuses", params=query_params_from_model(PreviewCallStatusQuery))
+    @console_ns.response(
+        200,
+        "Direct child states for the current account's draft run",
+        console_ns.models[PreviewCallStatusPage.__name__],
+    )
+    @console_ns.response(400, "Invalid status page query")
+    @console_ns.response(403, "App test permission required")
+    @console_ns.response(404, "Draft run or cursor unavailable")
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()),)
+    )
+    def get(
+        self, context: RequestContext, app_id: UUID, workflow_run_id: UUID
+    ) -> tuple[dict[str, object], int, dict[str, str]]:
+        """Read only the initiator's direct calls in a Workflow draft test or Chatflow preview.
+
+        A parent finish event is not a child stop confirmation. Restart pagination
+        on each poll. Missing calls do not imply success, failure or a confirmed stop.
+        """
+        try:
+            query = PreviewCallStatusQuery.model_validate(request.args.to_dict(flat=True))
+        except ValidationError as exc:
+            raise BadRequest("Invalid preview status query.") from exc
+        try:
+            page = application_services().agent_call_log_sources.preview_statuses(
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
+                run_id=str(workflow_run_id),
+                account_id=context.account_id,
+                limit=query.limit,
+                after_call_id=str(query.after_call_id) if query.after_call_id else None,
+            )
+        except CallNotFoundError as exc:
+            raise NotFound() from exc
+        return page.model_dump(mode="json"), 200, {"Cache-Control": "private, no-store"}
 
 
 @console_ns.route(

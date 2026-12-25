@@ -4754,6 +4754,33 @@ export const zNativeCallLogResponse = z.object({
 })
 
 /**
+ * PreviewCallStatus
+ *
+ * Only execution identities and lifecycle facts, never the contents of a handoff.
+ */
+export const zPreviewCallStatus = z.object({
+  call_id: z.string(),
+  graph_node_execution_id: z.string().nullable(),
+  node_execution_id: z.string(),
+  node_id: z.string(),
+  status: zCallStatus,
+  stop_confirmed_at: z.iso.datetime().nullable(),
+  stop_requested_at: z.iso.datetime().nullable(),
+  terminal_at: z.iso.datetime().nullable(),
+})
+
+/**
+ * PreviewCallStatusPage
+ *
+ * One ordered read of an admitted draft run. Start each fresh poll without a cursor.
+ */
+export const zPreviewCallStatusPage = z.object({
+  items: z.array(zPreviewCallStatus),
+  next_call_id: z.string().nullable(),
+  workflow_run_id: z.string(),
+})
+
+/**
  * ExternalTraceStepResponse
  */
 export const zExternalTraceStepResponse = z.object({
@@ -10062,6 +10089,22 @@ export const zGetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdCh
  */
 export const zGetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponse =
   zWorkflowToolNodeExecutionListResponse
+
+export const zGetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesPath = z.object({
+  app_id: z.uuid(),
+  workflow_run_id: z.uuid(),
+})
+
+export const zGetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesQuery = z.object({
+  after_call_id: z.uuid().optional(),
+  limit: z.int().gte(1).lte(100).optional().default(100),
+})
+
+/**
+ * Direct child states for the current account's draft run
+ */
+export const zGetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponse =
+  zPreviewCallStatusPage
 
 export const zGetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesPath =
   z.object({
