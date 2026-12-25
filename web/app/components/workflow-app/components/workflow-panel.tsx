@@ -11,15 +11,13 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
 import CommentsPanel from '@/app/components/workflow/panel/comments-panel'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import BuilderFixButton from '@/features/dify-builder/fix-button'
 import {
   difyBuilderAvailableAtom,
   difyBuilderCanStartFixAtom,
   difyBuilderStartRunFixAtom,
 } from '@/features/dify-builder/state'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 
@@ -61,22 +59,9 @@ const useEvaluationHref = (appId: string) => {
   const { data: isEvaluationVisible = false } = useQuery(
     consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
   )
-  const { data: currentUserId } = useQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const { data: isRbacEnabled } = useQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   // Test Run only needs canTestAndRun, but the Evaluation page requires canViewLayout.
-  const { canViewLayout } = getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  })
+  const { canViewLayout } = getAppACLCapabilities(appDetail, permissionContext)
   const canGuideToEvaluation =
     appDetail.mode === 'workflow' &&
     appDetail.workflow_kind !== 'evaluation' &&

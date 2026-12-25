@@ -246,6 +246,8 @@ export const freshnessPolicies: ConsolePolicies = {
         },
       },
       toolProvider: {
+        // Fills the custom tool editor.
+        api: { get: { get: { queryOptions: { staleTime: 0, gcTime: 0 } } } },
         builtin: {
           byProvider: {
             credential: {

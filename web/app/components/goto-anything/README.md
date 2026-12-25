@@ -35,4 +35,4 @@ Search actions adapt application, knowledge, plugin, workflow, and RAG owners in
 
 - A fixed command catalog is available on the first render. Its lookup registry only indexes definitions; it has no registration effects, subscriptions, or separate execution bus.
 - React owns the current language, workspace availability, and Studio app context. Search and execution receive this context explicitly; command definitions never retain user or request state. Execution rechecks availability.
-- Browser effects (navigation, external windows, theme/language changes, generator opening) run only when a result is activated. The palette remains lazily loaded on the client; importing/searching the catalog is safe during server rendering.
+- Browser effects (navigation, external windows, theme/language changes, generator opening) run only when a result is activated. The palette is lazily loaded.

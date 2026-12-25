@@ -509,7 +509,7 @@ function DocumentsTaskRow({ task: baseTask }: { task: BackgroundTask }) {
     () => progressStore.get(baseTask.id),
     [baseTask.id, progressStore],
   )
-  const streamedProgress = useSyncExternalStore(subscribeToProgress, getProgress, getProgress)
+  const streamedProgress = useSyncExternalStore(subscribeToProgress, getProgress)
   const task = useMemo(
     () => taskWithStreamProgress(baseTask, streamedProgress),
     [baseTask, streamedProgress],

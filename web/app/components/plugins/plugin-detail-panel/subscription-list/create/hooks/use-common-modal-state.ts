@@ -1,4 +1,4 @@
-import type { SimpleDetail } from '../../../store'
+import type { TriggerPlugin } from '../../types'
 import type { SchemaItem } from '../components/modal-steps'
 import type { FormRefObject } from '@/app/components/base/form/types'
 import type {
@@ -20,8 +20,6 @@ import {
   verifyAndUpdateTriggerSubscriptionBuilderMutationOptions,
 } from '@/service/trigger-queries'
 import { parsePluginErrorMessage } from '@/utils/error-parser'
-import { usePluginStore } from '../../../store'
-import { useSubscriptionList } from '../../use-subscription-list'
 import {
   buildSubscriptionPayload,
   getConfirmButtonText,
@@ -59,6 +57,7 @@ export const MODAL_TITLE_KEY_MAP: Record<
 }
 
 type UseCommonModalStateParams = {
+  plugin: TriggerPlugin
   createType: SupportedCreationMethods
   builder?: TriggerSubscriptionBuilder
   onClose: () => void
@@ -82,7 +81,6 @@ type UseCommonModalStateReturn = {
   formRefs: FormRefs
 
   // Computed values
-  detail: SimpleDetail | undefined
   manualPropertiesSchema: SchemaItem[]
   autoCommonParametersSchema: SchemaItem[]
   apiKeyCredentialsSchema: SchemaItem[]
@@ -102,14 +100,13 @@ type UseCommonModalStateReturn = {
 // ============================================================================
 
 export const useCommonModalState = ({
+  plugin,
   createType,
   builder,
   onClose,
 }: UseCommonModalStateParams): UseCommonModalStateReturn => {
   const { t } = useTranslation(['pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const provider = detail?.provider
-  const { refetch } = useSubscriptionList()
+  const { provider, subscriptionSchema, subscriptionConstructor } = plugin
 
   // State
   const [currentStep, setCurrentStep] = useState<ApiKeyStep>(
@@ -141,15 +138,12 @@ export const useCommonModalState = ({
   )
 
   // Schemas
-  const manualPropertiesSchema = detail?.declaration?.trigger?.subscription_schema || []
-  const autoCommonParametersSchema =
-    detail?.declaration.trigger?.subscription_constructor?.parameters || []
+  const manualPropertiesSchema = subscriptionSchema ?? []
+  const autoCommonParametersSchema = subscriptionConstructor?.parameters ?? []
 
   const apiKeyCredentialsSchema = useMemo<SchemaItem[]>(() => {
-    const rawSchema =
-      detail?.declaration?.trigger?.subscription_constructor?.credentials_schema || []
-    return toSchemaWithTooltip(rawSchema) as SchemaItem[]
-  }, [detail?.declaration?.trigger?.subscription_constructor?.credentials_schema])
+    return toSchemaWithTooltip(subscriptionConstructor?.credentials_schema) as SchemaItem[]
+  }, [subscriptionConstructor?.credentials_schema])
 
   // Log data for manual mode
   const { data: logData } = useQuery({
@@ -210,7 +204,7 @@ export const useCommonModalState = ({
 
   // Handle manual properties change
   const handleManualPropertiesChange = useCallback(() => {
-    if (!subscriptionBuilder || !provider) return
+    if (!subscriptionBuilder) return
 
     const formValues = manualPropertiesFormRef.current?.getFormValues({
       needCheckValidatedValues: false,
@@ -233,7 +227,7 @@ export const useCommonModalState = ({
   // Handle verify
   const handleVerify = useCallback(() => {
     // Guard against uninitialized state
-    if (!provider || !subscriptionBuilderId) {
+    if (!subscriptionBuilderId) {
       toast.error('Subscription builder not initialized')
       return
     }
@@ -289,7 +283,7 @@ export const useCommonModalState = ({
     }
 
     const params = buildSubscriptionPayload({
-      provider: provider || '',
+      provider,
       subscriptionBuilderId: subscriptionBuilder.id,
       createType,
       subscriptionFormValues: getFormValues(subscriptionFormRef),
@@ -304,7 +298,6 @@ export const useCommonModalState = ({
     buildSubscription(params, {
       onSuccess: () => {
         onClose()
-        refetch?.()
       },
       onError: (error: unknown) => {
         const errorMessage =
@@ -321,7 +314,6 @@ export const useCommonModalState = ({
     manualPropertiesSchema.length,
     buildSubscription,
     onClose,
-    refetch,
     t,
   ])
 
@@ -352,7 +344,6 @@ export const useCommonModalState = ({
       autoCommonParametersFormRef,
       apiKeyCredentialsFormRef,
     },
-    detail,
     manualPropertiesSchema,
     autoCommonParametersSchema,
     apiKeyCredentialsSchema,

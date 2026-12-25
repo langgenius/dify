@@ -116,7 +116,7 @@
   "code.no_audio_uploaded": "请上传音频文件。",
   "code.no_file_uploaded": "请上传文件。",
   "code.normalized_email_already_in_use": "已存在使用等效邮箱地址的账号。",
-  "code.not_allowed_create_workspace": "你不属于任何工作空间。请联系管理员邀请你加入。",
+  "code.not_allowed_create_workspace": "你尚未加入任何工作空间。请联系有权邀请成员的人员向你发送邀请。",
   "code.not_chat_app": "此操作仅适用于聊天应用。",
   "code.not_completion_app": "此操作仅适用于文本生成应用。",
   "code.not_init_validated": "尚未完成初始化验证，请先完成验证。",

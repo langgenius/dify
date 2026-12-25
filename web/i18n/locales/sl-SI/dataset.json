@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Pri uporabi samo zunanjega znanja lahko uporabnik izbere, ali želi omogočiti model za ponovno razvrščanje. Če ni omogočen, bodo pridobljeni deli razvrščeni glede na ocene. Če so strategije pridobivanja različnih baz znanja neenotne, bo to netočno.",
   "allKnowledge": "Vse znanje",
-  "allKnowledgeDescription": "Izberite, če želite prikazati vse znanje v tem delovnem prostoru. Samo lastnik delovnega prostora lahko upravlja vse znanje.",
+  "allKnowledgeDescription": "Izberite, če želite prikazati vse baze znanja v tem delovnem prostoru. Razpoložljiva dejanja upravljanja so odvisna od vašega dostopa do posamezne baze znanja.",
   "appCount": " povezanih aplikacij",
   "batchAction.archive": "Arhiv",
   "batchAction.cancel": "Odpovedati",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "Ustvari bazo znanja, pripravljeno za uporabo",
-  "firstEmpty.noCreatePermission": "Ni dostopnih baz znanja.\nZa dostop se obrnite na vzdrževalca vira ali lastnika delovnega prostora.",
+  "firstEmpty.noCreatePermission": "Na voljo vam ni nobena baza znanja.\nZa dostop prosite osebo, ki upravlja bazo znanja, ki jo potrebujete.",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "Določite svoj potek razčlenjevanja, čiščenja in indeksiranja za specializirane podatke.",
   "firstEmpty.pipelineTitle": "Zgradi prilagojeno bazo znanja",

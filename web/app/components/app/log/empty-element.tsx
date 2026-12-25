@@ -2,8 +2,7 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { LogEmptyState } from '@/features/logs/log-empty-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
@@ -12,18 +11,9 @@ import { getAppACLCapabilities } from '@/utils/permission'
 import { getBuiltInAccessUrls, isAdvancedApp } from '../access-point/shared/utils'
 
 const EmptyElement = ({ appDetail }: { appDetail: AppDetailWithSite }) => {
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { canViewAccessPoint, canViewLayout } = getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled: systemFeatures.rbac_enabled,
-  })
+  const { canViewAccessPoint, canViewLayout } = getAppACLCapabilities(appDetail, permissionContext)
   const published = isAdvancedApp(appDetail)
     ? appDetail.workflow?.id
     : appDetail.model_config?.updated_at

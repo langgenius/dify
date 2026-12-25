@@ -1,21 +1,14 @@
+import type { ComponentProps } from 'react'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createTriggerProviderResponseFixture } from '@/test/console/trigger-plugins'
 import { SubscriptionSelectorEntry } from '../selector-entry'
-
-let mockSubscriptions: TriggerSubscription[] = []
-const mockRefetch = vi.fn()
-
-vi.mock('../use-subscription-list', () => ({
-  useSubscriptionList: () => ({
-    subscriptions: mockSubscriptions,
-    isLoading: false,
-    refetch: mockRefetch,
-  }),
-}))
+import { createTriggerPlugin } from './trigger-plugin-fixture'
 
 vi.mock('@/app/notifications', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -43,20 +36,39 @@ const createSubscription = (overrides: Partial<TriggerSubscription> = {}): Trigg
   ...overrides,
 })
 
+const render = (props: Omit<ComponentProps<typeof SubscriptionSelectorEntry>, 'plugin'>) => {
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+      input: { params: { provider: 'provider-1' } },
+    }),
+    [createSubscription()],
+  )
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.triggerProvider.byProvider.info.get.queryKey({
+      input: { params: { provider: 'provider-1' } },
+    }),
+    createTriggerProviderResponseFixture(),
+  )
+  return renderWithConsoleQuery(
+    <SubscriptionSelectorEntry plugin={createTriggerPlugin()} {...props} />,
+    { queryClient },
+  )
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
-  mockSubscriptions = [createSubscription()]
 })
 
 describe('SubscriptionSelectorEntry', () => {
   it('should show selected subscription name when id matches', () => {
-    render(<SubscriptionSelectorEntry selectedId="sub-1" onSelect={vi.fn()} />)
+    render({ selectedId: 'sub-1', onSelect: vi.fn() })
 
     expect(screen.getByText('Subscription One')).toBeInTheDocument()
   })
 
   it('should show removed label when selected subscription is missing', () => {
-    render(<SubscriptionSelectorEntry selectedId="missing" onSelect={vi.fn()} />)
+    render({ selectedId: 'missing', onSelect: vi.fn() })
 
     expect(screen.getByText('pluginTrigger.subscription.subscriptionRemoved')).toBeInTheDocument()
   })
@@ -65,7 +77,7 @@ describe('SubscriptionSelectorEntry', () => {
     const user = userEvent.setup()
     const onSelect = vi.fn()
 
-    render(<SubscriptionSelectorEntry selectedId={undefined} onSelect={onSelect} />)
+    render({ onSelect })
 
     await user.click(
       screen.getByRole('button', { name: 'pluginTrigger.subscription.noSubscriptionSelected' }),
@@ -78,7 +90,6 @@ describe('SubscriptionSelectorEntry', () => {
 
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'sub-1', name: 'Subscription One' }),
-      expect.any(Function),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })

@@ -11,7 +11,6 @@ import ViewFormDropdown from '@/app/components/base/chat/embedded-chatbot/inputs
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import WebAppConnectionControls from '@/app/components/share/connections/webapp-connection-controls'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { isClient } from '@/utils/client'
 import { useEmbeddedChatbotContext } from '../context'
 import { cssTransform } from '../theme/utils'
 
@@ -35,7 +34,7 @@ const Header = ({
   const { appData, currentConversationId, inputsForms, allInputsHidden, isResponding } =
     useEmbeddedChatbotContext()
 
-  const isIframe = isClient ? window.self !== window.top : false
+  const isIframe = window.self !== window.top
   const [parentOrigin, setParentOrigin] = useState('')
   const [showToggleExpandButton, setShowToggleExpandButton] = useState(false)
   const [expanded, setExpanded] = useState(false)

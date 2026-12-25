@@ -4,12 +4,14 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import {
   createTriggerOAuthConfigResponseFixture,
   createTriggerProviderResponseFixture,
 } from '@/test/console/trigger-plugins'
+import { createTriggerPlugin } from '../../__tests__/trigger-plugin-fixture'
 import { CreateSubscriptionButton } from '../index'
 import { CreateButtonType } from '../types'
 
@@ -22,38 +24,25 @@ vi.mock('@/app/notifications', () => ({
   toast: toastMocks,
 }))
 
-vi.mock('../../../store', () => {
-  const detail = {
-    provider: 'test-provider',
-    plugin_id: 'test/plugin',
-    name: 'Test plugin',
-    declaration: {
-      trigger: {
-        subscription_schema: [],
-        subscription_constructor: { credentials_schema: [], parameters: [] },
-      },
-    },
-  }
-  return {
-    usePluginStore: (selector: (state: { detail: typeof detail }) => unknown) =>
-      selector({ detail }),
-  }
-})
-
+const plugin = createTriggerPlugin({ provider: 'test-provider' })
 const mockSubscriptions: TriggerSubscription[] = []
-vi.mock('../../use-subscription-list', () => ({
-  useSubscriptionList: () => ({ subscriptions: mockSubscriptions, refetch: vi.fn() }),
-}))
-
 let mockProviderInfo: ReturnType<typeof createTriggerProviderResponseFixture> | undefined
 let mockOAuthConfig: ReturnType<typeof createTriggerOAuthConfigResponseFixture> | undefined
-const { mockInitiateOAuth, mockCreateBuilder, mockBuildSubscription, mockGetOAuthConfig } =
-  vi.hoisted(() => ({
-    mockGetOAuthConfig: vi.fn(),
-    mockInitiateOAuth: vi.fn(),
-    mockCreateBuilder: vi.fn(),
-    mockBuildSubscription: vi.fn(),
-  }))
+const {
+  mockInitiateOAuth,
+  mockCreateBuilder,
+  mockBuildSubscription,
+  mockGetOAuthConfig,
+  mockGetProviderInfo,
+  mockConfigureOAuth,
+} = vi.hoisted(() => ({
+  mockGetOAuthConfig: vi.fn(),
+  mockGetProviderInfo: vi.fn(),
+  mockConfigureOAuth: vi.fn(),
+  mockInitiateOAuth: vi.fn(),
+  mockCreateBuilder: vi.fn(),
+  mockBuildSubscription: vi.fn(),
+}))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -61,10 +50,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.triggerProvider.byProvider.oauth.client.get': async () => {
-        mockGetOAuthConfig()
-        return mockOAuthConfig
-      },
+      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': async () =>
+        mockSubscriptions,
+      'workspaces.current.triggerProvider.byProvider.info.get': mockGetProviderInfo,
+      'workspaces.current.triggerProvider.byProvider.oauth.client.get': mockGetOAuthConfig,
+      'workspaces.current.triggerProvider.byProvider.oauth.client.post': mockConfigureOAuth,
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.logs.bySubscriptionBuilderId.get':
         async () => ({ logs: [] }),
       'workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get':
@@ -91,8 +81,14 @@ const providerInfo = (supported_creation_methods: SupportedCreationMethods[]) =>
 const oauthConfig = (configured: boolean) => createTriggerOAuthConfigResponseFixture({ configured })
 
 const render = (ui: ReactElement) => {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   const input = { params: { provider: 'test-provider' } }
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+      input,
+    }),
+    mockSubscriptions,
+  )
   if (mockProviderInfo) {
     queryClient.setQueryData(
       consoleQuery.workspaces.current.triggerProvider.byProvider.info.get.queryKey({ input }),
@@ -116,6 +112,9 @@ describe('CreateSubscriptionButton', () => {
     mockSubscriptions.splice(0)
     mockProviderInfo = providerInfo([SupportedCreationMethods.MANUAL])
     mockOAuthConfig = undefined
+    mockGetProviderInfo.mockReset().mockImplementation(async () => mockProviderInfo)
+    mockGetOAuthConfig.mockImplementation(async () => mockOAuthConfig)
+    mockConfigureOAuth.mockResolvedValue({})
     mockCreateBuilder.mockResolvedValue({
       subscription_builder: {
         id: 'new-builder',
@@ -134,14 +133,14 @@ describe('CreateSubscriptionButton', () => {
   it('does not render without a supported creation method', () => {
     mockProviderInfo = providerInfo([])
 
-    const { container } = render(<CreateSubscriptionButton />)
+    const { container } = render(<CreateSubscriptionButton plugin={plugin} />)
 
     expect(container).toBeEmptyDOMElement()
   })
 
   it('opens the create modal directly for a single manual method', async () => {
     const user = userEvent.setup()
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.manual/ }))
 
@@ -165,7 +164,7 @@ describe('CreateSubscriptionButton', () => {
       SupportedCreationMethods.MANUAL,
       SupportedCreationMethods.APIKEY,
     ])
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.empty\.button/ }))
     const popover = await screen.findByRole('dialog', { name: /subscription\.empty\.button/ })
@@ -191,7 +190,7 @@ describe('CreateSubscriptionButton', () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
     mockOAuthConfig = oauthConfig(false)
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     const popover = await screen.findByRole('dialog', {
@@ -208,11 +207,11 @@ describe('CreateSubscriptionButton', () => {
     ).toBeInTheDocument()
   })
 
-  it('refetches OAuth configuration when settings close', async () => {
+  it('refreshes the OAuth configuration after settings are saved', async () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
     mockOAuthConfig = oauthConfig(false)
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     const popover = await screen.findByRole('dialog', {
@@ -224,10 +223,32 @@ describe('CreateSubscriptionButton', () => {
       ),
     )
     const settings = await screen.findByRole('dialog', { name: 'pluginTrigger.modal.oauth.title' })
-    await user.click(within(settings).getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(popover).not.toBeInTheDocument())
+    expect(mockGetOAuthConfig).not.toHaveBeenCalled()
+    await user.click(within(settings).getByRole('button', { name: 'plugin.auth.saveOnly' }))
 
+    await waitFor(() => expect(settings).not.toBeInTheDocument())
     await waitFor(() => expect(mockGetOAuthConfig).toHaveBeenCalledTimes(1))
   })
+
+  it.each([CreateButtonType.FULL_BUTTON, CreateButtonType.ICON_BUTTON])(
+    'offers a retry in place of the %s when the provider cannot be loaded',
+    async (buttonType) => {
+      const user = userEvent.setup()
+      const info = mockProviderInfo
+      mockProviderInfo = undefined
+      mockGetProviderInfo.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(info)
+      render(<CreateSubscriptionButton plugin={plugin} buttonType={buttonType} />)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+      await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+      expect(
+        await screen.findByRole('button', { name: /subscription\.createButton\.manual/ }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
 
   it('continues configured OAuth into the create modal', async () => {
     const user = userEvent.setup()
@@ -249,7 +270,7 @@ describe('CreateSubscriptionButton', () => {
     mockOpenOAuthPopup.mockImplementationOnce((_url: string, callback: (data: unknown) => void) =>
       callback({ success: true }),
     )
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     const popover = await screen.findByRole('dialog', {
@@ -293,7 +314,7 @@ describe('CreateSubscriptionButton', () => {
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
     mockOAuthConfig = oauthConfig(true)
     mockInitiateOAuth.mockRejectedValueOnce(error)
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     const popover = await screen.findByRole('dialog', {
@@ -315,7 +336,7 @@ describe('CreateSubscriptionButton', () => {
     mockSubscriptions.push(
       ...Array.from({ length: 10 }, (_, index) => ({ id: `${index}` }) as TriggerSubscription),
     )
-    render(<CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} />)
+    render(<CreateSubscriptionButton plugin={plugin} buttonType={CreateButtonType.ICON_BUTTON} />)
 
     const createButton = screen.getByLabelText(/subscription\.createButton\.manual/)
     await user.click(createButton)
@@ -335,7 +356,7 @@ describe('CreateSubscriptionButton', () => {
     mockSubscriptions.push(
       ...Array.from({ length: 10 }, (_, index) => ({ id: `${index}` }) as TriggerSubscription),
     )
-    render(<CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} />)
+    render(<CreateSubscriptionButton plugin={plugin} buttonType={CreateButtonType.ICON_BUTTON} />)
 
     const createButton = screen.getByLabelText(/subscription\.empty\.button/)
     await user.click(createButton)
@@ -350,7 +371,7 @@ describe('CreateSubscriptionButton', () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
     mockOAuthConfig = oauthConfig(false)
-    render(<CreateSubscriptionButton />)
+    render(<CreateSubscriptionButton plugin={plugin} />)
 
     const createButton = screen.getByRole('button', {
       name: /subscription\.createButton\.oauth/,

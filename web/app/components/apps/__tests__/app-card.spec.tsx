@@ -82,6 +82,7 @@ const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 const mockConsoleState = {
   userProfile: { id: 'user-1' },
   workspacePermissionKeys: ['app.create_and_management'] as string[],
@@ -105,6 +106,7 @@ const render = (ui: ReactElement) =>
       systemFeatures: {
         webapp_auth: { enabled: mockWebappAuthEnabled },
         rbac_enabled: mockRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
       },
     },
   )
@@ -214,6 +216,7 @@ describe('AppCard', () => {
     api.access.mockReset().mockResolvedValue({ result: true })
     mockWebappAuthEnabled = false
     mockRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockConsoleState.userProfile = { id: 'user-1' }
     mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
   })
@@ -722,6 +725,25 @@ describe('AppCard', () => {
     mockWebappAuthEnabled = true
     const user = userEvent.setup()
     mockRbacEnabled = false
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+  })
+
+  it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockDeploymentEdition = 'CLOUD'
     const appWithAccessConfigPermission = createMockApp({
       created_by: 'another-user',
       maintainer: 'another-user',

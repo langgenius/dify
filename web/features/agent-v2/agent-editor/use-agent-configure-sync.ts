@@ -24,6 +24,7 @@ import {
   agentComposerSavedDraftAtom,
   isAgentComposerDirtyAtom,
 } from '@/features/agent-v2/agent-composer/store'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -91,8 +92,9 @@ export function useAgentConfigureSync({
             input: { params: { agent_id: agentId } },
           }),
         )?.permission_keys,
+        { resourceAccessConfigAvailable: store.get(resourceAccessConfigAvailableAtom) },
       ),
-    [agentId, queryClient],
+    [agentId, queryClient, store],
   )
 
   useEffect(() => {

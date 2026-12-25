@@ -54,8 +54,6 @@ const envImportTipKeys = {
 const maskedEnvValue = '••••••••••••'
 
 const getCurrentEnvImportPlatform = () => {
-  if (typeof navigator === 'undefined') return 'other'
-
   const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
     .userAgentData
 
