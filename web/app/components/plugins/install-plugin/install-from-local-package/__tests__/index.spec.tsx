@@ -255,6 +255,19 @@ it('skips reinstalling an identical package', async () => {
   expect(uninstall).not.toHaveBeenCalled()
 })
 
+it('recognizes an installed package that names no author', async () => {
+  uploadPkg.mockResolvedValue({
+    unique_identifier: 'local:1.0.0',
+    manifest: { ...manifest, author: null },
+  })
+  installedPlugins.mockResolvedValue({
+    plugins: [createPluginEntity({ plugin_id: 'local', plugin_unique_identifier: 'local:1.0.0' })],
+  })
+  renderInstaller()
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(install).not.toHaveBeenCalled()
+})
+
 const runAsyncTask = async (status: TaskStatus, dialogName: string) => {
   const user = userEvent.setup()
   const task = createDeferred<{

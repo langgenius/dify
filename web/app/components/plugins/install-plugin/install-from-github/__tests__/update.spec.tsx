@@ -1,10 +1,10 @@
 import type { ComponentProps } from 'react'
 import type { UpdateFromGitHubPayload } from '../../../types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
+import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import useHideLogic from '../../hooks/use-hide-logic'
 import { GitHubInstallContent } from '../dialog'
 import Installer from '../index'
@@ -44,6 +44,14 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': async () => ({
+        plugins: [
+          createPluginEntity({
+            plugin_id: 'test/github',
+            plugin_unique_identifier: 'test/github:1.0.0@hash',
+          }),
+        ],
+      }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
@@ -59,7 +67,7 @@ vi.mock('../../hooks/use-refresh-plugin-list', () => ({
 
 const github: UpdateFromGitHubPayload = {
   originalPackageInfo: {
-    id: 'github-original-id',
+    id: 'test/github:1.0.0@hash',
     repo: 'owner/repo',
     version: 'v1.0.0',
     package: 'plugin.difypkg',
@@ -94,7 +102,7 @@ beforeEach(() => vi.resetAllMocks())
 it('updates a GitHub plugin using the selected release and the existing installation identifier', async () => {
   const user = userEvent.setup()
   uploadGitHub.mockResolvedValueOnce({
-    unique_identifier: 'github-target-id',
+    unique_identifier: 'test/github:2.0.0@hash',
     manifest: createPluginDeclarationFixture({ version: '2.0.0' }),
   })
   updateFromGitHub.mockResolvedValueOnce({ all_installed: true, task_id: '' })
@@ -118,6 +126,7 @@ it('updates a GitHub plugin using the selected release and the existing installa
   expect(uploadGitHub).toHaveBeenCalledExactlyOnceWith({
     body: { repo: 'owner/repo', version: 'v2.0.0', package: 'plugin.difypkg' },
   })
+  await waitFor(() => expect(install).toBeEnabled())
   await user.click(install)
   await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
 
@@ -126,8 +135,8 @@ it('updates a GitHub plugin using the selected release and the existing installa
       repo: 'owner/repo',
       version: 'v2.0.0',
       package: 'plugin.difypkg',
-      original_plugin_unique_identifier: 'github-original-id',
-      new_plugin_unique_identifier: 'github-target-id',
+      original_plugin_unique_identifier: 'test/github:1.0.0@hash',
+      new_plugin_unique_identifier: 'test/github:2.0.0@hash',
     },
   })
   expect(onSave).toHaveBeenCalledOnce()
