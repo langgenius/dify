@@ -22,7 +22,7 @@ from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, Table, text
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 from testcontainers.core.container import DockerContainer
@@ -180,6 +180,20 @@ def postgres_container(testcontainers_network: Network) -> Generator[PostgresCon
                 cursor.execute("CREATE DATABASE dify_plugin;")
 
         yield postgres
+
+
+@pytest.fixture(scope="session")
+def mysql_server() -> Generator[MySqlContainer]:
+    """Provide one MySQL server per worker for tests that compare database backends.
+
+    Starting MySQL takes seconds, so these tests share the server and each use their own
+    database through ``separate_database``. The data is discarded, so it stays in memory.
+    """
+    mysql = MySqlContainer(image=get_test_mysql_image(), dialect="pymysql").with_tmpfs_mount(
+        "/var/lib/mysql", size="rw,size=1g"
+    )
+    with mysql:
+        yield mysql
 
 
 @pytest.fixture(scope="session")
@@ -596,7 +610,18 @@ def db_session_with_containers(flask_app_with_containers: Flask) -> Generator[Se
             logger.debug("Database session closed")
 
 
-def _truncate_container_database(app: Flask) -> None:
+def _tables_to_reset(conn: Connection, tables: list[Table]) -> list[Table]:
+    """Return the tables that hold rows, plus those whose id counter outlives deleted rows."""
+    preparer = conn.dialect.identifier_preparer
+    query = " UNION ALL ".join(
+        f"SELECT {index} WHERE EXISTS (SELECT 1 FROM {preparer.format_table(table)})"
+        for index, table in enumerate(tables)
+    )
+    with_rows = set(conn.scalars(text(query)))
+    return [table for index, table in enumerate(tables) if index in with_rows or table.autoincrement_column is not None]
+
+
+def _truncate_container_database(app: Flask, *, lock_timeout: str = "5s") -> None:
     """
     Reset application tables after a container integration test.
 
@@ -606,6 +631,9 @@ def _truncate_container_database(app: Flask) -> None:
     a central DB isolation contract that does not depend on which session a test used.
     This only covers SQLAlchemy application tables in db.metadata for now;
     object storage and custom ad hoc metadata still need their own cleanup.
+
+    TRUNCATE costs about the same for an empty table as for a used one, and most tests
+    write to few tables or none, so only tables that hold rows are truncated.
     """
     with app.app_context():
         db.session.remove()
@@ -628,15 +656,21 @@ def _truncate_container_database(app: Flask) -> None:
         preparer = db.engine.dialect.identifier_preparer
 
         if db.engine.dialect.name == "postgresql":
-            table_names = ", ".join(preparer.format_table(table) for table in tables)
+            all_names = ", ".join(preparer.format_table(table) for table in tables)
             with db.engine.begin() as conn:
-                conn.execute(text("SET LOCAL lock_timeout = '5s'"))
-                conn.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
+                conn.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout}'"))
+                # Lock every table, so a transaction that a test left open still fails here
+                # instead of hiding its uncommitted rows from the check below.
+                conn.execute(text(f"LOCK TABLE {all_names} IN ACCESS EXCLUSIVE MODE"))
+                used_names = ", ".join(preparer.format_table(table) for table in _tables_to_reset(conn, tables))
+                if used_names:
+                    conn.execute(text(f"TRUNCATE TABLE {used_names} RESTART IDENTITY CASCADE"))
         else:
             with db.engine.begin() as conn:
+                used_tables = _tables_to_reset(conn, tables)
                 conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
                 try:
-                    for table in tables:
+                    for table in used_tables:
                         conn.execute(text(f"TRUNCATE TABLE {preparer.format_table(table)}"))
                 finally:
                     conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
