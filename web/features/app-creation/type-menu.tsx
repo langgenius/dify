@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -194,7 +192,7 @@ export function CreateAppTypeMenu({
         {...getStepByStepTourMenuContentProps({
           highlightPart: menu.controlled ? stepByStepTourHighlightPart : undefined,
         })}
-        className="w-64 max-w-[calc(100vw-2rem)] p-0"
+        className="w-64 p-0"
       >
         <AppTypes onSelectType={onSelectType} disabled={disabled || loading} />
         {(onCreateTemplate || onImportDSL) && <MenuSeparator className="m-0" />}

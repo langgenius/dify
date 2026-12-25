@@ -1,7 +1,7 @@
-'use client'
 import type { PropsWithChildren } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   isWebAppSigninPath,
   navigateAfterWebAppLogin,
@@ -18,7 +18,7 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import { AccessMode } from '@/models/access-control'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import { isUnansweredRequest } from '@/service/client-error'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { fetchAccessToken } from '@/service/share'
 import { resolveWebAppAddress } from '@/service/webapp-address'
@@ -32,6 +32,7 @@ import {
   webAppLogout,
 } from '@/service/webapp-auth'
 import { restoreWebAppAccountSession } from '@/service/webapp/account-session'
+import { getErrorMessage } from '@/utils/error-message'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
@@ -41,9 +42,9 @@ export default function Splash({ children }: PropsWithChildren) {
   const shareCode = useWebAppStore((s) => s.shareCode)
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const router = useRouter()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const redirectUrl = searchParams.get('redirect_url')
   const message = searchParams.get('message')
   const code = searchParams.get('code')
@@ -62,7 +63,7 @@ export default function Splash({ children }: PropsWithChildren) {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     const address = loginRedirect?.address || resolveWebAppAddress()
     if (!address || (isWebAppSigninPath(pathname) && !loginRedirect)) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
 
@@ -73,8 +74,8 @@ export default function Splash({ children }: PropsWithChildren) {
       return
     }
     const url = getSigninUrl()
-    router.replace(url)
-  }, [getSigninUrl, pathname, redirectUrl, router])
+    void navigate(url, { replace: true })
+  }, [getSigninUrl, pathname, redirectUrl, navigate])
 
   const [isLoading, setIsLoading] = useState(true)
   const [initializationError, setInitializationError] = useState<{
@@ -92,7 +93,7 @@ export default function Splash({ children }: PropsWithChildren) {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     const isSigninRoute = isWebAppSigninPath(pathname)
     if ((redirectUrl !== null && !loginRedirect) || (isSigninRoute && !loginRedirect)) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
 
@@ -106,7 +107,7 @@ export default function Splash({ children }: PropsWithChildren) {
 
     const redirectOrFinish = () => {
       if (!canContinue()) return
-      if (loginRedirect) navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
+      if (loginRedirect) navigateAfterWebAppLogin(loginRedirect, navigate, basePath)
       else setIsLoading(false)
     }
 
@@ -123,7 +124,7 @@ export default function Splash({ children }: PropsWithChildren) {
         const redirectSearch = redirectSearchParams.toString()
         const redirectTarget = redirectSearch ? `${pathname}?${redirectSearch}` : pathname
         const signinSearchParams = new URLSearchParams({ redirect_url: redirectTarget })
-        router.replace(`/webapp-signin?${signinSearchParams.toString()}`)
+        void navigate(`/webapp-signin?${signinSearchParams.toString()}`, { replace: true })
         return
       }
       setIsLoading(false)
@@ -202,7 +203,9 @@ export default function Splash({ children }: PropsWithChildren) {
         setInitializationError({
           shareCode: effectiveShareCode,
           status: getHttpErrorStatus(error),
-          message: getRequestErrorMessage(error),
+          message: isUnansweredRequest(error)
+            ? getErrorMessage(error)
+            : getRequestErrorMessage(error),
         })
       }
     }
@@ -215,7 +218,7 @@ export default function Splash({ children }: PropsWithChildren) {
     shareCode,
     redirectUrl,
     pathname,
-    router,
+    navigate,
     message,
     webAppAccessMode,
     tokenFromUrl,

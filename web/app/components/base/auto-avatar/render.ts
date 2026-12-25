@@ -77,7 +77,6 @@ function renderAutoAvatar(
 }
 
 function createRenderedCanvas(avatar: RenderableAvatar, sizePx: number): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
   canvas.width = sizePx
   canvas.height = sizePx

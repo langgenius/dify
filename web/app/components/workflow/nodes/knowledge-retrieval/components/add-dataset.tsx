@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'

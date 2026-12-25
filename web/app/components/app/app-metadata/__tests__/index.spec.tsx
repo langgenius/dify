@@ -6,12 +6,13 @@ import { useMutation } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { mockEmojiData } from '@/test/emoji-picker'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AppMetadataForm } from '../index'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const app: ComponentProps<typeof AppMetadataForm>['appDetail'] = {
   name: 'Test App',

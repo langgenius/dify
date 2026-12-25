@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgeni
 import { useQuery } from '@tanstack/react-query'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { preloadModelCredentialDialog } from '../../model-modal/handle'
 import { modelProviderDetailsQueryOptions } from '../../utils'
 import { getButtonConfig } from './button-config'
 import DropdownContent from './dropdown-content'
@@ -41,6 +42,8 @@ function ModelAuthDropdown({
   return (
     <Popover open={open} onOpenChange={setRequestedOpen}>
       <PopoverTrigger
+        onPointerEnter={preloadModelCredentialDialog}
+        onFocus={preloadModelCredentialDialog}
         render={
           <Button
             className="flex w-full min-w-0 justify-center px-2"

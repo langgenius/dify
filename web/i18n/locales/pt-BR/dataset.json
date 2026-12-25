@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Ao usar apenas conhecimento externo, o usuário pode escolher se deseja habilitar o modelo de reclassificação. Se não estiver ativado, os blocos recuperados serão classificados com base nas pontuações. Quando as estratégias de recuperação de diferentes bases de conhecimento são inconsistentes, elas serão imprecisas.",
   "allKnowledge": "Todo o conhecimento",
-  "allKnowledgeDescription": "Selecione para exibir todo o conhecimento neste espaço de trabalho. Somente o proprietário do espaço de trabalho pode gerenciar todo o conhecimento.",
+  "allKnowledgeDescription": "Selecione para exibir todas as bases de conhecimento deste espaço de trabalho. As ações de gerenciamento dependem do seu acesso a cada base de conhecimento.",
   "appCount": " aplicativos vinculados",
   "batchAction.archive": "Arquivo",
   "batchAction.cancel": "Cancelar",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Já tem uma base de conhecimento? Conecte-a via API sem migrar dados.",
   "firstEmpty.createDescription": "A forma mais rápida de começar. Você pode mudar para personalizado a qualquer momento.",
   "firstEmpty.createTitle": "Criar uma base de conhecimento pronta para uso",
-  "firstEmpty.noCreatePermission": "Nenhuma base de conhecimento acessível.\nEntre em contato com o mantenedor do recurso ou o proprietário do workspace para solicitar acesso.",
+  "firstEmpty.noCreatePermission": "Nenhuma base de conhecimento está disponível para você.\nSolicite acesso à pessoa que gerencia a base de conhecimento de que você precisa.",
   "firstEmpty.or": "Ou",
   "firstEmpty.pipelineDescription": "Defina seu próprio fluxo de divisão, limpeza e indexação para dados especializados.",
   "firstEmpty.pipelineTitle": "Criar uma base de conhecimento personalizada",

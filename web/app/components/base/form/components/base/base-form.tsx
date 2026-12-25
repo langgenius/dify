@@ -9,16 +9,25 @@ import type {
 } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useSelector } from '@tanstack/react-form'
+import { isEqual } from 'es-toolkit/predicate'
 import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
 import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
+import { matchesShowOn } from '../../utils/show-on'
 import BaseField from './base-field'
 
 export type BaseFormProps = {
   id?: string
   formSchemas?: FormSchema[]
   defaultValues?: Record<string, any>
+  /**
+   * The values the server returned for the record being edited, with its secrets masked.
+   * `getFormValues` then sends unchanged secrets as the placeholder the server restores them from.
+   * Once the form is touched it ignores newer ones, so a refetch cannot make a mask look like an
+   * edit. Omit it when creating, and for an endpoint that does not restore secrets.
+   */
+  savedValues?: Record<string, unknown> | null
   formClassName?: string
   ref?: FormRef
   disabled?: boolean
@@ -38,6 +47,7 @@ const BaseForm = ({
   id,
   formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
+  savedValues,
   formClassName,
   fieldClassName,
   labelClassName,
@@ -67,6 +77,11 @@ const BaseForm = ({
   })
   const form: any = formFromProps || formFromHook
   const formElementRef = useRef<HTMLFormElement>(null)
+  // An untouched form takes over new default values and a touched one keeps its own, so the saved
+  // values it compares with do the same.
+  const isTouched = useSelector(form.store, (s: { isTouched: boolean }) => s.isTouched)
+  const [baseline, setBaseline] = useState(savedValues)
+  if (!isTouched && !isEqual(baseline, savedValues)) setBaseline(savedValues)
   const focusInvalidField = useCallback(
     (name: string) => {
       form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
@@ -84,7 +99,12 @@ const BaseForm = ({
     },
     [form],
   )
-  const { getFormValues } = useGetFormValues(form, formSchemas, focusInvalidField)
+  const { getFormValues } = useGetFormValues(
+    form,
+    formSchemas,
+    focusInvalidField,
+    baseline ?? undefined,
+  )
   const { getValidators } = useGetValidators()
 
   const [fieldStates, setFieldStates] = useState<Record<string, FieldState>>({})
@@ -180,14 +200,9 @@ const BaseForm = ({
   const renderFieldWrapper = useCallback(
     (formSchema: FormSchema) => {
       const validators = getValidators(formSchema)
-      const { name, show_on = [] } = formSchema
+      const { name, show_on } = formSchema
 
-      const show = show_on?.every((condition) => {
-        const conditionValue = showOnValues[condition.variable]
-        return conditionValue === condition.value
-      })
-
-      if (!show) return null
+      if (!matchesShowOn(show_on, showOnValues)) return null
 
       return (
         <Fragment key={name}>

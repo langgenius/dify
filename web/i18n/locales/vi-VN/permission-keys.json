@@ -59,6 +59,8 @@
   "dataset.create_and_management": "Tạo cơ sở tri thức",
   "dataset.external.connect": "Kết nối cơ sở tri thức bên ngoài",
   "dataset.tag.manage": "Quản lý thẻ cơ sở tri thức",
+  "ip_policy.manage": "Tạo, chỉnh sửa và xóa chính sách IP",
+  "ip_policy.view": "Xem chính sách IP",
   "mcp.manage": "Quản lý MCP",
   "plugin.debug": "Gỡ lỗi plugin",
   "plugin.delete": "Xóa plugin",

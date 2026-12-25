@@ -40,7 +40,7 @@ import {
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 
@@ -265,7 +265,10 @@ export async function renderDeploy({
       )
     }
   }
-  const { wrapper: Wrapper } = createConsoleQueryWrapper({ queryClient: client })
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    queryClient: client,
+    systemFeatures: { enable_app_deploy: true },
+  })
   const { NavigationProvider } = createTestNavigation({
     url: '/app/deploy-audit/deploy',
     params: { appId: 'deploy-audit' },

@@ -1,5 +1,3 @@
-'use client'
-
 import { DialogBackdrop, DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {

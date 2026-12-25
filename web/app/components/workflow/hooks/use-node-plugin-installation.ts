@@ -4,7 +4,7 @@ import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
@@ -223,7 +223,7 @@ export const useNodePluginInstallation = (data: CommonNodeType): InstallationSta
   const isTool = data.type === BlockEnum.Tool
   const isTrigger = data.type === BlockEnum.TriggerPlugin
   const isDataSource = data.type === BlockEnum.DataSource
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const toolInstallation = useToolInstallation(data as ToolNodeType, isTool, canInstallPlugin)
   const triggerInstallation = useTriggerInstallation(

@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject } from '@/app/components/base/form/types'
 import type {
   TriggerOAuthClientParams,
@@ -155,7 +154,6 @@ export const useOAuthClientState = ({
   }, [providerName, deleteOAuth, onClose, t])
 
   // Save handler
-  const oauthParams = oauthConfig?.params
   const handleSave = useCallback(
     (needAuth: boolean) => {
       const isCustom = clientType === ClientTypeEnum.Custom
@@ -173,13 +171,7 @@ export const useOAuthClientState = ({
           | undefined
         // Handle missing ref or form values
         if (!clientFormValues || !clientFormValues.isCheckValidated) return
-        const clientParams = { ...clientFormValues.values }
-        // Preserve hidden values if unchanged
-        if (clientParams.client_id === oauthParams?.client_id)
-          clientParams.client_id = '[__HIDDEN__]'
-        if (clientParams.client_secret === oauthParams?.client_secret)
-          clientParams.client_secret = '[__HIDDEN__]'
-        params.client_params = clientParams
+        params.client_params = clientFormValues.values
       }
 
       configureOAuth(params, {
@@ -193,16 +185,7 @@ export const useOAuthClientState = ({
         },
       })
     },
-    [
-      clientType,
-      providerName,
-      oauthClientSchema,
-      oauthParams,
-      configureOAuth,
-      handleAuthorization,
-      onClose,
-      t,
-    ],
+    [clientType, providerName, oauthClientSchema, configureOAuth, handleAuthorization, onClose, t],
   )
 
   // Polling effect for authorization verification

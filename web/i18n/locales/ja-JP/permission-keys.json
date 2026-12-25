@@ -59,6 +59,8 @@
   "dataset.create_and_management": "ナレッジベースを作成",
   "dataset.external.connect": "外部ナレッジベースに接続",
   "dataset.tag.manage": "ナレッジベースタグを管理",
+  "ip_policy.manage": "IP ポリシーの作成、編集、削除",
+  "ip_policy.view": "IP ポリシーを表示",
   "mcp.manage": "MCPを管理",
   "plugin.debug": "プラグインをデバッグ",
   "plugin.delete": "プラグインを削除",

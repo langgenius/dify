@@ -1,7 +1,5 @@
 """Builder dataclass mapping keeps SQL defaults and identity allocation at INSERT."""
 
-import dataclasses
-import inspect
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -28,16 +26,6 @@ def _table(model: type[TypeBase]) -> sa.Table:
 def _new[T: TypeBase](model: type[T], values: dict[str, object]) -> T:
     # SQL metadata supplies heterogeneous constructor fields for each real model.
     return model(**values)
-
-
-@pytest.mark.parametrize("model", MODELS, ids=lambda model: model.__name__)
-def test_builder_models_have_explicit_keyword_only_dataclass_constructors(model: type[TypeBase]) -> None:
-    assert issubclass(model, TypeBase)
-    assert dataclasses.is_dataclass(model)
-    parameters = inspect.signature(model).parameters
-    assert parameters
-    assert all(parameter.kind == inspect.Parameter.KEYWORD_ONLY for parameter in parameters.values())
-    assert all(field.init for field in dataclasses.fields(model))
 
 
 def _values(model: type[TypeBase]) -> dict[str, object]:

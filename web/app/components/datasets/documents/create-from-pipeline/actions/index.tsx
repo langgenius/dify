@@ -3,8 +3,7 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
+import { Link, useParams } from 'react-router'
 
 type ActionsProps = {
   disabled?: boolean
@@ -63,7 +62,7 @@ const Actions = ({
       )}
       <div className="flex grow items-center justify-end gap-x-2">
         <Link
-          href={`/datasets/${datasetId}/documents`}
+          to={`/datasets/${datasetId}/documents`}
           replace
           className={cn(buttonVariants({ variant: 'ghost' }), 'px-3 py-2')}
         >

@@ -1,8 +1,7 @@
-'use client'
-
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { Ref } from 'react'
+import type { AgentToolPublishIssue } from '../../tool-provider-catalog'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { RemoveProviderToolPayload } from './provider-tool/item'
 import type { ToolSettingTarget } from './types'
@@ -37,12 +36,15 @@ import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
 import { CollectionType } from '@/app/components/tools/types'
+import { checkToolSettings } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { ToolPickerContent } from '@/app/components/workflow/block-selector/tool-picker'
 import { useGetLanguage } from '@/context/i18n'
+import { agentComposerKnowledgeRetrievalsAtom } from '@/features/agent-v2/agent-composer/store-modules/knowledge'
 import {
   addProviderToolsAtom,
   agentComposerToolsAtom,
+  agentComposerToolSettingsAtom,
   setProviderToolCredentialAtom,
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
@@ -53,13 +55,17 @@ import {
   getAgentProviderPluginId,
   getAgentProviderToolDisplayName,
   getAgentProviderToolIcon,
+  getAgentToolPublishIssues,
   getLocalizedText,
   getProviderCredentialType,
   getProviderCredentialVariant,
   useAgentToolPresentation,
   useAgentToolProviderCatalog,
 } from '../../tool-provider-catalog'
-import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
+import {
+  useAgentOrchestrateAddActions,
+  useRegisterAgentOrchestrateAddAction,
+} from '../add-actions-context'
 import { ConfigureSectionAddButton } from '../common/add-button'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
@@ -92,6 +98,7 @@ const AgentToolItem = memo(
     onCredentialChange,
     onPluginInstalled,
     defaultExpanded = false,
+    issues,
   }: {
     tool: DisplayAgentTool
     onConfigureAction: (target: ToolSettingTarget) => void
@@ -106,6 +113,7 @@ const AgentToolItem = memo(
     ) => void
     onPluginInstalled: () => void
     defaultExpanded?: boolean
+    issues?: AgentToolPublishIssue[]
   }) => {
     const [isExpanded, setIsExpanded] = useState(defaultExpanded)
 
@@ -135,6 +143,7 @@ const AgentToolItem = memo(
       return (
         <AgentProviderToolItem
           tool={tool}
+          issues={issues}
           isInstalled={tool.isInstalled}
           isExpanded={isExpanded}
           onOpenChange={setIsExpanded}
@@ -430,8 +439,13 @@ export function AgentTools() {
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
   const queryClient = useQueryClient()
-  const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
+  const catalog = useAgentToolProviderCatalog()
+  const { providerById, resolvedProviderTypes } = catalog
+  const knowledgeRetrievals = useAtomValue(agentComposerKnowledgeRetrievalsAtom)
+  const toolSettings = useAtomValue(agentComposerToolSettingsAtom)
+  const addActions = useAgentOrchestrateAddActions()
   const tools = useAtomValue(agentComposerToolsAtom)
+  const issues = getAgentToolPublishIssues(tools, catalog, { toolSettings, knowledgeRetrievals })
   const selectedTools = useSelectedProviderTools()
   const addTools = useSetAtom(addProviderToolsAtom)
   const [removeProviderDialog] = useState(() =>
@@ -554,7 +568,35 @@ export function AgentTools() {
             <AddToolMenu
               triggerRef={addToolButtonRef}
               onAddCliTool={openCliToolDialog}
-              onAddTools={addTools}
+              onAddTools={(selected) => {
+                addTools(selected)
+                const [item] = selected
+                if (!item || selected.length !== 1) return
+                const provider = providerById.get(item.provider_id)
+                const action = provider?.tools.find((entry) => entry.name === item.tool_name)
+                if (!action) return
+                if (
+                  item.provider_id === 'knowledge_fs' &&
+                  item.tool_name === 'create_research_task'
+                ) {
+                  if (
+                    !knowledgeRetrievals.some(
+                      (binding) => binding.controlSpaceId && !binding.isMissing,
+                    )
+                  )
+                    addActions.knowledge?.()
+                  return
+                }
+                if (
+                  checkToolSettings(action.parameters, {}, { allowFirstOption: true }).some(
+                    (issue) => !issue.warning,
+                  )
+                )
+                  setSettingTarget({
+                    toolId: item.provider_id,
+                    actionId: `${item.provider_id}:${item.tool_name}`,
+                  })
+              }}
               selectedTools={selectedTools}
             />
           ) : undefined
@@ -570,6 +612,7 @@ export function AgentTools() {
             <AgentToolItem
               key={tool.id}
               tool={tool}
+              issues={issues.filter((issue) => issue.tool.id === tool.id)}
               onConfigureAction={setSettingTarget}
               onDeleteCliTool={deleteCliTool}
               removeProviderDialog={removeProviderDialog}
@@ -613,6 +656,16 @@ export function AgentTools() {
       <ProviderToolSettingsDialog
         settingTarget={settingTarget}
         collection={settingTargetCollection}
+        onRemove={deleteProviderToolAction}
+        catalogStatus={
+          issues.find((issue) => issue.tool.id === settingTarget?.toolId && issue.type === 'retry')
+            ? 'retry'
+            : issues.some(
+                  (issue) => issue.tool.id === settingTarget?.toolId && issue.type === 'loading',
+                )
+              ? 'loading'
+              : undefined
+        }
         onClose={closeProviderSettingsDialog}
       />
       {ENABLE_AGENT_CLI_TOOLS && (

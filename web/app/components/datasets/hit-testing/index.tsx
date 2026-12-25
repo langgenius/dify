@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatasetQueryContentResponse,
   DatasetQueryDetailResponse,
@@ -19,8 +17,9 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,18 +36,17 @@ import {
 import { toRetrievalConfig } from '@/app/components/datasets/dataset-fields'
 import docStyle from '@/app/components/datasets/documents/detail/completed/style.module.css'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { CardSkelton } from '../documents/detail/completed/skeleton/general-list-skeleton'
 import EmptyRecords from './components/empty-records'
 import QueryInput from './components/query-input'
 import Records from './components/records'
 import { ResultItem } from './components/result-item'
 import { ResultItemExternal } from './components/result-item-external'
+import { ResultItemSkeleton } from './components/result-item-skeleton'
 import ModifyRetrievalModal from './modify-retrieval-modal'
 
 const limit = 10
@@ -87,6 +85,21 @@ const HitResults = ({ results, isExternal }: HitResultsProps) => {
   )
 }
 
+const HitResultsSkeleton = ({ isExternal }: Pick<HitResultsProps, 'isExternal'>) => {
+  return (
+    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
+      <div className="mb-2 shrink-0 ps-2 leading-6">
+        <SkeletonText className="w-40" />
+      </div>
+      <div className="grow space-y-2 overflow-hidden">
+        {Array.from({ length: 4 }, (_, index) => (
+          <ResultItemSkeleton key={index} isExternal={isExternal} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const EmptyHitResults = () => {
   const { t } = useTranslation(['datasetHitTesting'])
 
@@ -117,16 +130,11 @@ const HitTestingPage = ({ datasetId }: Props) => {
 
   const [currPage, setCurrPage] = useState<number>(0)
   const { dataset: currentDataset } = useDatasetDetailContext()
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canRunRetrievalRecall = getDatasetACLCapabilities(currentDataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: currentDataset?.maintainer,
-    workspacePermissionKeys,
-  }).canRetrievalRecall
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canRunRetrievalRecall = getDatasetACLCapabilities(
+    currentDataset,
+    permissionContext,
+  ).canRetrievalRecall
   const {
     data: recordsRes,
     refetch: recordsRefetch,
@@ -215,9 +223,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
   }, [])
 
   const resultContent = isRetrievalLoading ? (
-    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
-      <CardSkelton />
-    </div>
+    <HitResultsSkeleton isExternal={isExternal} />
   ) : isRetrievalError ? (
     <div className="flex h-full items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3 text-sm text-text-secondary">
       {retrievalErrorMessage}

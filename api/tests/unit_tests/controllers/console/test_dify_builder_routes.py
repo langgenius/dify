@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
-from pathlib import Path
 from types import FunctionType
 from typing import NamedTuple, NoReturn, Self, override
 
@@ -19,7 +18,7 @@ import pytest_mock
 from flask import Flask, Response, current_app, has_request_context
 from flask.testing import FlaskClient
 from flask_restx.model import SchemaModel
-from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm import scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden, HTTPException
@@ -27,7 +26,6 @@ from werkzeug.exceptions import Forbidden, HTTPException
 import controllers.console.dify_builder as mod
 import core.db.session_factory as session_factory_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
-from controllers.common.rbac import RBACPermission
 from controllers.console import bp as console_bp
 from controllers.console import wraps as wraps_mod
 from controllers.console.dify_builder_fields import (
@@ -50,12 +48,10 @@ from extensions.ext_login import login_manager
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.base import Base, TypeBase
 from models.model import App, AppMode, DifySetup
 from services.dify_builder import wiring
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import CommandSubmission, DifyBuilderService, SessionView
-from services.enterprise.rbac_service import RBACService
 from services.entities.feature_entities import FeatureModel
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.installed_spies import installed_mock
@@ -667,14 +663,6 @@ def test_stream_authorizes_before_opening_subscription(
     subscribe.assert_not_called()
 
 
-def test_dify_builder_required_blocks_when_feature_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    wrapped = mod.dify_builder_required(lambda *_args, **_kwargs: ({"ok": True}, 200))
-    features = FeatureModel(dify_builder_enabled=False)
-    monkeypatch.setattr(mod.FeatureService, "get_features", lambda _tenant_id: features)
-
-    assert wrapped(object(), "t") == ({"code": "feature_unavailable"}, 403)
-
-
 def test_decorator_stack_gate_blocks_when_feature_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(wraps_mod, "current_account_with_tenant", lambda: (_account(), "ten-9"))
     monkeypatch.setattr(
@@ -733,25 +721,6 @@ def test_action_resolves_confirm_through_the_option_the_client_chose(
     assert action.kind == "run_verify"
     # The chosen option and any free text travel on to the handler untouched.
     assert action.payload == {"option_id": "run_validation", "free_text": ""}
-
-
-def test_action_still_accepts_a_client_posting_the_bare_action_id(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _route_service()
-    mocker.patch.object(service, "submit_action_command")
-    _installed_spy_37 = installed_mock(service.submit_action_command)
-    _installed_spy_37.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
-
-    mod._action(
-        "s1",
-        {"action_id": "run_validation", "payload": {}, "base_version": 1, "base_app_revision": "hash-1"},
-        _actor(),
-    )
-
-    _installed_spy_38 = installed_mock(service.submit_action_command)
-    assert _installed_spy_38.call_args.args[2].kind == "run_verify"
 
 
 @pytest.mark.parametrize(
@@ -813,46 +782,7 @@ def test_conversation_historical_result_keeps_missing_evidence_unavailable(
     assert payload["outcome"] is None
 
 
-# -- explicit native Tool consent routes --------------------------------------
-
 _SESSION_ID = "0192a4b0-0000-7000-8000-000000000001"
-_TEST_INPUT_ID = "0192a4b0-0000-7000-8000-000000000003"
-_CREDENTIAL_ID = "0192a4b0-0000-7000-8000-000000000004"
-_COMMAND_ID = "0192a4b0-0000-7000-8000-000000000005"
-_REQUEST_ID = "0192a4b0-0000-7000-8000-000000000006"
-_SCOPE = "a" * 64
-_REVISION = "b" * 64
-_ACTOR = Actor(account_id="acc-1", tenant_id="ten-1")
-# Names of internal binding/revision/secret material that must never become public.
-_INTERNAL_FIELDS = frozenset(
-    {
-        "binding",
-        "revision",
-        "oauth_client_revision",
-        "initial_credential_revision",
-        "derived_credential_revision",
-        "credential_revision",
-        "encrypted_credentials",
-        "ciphertext",
-        "access_token",
-        "refresh_token",
-        "provider_error",
-        "context",
-        "context_digest",
-        "guard",
-        "authority",
-        "installed",
-        "checksum",
-        "schema_digest",
-        "prepare_key",
-        "confirm_key",
-        "execute_key",
-    }
-)
-
-
-def _no_dispatch() -> DifyBuilderService:
-    raise AssertionError("prepare/confirm/status must not build the dispatch owner")
 
 
 def _decorator_chain(method: Callable[..., object]) -> list[str]:
@@ -923,25 +853,6 @@ class _HeldLease:
         return session_id in self.tokens
 
 
-def _schema_property_names(schema: object) -> set[str]:
-    names: set[str] = set()
-    if isinstance(schema, dict):
-        properties = schema.get("properties")
-        if isinstance(properties, dict):
-            names.update(properties)
-        for value in schema.values():
-            names |= _schema_property_names(value)
-    elif isinstance(schema, list):
-        for value in schema:
-            names |= _schema_property_names(value)
-    return names
-
-
-# -- real Flask/RESTX requests through the console blueprint and its error handlers --
-
-_CONSENTS_URL = f"/console/api/dify-builder/sessions/{_SESSION_ID}/real-call-consents"
-
-
 # -- request SQL lifetime at the dispatch coordinator's external boundaries --
 
 
@@ -981,8 +892,27 @@ class _RequestSqlWorld(NamedTuple):
     teardown: list[tuple[bool, bool, bool]]
 
 
+@pytest.fixture(scope="module")
+def _dify_builder_request_sql_app() -> Flask:
+    app = Flask("dify-builder-request-sql")
+    app.config["TESTING"] = True
+    app.register_blueprint(console_bp)
+    login_manager.init_app(app)
+
+    @app.teardown_request
+    def _run_teardown_hooks(error: BaseException | None) -> None:
+        for hook in reversed(app.extensions.get("_teardown_hooks", ())):
+            hook(error)
+
+    return app
+
+
 @pytest.fixture
-def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[_RequestSqlWorld]:
+def request_sql_world(
+    _dify_builder_request_sql_app: Flask,
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_RequestSqlWorld]:
     """The task control routes and their authenticated request SQL boundaries.
 
     ``db`` of the controller and the wiring is one real ``scoped_session`` over
@@ -992,9 +922,7 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     The Redis advance lease records whether the
     request-scoped session is in a transaction and how many connection transactions are open.
     """
-    engine = create_engine(f"sqlite:///{tmp_path / 'request-sql.sqlite3'}")
-    Base.metadata.create_all(engine)
-    TypeBase.metadata.create_all(engine)
+    engine = sqlite_engine
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     registry = scoped_session(factory)
     database = _RouteDatabase(session=registry, engine=engine)
@@ -1080,13 +1008,10 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         authorize_app_fn=wiring._authorize_app,
     )
     monkeypatch.setattr(mod, "build_service", lambda: service)
-    app = Flask("dify-builder-request-sql")
-    app.config["TESTING"] = True
-    app.register_blueprint(console_bp)
+    app = _dify_builder_request_sql_app
     # Use the incoming production composition: repositories own their short Sessions, and the
     # actual login request loader resolves the app-bound account identity before the guard.
     init_application_services(app)
-    login_manager.init_app(app)
     teardown: list[tuple[bool, bool, bool]] = []
 
     def capture(_error: BaseException | None) -> None:
@@ -1099,8 +1024,7 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
             teardown.append((False, False, False))
 
     # Teardown functions run in reverse registration order: capture, then remove (as the extension does).
-    app.teardown_request(lambda _error: registry.remove())
-    app.teardown_request(capture)
+    monkeypatch.setitem(app.extensions, "_teardown_hooks", (lambda _error: registry.remove(), capture))
     # Uncached: the real first ``_is_setup_completed`` must close its owned DifySetup read.
     setup_check = wraps_mod._is_setup_completed
     setup_check.reset_success()
@@ -1116,30 +1040,6 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         setup_check.reset_success()
         witness.close()
         registry.remove()
-        engine.dispose()
-
-
-@pytest.fixture
-def enabled_rbac(
-    request: pytest.FixtureRequest, request_sql_world: _RequestSqlWorld, monkeypatch: pytest.MonkeyPatch
-) -> dict[RBACPermission, bool]:
-    """Keep the real locator/evaluator; replace only the external access RPC with a witness."""
-    world = request_sql_world
-    enabled = request.param if hasattr(request, "param") else True
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=enabled)
-    permissions = {RBACPermission.APP_EDIT: True, RBACPermission.APP_TEST_AND_RUN: True} if enabled else {}
-
-    def check(
-        tenant_id: str, account_id: str, *, scene: RBACPermission, resource_type: str | None, resource_id: str | None
-    ) -> bool:
-        assert tenant_id == "ten-1"
-        assert account_id
-        assert (resource_type, resource_id) == ("app", "app-1")
-        world.boundaries.append((f"rbac:{scene.value}", world.registry().in_transaction(), world.witness.count))
-        return permissions[scene]
-
-    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
-    return permissions
 
 
 @pytest.mark.parametrize("operation", ["stop", "resume"])

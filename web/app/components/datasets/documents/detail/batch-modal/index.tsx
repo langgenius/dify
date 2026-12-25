@@ -1,4 +1,3 @@
-'use client'
 import type { ChunkingMode, FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import {

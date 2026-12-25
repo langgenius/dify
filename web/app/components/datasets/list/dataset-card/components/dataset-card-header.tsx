@@ -5,10 +5,10 @@ import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import {
-  KnowledgeCardHeader,
-  KnowledgeCardHeading,
-  KnowledgeCardTitle,
-} from '@/app/components/base/knowledge-card'
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_ICON_CLASS_WITH_BG, DOC_FORM_TEXT } from '@/models/datasets'
 
@@ -22,7 +22,6 @@ const isChunkingMode = (value: string | null): value is ChunkingMode => {
 
 type DatasetCardHeaderProps = {
   dataset: DatasetCardItem
-  nameId?: string
   nameTitle?: string
 }
 
@@ -94,7 +93,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 }
 
 // Main DatasetCardHeader component
-const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProps) => {
+const DatasetCardHeader = ({ dataset, nameTitle }: DatasetCardHeaderProps) => {
   const isExternalProvider = dataset.provider === EXTERNAL_PROVIDER
   const docForm = isChunkingMode(dataset.doc_form) ? dataset.doc_form : null
   const retrievalSearchMethod =
@@ -125,26 +124,24 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
   }, [dataset.icon_info])
 
   return (
-    <KnowledgeCardHeader>
+    <ResourceCardHeader>
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (
-          <div className="absolute -inset-e-1 -bottom-1 z-5">
+          <div className="absolute -inset-e-1 -bottom-1">
             <span aria-hidden className={cn(iconClassName, 'size-4')} />
           </div>
         )}
       </div>
-      <KnowledgeCardHeading>
-        <KnowledgeCardTitle id={nameId} title={nameTitle}>
-          {dataset.name}
-        </KnowledgeCardTitle>
+      <ResourceCardHeading className="gap-1">
+        <ResourceCardTitle title={nameTitle}>{dataset.name}</ResourceCardTitle>
         <DocModeInfo
           dataset={dataset}
           isExternalProvider={isExternalProvider}
           isShowDocModeInfo={isShowDocModeInfo}
         />
-      </KnowledgeCardHeading>
-    </KnowledgeCardHeader>
+      </ResourceCardHeading>
+    </ResourceCardHeader>
   )
 }
 

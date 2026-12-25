@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChatItem } from '../types'
 import type { ChatProps } from './index'
 import { createContext as createReactContext, use, useMemo } from 'react'

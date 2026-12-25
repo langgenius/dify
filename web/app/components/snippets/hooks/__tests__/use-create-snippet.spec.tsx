@@ -2,26 +2,23 @@ import { act, waitFor } from '@testing-library/react'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createTestNavigation } from '@/test/navigation'
 import { useCreateSnippet } from '../use-create-snippet'
+
+const navigation = createTestNavigation()
 
 const {
   mockMutateAsync,
-  mockPush,
   mockSyncDraftWorkflow,
   mockToastError,
   mockToastSuccess,
   mockWorkspacePermissionKeys,
 } = vi.hoisted(() => ({
   mockMutateAsync: vi.fn(),
-  mockPush: vi.fn(),
   mockSyncDraftWorkflow: vi.fn(),
   mockToastError: vi.fn(),
   mockToastSuccess: vi.fn(),
   mockWorkspacePermissionKeys: vi.fn(() => ['snippets.create_and_modify']),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
 }))
 
 vi.mock('@/context/permission-state', async () => {
@@ -67,7 +64,9 @@ describe('useCreateSnippet', () => {
         viewport: { x: 0, y: 0, zoom: 1 },
       }
 
-      const { result } = renderHook(() => useCreateSnippet())
+      const { result } = renderHook(() => useCreateSnippet(), {
+        wrapper: navigation.NavigationProvider,
+      })
 
       act(() => {
         result.current.handleOpenCreateSnippetDialog()
@@ -93,7 +92,7 @@ describe('useCreateSnippet', () => {
       await waitFor(() => expect(mockSyncDraftWorkflow).toHaveBeenCalledOnce())
       expect(result.current.isCreatingSnippet).toBe(true)
       expect(result.current.isCreateSnippetDialogOpen).toBe(true)
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       await act(async () => {
         draftSave.resolve({ result: 'success', hash: 'draft-hash', updated_at: 1704067200 })
         await creating
@@ -128,7 +127,7 @@ describe('useCreateSnippet', () => {
           ],
         },
       })
-      expect(mockPush).toHaveBeenCalledWith('/snippets/snippet-123/orchestrate')
+      expect(navigation.router.push).toHaveBeenCalledWith('/snippets/snippet-123/orchestrate')
       expect(result.current.isCreateSnippetDialogOpen).toBe(false)
       expect(result.current.isCreatingSnippet).toBe(false)
     })
@@ -136,7 +135,9 @@ describe('useCreateSnippet', () => {
     it('should rely on API error handling when create fails', async () => {
       mockMutateAsync.mockRejectedValue(new Error('create failed'))
 
-      const { result } = renderHook(() => useCreateSnippet())
+      const { result } = renderHook(() => useCreateSnippet(), {
+        wrapper: navigation.NavigationProvider,
+      })
 
       await act(async () => {
         await result.current.handleCreateSnippet({
@@ -153,7 +154,7 @@ describe('useCreateSnippet', () => {
 
       expect(mockToastError).not.toHaveBeenCalled()
       expect(mockSyncDraftWorkflow).not.toHaveBeenCalled()
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       expect(result.current.isCreatingSnippet).toBe(false)
     })
   })

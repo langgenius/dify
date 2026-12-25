@@ -1,5 +1,3 @@
-'use client'
-
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
@@ -29,6 +27,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -44,6 +43,8 @@ import {
   useReactFlow,
   useStoreApi,
 } from 'reactflow'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -93,6 +94,8 @@ import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import Operator from './operator'
 import Control from './operator/control'
 import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
+import PointAndTalk from './point-and-talk'
+import { PointAndTalkToolbarContext } from './point-and-talk/toolbar'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
 import CustomSimpleNode from './simple-node'
 import { CUSTOM_SIMPLE_NODE } from './simple-node/constants'
@@ -322,14 +325,10 @@ export const Workflow = memo(
 
       handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
+          // The user has left the editor, so the title says what failed.
           toast.error(
-            describeRequestError(
-              error,
-              t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
-            ),
-            {
-              timeout: 0,
-            },
+            t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            { description: error ? describeRequestError(error) : undefined, timeout: 0 },
           )
         },
       })
@@ -519,6 +518,50 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
+    const { data: pointAndTalkEnabled = false } = useQuery(
+      consoleQuery.features.get.queryOptions({
+        select: (features) => features.workflow_point_and_talk_enabled === true,
+      }),
+    )
+    const [pointAndTalkApp, setPointAndTalkApp] = useState<string>()
+    const showPointAndTalk = resource.kind === 'app' && pointAndTalkEnabled
+    const canUsePointAndTalk =
+      showPointAndTalk && !nodesReadOnly && !workflowReadOnly && controlMode !== ControlMode.Comment
+    const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
+      enabled: canUsePointAndTalk,
+    })
+    const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
+    const pointAndTalkToolbar = useMemo(
+      () =>
+        showPointAndTalk
+          ? {
+              triggerRef,
+              active: pointAndTalkActive,
+              disabled: !canUsePointAndTalk,
+              open: () => setPointAndTalkApp(resource.appId),
+            }
+          : null,
+      [showPointAndTalk, resource, pointAndTalkActive, canUsePointAndTalk],
+    )
+    const pointAndTalkTools = useMemo(
+      () => [
+        ...(buildInTools ?? []),
+        ...(customTools ?? []),
+        ...(workflowTools ?? []),
+        ...(mcpTools ?? []),
+      ],
+      [buildInTools, customTools, workflowTools, mcpTools],
+    )
+    const wasActiveRef = useRef(false)
+    useLayoutEffect(() => {
+      if (wasActiveRef.current && !pointAndTalkActive) {
+        closePointAndTalk()
+        triggerRef.current?.focus({ preventScroll: true })
+      }
+      wasActiveRef.current = pointAndTalkActive
+    }, [pointAndTalkActive, closePointAndTalk])
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -647,9 +690,14 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
-        <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
+        <div
+          inert={pointAndTalkActive}
+          className="workflow-editor-controls pointer-events-none absolute inset-0 isolate"
+        >
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
-            <Control />
+            <PointAndTalkToolbarContext value={pointAndTalkToolbar}>
+              <Control />
+            </PointAndTalkToolbarContext>
           </div>
           <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
@@ -661,6 +709,14 @@ export const Workflow = memo(
           ) : null}
         </div>
         {children}
+        {pointAndTalkActive && (
+          <PointAndTalk
+            appId={resource.appId}
+            voiceEnabled={!!speechModel?.model}
+            tools={pointAndTalkTools}
+            close={closePointAndTalk}
+          />
+        )}
         <AlertDialog
           open={!!showConfirm}
           onOpenChange={(open) => {

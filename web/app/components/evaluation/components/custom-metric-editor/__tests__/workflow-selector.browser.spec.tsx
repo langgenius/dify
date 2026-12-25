@@ -2,9 +2,9 @@ import type { AvailableEvaluationWorkflowResponse } from '@dify/contracts/api/co
 import type { ComponentProps } from 'react'
 import { vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, pendingResponse, setupFakeApi } from '@/test/fake-api'
+import { render } from '@/test/render-with-router'
 import WorkflowSelector from '../workflow-selector'
 
 const workflow = (index: number): AvailableEvaluationWorkflowResponse => ({

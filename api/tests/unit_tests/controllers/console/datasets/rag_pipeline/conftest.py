@@ -30,8 +30,17 @@ DATASET = "00000000-0000-0000-0000-000000000004"
 BASE = f"/console/api/rag/pipelines/{PIPELINE}"
 
 
+@pytest.fixture(scope="module")
+def _rag_pipeline_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.register_blueprint(bp)
+    ext_login.init_app(app)
+    return app
+
+
 @pytest.fixture
 def client(
+    _rag_pipeline_app: DifyApp,
     config_overrides: Callable[..., None],
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, object],
@@ -112,12 +121,9 @@ def client(
         initialization_password="",
         redis=redis_transport[0],
     )
-    app = DifyApp(__name__)
-    app.extensions["application_services"] = services
-    app.register_blueprint(bp)
-    ext_login.init_app(app)
-    ext_login.bind_account_loader(app, services.accounts.identity.load_user)
-    client = app.test_client()
+    monkeypatch.setitem(_rag_pipeline_app.extensions, "application_services", services)
+    monkeypatch.setitem(_rag_pipeline_app.extensions, "account_identity_loader", services.accounts.identity.load_user)
+    client = _rag_pipeline_app.test_client()
     client.set_cookie("access_token", PassportService().issue({"user_id": ACTOR}))
     csrf = generate_csrf_token(ACTOR)
     client.set_cookie("csrf_token", csrf)

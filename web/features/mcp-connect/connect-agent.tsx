@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { McpServer } from './agents'
 import { Trans, useTranslation } from 'react-i18next'

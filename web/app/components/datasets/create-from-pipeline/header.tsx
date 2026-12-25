@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 const Header = ({ backLinkRef }: { backLinkRef: RefObject<HTMLAnchorElement | null> }) => {
   const { t } = useTranslation(['datasetPipeline'])
@@ -18,7 +18,7 @@ const Header = ({ backLinkRef }: { backLinkRef: RefObject<HTMLAnchorElement | nu
           iconButtonVariants({ variant: 'secondary-accent', size: 'xl' }),
           'absolute inset-s-5 bottom-0 rounded-full',
         )}
-        href="/datasets"
+        to="/datasets"
         replace
       >
         <span aria-hidden="true" className="i-ri-arrow-left-line size-5" />

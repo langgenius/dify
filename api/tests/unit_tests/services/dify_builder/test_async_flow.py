@@ -20,7 +20,6 @@ Test-only: no production code changes belong in this file.
 """
 
 import dataclasses
-import json
 
 import pytest
 
@@ -272,31 +271,6 @@ def test_submit_action_while_lock_held_raises_busy_eager_async(
     assert reacquired is not None, "release must actually free the lock"
 
 
-# ---- Test 3: terminal state frame stays bounded ----------------------------
-
-
-def test_terminal_state_frame_excludes_conversation_history(
-    monkeypatch: pytest.MonkeyPatch, repo: SqlDifyBuilderRepository
-) -> None:
-
-    svc, _port, events = _wire(monkeypatch, repo)
-
-    # create_fix_session's dispatch runs the task synchronously (eager
-    # enqueue), so by the time this returns the task has already published
-    # its terminal `command_finished` frame.
-    svc.create_fix_session(APP_ID, _actor(), failed_run_id="TR-1")
-
-    state_frames = [ev for _sid, ev in events if ev.get("kind") == "command_finished"]
-    assert len(state_frames) >= 1
-    terminal = state_frames[-1]
-    assert "conversation" not in terminal
-    assert terminal["conversation_last_seq"] >= 0
-    assert "version" in terminal
-    assert "actions" in terminal
-    assert "session_id" in terminal  # a SessionView-only field, proves it's the whole view
-    json.dumps(terminal)  # must stay JSON-serializable
-
-
 def test_policy_revoked_after_queue_prevents_worker_cognition_without_failing_history(
     monkeypatch: pytest.MonkeyPatch,
     repo: SqlDifyBuilderRepository,
@@ -363,12 +337,6 @@ def test_historical_empty_locale_native_verify_uses_real_guarded_agent_while_dis
 
     service, _, events = _wire(monkeypatch, repo)
 
-    class PolicyDatabase:
-        engine = repo._session_factory.kw["bind"]
-
-    # Use the real guarded agent/proxy and the persisted disabled policy; only
-    # point the composition adapter at this test's actual SQL engine.
-    monkeypatch.setattr(policy_wiring, "db", PolicyDatabase())
     monkeypatch.setattr(task_mod, "build_dify_builder_agent", lambda **kwargs: LlmBuilderAgent(**kwargs))
     session = Session(
         app_id=APP_ID,

@@ -16,13 +16,14 @@ export const useToolMarketplace = (
   filterPluginTags: string[],
   enabled = true,
 ) => {
-  const { data: installedPluginIds, isSuccess } = useQuery(
+  const installedPluginIdsQuery = useQuery(
     consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
       input: { query: { category: 'tool' } },
       enabled,
     }),
   )
-  const exclude = installedPluginIds?.plugin_ids
+  const hasInstalledPluginIds = installedPluginIdsQuery.data !== undefined
+  const exclude = installedPluginIdsQuery.data?.plugin_ids
   const isSearching = !!searchPluginText || filterPluginTags.length > 0
   // Collections are the default view; a search or tag filter switches to the paged plugin search.
   const collectionsQuery = useMarketplaceCollectionsAndPlugins(
@@ -32,11 +33,11 @@ export const useToolMarketplace = (
       exclude,
       type: 'plugin',
     },
-    enabled && isSuccess && !isSearching,
+    enabled && hasInstalledPluginIds && !isSearching,
     MARKETPLACE_PANEL_CACHE_OPTIONS,
   )
   const pluginsSearchParams: PluginsSearchParams | undefined =
-    isSearching && isSuccess
+    isSearching && hasInstalledPluginIds
       ? {
           category: PluginCategoryEnum.tool,
           query: searchPluginText,
@@ -51,11 +52,10 @@ export const useToolMarketplace = (
     ...MARKETPLACE_PANEL_CACHE_OPTIONS,
   })
   const { fetchNextPage, hasNextPage } = pluginsQuery
-  // A failed search shows no results rather than the collections.
   const plugins = pluginsSearchParams
-    ? (pluginsQuery.data?.pages.flatMap((page) => page.plugins) ??
-      (pluginsQuery.isError ? [] : undefined))
+    ? pluginsQuery.data?.pages.flatMap((page) => page.plugins)
     : undefined
+  const catalogQuery = isSearching ? pluginsQuery : collectionsQuery
   const searchPluginTextRef = useRef(searchPluginText)
   const filterPluginTagsRef = useRef(filterPluginTags)
 
@@ -79,7 +79,12 @@ export const useToolMarketplace = (
   )
 
   return {
-    isLoading: enabled && (collectionsQuery.isLoading || pluginsQuery.isLoading),
+    isLoading: enabled && (installedPluginIdsQuery.isLoading || catalogQuery.isLoading),
+    isLoadingError: installedPluginIdsQuery.isLoadingError || catalogQuery.isLoadingError,
+    retry: () => {
+      if (installedPluginIdsQuery.isLoadingError) void installedPluginIdsQuery.refetch()
+      if (catalogQuery.isLoadingError) void catalogQuery.refetch()
+    },
     marketplaceCollections: collectionsQuery.data?.marketplaceCollections,
     marketplaceCollectionPluginsMap: collectionsQuery.data?.marketplaceCollectionPluginsMap,
     plugins,

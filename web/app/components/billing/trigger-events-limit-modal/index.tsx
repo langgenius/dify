@@ -1,4 +1,3 @@
-'use client'
 import type { BillingQuota } from '../quota'
 import { useTranslation } from 'react-i18next'
 import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
