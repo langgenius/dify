@@ -109,6 +109,8 @@
   "role.ownerOnly": "Tylko właściciel może przekazać przestrzeń roboczą.",
   "role.searchPlaceholder": "Szukaj ról...",
   "role.tab": "Role",
+  "role.upgradeTip.description": "Uaktualnij swój plan, aby tworzyć niestandardowe role i konfigurować uprawnienia przestrzeni roboczej.",
+  "role.upgradeTip.title": "Uaktualnij plan, aby zarządzać rolami i uprawnieniami",
   "role.workspaceRoles.description": "Twórz role i definiuj, co każda rola może robić w tej przestrzeni roboczej.",
   "role.workspaceRoles.title": "Role przestrzeni roboczej",
   "startFrom.permissionSet": "Zacznij od istniejącego zestawu",

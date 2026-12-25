@@ -135,7 +135,7 @@ function UnauthorizedCredentialStatus({
       sideOffset={4}
       align="end"
       triggerPopupSameWidth={false}
-      popupClassName="w-[360px]"
+      popupClassName="w-90"
       disableSetDefault
       onItemClick={handleAuthorizationItemClick}
       showItemSelectedIcon

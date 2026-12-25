@@ -88,9 +88,11 @@ from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter impo
 from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
 
 if TYPE_CHECKING:
+    from adapters.agent_call_launch import AgentCallLaunchGateway
     from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
+    from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
     from graphon.runtime import InitParams, RuntimeState
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
@@ -335,6 +337,14 @@ class _NodeClassResolver(Protocol):
     def __call__(self, *, node_type: NodeType, node_version: str, node_data: BaseNodeData) -> type[Node]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class _AgentCallPorts:
+    """Only the admitted graph's native delegation ports may cross frame boundaries."""
+
+    launch: "AgentCallLaunchGateway | None" = None
+    output_files: "WorkflowOutputFileAuthority | None" = None
+
+
 @final
 class DifyNodeFactory(NodeFactory):
     """
@@ -374,6 +384,7 @@ class DifyNodeFactory(NodeFactory):
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
         external_agent_dependencies: "ExternalAgentNodeDependencies | None" = None,
+        agent_call_ports: _AgentCallPorts | None = None,
         root_runtime_state: "RuntimeState | None" = None,
         root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
@@ -381,7 +392,7 @@ class DifyNodeFactory(NodeFactory):
 
         Pre: init params and runtime state belong to the same run; External
         graphs require an admitted application context or already captured ports.
-        Post: children retain root lineage and External ports without resolving
+        Post: children retain root lineage and Agent ports without resolving
         Flask-local state; graphs without External nodes stay context-free.
 
         """
@@ -408,6 +419,7 @@ class DifyNodeFactory(NodeFactory):
             if external_agent_dependencies is not None
             else self._capture_external_agent_dependencies()
         )
+        self._agent_call_ports = agent_call_ports if agent_call_ports is not None else self._capture_agent_call_ports()
         self._code_executor: CodeExecutorProtocol = DefaultWorkflowCodeExecutor()
         self._code_limits = CodeNodeLimits(
             max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
@@ -475,6 +487,29 @@ class DifyNodeFactory(NodeFactory):
         self._agent_runtime_support = AgentRuntimeSupport()
         self._agent_message_transformer = AgentMessageTransformer(session_factory.create_session)
 
+    def _has_agent_node(self, kind: str) -> bool:
+        """Check explicit v2 profiles in the complete graph before binding runtime services."""
+        nodes = self.init_params.graph_config.get("nodes", [])
+        return isinstance(nodes, list | tuple) and any(
+            isinstance(node, Mapping)
+            and isinstance(node.get("data"), Mapping | BaseNodeData)
+            and node["data"].get("type") == BuiltinNodeTypes.AGENT
+            and str(node["data"].get("version")) == "2"
+            and node["data"].get("agent_node_kind") == kind
+            for node in nodes
+        )
+
+    def _capture_agent_call_ports(self) -> _AgentCallPorts:
+        """Capture even an absent launch once. Loop workers may have no Flask context."""
+        if not self._has_agent_node("dify_agent"):
+            return _AgentCallPorts()
+        from extensions.ext_application_services import application_agent_call_launch, application_services
+
+        launch = application_agent_call_launch()
+        if launch is None:
+            return _AgentCallPorts()
+        return _AgentCallPorts(launch, application_services().agent_call_files.workflow_output_tool_ids)
+
     def _capture_external_agent_dependencies(self) -> "ExternalAgentNodeDependencies | None":
         """Capture narrow ports while the root graph still owns its app context.
 
@@ -482,16 +517,7 @@ class DifyNodeFactory(NodeFactory):
         lookup. Unsupported cross-App tool delegation fails before resolving
         services. Graphs without that External profile perform no Flask lookup.
         """
-        nodes = self.init_params.graph_config.get("nodes", [])
-        has_external = isinstance(nodes, list | tuple) and any(
-            isinstance(node, Mapping)
-            and isinstance(node.get("data"), Mapping | BaseNodeData)
-            and node["data"].get("type") == BuiltinNodeTypes.AGENT
-            and str(node["data"].get("version")) == "2"
-            and node["data"].get("agent_node_kind") == "external_a2a"
-            for node in nodes
-        )
-        if not has_external:
+        if not self._has_agent_node("external_a2a"):
             return None
 
         from adapters.external_agents.workflow_node import (
@@ -530,6 +556,7 @@ class DifyNodeFactory(NodeFactory):
             workflow_tools=self.workflow_tools,
             execution_driver=self._execution_driver,
             external_agent_dependencies=self._external_agent_dependencies,
+            agent_call_ports=self._agent_call_ports,
             root_runtime_state=self._root_runtime_state,
             root_graph_config=self._root_graph_config,
         )
@@ -820,12 +847,14 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 
+            file_validator = AgentOutputFileTenantValidator(get_session_maker())
             return {
                 "root_runtime_state": self._root_runtime_state,
                 "root_graph_config": self._root_graph_config,
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
+                    call_launch=self._agent_call_ports.launch,
                 ),
                 "agent_backend_client": create_agent_backend_run_client(
                     base_url=dify_config.AGENT_BACKEND_BASE_URL,
@@ -841,7 +870,9 @@ class DifyNodeFactory(NodeFactory):
                 "output_adapter": WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
                 # Stage 4 §5/§7: per-output validation + failure orchestration. The
                 # tenant validator resolves ToolFile (canonical) + UploadFile refs.
-                "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
+                "type_checker": PerOutputTypeChecker(file_validator=file_validator),
+                "legacy_output_grants": file_validator.legacy_output_grants,
+                "output_file_authority": self._agent_call_ports.output_files,
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),
             }

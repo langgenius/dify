@@ -19,6 +19,7 @@ from graphon.graph import Graph
 from graphon.runtime import RuntimeState
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.external_agent import (
@@ -31,7 +32,7 @@ from models.external_agent import (
     ExternalWorkflowBudget,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone, ExternalAgentTraceUsageSummary
-from models.model import App, AppMode, Conversation, EndUser
+from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
@@ -147,6 +148,9 @@ _DOMAIN_MODELS = (
     ExternalWorkflowBudget,
     ExternalAgentDataTombstone,
     ExternalAgentTraceUsageSummary,
+    AgentCall,
+    AgentCallParentRun,
+    Message,
     Workflow,
     WorkflowRun,
     WorkflowNodeExecutionModel,
@@ -3131,3 +3135,28 @@ def test_real_sql_query_leases_enforce_workspace_and_endpoint_caps(domain: Domai
     repo.complete_command(third)
     assert gateway.reads == 0
     assert len(gateway.sent) == 4
+
+
+def test_close_unavailable_executions_ignores_agent_call_origin_and_keeps_parent_workflow_running(
+    workflow_domain: WorkflowDomain,
+) -> None:
+    """1s Beat sweep must not close origin=agent_call invocations or force-fail active parent WorkflowRuns."""
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    runtime, clock, *_ = service(domain, RemoteAgent())
+    value = runtime.start(scope, draft(agent, identity=identity))
+    command(domain, runtime, clock, "dispatch")
+    with sessions.begin() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        assert identity.workflow_run_id is not None
+        assert row.workflow_run_id == identity.workflow_run_id
+        row.origin = ExternalOrigin.AGENT_CALL
+        row.local_state = LocalState.WAITING
+        row.logical_deadline = (clock.value - timedelta(seconds=10)).replace(tzinfo=None)
+    closed = repo.close_unavailable_executions(now=clock.value, limit=100)
+    assert closed == 0
+    with sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        assert row.local_state == LocalState.WAITING
+        parent = session.get_one(WorkflowRun, identity.workflow_run_id)
+        assert parent.status == WorkflowExecutionStatus.RUNNING

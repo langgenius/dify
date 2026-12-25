@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "กดค้างเพื่อพูด",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "การแก้ไขถูกปฏิเสธ ตรวจสอบการล็อกการแก้ไขแล้วลองอีกครั้ง",
+  "pointAndTalk.maxLength": "ใช้ไม่เกิน {{limit}} อักขระ",
   "pointAndTalk.readOnly": "แคนวาสเป็นแบบอ่านอย่างเดียว เปิดการแก้ไขแล้วลองอีกครั้ง",
   "pointAndTalk.renderFailed": "ไม่สามารถแสดงการเปลี่ยนแปลงของฉบับร่างได้",
   "pointAndTalk.repair": "ส่งข้อผิดพลาดให้เอเจนต์แก้ไข",

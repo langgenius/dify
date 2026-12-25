@@ -75,6 +75,7 @@ const populatedLogsResponse: AgentLogListResponse = {
       created_at: 1781660000,
       end_user_id: 'end-user-1',
       id: 'log-1',
+      is_sub_agent: false,
       message_count: 3,
       operation_rate: null,
       source: {
@@ -106,6 +107,7 @@ const workflowLogsResponse: AgentLogListResponse = {
       created_at: 1781660000,
       end_user_id: 'end-user-1',
       id: 'execution-1',
+      is_sub_agent: false,
       message_count: 1,
       operation_rate: null,
       source: {

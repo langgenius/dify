@@ -109,6 +109,8 @@
   "role.ownerOnly": "فقط مالک می‌تواند فضای کاری را منتقل کند.",
   "role.searchPlaceholder": "جستجوی نقش‌ها...",
   "role.tab": "نقش‌ها",
+  "role.upgradeTip.description": "برای ایجاد نقش‌های سفارشی و پیکربندی مجوزهای فضای کاری، طرح خود را ارتقا دهید.",
+  "role.upgradeTip.title": "برای مدیریت نقش‌ها و مجوزها ارتقا دهید",
   "role.workspaceRoles.description": "نقش‌ها را ایجاد کنید و تعریف کنید هر نقش در این فضای کاری چه کاری می‌تواند انجام دهد.",
   "role.workspaceRoles.title": "نقش‌های فضای کاری",
   "startFrom.permissionSet": "شروع از یک مجموعه موجود",

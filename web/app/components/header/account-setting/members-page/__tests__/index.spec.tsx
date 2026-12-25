@@ -3,12 +3,12 @@ import type { Role } from '@/models/access-control'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { MembersPage } from '../index'
 
 const {
@@ -104,10 +104,11 @@ const choices = [
   createRole({ id: 'role-extra', name: 'Extra role' }),
 ]
 async function renderMembersPage(options: ConsoleQueryTestOptions = {}) {
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
   const page = (
-    <NuqsTestingAdapter>
+    <UrlProvider>
       <MembersPage />
-    </NuqsTestingAdapter>
+    </UrlProvider>
   )
   const view = renderWithConsoleQuery(page, {
     accountProfile: { id: '1', email: 'owner@example.com' },
@@ -118,7 +119,7 @@ async function renderMembersPage(options: ConsoleQueryTestOptions = {}) {
     ...options,
   })
   await screen.findByRole('button', { name: 'Admin User' })
-  return view
+  return { ...view, onUrlUpdate }
 }
 const detailsDialog = () => screen.getByRole('dialog', { name: /members\.memberDetails\.title/ })
 async function chooseRoles(user: ReturnType<typeof userEvent.setup>, multiple: boolean) {
@@ -565,13 +566,130 @@ describe('MembersPage', () => {
     expect(screen.getByRole('textbox', { name: /members\.emailRecipients/ })).toHaveValue('')
   })
 
-  it('keeps invitation available at the displayed plan limit', async () => {
+  it('opens pricing directly when inviting on Cloud Sandbox at the plan limit', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+        members: { size: 2, limit: 2 },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(
+      screen.queryByRole('dialog', { name: /members\.inviteTeamMember$/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps invitation available at the displayed plan limit on paid Cloud plans', async () => {
     const user = userEvent.setup()
     await renderMembersPage({
-      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true },
-      features: { billing: { subscription: { plan: 'sandbox' } }, members: { size: 2, limit: 2 } },
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'professional' } },
+        members: { size: 2, limit: 2 },
+      },
     })
     await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
     expect(screen.getByRole('dialog', { name: /members\.inviteTeamMember$/ })).toBeInTheDocument()
+  })
+
+  it('uses singular role column and opens pricing from the member menu on Cloud Sandbox when RBAC is enabled', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+      },
+    })
+
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(screen.getByRole('row', { name: /admin@example.com/ })).getByRole('button', {
+        name: /members\.memberActions/,
+      }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: /members\.editRole(?=$|:)/ }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(screen.queryByRole('dialog', { name: /members\.editRole/ })).not.toBeInTheDocument()
+    expect(updateRoles).not.toHaveBeenCalled()
+  })
+
+  it('opens pricing from member details role edit on Cloud Sandbox when RBAC is enabled', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Admin User' }))
+    const details = detailsDialog()
+    expect(
+      within(details).queryByRole('button', { name: 'common.operation.save' }),
+    ).not.toBeInTheDocument()
+    await user.click(within(details).getByRole('button', { name: 'common.operation.edit' }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(updateRoles).not.toHaveBeenCalled()
+  })
+
+  it('uses plural roles column on paid Cloud plans when RBAC management is enabled', async () => {
+    await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'professional' } },
+      },
+    })
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renders a placeholder role column header in the skeleton while members are loading', async () => {
+    const pendingMembers = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    membersRequest.mockReturnValueOnce(pendingMembers.promise)
+    const { wrapper: UrlProvider } = createNuqsTestWrapper()
+    renderWithConsoleQuery(
+      <UrlProvider>
+        <MembersPage />
+      </UrlProvider>,
+      {
+        accountProfile: { id: '1', email: 'owner@example.com' },
+        currentWorkspace: { name: 'Test Workspace', role: 'owner' },
+        workspacePermissionKeys: ['workspace.member.manage'],
+        features: { billing: { subscription: { plan: 'sandbox' } } },
+        systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      },
+    )
+
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingMembers.resolve({
+        accounts,
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+    expect(
+      await screen.findByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).toBeInTheDocument()
   })
 })

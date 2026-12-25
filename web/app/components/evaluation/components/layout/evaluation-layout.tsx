@@ -20,17 +20,17 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default xl:flex-row xl:overflow-hidden">
       <div className="shrink-0 xl:min-h-0 xl:flex-1 xl:shrink xl:overflow-y-auto">
         {/* The 700px reading width applies side by side; stacked, the config spans the panel like Batch Test below it. */}
-        <div className="flex flex-col px-6 py-4 xl:min-h-full xl:max-w-[748px]">
+        <div className="flex flex-col px-6 py-4 xl:min-h-full xl:max-w-187">
           {/* Keep Save reachable while the configuration scrolls. */}
           <SectionHeader
             className="sticky top-0 z-10 -mx-6 -mt-4 bg-background-default px-6 pt-4 pb-2"
             title={t(($) => $.title)}
             description={t(($) => $.description)}
-            descriptionClassName="xl:max-w-[700px]"
+            descriptionClassName="xl:max-w-175"
             action={<EvaluationConfigActions resourceType={resourceType} resourceId={resourceId} />}
           />
           {/* Two short selects share a row, so metrics and conditions start higher on the page. */}
-          <section className="grid grid-cols-2 gap-3 py-4 xl:max-w-[700px]">
+          <section className="grid grid-cols-2 gap-3 py-4 xl:max-w-175">
             <div className="min-w-0">
               <EvaluationFrameworkSelector resourceType={resourceType} resourceId={resourceId} />
             </div>
@@ -50,18 +50,18 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
               </div>
             </div>
           </section>
-          <div className="border-b border-divider-subtle xl:max-w-[700px]" />
+          <div className="border-b border-divider-subtle xl:max-w-175" />
           {resourceType === 'datasets' || resourceType === 'agents' ? (
             <FixedMetricsSection resourceType={resourceType} resourceId={resourceId} />
           ) : (
             <MetricSection resourceType={resourceType} resourceId={resourceId} />
           )}
-          <div className="border-b border-divider-subtle xl:max-w-[700px]" />
+          <div className="border-b border-divider-subtle xl:max-w-175" />
           <ConditionsSection resourceType={resourceType} resourceId={resourceId} />
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-divider-subtle xl:h-auto xl:w-[450px] xl:border-s xl:border-t-0">
+      <div className="shrink-0 border-t border-divider-subtle xl:h-auto xl:w-112.5 xl:border-s xl:border-t-0">
         <BatchTestPanel resourceType={resourceType} resourceId={resourceId} />
       </div>
     </div>

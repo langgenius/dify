@@ -220,11 +220,7 @@ const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props
       <div className="flex h-6.5 items-center gap-x-2 px-3 pt-1.5 pb-1">
         {/* Organization & Name */}
         <div className="flex grow items-center overflow-hidden">
-          <OrgInfo
-            orgName={orgName}
-            packageName={name}
-            packageNameClassName="w-auto max-w-[150px]"
-          />
+          <OrgInfo orgName={orgName} packageName={name} packageNameClassName="w-auto max-w-37.5" />
           {hasEndpointDeclaration && (
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>

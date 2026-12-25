@@ -109,6 +109,8 @@
   "role.ownerOnly": "İş sahəsini yalnız sahibi ötürə bilər.",
   "role.searchPlaceholder": "Rolları axtar...",
   "role.tab": "Rollar",
+  "role.upgradeTip.description": "Fərdi rollar yaratmaq və iş sahəsi icazələrini konfiqurasiya etmək üçün planınızı yüksəldin.",
+  "role.upgradeTip.title": "Rolları və icazələri idarə etmək üçün planı yüksəldin",
   "role.workspaceRoles.description": "Rollar yaradın və hər rolun bu iş sahəsində nə edə biləcəyini müəyyən edin.",
   "role.workspaceRoles.title": "İş sahəsinin rolları",
   "startFrom.permissionSet": "Mövcud dəstdən başla",

@@ -201,7 +201,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
         >
           <AlertDialogContent>
             <DeleteAgentForm
-              agentName={agent.name}
+              agent={agent}
               isPending={deletion.isPending}
               error={
                 deletion.isError

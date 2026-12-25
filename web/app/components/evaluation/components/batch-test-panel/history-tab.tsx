@@ -172,10 +172,10 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           aria-busy={isInitialLoading || undefined}
         >
           <colgroup>
-            <col className="w-[140px]" />
-            <col className="w-[100px]" />
+            <col className="w-35" />
+            <col className="w-25" />
             <col className="w-[67px]" />
-            <col className="w-[40px]" />
+            <col className="w-10" />
           </colgroup>
           <thead>
             <tr className="border-b border-divider-regular">
@@ -271,7 +271,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                             </button>
                           }
                         />
-                        <TooltipContent className="max-w-[280px]">
+                        <TooltipContent className="max-w-70">
                           <span className="wrap-anywhere">{getStatusDescription(record)}</span>
                         </TooltipContent>
                       </Tooltip>
@@ -291,7 +291,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                           </button>
                         }
                       />
-                      <MenuContent className="w-[180px] rounded-lg border-[0.5px] border-components-panel-border py-1 shadow-lg">
+                      <MenuContent className="w-45 rounded-lg border-[0.5px] border-components-panel-border py-1 shadow-lg">
                         {(record.status === 'pending' || record.status === 'running') && (
                           <MenuItem
                             className="gap-2"

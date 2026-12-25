@@ -57,7 +57,14 @@ export function WorkflowToolDetail({ collection, onDeleted }: WorkflowToolDetail
                 className="i-ri-arrow-right-up-line size-4 shrink-0 rtl:-scale-x-100"
               />
             </a>
-            <Sheet actionsRef={editSheetActionsRef} disablePointerDismissal>
+            <Sheet
+              actionsRef={editSheetActionsRef}
+              disablePointerDismissal
+              onOpenChange={(open) => {
+                // Replaces a read already under way, which may predate the latest change.
+                if (open) void workflowQuery.refetch()
+              }}
+            >
               <SheetTrigger
                 disabled={!canManageTools}
                 render={

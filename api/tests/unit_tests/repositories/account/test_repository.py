@@ -477,6 +477,69 @@ def test_account_repository_prepares_login_session(
     assert persisted.status == AccountStatus.ACTIVE
 
 
+@pytest.mark.parametrize("activate_uninitialized", [False, True])
+def test_account_repository_prepare_session_activates_uninitialized_only_when_requested(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    activate_uninitialized: bool,
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = AccountStatus.UNINITIALIZED
+    account.initialized_at = None
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    logged_in_at = datetime(2026, 8, 24, 13, 0, 0)
+
+    prepared = repository.prepare_session(
+        "account-1",
+        AccountSessionPreparation(
+            logged_in_at=logged_in_at,
+            ip_address="203.0.113.10",
+            activate_pending_account=False,
+            activate_uninitialized_account=activate_uninitialized,
+        ),
+    )
+
+    assert prepared is True
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.last_login_at == logged_in_at
+    assert persisted.status == (AccountStatus.ACTIVE if activate_uninitialized else AccountStatus.UNINITIALIZED)
+    assert persisted.initialized_at == (logged_in_at if activate_uninitialized else None)
+
+
+def test_account_repository_prepare_session_preserves_existing_initialized_at_for_active_account(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    original_initialized_at = datetime(2026, 1, 15, 9, 0, 0)
+    account = _persist_account(sqlite_session)
+    account.status = AccountStatus.ACTIVE
+    account.initialized_at = original_initialized_at
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    logged_in_at = datetime(2026, 8, 24, 13, 0, 0)
+
+    prepared = repository.prepare_session(
+        "account-1",
+        AccountSessionPreparation(
+            logged_in_at=logged_in_at,
+            ip_address="203.0.113.10",
+            activate_pending_account=False,
+            activate_uninitialized_account=True,
+        ),
+    )
+
+    assert prepared is True
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.last_login_at == logged_in_at
+    assert persisted.status == AccountStatus.ACTIVE
+    assert persisted.initialized_at == original_initialized_at
+
+
 def test_account_repository_finds_email_with_lowercase_fallback(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -576,6 +639,36 @@ def test_account_repository_activates_only_pending_account(
     assert persisted is not None
     assert persisted.status == AccountStatus.ACTIVE
     assert persisted.initialized_at == initialized_at
+
+
+@pytest.mark.parametrize(
+    ("initial_status", "expected_status"),
+    [
+        (AccountStatus.UNINITIALIZED, AccountStatus.ACTIVE),
+        (AccountStatus.PENDING, AccountStatus.PENDING),
+        (AccountStatus.BANNED, AccountStatus.BANNED),
+    ],
+)
+def test_account_repository_activates_only_uninitialized_account(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    initial_status: AccountStatus,
+    expected_status: AccountStatus,
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = initial_status
+    account.initialized_at = None
+    sqlite_session.commit()
+    initialized_at = datetime(2026, 8, 24, 12, 0)
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    repository.activate_uninitialized("account-1", initialized_at=initialized_at)
+
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.status == expected_status
+    assert persisted.initialized_at == (initialized_at if initial_status == AccountStatus.UNINITIALIZED else None)
 
 
 def test_account_repository_fails_closed_for_duplicate_email(

@@ -6,6 +6,8 @@ import os
 import time
 import urllib.parse
 from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from mimetypes import guess_extension, guess_type
 from typing import Protocol
 from uuid import uuid4
@@ -61,6 +63,36 @@ class ToolFileStorage(Protocol):
         during iteration and do not modify the stored object.
         """
         ...
+
+
+_producer: ContextVar[tuple[str, str, str] | None] = ContextVar("agent_tool_file_producer", default=None)
+
+
+@contextmanager
+def bind_agent_tool_file_producer(tenant_id: str, user_id: str, run_id: str) -> Generator[None]:
+    """Mark new ToolFiles created by this already authorized operation."""
+    token = _producer.set((tenant_id, user_id, run_id))
+    try:
+        yield
+    finally:
+        _producer.reset(token)
+
+
+def _agent_producer(tenant_id: str, user_id: str) -> str | None:
+    """Keep new provenance on bytes owned by the verified tool invocation actor."""
+    producer = _producer.get()
+    return producer[2] if producer is not None and producer[:2] == (tenant_id, user_id) else None
+
+
+def _file_origin(url: str) -> str | None:
+    """Record the origin of a managed file without retaining signed URL credentials."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return f"{parsed.scheme}://{parsed.netloc.rsplit('@', 1)[-1]}"
+    except ValueError:
+        return None
+    return None
 
 
 class ToolFileManager:
@@ -149,6 +181,7 @@ class ToolFileManager:
                 name=present_filename,
                 size=len(file_binary),
                 original_url=None,
+                agent_run_id=_agent_producer(tenant_id, user_id),
             )
 
             session.add(tool_file)
@@ -191,6 +224,7 @@ class ToolFileManager:
         filename = f"{unique_name}{extension}"
         filepath = f"tools/{tenant_id}/{filename}"
         self._storage_service.save(filepath, blob)
+        producer_id = _agent_producer(tenant_id, user_id)
         with session_factory.create_session() as session:
             tool_file = ToolFile(
                 user_id=user_id,
@@ -198,9 +232,10 @@ class ToolFileManager:
                 conversation_id=conversation_id,
                 file_key=filepath,
                 mimetype=mimetype,
-                original_url=file_url,
+                original_url=_file_origin(file_url) if producer_id else file_url,
                 name=filename,
                 size=len(blob),
+                agent_run_id=producer_id,
             )
 
             session.add(tool_file)
@@ -220,7 +255,9 @@ class ToolFileManager:
         changing persistent state.
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -254,7 +291,9 @@ class ToolFileManager:
             else:
                 tool_file_id = None
 
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -275,7 +314,9 @@ class ToolFileManager:
         failures do not change persistent state.
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None, None
