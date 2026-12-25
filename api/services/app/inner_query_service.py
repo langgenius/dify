@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
 from services.inner_query_types import PageResult, SortOrder, dedupe_ids
 
@@ -112,6 +112,86 @@ class InnerApiTokenRecord:
     created_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class InnerAppModelConfigRecord:
+    """Read projection of an app model config with optional large payload fields."""
+
+    id: str
+    app_id: str
+    provider: str | None
+    model_id: str | None
+    model: str | None
+    created_by: str | None
+    updated_by: str | None
+    created_at: datetime
+    updated_at: datetime
+    configs: Any | None = None
+    agent_mode: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InnerAppModelConfigSearchParams:
+    id_in: tuple[str, ...] | None = None
+    app_id: str | None = None
+    provider: str | None = None
+    model_id: str | None = None
+    agent_mode_contains: str | None = None
+    include_configs: bool = False
+    include_agent_mode: bool = False
+    offset: int = 0
+    limit: int = 100
+    include_count: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class InnerMessageRecord:
+    """Read projection of a message execution log row."""
+
+    id: str
+    app_id: str
+    conversation_id: str
+    workflow_run_id: str | None
+    app_mode: str | None
+    invoke_from: str | None
+    status: str
+    error: str | None
+    from_source: str
+    from_account_id: str | None
+    from_end_user_id: str | None
+    message_tokens: int
+    answer_tokens: int
+    provider_response_latency: float
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class InnerMessageSearchParams:
+    app_id_in: tuple[str, ...] | None = None
+    workflow_run_id_in: tuple[str, ...] | None = None
+    workflow_run_id_is_null: bool | None = None
+    app_mode_in: tuple[str, ...] | None = None
+    invoke_from_in: tuple[str, ...] | None = None
+    status: str | None = None
+    has_error: bool | None = None
+    from_account_id: str | None = None
+    from_end_user_id: str | None = None
+    created_at_gte: datetime | None = None
+    created_at_lt: datetime | None = None
+    cursor_created_at: datetime | None = None
+    cursor_id: str | None = None
+    sort_order: SortOrder = SortOrder.DESC
+    limit: int = 50
+    include_count: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class InnerMessageKeysetResult:
+    items: tuple[InnerMessageRecord, ...]
+    total: int | None
+    limit: int
+
+
 class InnerAppQueryRepository(Protocol):
     """Read-only persistence port for inner app, site, and API token queries."""
 
@@ -128,6 +208,12 @@ class InnerAppQueryRepository(Protocol):
     def lookup_api_token(self, token: str) -> InnerApiTokenRecord | None: ...
 
     def get_api_token(self, token_id: str) -> InnerApiTokenRecord | None: ...
+
+    def search_app_model_configs(
+        self, params: InnerAppModelConfigSearchParams
+    ) -> PageResult[InnerAppModelConfigRecord]: ...
+
+    def search_messages(self, params: InnerMessageSearchParams) -> InnerMessageKeysetResult: ...
 
 
 class InnerAppQueryService:
@@ -180,3 +266,13 @@ class InnerAppQueryService:
     def get_api_token(self, token_id: str) -> InnerApiTokenRecord | None:
         """Fetch a single API token record by ID without echoing the secret."""
         return self._repository.get_api_token(token_id)
+
+    def search_app_model_configs(
+        self, params: InnerAppModelConfigSearchParams
+    ) -> PageResult[InnerAppModelConfigRecord]:
+        """Search app model configs with optional large-field projection."""
+        return self._repository.search_app_model_configs(params)
+
+    def search_messages(self, params: InnerMessageSearchParams) -> InnerMessageKeysetResult:
+        """Search messages with keyset pagination and optional count."""
+        return self._repository.search_messages(params)

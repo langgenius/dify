@@ -151,6 +151,7 @@ from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from repositories.workflow.inner_query_repository import SQLAlchemyInnerWorkflowQueryRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -361,6 +362,7 @@ from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
+from services.workflow.inner_query_service import InnerWorkflowQueryService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -540,6 +542,7 @@ class ApplicationServices:
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
+    inner_workflows: InnerWorkflowQueryService
     workspaces: WorkspaceServices
     triggers: TriggerServices
     workflow_app_logs: WorkflowAppLogQueryService
@@ -1340,6 +1343,9 @@ def build_application_services(
             workflow_runs=workflow_run_repository,
             node_executions=workflow_node_execution_repository,
             session_factory=database_client,
+        ),
+        inner_workflows=InnerWorkflowQueryService(
+            repository=SQLAlchemyInnerWorkflowQueryRepository(session_factory=database_client),
         ),
         workspaces=workspace_services,
         triggers=triggers,

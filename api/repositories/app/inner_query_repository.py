@@ -5,20 +5,25 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.model import ApiToken, App, Site
+from models.model import ApiToken, App, AppModelConfig, Message, Site
 from repositories.inner_query_helpers import chunked_in, chunked_not_in, icontains, order_by
 from services.app.inner_query_service import (
     AppSortField,
     InnerApiTokenRecord,
+    InnerAppModelConfigRecord,
+    InnerAppModelConfigSearchParams,
     InnerAppRecord,
     InnerAppSearchParams,
+    InnerMessageKeysetResult,
+    InnerMessageRecord,
+    InnerMessageSearchParams,
     InnerSiteListParams,
     InnerSiteRecord,
 )
-from services.inner_query_types import PageResult
+from services.inner_query_types import PageResult, SortOrder
 
 
 def _opt_str(value: Any) -> str | None:
@@ -79,6 +84,45 @@ def _to_api_token_record(row: ApiToken) -> InnerApiTokenRecord:
         tenant_id=row.tenant_id,
         last_used_at=row.last_used_at,
         created_at=row.created_at,
+    )
+
+
+def _to_app_model_config_record(
+    row: AppModelConfig, *, include_configs: bool = False, include_agent_mode: bool = False
+) -> InnerAppModelConfigRecord:
+    return InnerAppModelConfigRecord(
+        id=row.id,
+        app_id=row.app_id,
+        provider=row.provider,
+        model_id=row.model_id,
+        model=row.model,
+        created_by=row.created_by,
+        updated_by=row.updated_by,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        configs=row.configs if include_configs else None,
+        agent_mode=row.agent_mode if include_agent_mode else None,
+    )
+
+
+def _to_message_record(row: Message) -> InnerMessageRecord:
+    return InnerMessageRecord(
+        id=row.id,
+        app_id=row.app_id,
+        conversation_id=row.conversation_id,
+        workflow_run_id=row.workflow_run_id,
+        app_mode=_opt_str(row.app_mode),
+        invoke_from=_opt_str(row.invoke_from),
+        status=str(row.status),
+        error=row.error,
+        from_source=str(row.from_source),
+        from_account_id=row.from_account_id,
+        from_end_user_id=row.from_end_user_id,
+        message_tokens=row.message_tokens,
+        answer_tokens=row.answer_tokens,
+        provider_response_latency=row.provider_response_latency,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 
@@ -178,3 +222,110 @@ class SQLAlchemyInnerAppQueryRepository:
         with self._session_factory() as session:
             row = session.get(ApiToken, token_id)
             return None if row is None else _to_api_token_record(row)
+
+    def search_app_model_configs(
+        self, params: InnerAppModelConfigSearchParams
+    ) -> PageResult[InnerAppModelConfigRecord]:
+        """Search app model configs with optional large-field projection."""
+        conditions: list[ColumnElement[bool]] = []
+        if params.id_in is not None:
+            conditions.append(chunked_in(AppModelConfig.id, params.id_in))
+        if params.app_id is not None:
+            conditions.append(AppModelConfig.app_id == params.app_id)
+        if params.provider is not None:
+            conditions.append(AppModelConfig.provider == params.provider)
+        if params.model_id is not None:
+            conditions.append(AppModelConfig.model_id == params.model_id)
+        if params.agent_mode_contains is not None:
+            conditions.append(icontains(AppModelConfig.agent_mode, params.agent_mode_contains))
+
+        with self._session_factory() as session:
+            total = (
+                int(session.scalar(select(func.count(AppModelConfig.id)).where(*conditions)) or 0)
+                if params.include_count
+                else None
+            )
+            rows = session.scalars(
+                select(AppModelConfig)
+                .where(*conditions)
+                .order_by(AppModelConfig.created_at.desc(), AppModelConfig.id.asc())
+                .offset(params.offset)
+                .limit(params.limit)
+            ).all()
+            items = tuple(
+                _to_app_model_config_record(
+                    row,
+                    include_configs=params.include_configs,
+                    include_agent_mode=params.include_agent_mode,
+                )
+                for row in rows
+            )
+        return PageResult(items=items, total=total, offset=params.offset, limit=params.limit)
+
+    def search_messages(self, params: InnerMessageSearchParams) -> InnerMessageKeysetResult:
+        """Search messages with keyset cursor pagination."""
+        base_conditions: list[ColumnElement[bool]] = []
+        if params.app_id_in is not None:
+            base_conditions.append(chunked_in(Message.app_id, params.app_id_in))
+        if params.workflow_run_id_in is not None:
+            base_conditions.append(chunked_in(Message.workflow_run_id, params.workflow_run_id_in))
+        if params.workflow_run_id_is_null is not None:
+            base_conditions.append(
+                Message.workflow_run_id.is_(None)
+                if params.workflow_run_id_is_null
+                else Message.workflow_run_id.is_not(None)
+            )
+        if params.app_mode_in is not None:
+            base_conditions.append(chunked_in(Message.app_mode, params.app_mode_in))
+        if params.invoke_from_in is not None:
+            base_conditions.append(chunked_in(Message.invoke_from, params.invoke_from_in))
+        if params.status is not None:
+            base_conditions.append(Message.status == params.status)
+        if params.has_error is not None:
+            if params.has_error:
+                base_conditions.append(and_(Message.error.is_not(None), Message.error != ""))
+            else:
+                base_conditions.append(or_(Message.error.is_(None), Message.error == ""))
+        if params.from_account_id is not None:
+            base_conditions.append(Message.from_account_id == params.from_account_id)
+        if params.from_end_user_id is not None:
+            base_conditions.append(Message.from_end_user_id == params.from_end_user_id)
+        if params.created_at_gte is not None:
+            base_conditions.append(Message.created_at >= params.created_at_gte)
+        if params.created_at_lt is not None:
+            base_conditions.append(Message.created_at < params.created_at_lt)
+
+        page_conditions = list(base_conditions)
+        if params.cursor_created_at is not None and params.cursor_id is not None:
+            if params.sort_order == SortOrder.ASC:
+                page_conditions.append(
+                    or_(
+                        Message.created_at > params.cursor_created_at,
+                        and_(Message.created_at == params.cursor_created_at, Message.id > params.cursor_id),
+                    )
+                )
+            else:
+                page_conditions.append(
+                    or_(
+                        Message.created_at < params.cursor_created_at,
+                        and_(Message.created_at == params.cursor_created_at, Message.id < params.cursor_id),
+                    )
+                )
+
+        order_exprs = (
+            (Message.created_at.asc(), Message.id.asc())
+            if params.sort_order == SortOrder.ASC
+            else (Message.created_at.desc(), Message.id.desc())
+        )
+
+        with self._session_factory() as session:
+            total = (
+                int(session.scalar(select(func.count(Message.id)).where(*base_conditions)) or 0)
+                if params.include_count
+                else None
+            )
+            rows = session.scalars(
+                select(Message).where(*page_conditions).order_by(*order_exprs).limit(params.limit)
+            ).all()
+            items = tuple(_to_message_record(row) for row in rows)
+        return InnerMessageKeysetResult(items=items, total=total, limit=params.limit)
