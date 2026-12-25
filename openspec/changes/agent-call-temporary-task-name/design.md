@@ -20,9 +20,9 @@ The continuation transaction already verifies the previous Call and locks its co
 
 ## Risks / Trade-offs
 
-The consolidated Agent Call migration `bcb16993f42e` creates the nullable name column with the table. Apply it after `f4073687493a` before starting the API and workers. Upgrade the runtime last, since older APIs reject unknown fields.
+The consolidated Agent Call migration `bcb16993f42e` creates the nullable name column with the table. Apply it after `f4073687493a`, then upgrade through `2c85aed4013a` before starting the API and workers. Upgrade the runtime last, since older APIs reject unknown fields.
 
-Databases already at `bcb16993f42e` require no schema changes. For an intermediate revision of this PR, finish the previous chain with commit `e737f732429` before switching. The separate Agent dev branch retains its own migration history. Downgrading the consolidated revision drops the Agent Call tables and their data.
+Databases already at `bcb16993f42e` should also upgrade to `2c85aed4013a`. On PostgreSQL this revision reuses a matching valid tool file index or creates it concurrently after the schema transaction commits. For an intermediate revision of this PR, finish the previous chain with commit `e737f732429` before switching. The separate Agent dev branch retains its own migration history. Downgrading the consolidated revision drops the Agent Call tables and their data.
 
 ## Verification
 

@@ -26,6 +26,7 @@ from models.types import StringUUID
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 _PUBLISHED_MAIN_HEAD = "f4073687493a"
 _AGENT_CALL_REVISION = "bcb16993f42e"
+_INDEX_REVISION = "2c85aed4013a"
 _FEATURE_TABLES = tuple(
     model.metadata.tables[model.__tablename__]
     for model in (
@@ -47,17 +48,18 @@ _ADDED_FIELDS = {
 }
 
 
-def _migration() -> ModuleType:
+def _migration(revision_id: str = _AGENT_CALL_REVISION) -> ModuleType:
     scripts = ScriptDirectory(str(_MIGRATIONS))
-    revision = scripts.get_revision(_AGENT_CALL_REVISION)
+    revision = scripts.get_revision(revision_id)
     assert revision is not None
     return revision.module
 
 
-def test_agent_call_schema_applies_in_one_revision_from_the_published_head() -> None:
+def test_agent_call_schema_precedes_the_online_index() -> None:
     scripts = ScriptDirectory(str(_MIGRATIONS))
-    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, _PUBLISHED_MAIN_HEAD)
-    assert [revision.revision for revision in plan] == [_AGENT_CALL_REVISION]
+    plan = scripts.iterate_revisions(_INDEX_REVISION, _PUBLISHED_MAIN_HEAD)
+    assert [revision.revision for revision in plan] == [_INDEX_REVISION, _AGENT_CALL_REVISION]
+    assert _migration(_INDEX_REVISION).down_revision == _AGENT_CALL_REVISION
     assert _migration().down_revision == _PUBLISHED_MAIN_HEAD
 
 
@@ -67,8 +69,11 @@ def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> No
     context = MigrationContext.configure(dialect_name=dialect, opts={"as_sql": True, "output_buffer": output})
     migration = _migration()
 
-    with Operations.context(context):
+    index = _migration(_INDEX_REVISION)
+    with Operations.context(context), context.begin_transaction():
         migration.upgrade()
+        index.upgrade()
+        index.downgrade()
         migration.downgrade()
 
     statements = output.getvalue()
@@ -81,7 +86,22 @@ def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> No
             assert f"ALTER TABLE {table} DROP COLUMN {field}" in statements
     assert "CREATE INDEX agent_call_queue_order_idx" in statements
     assert "CREATE UNIQUE INDEX agent_call_parent_native_run_uq" in statements
-    assert "CREATE INDEX tool_file_agent_run_idx" in statements
+    if dialect == "postgresql":
+        lock = statements.index("SET LOCAL lock_timeout = '2s'")
+        first = statements.index("ALTER TABLE workflow_runs ADD COLUMN")
+        last = statements.index("ALTER TABLE application_trace_invocations ADD COLUMN")
+        build = statements.index("CREATE INDEX CONCURRENTLY tool_file_agent_run_idx")
+        assert lock < first < last < statements.index("COMMIT;", last) < build
+        assert "BEGIN;" not in statements[statements.index("COMMIT;", last) : build]
+        assert "CREATE INDEX tool_file_agent_run_idx" not in statements
+        assert statements.index("DROP INDEX CONCURRENTLY tool_file_agent_run_idx") < statements.index(
+            "ALTER TABLE tool_files DROP COLUMN agent_run_id"
+        )
+    else:
+        assert "lock_timeout" not in statements
+        assert "CONCURRENTLY" not in statements
+        assert statements.count("CREATE INDEX tool_file_agent_run_idx") == 1
+        assert statements.count("DROP INDEX tool_file_agent_run_idx") == 1
     result_revision_type = "UUID" if dialect == "postgresql" else "CHAR(36)"
     assert f"result_revision {result_revision_type} NOT NULL" in statements
     json_type = "JSONB" if dialect == "postgresql" else "JSON"

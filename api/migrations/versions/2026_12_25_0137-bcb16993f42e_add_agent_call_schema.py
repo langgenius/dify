@@ -221,9 +221,15 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("tenant_id", "scope", "account_id", "operation_digest"),
     )
 
+    # Leave the short, exclusive-lock changes to existing tables until last.
+    # PostgreSQL builds the large index after this revision has been stamped.
+    postgres = op.get_bind().dialect.name == "postgresql"
+    if postgres:
+        op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column("workflow_runs", sa.Column("agent_calls_closed_at", sa.DateTime(), nullable=True))
     op.add_column("tool_files", sa.Column("agent_run_id", StringUUID(), nullable=True))
-    op.create_index("tool_file_agent_run_idx", "tool_files", ["tenant_id", "agent_run_id"])
+    if not postgres:
+        op.create_index("tool_file_agent_run_idx", "tool_files", ["tenant_id", "agent_run_id"])
     op.add_column("application_trace_runs", sa.Column("call_capture_enabled", sa.Boolean(), nullable=True))
     op.add_column("application_trace_runs", sa.Column("call_capture_content", sa.Boolean(), nullable=True))
     op.add_column("application_trace_invocations", sa.Column("agent_call_id", StringUUID(), nullable=True))
@@ -231,10 +237,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Return to main's schema and drop the data stored only by this revision."""
+    postgres = op.get_bind().dialect.name == "postgresql"
+    if postgres:
+        op.execute("SET LOCAL lock_timeout = '2s'")
     op.drop_column("application_trace_invocations", "agent_call_id")
     op.drop_column("application_trace_runs", "call_capture_content")
     op.drop_column("application_trace_runs", "call_capture_enabled")
-    op.drop_index("tool_file_agent_run_idx", table_name="tool_files")
+    if not postgres:
+        op.drop_index("tool_file_agent_run_idx", table_name="tool_files")
     op.drop_column("tool_files", "agent_run_id")
     op.drop_column("workflow_runs", "agent_calls_closed_at")
 
