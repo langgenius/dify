@@ -6,6 +6,7 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.tools.signature import PluginUploadUserKind
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_storage import Storage
@@ -174,7 +175,7 @@ def test_unknown_owner_is_rejected_before_reading_or_storing(
 
     with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True):
         with pytest.raises(PluginFileUploadAccessDeniedError):
-            _upload(service, stream=stream, user_id="unknown-user", user_from="account")
+            _upload(service, stream=stream, user_id="unknown-user", user_from=PluginUploadUserKind.ACCOUNT)
 
     stream.read.assert_not_called()
     store.assert_not_called()

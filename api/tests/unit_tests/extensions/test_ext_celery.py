@@ -442,6 +442,21 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             app.close()
 
 
+def test_worker_registers_schedule_executor_without_beat_poller() -> None:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK=False,
+        ),
+    ):
+        with init_app(DifyApp(__name__)) as celery_app:
+            assert "tasks.workflow_schedule_tasks" in celery_app.conf["imports"]
+            assert "workflow_schedule_task" not in celery_app.conf.beat_schedule
+
+
 @pytest.fixture
 def tracing_celery(request: pytest.FixtureRequest) -> Iterator[Celery]:
     with (
@@ -796,6 +811,7 @@ class TestCelerySslCases:
             assert celery_app.conf["broker_transport_options"]["global_keyprefix"] == "enterprise-a:"
             assert celery_app.conf["result_backend_transport_options"]["global_keyprefix"] == "enterprise-a:"
             assert "tasks.collect_agent_resources_task" in celery_app.conf["imports"]
+            assert "tasks.app_deploy_trigger_tasks" in celery_app.conf["imports"]
             assert "tasks.delete_conversation_task" in celery_app.conf["imports"]
             assert "tasks.workflow_run_archive_deletion_tasks" in celery_app.conf["imports"]
             from extensions.ext_celery import DATASET_TASK_MODULES

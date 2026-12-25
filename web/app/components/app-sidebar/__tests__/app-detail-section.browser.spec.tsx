@@ -22,6 +22,7 @@ import AppDetailSection from '../app-detail-section'
 async function renderSection({
   mode = 'chat',
   permissions = [],
+  appDeployEnabled = false,
   rbacEnabled = true,
   deploymentEdition = 'ENTERPRISE',
   evaluation = 'unavailable',
@@ -29,6 +30,7 @@ async function renderSection({
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
+  appDeployEnabled?: boolean
   rbacEnabled?: boolean
   deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
@@ -37,9 +39,9 @@ async function renderSection({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
+    enable_app_deploy: appDeployEnabled,
     rbac_enabled: rbacEnabled,
     deployment_edition: deploymentEdition,
-    enable_app_deploy: true,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -86,7 +88,6 @@ async function renderPrefetchSection({
   seedSystemFeatures(queryClient, {
     deployment_edition: 'COMMUNITY',
     rbac_enabled: true,
-    enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluationEnabled,
@@ -152,14 +153,27 @@ describe('AppDetailSection', () => {
     }
   })
 
+  const workflowPermissions = [
+    AppACLPermission.ViewLayout,
+    AppACLPermission.Deploy,
+    AppACLPermission.LogAndAnnotation,
+  ]
+
+  it('hides Deploy when RBAC grants deployment but Enterprise does not advertise it', async () => {
+    const screen = await renderSection({ mode: 'workflow', permissions: workflowPermissions })
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.promptEng' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+      .not.toBeInTheDocument()
+  })
+
   it('uses workflow routes while omitting unsupported annotations', async () => {
     const screen = await renderSection({
       mode: 'workflow',
-      permissions: [
-        AppACLPermission.ViewLayout,
-        AppACLPermission.Deploy,
-        AppACLPermission.LogAndAnnotation,
-      ],
+      appDeployEnabled: true,
+      permissions: workflowPermissions,
     })
 
     await expect
@@ -179,6 +193,7 @@ describe('AppDetailSection', () => {
   it('does not grant destinations from an unrelated permission or app mode', async () => {
     const screen = await renderSection({
       mode: 'agent',
+      appDeployEnabled: true,
       permissions: [AppACLPermission.Deploy, AppACLPermission.AccessConfig],
     })
 
@@ -213,46 +228,28 @@ describe('AppDetailSection', () => {
       .not.toBeInTheDocument()
   })
 
-  it('links to evaluation for a published workflow with layout view permission', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'enabled',
-      publishedWorkflow: true,
-    })
+  it.each([
+    { evaluation: 'enabled', publishedWorkflow: true },
+    { evaluation: 'enabled', publishedWorkflow: false },
+    { evaluation: 'upgrade', publishedWorkflow: true },
+  ] as const)(
+    'links to evaluation with $evaluation access and published=$publishedWorkflow',
+    async ({ evaluation, publishedWorkflow }) => {
+      const screen = await renderSection({
+        mode: 'workflow',
+        permissions: [AppACLPermission.ViewLayout],
+        evaluation,
+        publishedWorkflow,
+      })
 
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-  })
-
-  it('links to evaluation before the workflow is published so it can preview the page', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'enabled',
-    })
-
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-    await expect
-      .element(screen.getByRole('button', { name: 'evaluation.title' }))
-      .not.toBeInTheDocument()
-  })
-
-  it('links evaluation when the workspace can upgrade into it so it can preview the page', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [AppACLPermission.ViewLayout],
-      evaluation: 'upgrade',
-      publishedWorkflow: true,
-    })
-
-    await expect
-      .element(screen.getByRole('link', { name: 'evaluation.title' }))
-      .toHaveAttribute('href', '/app/app-1/evaluation')
-  })
+      await expect
+        .element(screen.getByRole('link', { name: 'evaluation.title' }))
+        .toHaveAttribute('href', '/app/app-1/evaluation')
+      await expect
+        .element(screen.getByRole('button', { name: 'evaluation.title' }))
+        .not.toBeInTheDocument()
+    },
+  )
 
   it('omits evaluation for non-workflow apps', async () => {
     const screen = await renderSection({

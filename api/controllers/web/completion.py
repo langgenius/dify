@@ -25,6 +25,8 @@ from controllers.console.app.wraps import with_session
 from controllers.web import web_ns
 from controllers.web.error import (
     AgentNotPublishedError,
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
     AppUnavailableError,
     CompletionRequestError,
     ConversationCompletedError,
@@ -57,6 +59,12 @@ from services.conversation_service import ConversationService
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.end_user_connections.preflight import ConnectionId, NodeId
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
@@ -133,6 +141,8 @@ register_response_schema_models(web_ns, GeneratedAppResponse, SimpleResultRespon
 @web_ns.route("/completion-messages")
 class CompletionApi(WebApiResource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         CompletionRequestError,
         NotCompletionAppError,
@@ -176,6 +186,10 @@ class CompletionApi(WebApiResource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:
@@ -246,6 +260,8 @@ class ChatApi(WebApiResource):
         ConnectionSecretUnavailableHTTPError,
         ConnectionRevisionChangedHTTPError,
         AgentNotPublishedError,
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         EndUserBusyHTTPError,
         WebExecutionResourcesChangedHTTPError,
@@ -314,6 +330,10 @@ class ChatApi(WebApiResource):
             raise WebExecutionResourcesChangedHTTPError() from error
         except ConnectionError as error:
             raise_connection_error(error)
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:

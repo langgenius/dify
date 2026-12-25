@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol
@@ -126,6 +127,13 @@ class DeliveryRepository(Protocol):
 
     def list_deliveries(self, *, tenant_id: TenantId, form_id: str) -> tuple[Delivery, ...]:
         """Read the form's owner-scoped deliveries, ordered by ID."""
+        ...
+
+    def list_initiator_deliveries(self, *, tenant_id: TenantId, form_ids: Sequence[str]) -> dict[str, Delivery]:
+        """Read authorized initiator deliveries by form ID, rejecting duplicates.
+
+        Omit forms with no initiator delivery or outside the bound tenant.
+        """
         ...
 
     def get_delivery(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> Delivery | None:

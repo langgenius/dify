@@ -393,6 +393,16 @@ describe('AppDetailLayout', () => {
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
+  it('redirects deploy-only users away from a disabled Deploy page without a loop', async () => {
+    navigation.navigate('/app/app-1/deploy')
+    render(<AppDetailLayout appId="app-1">App page content</AppDetailLayout>, {
+      enableAppDeploy: false,
+      cachedAppDetail: createAppDetail({ permission_keys: [AppACLPermission.Deploy] }),
+    })
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/apps'))
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
   it('falls back to Access Point when deployment is disabled despite deploy permission', async () => {
     navigation.navigate('/app/app-1/deploy/')
     render(<AppDetailLayout appId="app-1">App page content</AppDetailLayout>, {

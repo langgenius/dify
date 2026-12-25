@@ -17,7 +17,8 @@ from services.async_workflow_service import (
     TriggerWorkflowQuery,
     WorkflowQueuePublisher,
 )
-from services.errors.app import QuotaExceededError
+from services.enterprise.app_deploy_suspension import TriggerAdmission, TriggerSuspensionChecks
+from services.errors.app import APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE, QuotaExceededError
 from services.quota_service import QuotaCharge, unlimited
 from services.trigger.event_service import TriggerEventService
 from services.trigger.subscription_binding_service import TriggerSubscriber, TriggerSubscriptionBindingQuery
@@ -70,6 +71,7 @@ class PluginTriggerWorkflowDispatchService:
         subscription: TriggerSubscriptionRuntime,
         event_name: str,
         request_id: str,
+        checks: TriggerSuspensionChecks | None = None,
     ) -> int:
         """Process triggered workflows.
 
@@ -78,6 +80,7 @@ class PluginTriggerWorkflowDispatchService:
             subscription: The trigger subscription
             event_name: The name of the trigger event that was activated
             request_id: The ID of the stored request in storage system
+            checks: Retry window shared by the events in one incoming request.
 
         Returns:
             The number of workflows dispatched for the event
@@ -107,12 +110,44 @@ class PluginTriggerWorkflowDispatchService:
             user_id=user_id,
         )
 
+        checks = checks or TriggerSuspensionChecks()
+        admissions: dict[str, TriggerAdmission] = {}
+
         for plugin_trigger in subscribers:
+            admission = admissions.get(plugin_trigger.app_id)
+            if admission is None:
+                admission = checks.check(tenant_id=subscription.tenant_id, app_id=plugin_trigger.app_id)
+                admissions[plugin_trigger.app_id] = admission
+            if admission is TriggerAdmission.SUSPENDED:
+                logger.info("App %s is suspended, skipping plugin trigger %s", plugin_trigger.app_id, plugin_trigger.id)
+                continue
+
             workflow = workflows.get(plugin_trigger.app_id)
             if not workflow:
                 logger.error(
                     "Workflow not found for app %s",
                     plugin_trigger.app_id,
+                )
+                continue
+
+            trigger_metadata = PluginTriggerMetadata(
+                plugin_unique_identifier=definition.plugin_unique_identifier or "",
+                endpoint_id=subscription.endpoint_id,
+                provider_id=subscription.provider_id,
+                event_name=event_name,
+                icon_filename=definition.icon,
+                icon_dark_filename=definition.icon_dark,
+            )
+            if admission is TriggerAdmission.UNAVAILABLE:
+                self._record_failure(
+                    workflow=workflow,
+                    plugin_trigger=plugin_trigger,
+                    subscription=subscription,
+                    trigger_metadata=trigger_metadata,
+                    end_user=end_users_by_app.get(plugin_trigger.app_id),
+                    error_message=APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
+                    event_name=event_name,
+                    request_id=request_id,
                 )
                 continue
 
@@ -125,15 +160,6 @@ class PluginTriggerWorkflowDispatchService:
             if not event_node:
                 logger.error("Trigger event node not found for app %s", plugin_trigger.app_id)
                 continue
-
-            trigger_metadata = PluginTriggerMetadata(
-                plugin_unique_identifier=definition.plugin_unique_identifier or "",
-                endpoint_id=subscription.endpoint_id,
-                provider_id=subscription.provider_id,
-                event_name=event_name,
-                icon_filename=definition.icon,
-                icon_dark_filename=definition.icon_dark,
-            )
 
             quota_charge = unlimited()
             try:
@@ -153,24 +179,16 @@ class PluginTriggerWorkflowDispatchService:
             except PluginInvokeError as e:
                 quota_charge.refund()
 
-                error_message = e.to_user_friendly_error(plugin_name=definition.provider_name)
-                try:
-                    end_user = end_users_by_app.get(plugin_trigger.app_id)
-                    self._record_failure(
-                        workflow=workflow,
-                        plugin_trigger=plugin_trigger,
-                        subscription=subscription,
-                        trigger_metadata=trigger_metadata,
-                        end_user=end_user,
-                        error_message=error_message,
-                        event_name=event_name,
-                        request_id=request_id,
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to record trigger failure log for app %s",
-                        plugin_trigger.app_id,
-                    )
+                self._record_failure(
+                    workflow=workflow,
+                    plugin_trigger=plugin_trigger,
+                    subscription=subscription,
+                    trigger_metadata=trigger_metadata,
+                    end_user=end_users_by_app.get(plugin_trigger.app_id),
+                    error_message=e.to_user_friendly_error(plugin_name=definition.provider_name),
+                    event_name=event_name,
+                    request_id=request_id,
+                )
                 continue
             except Exception:
                 quota_charge.refund()
@@ -238,6 +256,7 @@ class PluginTriggerWorkflowDispatchService:
         request_id: str,
     ) -> int:
         dispatched_count = 0
+        checks = TriggerSuspensionChecks()
         for event_name in events:
             try:
                 dispatched_count += self.dispatch_event(
@@ -245,6 +264,7 @@ class PluginTriggerWorkflowDispatchService:
                     subscription=subscription,
                     event_name=event_name,
                     request_id=request_id,
+                    checks=checks,
                 )
             except Exception:
                 logger.exception(
@@ -292,17 +312,22 @@ class PluginTriggerWorkflowDispatchService:
             endpoint_id=subscription.endpoint_id,
         )
         # Plan selection can call Billing; resolve it before the atomic three-log write.
-        queue = self._queues.get_queue(subscription.tenant_id)
-        self._logs.record_invocation_failure(
-            workflow=workflow,
-            actor=actor,
-            trigger_data=trigger_data,
-            error=error_message,
-            queue=queue,
-            failure_inputs={
-                "event_name": event_name,
-                "subscription_id": subscription.id,
-                "request_id": request_id,
-                "plugin_trigger_id": plugin_trigger.id,
-            },
-        )
+        try:
+            queue = self._queues.get_queue(subscription.tenant_id)
+            self._logs.record_invocation_failure(
+                workflow=workflow,
+                actor=actor,
+                trigger_data=trigger_data,
+                error=error_message,
+                queue=queue,
+                failure_inputs={
+                    "event_name": event_name,
+                    "subscription_id": subscription.id,
+                    "request_id": request_id,
+                    "plugin_trigger_id": plugin_trigger.id,
+                },
+            )
+        except Exception:
+            logger.exception(
+                "Failed to record failure for plugin trigger %s, request %s", plugin_trigger.id, request_id
+            )

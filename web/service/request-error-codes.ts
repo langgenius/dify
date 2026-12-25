@@ -49,6 +49,7 @@ export const passthroughRequestErrorCodes = [
   'dataset_access_denied',
   'dataset_not_found',
   'dataset_tenant_mismatch',
+  'deployment_suspended',
   'document_indexing',
   'duplicate_file_path',
   'email_change_rate_limit_exceeded',

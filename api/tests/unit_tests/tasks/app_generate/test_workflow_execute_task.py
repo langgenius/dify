@@ -251,8 +251,9 @@ def _make_workflow(
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
 @pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
 def test_worker_rechecks_reconstructed_service_api_workflow_before_dispatch(
-    sqlite_session_factory: sessionmaker[Session], mode: AppMode, streaming: bool
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode, streaming: bool, source: InvokeFrom
 ) -> None:
     app = _make_app()
     app.mode = mode
@@ -268,7 +269,7 @@ def test_worker_rechecks_reconstructed_service_api_workflow_before_dispatch(
         workflow=workflow,
         user=user,
         args={"inputs": {}},
-        invoke_from=InvokeFrom.SERVICE_API,
+        invoke_from=source,
         streaming=streaming,
     )
     runner = _AppRunner(
@@ -1519,6 +1520,26 @@ def test_resume_app_execution_abandons_advanced_chat_without_conversation_id(
     assert calls == []
 
 
+def test_suspending_app_does_not_block_an_admitted_run_from_resuming(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+) -> None:
+    import httpx
+
+    from services.enterprise import app_deploy_suspension
+
+    _pause_run(monkeypatch, sqlite_engine, sqlite_session_factory, _build_workflow_generate_entity(stream=False))
+    monkeypatch.setattr(app_deploy_suspension, "supports_built_in_suspension", lambda: True)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"suspended": True}))
+    with httpx.Client(base_url="https://enterprise.test", transport=transport) as client:
+        monkeypatch.setattr(app_deploy_suspension, "_get_client", lambda: client)
+        _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
+
+    _assert_run_claimed(sqlite_session_factory, claimed=True)
+
+
 def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
@@ -1863,6 +1884,7 @@ def test_resume_workflow_ignores_missing_old_pause_after_repause(
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
 def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
     app: Flask,
     sqlite_engine: Engine,
@@ -1870,6 +1892,7 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
     response_publisher: _ResponsePublisher,
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
+    source: InvokeFrom,
 ) -> None:
     _persist_resumption_models(
         sqlite_session_factory,
@@ -1894,7 +1917,7 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
         if mode == AppMode.ADVANCED_CHAT
         else _build_workflow_generate_entity(stream=True)
     )
-    entity.invoke_from = InvokeFrom.SERVICE_API
+    entity.invoke_from = source
     if isinstance(entity, AdvancedChatAppGenerateEntity):
         entity.parent_message_id = UUID_NIL
     entity.user_id = "account-id"

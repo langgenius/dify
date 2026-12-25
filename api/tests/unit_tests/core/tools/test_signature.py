@@ -6,13 +6,13 @@ import base64
 import hashlib
 import hmac
 from collections.abc import Callable
-from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from typing_extensions import TypedDict
 
 from core.tools.signature import (
+    PluginUploadUserKind,
     bind_file_uri,
     get_signed_file_uri_for_plugin,
     sign_tool_file,
@@ -202,13 +202,13 @@ def test_get_signed_file_uri_for_plugin_and_verify_roundtrip(
     ("user_from", "forged_nonce_suffix"),
     [
         (None, "|1024"),
-        ("account", "|account|1024"),
+        (PluginUploadUserKind.ACCOUNT, "|account|1024"),
     ],
 )
 def test_plugin_upload_signature_binds_max_size_without_legacy_payload_ambiguity(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    user_from: Literal["account", "end-user"] | None,
+    user_from: PluginUploadUserKind | None,
     forged_nonce_suffix: str,
 ) -> None:
     config_overrides(FILES_ACCESS_TIMEOUT=60)
@@ -254,7 +254,7 @@ def test_plugin_upload_signature_binds_account_user_from(
         mimetype="application/pdf",
         tenant_id="tenant-id",
         user_id="account-id",
-        user_from="account",
+        user_from=PluginUploadUserKind.ACCOUNT,
     )
     query = parse_qs(urlparse(uri).query)
 
@@ -268,8 +268,8 @@ def test_plugin_upload_signature_binds_account_user_from(
         "nonce": query["nonce"][0],
         "sign": query["sign"][0],
     }
-    assert verify_plugin_file_signature(**signed, user_from="account") is True
-    assert verify_plugin_file_signature(**signed, user_from="end-user") is False
+    assert verify_plugin_file_signature(**signed, user_from=PluginUploadUserKind.ACCOUNT) is True
+    assert verify_plugin_file_signature(**signed, user_from=PluginUploadUserKind.END_USER) is False
     assert verify_plugin_file_signature(**signed) is False
 
 

@@ -74,6 +74,7 @@ const appInfo = createAppDetailFixture({
 function createTrigger(
   id: string,
   status: WorkflowTriggerResponse['status'],
+  overrides: Partial<WorkflowTriggerResponse> = {},
 ): WorkflowTriggerResponse {
   return {
     id,
@@ -83,8 +84,10 @@ function createTrigger(
     provider_name: 'Webhook',
     icon: '',
     status,
+    webhook_url: '',
     created_at: '2026-08-04T00:00:00Z',
     updated_at: '2026-08-04T00:00:00Z',
+    ...overrides,
   }
 }
 
@@ -92,13 +95,22 @@ const triggersQueryKey = consoleQuery.apps.byAppId.triggers.get.queryKey({
   input: { params: { app_id: 'app-1' } },
 })
 
-function renderCard(availability: 'available' | 'loading' | 'unavailable') {
+function renderCard(
+  availability: 'available' | 'loading' | 'unavailable',
+  options: { environmentName?: string; paused?: boolean } = {},
+) {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(triggersQueryKey, mocks.triggerQuery.data ?? { data: [] })
 
   render(
     <QueryClientProvider client={queryClient}>
-      <TriggerAccessPointCard appInfo={appInfo} availability={availability} canManageAccessPoint />
+      <TriggerAccessPointCard
+        appInfo={appInfo}
+        availability={availability}
+        canManageAccessPoint
+        environmentName={options.environmentName}
+        paused={options.paused}
+      />
     </QueryClientProvider>,
   )
   return queryClient
@@ -265,5 +277,113 @@ describe('TriggerAccessPointCard', () => {
       expect(invalidateQueries).toHaveBeenCalledTimes(2)
     })
     expect(triggerSwitch).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('shows inline schemeless webhook URLs, copies full URL, and expands full details even when disabled', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    const webhookUrl = 'https://trigger.dify.test/triggers/webhook/abcdef1234567890'
+    const inlineUrl = 'trigger.dify.test/triggers/webhook/abcdef1234567890'
+    mocks.triggerQuery.data = {
+      data: [
+        createTrigger('hook', 'disabled', {
+          provider_name: '',
+          webhook_url: webhookUrl,
+        }),
+        createTrigger('sched', 'enabled', {
+          trigger_type: 'trigger-schedule',
+          provider_name: '',
+        }),
+      ],
+    }
+
+    renderCard('available', { environmentName: 'Built-in' })
+
+    const inlineUrlElement = screen.getByText(
+      (_, element) => element?.tagName === 'SPAN' && element.textContent === inlineUrl,
+    )
+    expect(inlineUrlElement).toHaveClass('text-text-tertiary')
+    expect(inlineUrlElement).not.toHaveAttribute('title')
+
+    const copyButton = screen.getByRole('button', {
+      name: 'deployments.studio.accessPoint.copyWebhookUrl',
+    })
+    await user.click(copyButton)
+    expect(writeText).toHaveBeenCalledWith(webhookUrl)
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /deployments\.studio\.accessPoint\.copiedWebhookUrlForEnvironment/,
+        }),
+      ).toBeInTheDocument()
+    })
+
+    const disclosure = screen.getByRole('button', { name: 'Trigger hook' })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.queryByText(
+        (_, element) => element?.tagName === 'SPAN' && element.textContent === inlineUrl,
+      ),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('deployments.studio.accessPoint.webhookUrl')).toBeInTheDocument()
+    expect(screen.getByText('Built-in')).toBeInTheDocument()
+    const fullUrlElement = screen.getByText(webhookUrl)
+    expect(fullUrlElement).not.toHaveAttribute('title')
+
+    const expandedCopyButton = screen.getByRole('button', {
+      name: 'deployments.studio.accessPoint.copyWebhookUrl',
+    })
+    await user.click(expandedCopyButton)
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(writeText).toHaveBeenLastCalledWith(webhookUrl)
+
+    await user.click(disclosure)
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.getByText(
+        (_, element) => element?.tagName === 'SPAN' && element.textContent === inlineUrl,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('omits the environment suffix when environmentName is not provided', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    const webhookUrl = 'https://trigger.dify.test/triggers/webhook/standalone1234'
+    mocks.triggerQuery.data = {
+      data: [
+        createTrigger('hook', 'enabled', {
+          provider_name: '',
+          webhook_url: webhookUrl,
+        }),
+      ],
+    }
+
+    renderCard('available')
+
+    await user.click(
+      screen.getByRole('button', { name: 'deployments.studio.accessPoint.copyWebhookUrl' }),
+    )
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'deployments.studio.accessPoint.copiedWebhookUrl' }),
+      ).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Trigger hook' }))
+    expect(screen.getByText('deployments.studio.accessPoint.webhookUrl')).toBeInTheDocument()
+    expect(screen.queryByText('·')).not.toBeInTheDocument()
+    expect(screen.getByText(webhookUrl)).toBeInTheDocument()
   })
 })

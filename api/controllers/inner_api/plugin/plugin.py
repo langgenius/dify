@@ -2,6 +2,7 @@ import re
 
 from flask_restx import Resource
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
 from configs import dify_config
 from controllers.console.app.wraps import with_session
@@ -34,7 +35,7 @@ from core.plugin.entities.request import (
     RequestRequestUploadFile,
 )
 from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
+from core.tools.signature import PluginUploadUserKind, bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,
@@ -44,7 +45,9 @@ from graphon.model_runtime.errors.invoke import (
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import length_prefixed_response
 from models import Account, Tenant
+from models.enums import EndUserType
 from models.model import EndUser
+from services.errors.app import AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError
 from services.file_request_service import FileRequestService
 from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 
@@ -486,17 +489,22 @@ class PluginInvokeAppApi(Resource):
     @with_session
     def post(self, session: Session, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeApp):
         """Invoke an app after the invocation owner verifies tenant ownership before model work."""
-        response = application_services().plugin_apps.invoke_app(
-            session=session,
-            app_id=payload.app_id,
-            user_id=user_model.id,
-            tenant_id=tenant_model.id,
-            conversation_id=payload.conversation_id,
-            query=payload.query,
-            stream=payload.response_mode == "streaming",
-            inputs=payload.inputs,
-            files=payload.files,
-        )
+        try:
+            response = application_services().plugin_apps.invoke_app(
+                session=session,
+                app_id=payload.app_id,
+                user_id=user_model.id,
+                tenant_id=tenant_model.id,
+                conversation_id=payload.conversation_id,
+                query=payload.query,
+                stream=payload.response_mode == "streaming",
+                inputs=payload.inputs,
+                files=payload.files,
+            )
+        except AppDeploymentSuspendedError as exc:
+            raise Forbidden(str(exc)) from exc
+        except AppDeploymentSuspensionCheckError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
 
         return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
 
@@ -574,13 +582,15 @@ class PluginUploadFileRequestApi(Resource):
         }
     )
     def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestRequestUploadFile):
-        # generate signed url
+        # Slim supplies the persisted UUID. Bind the verified AppDeploy owner type into the callback URL.
+        is_appdeploy_owner = isinstance(user_model, EndUser) and user_model.type == EndUserType.APP_DEPLOY
         uri = get_signed_file_uri_for_plugin(
             filename=payload.filename,
             mimetype=payload.mimetype,
             tenant_id=tenant_model.id,
             user_id=user_model.id,
             conversation_id=payload.conversation_id,
+            user_from=PluginUploadUserKind.LEGACY_END_USER if is_appdeploy_owner else None,
         )
         url = bind_file_uri(uri, dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
         return BaseBackwardsInvocationResponse(data={"url": url}).model_dump()

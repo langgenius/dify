@@ -1,5 +1,7 @@
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -11,6 +13,8 @@ type EnvironmentServiceApiCardProps = {
   environmentId: string
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
+  availability?: AccessPointAvailability
 }
 
 export function EnvironmentServiceApiCard({
@@ -18,6 +22,8 @@ export function EnvironmentServiceApiCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
+  paused = false,
+  availability = 'available',
 }: EnvironmentServiceApiCardProps) {
   const { t } = useTranslation(['common'])
   const { data: appMode } = useSuspenseQuery(
@@ -53,14 +59,13 @@ export function EnvironmentServiceApiCard({
   const pendingEnabled = apiMutation.variables?.body.enabled
   const optimisticEnabled =
     apiMutation.isPending && pendingEnabled !== undefined ? pendingEnabled : Boolean(api?.enabled)
-  const running = apiQuery.isSuccess && optimisticEnabled
-  const status = apiQuery.isPending
+  const apiAvailability = apiQuery.isPending
     ? 'loading'
     : apiQuery.isError
       ? 'unavailable'
-      : running
-        ? 'inService'
-        : 'disabled'
+      : availability
+  const available = apiAvailability === 'available'
+  const status = getAccessPointStatus(apiAvailability, optimisticEnabled, paused)
 
   const handleEnabledChange = (enabled: boolean) => {
     if (!canManageAccessPoint) return
@@ -79,16 +84,16 @@ export function EnvironmentServiceApiCard({
           environmentId={environmentId}
           apiKeyCount={api?.api_key_count}
           canManage={canManageAccessPoint}
-          disabled={!apiQuery.isSuccess}
+          disabled={!available}
         />
       }
       apiUrl={api?.base_url ?? ''}
       appMode={appMode}
-      available={apiQuery.isSuccess}
+      available={available}
       status={status}
       highlighted={highlighted}
       switchDisabled={!canManageAccessPoint}
-      onEnabledChange={apiQuery.isSuccess ? handleEnabledChange : undefined}
+      onEnabledChange={available ? handleEnabledChange : undefined}
     />
   )
 }

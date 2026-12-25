@@ -10,7 +10,7 @@ from redis.lock import Lock
 from extensions.ext_redis import RedisClientWrapper
 from services.credentials import redis_refresh_lock
 from services.credentials.redis_refresh_lock import RedisCredentialRefreshLock
-from services.credentials.refresh import CredentialRefreshUnavailableError
+from services.credentials.refresh import CredentialRefreshType, CredentialRefreshUnavailableError
 
 
 def test_lease_renews_during_blocking_refresh_and_releases_on_error(
@@ -27,7 +27,9 @@ def test_lease_renews_during_blocking_refresh_and_releases_on_error(
 
         def refresh() -> None:
             with RedisCredentialRefreshLock(client=redis).acquire(
-                credential_type="tool", workspace_id="workspace", credential_id="credential"
+                credential_type=CredentialRefreshType.TOOL,
+                workspace_id="workspace",
+                credential_id="credential",
             ) as lease:
                 assert renewed.wait(timeout=1)
                 lease.ensure_owned()
@@ -64,7 +66,9 @@ def test_lost_heartbeat_fails_closed(
         patch.object(Lock, "release", side_effect=LockNotOwnedError("expired")),
     ):
         with RedisCredentialRefreshLock(client=redis).acquire(
-            credential_type="datasource", workspace_id="workspace", credential_id="credential"
+            credential_type=CredentialRefreshType.DATASOURCE,
+            workspace_id="workspace",
+            credential_id="credential",
         ) as lease:
             assert attempted.wait(timeout=1)
             threads[0].join(timeout=1)
@@ -83,7 +87,9 @@ def test_busy_or_unavailable_lock_never_enters_refresh(
     ):
         with pytest.raises(CredentialRefreshUnavailableError):
             with RedisCredentialRefreshLock(client=redis).acquire(
-                credential_type="tool", workspace_id="workspace", credential_id="credential"
+                credential_type=CredentialRefreshType.TOOL,
+                workspace_id="workspace",
+                credential_id="credential",
             ):
                 pytest.fail("Refresh must not run without its lease")
         release.assert_not_called()

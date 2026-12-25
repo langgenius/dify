@@ -131,6 +131,16 @@ def test_descendant_end_user_is_revalidated_in_root_app_without_console_grants(
     harness.workspaces.get_active_account_role.assert_not_called()
 
 
+def test_mcp_descendant_requires_active_mcp_instead_of_service_api(
+    harness: _AccessHarness, descendant_scope: ParentScope
+) -> None:
+    harness.parents.get_root_principal_entry.return_value = ("original-app", ParentEntryPoint.MCP)
+    harness.end_users.get_run_access.return_value = EndUserRunAccess(False, None, False, mcp_enabled=True)
+    assert harness.access.can_run_parent(descendant_scope)
+    harness.end_users.get_run_access.return_value = EndUserRunAccess(True, None, False, mcp_enabled=False)
+    assert not harness.access.can_run_parent(descendant_scope)
+
+
 def test_direct_agent_app_actor_cannot_use_another_agents_configuration(
     harness: _AccessHarness, descendant_scope: ParentScope
 ) -> None:

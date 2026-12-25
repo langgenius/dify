@@ -10,8 +10,9 @@ from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, Trigge
 from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError, ScheduleExecutionError
 from graphon.entities.graph_config import NodeConfigDict
 from libs.schedule_utils import calculate_next_run_at, convert_12h_to_24h
-from services.errors.app import QuotaExceededError
-from services.trigger.schedule_store import SchedulePublicationWriter, TriggerScheduleStore
+from services.enterprise.app_deploy_suspension import TriggerAdmission, TriggerSuspensionChecks
+from services.errors.app import APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE, QuotaExceededError
+from services.trigger.schedule_store import ScheduleExecution, SchedulePublicationWriter, TriggerScheduleStore
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ class TriggerScheduleService:
         schedules: TriggerScheduleStore,
         publish: Callable[[Sequence[str]], None],
         dispatch: ScheduleWorkflowDispatcher,
+        record_failure: Callable[[ScheduleExecution, str], None],
         reserve: Callable[[str], ScheduleQuotaCharge],
         mark_rate_limited: Callable[[str], None],
         now: Callable[[], datetime],
@@ -177,6 +179,7 @@ class TriggerScheduleService:
         self._schedules = schedules
         self._publish = publish
         self._dispatch = dispatch
+        self._record_failure = record_failure
         self._reserve = reserve
         self._mark_rate_limited = mark_rate_limited
         self._now = now
@@ -221,6 +224,13 @@ class TriggerScheduleService:
         """
         execution = self._schedules.get_for_execution(schedule_id)
         schedule = execution.schedule
+        admission = TriggerSuspensionChecks().check(tenant_id=schedule.tenant_id, app_id=schedule.app_id)
+        if admission is TriggerAdmission.SUSPENDED:
+            logger.info("App %s is suspended, skipping schedule trigger %s", schedule.app_id, schedule_id)
+            return
+        if admission is TriggerAdmission.UNAVAILABLE:
+            self._record_failure(execution, APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE)
+            return
         try:
             charge = self._reserve(schedule.tenant_id)
         except QuotaExceededError:

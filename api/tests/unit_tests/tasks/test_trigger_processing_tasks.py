@@ -11,6 +11,7 @@ from threading import Thread
 from typing import override
 from uuid import uuid4
 
+import httpx
 import pytest
 from celery import Celery
 from flask import Request
@@ -28,6 +29,8 @@ from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, Workflow
 from models.model import App, AppMode, EndUser
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowTriggerLog
 from models.workflow import WorkflowRun
+from services.enterprise import app_deploy_suspension as suspension
+from services.errors.app import APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE
 from services.trigger.subscription_query_service import TriggerSubscriptionRuntime
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
@@ -261,6 +264,26 @@ def test_dispatch_marks_rate_limited_when_quota_exceeded(
     with harness.session_factory() as session:
         assert session.scalar(select(AppTrigger.status)) == AppTriggerStatus.RATE_LIMITED
         assert session.scalar(select(WorkflowTriggerLog)) is None
+
+
+def test_dispatch_records_unverified_admission_before_quota_and_plugin_invocation(
+    harness: _Harness, daemon: _Daemon, billing: _Billing, dispatch: _Dispatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(suspension, "supports_built_in_suspension", lambda: True)
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(403)), base_url="http://enterprise"
+    ) as client:
+        monkeypatch.setattr(suspension, "_get_client", lambda: client)
+        assert dispatch.run(harness) == 0
+    assert billing.requests == []
+    assert [sent.method for sent in daemon.requests] == ["GET"]
+    with harness.session_factory() as session:
+        log = session.scalars(select(WorkflowTriggerLog)).one()
+        run = session.get_one(WorkflowRun, log.workflow_run_id)
+        assert log.status == WorkflowTriggerStatus.FAILED
+        assert run.error == log.error == APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE
+        assert run.inputs is not None
+        assert json.loads(run.inputs)["request_id"] == dispatch.request_id
 
 
 def test_dispatch_commits_quota_and_publishes_actual_workflow_task(

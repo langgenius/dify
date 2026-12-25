@@ -597,6 +597,11 @@ export type CurrentPasswordIncorrectError = ErrorResponse & {
 
 export type DeploymentEdition = 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
 
+export type DeploymentSuspendedError = ErrorResponse & {
+  code: 'deployment_suspended'
+  status: 403
+}
+
 export type EmailAlreadyInUseError = ErrorResponse & {
   code: 'email_already_in_use'
   status: 400
@@ -1427,6 +1432,11 @@ export type SelectInputConfig = {
   option_source: StringListSource
   output_variable_name: string
   type?: 'select'
+}
+
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
 }
 
 export type ShallowJsonValue =
@@ -2437,6 +2447,7 @@ export type PostChatMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: EndUserLoginRequiredError | ErrorResponse
+  403: DeploymentSuspendedError | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -2447,7 +2458,11 @@ export type PostChatMessagesErrors = {
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
-  503: ConnectionCredentialsUnavailableError | CredentialCheckUnavailableError | ErrorResponse
+  503:
+    | ConnectionCredentialsUnavailableError
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2503,8 +2518,10 @@ export type PostCompletionMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
+  403: DeploymentSuspendedError | ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -3371,6 +3388,32 @@ export type PostFormHumanInputV2ByFormTokenResponses = {
 export type PostFormHumanInputV2ByFormTokenResponse =
   PostFormHumanInputV2ByFormTokenResponses[keyof PostFormHumanInputV2ByFormTokenResponses]
 
+export type PostFormHumanInputV2ByFormTokenUploadTokenData = {
+  body?: never
+  path: {
+    form_token: string
+  }
+  query?: never
+  url: '/form/human-input/v2/{form_token}/upload-token'
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenErrors = {
+  403: InvalidUploadTokenError | ErrorResponse
+  409: AlreadySubmittedError | ErrorResponse
+  410: ExpiredError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenError =
+  PostFormHumanInputV2ByFormTokenUploadTokenErrors[keyof PostFormHumanInputV2ByFormTokenUploadTokenErrors]
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenResponses = {
+  200: HumanInputUploadTokenResponse
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenResponse =
+  PostFormHumanInputV2ByFormTokenUploadTokenResponses[keyof PostFormHumanInputV2ByFormTokenUploadTokenResponses]
+
 export type GetFormHumanInputByFormTokenData = {
   body?: never
   path: {
@@ -3915,9 +3958,10 @@ export type GetMessagesByMessageIdMoreLikeThisErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: AppMoreLikeThisDisabledError | ErrorResponse
+  403: AppMoreLikeThisDisabledError | DeploymentSuspendedError | ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -4411,7 +4455,7 @@ export type PostWorkflowsRunErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: EndUserLoginRequiredError | ErrorResponse
-  403: TriggerWorkflowServiceModeUnavailableError | ErrorResponse
+  403: DeploymentSuspendedError | TriggerWorkflowServiceModeUnavailableError | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -4422,7 +4466,11 @@ export type PostWorkflowsRunErrors = {
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
-  503: ConnectionCredentialsUnavailableError | CredentialCheckUnavailableError | ErrorResponse
+  503:
+    | ConnectionCredentialsUnavailableError
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 

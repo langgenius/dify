@@ -2,6 +2,10 @@ from http import HTTPStatus
 
 from libs.exception import BaseHTTPException
 from services.errors.app import (
+    APP_DEPLOYMENT_SUSPENDED_CODE,
+    APP_DEPLOYMENT_SUSPENDED_MESSAGE,
+    APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_CODE,
+    APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
     TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE,
     TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE,
 )
@@ -77,6 +81,18 @@ class TriggerWorkflowServiceModeUnavailableError(BaseHTTPException):
     error_code = TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE
     description = TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE
     code = 403
+
+
+class AppDeploymentSuspendedError(BaseHTTPException):
+    error_code = APP_DEPLOYMENT_SUSPENDED_CODE
+    description = APP_DEPLOYMENT_SUSPENDED_MESSAGE
+    code = 403
+
+
+class AppDeploymentSuspensionUnavailableError(BaseHTTPException):
+    error_code = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_CODE
+    description = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE
+    code = 503
 
 
 class ConversationCompletedError(BaseHTTPException):

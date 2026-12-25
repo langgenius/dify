@@ -633,6 +633,15 @@ def test_app_cleanup_completes_and_removes_end_users_when_every_step_succeeds(
     assert events[-2:] == ["cleanup_app_uploads", "_delete_end_users"]
 
 
+def test_remove_app_task_schedules_enterprise_suspension_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    _isolate_cleanup_steps(monkeypatch, [])
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    with patch.object(remove_app_task_module.cleanup_enterprise_app_deploy_suspension_task, "apply_async") as enqueue:
+        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+
+    enqueue.assert_called_once_with(kwargs={"tenant_id": "tenant-1", "app_id": "app-1"})
+
+
 def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed deletion fence preserves all evidence for the retry."""
     events: list[str] = []

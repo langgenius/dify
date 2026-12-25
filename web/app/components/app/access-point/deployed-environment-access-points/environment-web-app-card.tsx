@@ -1,3 +1,4 @@
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -14,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { CustomizeDialog } from '@/app/components/app/overview/customize'
 import { SettingsDialog } from '@/app/components/app/overview/settings'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
@@ -42,6 +44,8 @@ type EnvironmentWebAppCardProps = {
   environmentId: string
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
+  availability?: AccessPointAvailability
 }
 
 export function EnvironmentWebAppCard({
@@ -49,6 +53,8 @@ export function EnvironmentWebAppCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
+  paused = false,
+  availability = 'available',
 }: EnvironmentWebAppCardProps) {
   const { t } = useTranslation([
     'agentV2',
@@ -132,15 +138,15 @@ export function EnvironmentWebAppCard({
   const pendingEnabled = siteMutation.variables?.body.enabled
   const optimisticEnabled =
     siteMutation.isPending && pendingEnabled !== undefined ? pendingEnabled : Boolean(site?.enabled)
-  const running = siteQuery.isSuccess && optimisticEnabled
-  const actionsAvailable = running && !siteMutation.isPending
-  const status = siteQuery.isPending
+  const siteAvailability = siteQuery.isPending
     ? 'loading'
     : siteQuery.isError
       ? 'unavailable'
-      : running
-        ? 'inService'
-        : 'disabled'
+      : availability
+  const available = siteAvailability === 'available'
+  const status = getAccessPointStatus(siteAvailability, optimisticEnabled, paused)
+  const running = available && optimisticEnabled
+  const actionsAvailable = running && !siteMutation.isPending
   const statusLabel = useAccessPointStatusLabel(status)
   const accessLabel =
     accessMode === AccessMode.ORGANIZATION
@@ -178,7 +184,7 @@ export function EnvironmentWebAppCard({
         highlighted={highlighted}
         switchDisabled={!canManageAccessPoint}
         switchLabel={t(($) => $['overview.appInfo.title'], { ns: 'appOverview' })}
-        onEnabledChange={siteQuery.isSuccess ? handleEnabledChange : undefined}
+        onEnabledChange={available ? handleEnabledChange : undefined}
         actions={
           <>
             <CustomizeDialog
@@ -196,7 +202,7 @@ export function EnvironmentWebAppCard({
                   ? { id: appInfo.id, mode: appInfo.mode, site: appInfo.site }
                   : undefined
               }
-              disabled={!siteQuery.isSuccess || !canManageAccessPoint}
+              disabled={!available || !canManageAccessPoint}
               onSave={actions.saveSiteConfig}
             />
           </>
@@ -206,8 +212,8 @@ export function EnvironmentWebAppCard({
           label={t(($) => $['agentDetail.access.webApp.accessUrl'], { ns: 'agentV2' })}
           value={webAppUrl}
           enabled={running}
-          loading={siteQuery.isPending}
-          unavailable={siteQuery.isError}
+          loading={siteAvailability === 'loading'}
+          unavailable={siteAvailability === 'unavailable'}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
             ns: 'deployments',
           })}
@@ -224,7 +230,7 @@ export function EnvironmentWebAppCard({
           onRegenerate={() => setShowRegenerate(true)}
         />
         {systemFeatures.webapp_auth.enabled &&
-          (siteQuery.isSuccess ? (
+          (available ? (
             <WebAppAccessControlEntry
               accessConfigured={accessConfigured}
               accessIcon={ACCESS_MODE_ICON_MAP[accessMode]}
@@ -233,7 +239,7 @@ export function EnvironmentWebAppCard({
               onClick={() => setShowAccess(true)}
             />
           ) : (
-            <WebAppAccessControlEntrySkeleton loading={siteQuery.isPending} />
+            <WebAppAccessControlEntrySkeleton loading={siteAvailability === 'loading'} />
           ))}
       </AccessPointCard>
 

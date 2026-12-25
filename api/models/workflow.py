@@ -1373,6 +1373,7 @@ class WorkflowAppLogCreatedFrom(StrEnum):
     """
 
     SERVICE_API = "service-api"
+    MCP = "mcp"
     WEB_APP = "web-app"
     INSTALLED_APP = "installed-app"
     OPENAPI = "openapi"
@@ -1417,6 +1418,8 @@ class WorkflowAppLog(TypeBase):
     - created_from (string) Creation source
 
         `service-api` App Execution OpenAPI
+
+        `mcp` MCP tool invocation
 
         `web-app` WebApp
 

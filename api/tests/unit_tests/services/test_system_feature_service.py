@@ -90,6 +90,32 @@ def test_public_agent_tracing_gate_uses_configured_value_in_every_edition(
 
 
 @pytest.mark.parametrize(
+    ("edition", "info", "expected"),
+    [
+        (DeploymentEdition.COMMUNITY, {"EnableAppDeploy": True}, False),
+        (DeploymentEdition.CLOUD, {"EnableAppDeploy": True}, False),
+        (DeploymentEdition.ENTERPRISE, {}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": False}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": "false"}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": True}, True),
+    ],
+)
+def test_app_deploy_requires_enterprise_capability(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    info: dict[str, object],
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", lambda: info)
+
+    features = SystemFeatureService.get_public_system_features()
+
+    assert features.model_dump(mode="json")["enable_app_deploy"] is expected
+
+
+@pytest.mark.parametrize(
     "edition",
     [
         DeploymentEdition.COMMUNITY,
@@ -140,44 +166,6 @@ def test_trial_app_policy_is_cloud_only(
     config_overrides(DEPLOYMENT_EDITION=edition, ENABLE_TRIAL_APP=feature_enabled)
 
     assert SystemFeatureService.is_trial_app_enabled() is expected
-
-
-"""Tests for the SystemFeatureService app-deployment policy."""
-
-
-@pytest.mark.parametrize(
-    ("enterprise_info", "initial", "expected"),
-    [
-        # Enterprise reports the feature on -> mirrored through.
-        ({"EnableAppDeploy": True}, False, True),
-        # Enterprise may turn it off; the read runs after the hardcoded default
-        # and overrides it (forward-compat with a future entitlement gate).
-        ({"EnableAppDeploy": False}, True, False),
-        # Old enterprise without the key -> the existing value is left untouched.
-        ({}, True, True),
-    ],
-    ids=["enabled", "override_off", "missing_keeps_default"],
-)
-def test_fulfill_params_from_enterprise_enable_app_deploy(
-    monkeypatch: pytest.MonkeyPatch,
-    enterprise_info: dict[str, object],
-    initial: bool,
-    expected: bool,
-) -> None:
-    monkeypatch.setattr(
-        feature_service_module.EnterpriseService,
-        "get_info",
-        staticmethod(lambda: enterprise_info),
-    )
-
-    features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.COMMUNITY
-    )
-    features.enable_app_deploy = initial
-
-    SystemFeatureService._fulfill_params_from_enterprise(features)
-
-    assert features.enable_app_deploy is expected
 
 
 """Tests for the SystemFeatureService explore-banner policy."""

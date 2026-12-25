@@ -89,11 +89,12 @@ def _build_stream_response() -> Generator[AppStreamResponse]:
     )
 
 
-def test_convert_routes_blocking_response_by_invoke_from() -> None:
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+def test_convert_routes_blocking_response_by_invoke_from(source: InvokeFrom) -> None:
     _DummyConverter.reset()
     blocking_response = _build_blocking_response()
 
-    full_result = _DummyConverter.convert(blocking_response, InvokeFrom.SERVICE_API)
+    full_result = _DummyConverter.convert(blocking_response, source)
     simple_result = _DummyConverter.convert(blocking_response, InvokeFrom.WEB_APP)
 
     assert full_result == {"kind": "blocking-full", "task_id": "task-1"}
@@ -110,10 +111,11 @@ def test_unmapped_app_error_uses_the_generic_stream_error_contract() -> None:
     }
 
 
-def test_convert_routes_stream_response_by_invoke_from() -> None:
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+def test_convert_routes_stream_response_by_invoke_from(source: InvokeFrom) -> None:
     _DummyConverter.reset()
 
-    full_result = list(_DummyConverter.convert(_build_stream_response(), InvokeFrom.SERVICE_API))
+    full_result = list(_DummyConverter.convert(_build_stream_response(), source))
     simple_result = list(_DummyConverter.convert(_build_stream_response(), InvokeFrom.WEB_APP))
 
     assert full_result == [{"kind": "stream-full"}]

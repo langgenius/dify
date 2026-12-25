@@ -933,6 +933,7 @@ class ExternalObservabilityRepository:
                     (
                         InvokeFrom.WEB_APP,
                         InvokeFrom.SERVICE_API,
+                        InvokeFrom.MCP,
                         InvokeFrom.OPENAPI,
                         InvokeFrom.EXPLORE,
                         InvokeFrom.TRIGGER,

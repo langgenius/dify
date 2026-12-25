@@ -5,9 +5,13 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 from threading import Condition, Lock
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from services.credentials.refresh import CredentialRefreshLease, CredentialRefreshUnavailableError
+from services.credentials.refresh import (
+    CredentialRefreshLease,
+    CredentialRefreshType,
+    CredentialRefreshUnavailableError,
+)
 
 if TYPE_CHECKING:
     from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
@@ -25,7 +29,7 @@ class ThreadCredentialRefreshLock:
 
     @contextmanager
     def acquire(
-        self, *, credential_type: Literal["tool", "datasource"], workspace_id: str, credential_id: str
+        self, *, credential_type: CredentialRefreshType, workspace_id: str, credential_id: str
     ) -> Generator[CredentialRefreshLease]:
         key = (credential_type, workspace_id, credential_id)
         with self._condition:

@@ -72,7 +72,7 @@ from repositories.human_input_v2.delivery_repository import (
 from repositories.human_input_v2.im_channel_repository import IMChannelStatus
 
 from .base import DefaultFieldsDCMixin, TypeBase
-from .types import EnumText, FrozenPydanticModelColumn, LongText, StringUUID
+from .types import AdjustedJSON, EnumText, FrozenPydanticModelColumn, LongText, StringUUID
 
 
 class _ImmutableJSONModel(BaseModel):
@@ -1153,6 +1153,8 @@ class HumanInputForm(DefaultFieldsDCMixin, TypeBase):
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     workflow_run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    run_gateway: Mapped[str] = mapped_column(sa.String(20), default="dify", server_default="dify", kw_only=True)
+    owner_ref: Mapped[dict[str, str] | None] = mapped_column(AdjustedJSON(), default=None, kw_only=True)
     # correspond to WorkflowNodeExecutionModel.id
     node_execution_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     form_kind: Mapped[HumanInputFormKind] = mapped_column(

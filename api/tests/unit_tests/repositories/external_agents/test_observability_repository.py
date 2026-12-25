@@ -532,7 +532,13 @@ def test_monitoring_counts_production_entry_points_even_for_account_callers(sess
     repository, service, _, _ = services(sessions)
     expected = {
         _delegation(sessions, _app_root(sessions, source), nested=True)
-        for source in (InvokeFrom.EXPLORE, InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.TRIGGER)
+        for source in (
+            InvokeFrom.EXPLORE,
+            InvokeFrom.SERVICE_API,
+            InvokeFrom.MCP,
+            InvokeFrom.OPENAPI,
+            InvokeFrom.TRIGGER,
+        )
     }
     expected.update(
         _delegation(sessions, _workflow_root(sessions, trigger))

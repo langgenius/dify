@@ -7,6 +7,7 @@ from core.plugin.impl.exc import PluginNotFoundError
 from core.trigger.entities.entities import Subscription
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from services.system_feature_service import SystemFeatureService
 from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
 from services.trigger.endpoint_service import (
     TriggerEndpointDispatch,
@@ -85,6 +86,9 @@ class PluginTriggerEndpointGateway:
 
 
 def enqueue_triggered_workflows(data: PluginTriggerDispatchData) -> None:
+    from tasks.app_deploy_trigger_tasks import dispatch_deployed_triggers
     from tasks.trigger_processing_tasks import dispatch_triggered_workflows_async
 
     dispatch_triggered_workflows_async.delay(data.model_dump(mode="json"))
+    if SystemFeatureService.can_deploy_apps():
+        dispatch_deployed_triggers.delay(data.model_dump(mode="json"))

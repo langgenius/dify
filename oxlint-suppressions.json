@@ -719,9 +719,6 @@
     }
   },
   "web/app/components/base/chat/chat/answer/human-input-content/human-input-form.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 1
     },

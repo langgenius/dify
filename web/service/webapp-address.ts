@@ -99,19 +99,22 @@ export const getWebAppConversationScopeId = (address: WebAppAddress | null, appI
   return appId
 }
 
-const isDifyWebAppAuthPath = (path: string) => {
+const isUnscopedDifyWebAppPath = (path: string) => {
   const pathname = normalizePath(path).split('?')[0] || ''
   return (
     pathname === '/login' ||
     pathname === '/logout' ||
     pathname.startsWith('/email-code-login') ||
     pathname.startsWith('/forgot-password') ||
-    pathname.startsWith('/enterprise/sso/')
+    pathname.startsWith('/enterprise/sso/') ||
+    // Core validates the form's upload grant; only grant issuance goes through the environment gateway.
+    pathname === '/human-input/v2/files' ||
+    pathname === '/human-input/v2/files/remote'
   )
 }
 
 export const getWebAppPublicApiPath = (address: WebAppAddress | null, path: string) => {
-  if (!address || address.kind === 'default' || isDifyWebAppAuthPath(path))
+  if (!address || address.kind === 'default' || isUnscopedDifyWebAppPath(path))
     return normalizePath(path)
   return getWebAppApiPath(address, path)
 }

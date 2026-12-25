@@ -6,6 +6,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
 import { toDeploymentVersion } from '@/app/components/app/deploy/utils/version'
 import { WorkflowToolSheetContent } from '@/app/components/tools/workflow-tool'
 import { EditWorkflowToolSheetContent } from '@/app/components/tools/workflow-tool/edit-sheet-content'
@@ -219,6 +220,16 @@ export function PublisherContent({
             published: publish.published,
             publishedAt: publish.currentPublishedAt,
             startNodeLimitExceeded,
+            suspensionNotice: (
+              <SuspensionNotice
+                appId={appDetail.id}
+                environmentId={BUILT_IN_ENVIRONMENT_ID}
+                variant="publish"
+                canDeploy={supportsMultiEnvironment}
+                enabled={systemFeatures.enable_app_deploy === true}
+                preferListQuery={supportsMultiEnvironment}
+              />
+            ),
             upgradeHighlightStyle,
             versionInfo: publish.publishedWorkflow,
           },

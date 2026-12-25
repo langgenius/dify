@@ -34,6 +34,8 @@ from models import Account, Tenant
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
+from services.errors.app import AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError
 from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:
@@ -102,6 +104,13 @@ class WorkflowTool(Tool):
         invoke the tool
         """
         app = self._get_app(app_id=self.workflow_app_id)
+        target_tenant_id = app.tenant_id if app is not None else self.runtime.tenant_id
+        target_app_id = app.id if app is not None else self.workflow_app_id
+        if target_tenant_id is not None:
+            try:
+                ensure_built_in_not_suspended(tenant_id=target_tenant_id, app_id=target_app_id)
+            except (AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError) as exc:
+                raise ToolInvokeError(str(exc)) from exc
         workflow = self._get_workflow(app_id=self.workflow_app_id, version=self.version)
 
         # transform the tool parameters

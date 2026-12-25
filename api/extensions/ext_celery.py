@@ -271,6 +271,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
 
     imports = [
         "tasks.external_agent_task",
+        "tasks.app_deploy_trigger_tasks",  # enterprise plugin targets and independent result delivery
         "tasks.external_agent_call_task",
         "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting

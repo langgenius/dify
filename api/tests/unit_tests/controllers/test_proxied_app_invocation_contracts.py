@@ -27,7 +27,7 @@ from configs import dify_config
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from constants.oauth_bearer import TokenType
 from constants.resource_access_token import TOKEN_PREFIX as RESOURCE_ACCESS_TOKEN_PREFIX
-from constants.resource_access_token import ResourceAccessTokenResourceType
+from constants.resource_access_token import ResourceAccessTokenManagedBy, ResourceAccessTokenResourceType
 from controllers.console import bp as console_bp
 from controllers.inner_api import bp as inner_api_bp
 from controllers.mcp import bp as mcp_bp
@@ -201,6 +201,22 @@ class _InMemoryResourceAccessTokenStore:
     def __init__(self, access_by_token: Mapping[str, ResourceAccessTokenAccess]) -> None:
         self._access_by_token = access_by_token
         self.recorded_usage: list[tuple[str, str]] = []
+
+    def create_for_enterprise(
+        self,
+        tenant_id: str,
+        created_by: str | None,
+        name: str,
+        resources: tuple[ResourceAccessTokenResource, ...],
+        managed_by: ResourceAccessTokenManagedBy,
+    ) -> ResourceAccessTokenCreateResult:
+        raise NotImplementedError
+
+    def delete_appdeploy(self, tenant_id: str, token_id: str) -> None:
+        raise NotImplementedError
+
+    def appdeploy_access(self, token: str) -> ResourceAccessTokenAccess:
+        raise NotImplementedError
 
     def create(
         self, tenant_id: str, created_by: str, name: str, resources: tuple[ResourceAccessTokenResource, ...]

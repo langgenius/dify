@@ -7,6 +7,7 @@ import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
+import { SuspensionNotice } from '../suspension-notice'
 import { DeploymentConfigurationContent } from './content'
 import { useDeploymentConfigurationForm } from './use-deployment-configuration-form'
 import { useDeploymentConfigurationQueries } from './use-deployment-configuration-queries'
@@ -102,6 +103,12 @@ export function DeploymentConfiguration({
           </div>
         )}
       </header>
+      <SuspensionNotice
+        appId={appId}
+        environmentId={request.environmentId}
+        canDeploy={embedded}
+        className={embedded ? 'px-4 pt-2' : 'px-6 pt-2'}
+      />
 
       <DeploymentConfigurationContent
         compact={embedded}

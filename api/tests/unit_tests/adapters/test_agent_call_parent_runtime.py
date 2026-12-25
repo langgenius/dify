@@ -111,6 +111,7 @@ def _app_context(user_from: UserFrom, invoke_from: InvokeFrom) -> AgentAppRuntim
     [
         (UserFrom.ACCOUNT, InvokeFrom.DEBUGGER, None),
         (UserFrom.END_USER, InvokeFrom.SERVICE_API, ParentEntryPoint.SERVICE_API),
+        (UserFrom.END_USER, InvokeFrom.MCP, ParentEntryPoint.MCP),
         (UserFrom.END_USER, InvokeFrom.OPENAPI, ParentEntryPoint.OPENAPI),
         (UserFrom.END_USER, InvokeFrom.WEB_APP, ParentEntryPoint.WEB_APP),
         (UserFrom.END_USER, InvokeFrom.TRIGGER, ParentEntryPoint.TRIGGER),

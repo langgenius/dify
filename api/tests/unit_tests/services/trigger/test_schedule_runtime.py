@@ -1,5 +1,6 @@
 """Real SQL and broker tests for scheduled publication, polling, and execution."""
 
+import json
 import logging
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
@@ -8,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from uuid import uuid4
 
+import httpx
 import pytest
 from celery import Celery
 from kombu.simple import SimpleQueue
@@ -23,6 +25,7 @@ from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
 from services.account_errors import AccountNotFoundError
+from services.errors.app import APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE
 from services.quota_service import QuotaService
 from services.trigger.app_trigger_service import AppTriggerService
 from services.trigger.schedule_gateway import publish_schedules
@@ -130,6 +133,7 @@ def _service(
         schedules=repository,
         publish=publish,
         dispatch=dispatch,
+        record_failure=lambda _execution, error: pytest.fail(error),
         reserve=partial(QuotaService.reserve, QuotaType.TRIGGER),
         mark_rate_limited=AppTriggerService(
             triggers=SQLAlchemyAppTriggerRepository(session_factory=sessions)
@@ -524,10 +528,12 @@ def test_wired_schedule_tasks_enqueue_workflow_with_tenant_owner(
     from celery import current_app
 
     from extensions.ext_application_services import application_services
-    from models.enums import CreatorUserRole, WorkflowTriggerStatus
+    from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
     from models.model import AppMode
     from models.trigger import WorkflowTriggerLog
+    from models.workflow import WorkflowRun
     from schedule.workflow_schedule_task import poll_workflow_schedules
+    from services.enterprise import app_deploy_suspension as suspension
     from tasks.workflow_schedule_tasks import run_schedule_trigger
 
     app_id = str(uuid4())
@@ -596,3 +602,25 @@ def test_wired_schedule_tasks_enqueue_workflow_with_tenant_owner(
         assert queued.headers["id"] == log.celery_task_id
         queued.ack()
         assert broker.qsize() == 0
+
+    # A later occurrence cannot verify admission. It must be visible without publishing a workflow.
+    monkeypatch.setattr(suspension, "supports_built_in_suspension", lambda: True)
+    with (
+        harness.app.app_context(),
+        httpx.Client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(403)), base_url="http://enterprise"
+        ) as client,
+    ):
+        monkeypatch.setattr(suspension, "_get_client", lambda: client)
+        run_schedule_trigger(plan.id)
+    assert broker.qsize() == 0
+    with harness.session_factory() as session:
+        failed = session.scalars(
+            select(WorkflowTriggerLog).where(WorkflowTriggerLog.status == WorkflowTriggerStatus.FAILED)
+        ).one()
+        assert failed.trigger_type == AppTriggerType.TRIGGER_SCHEDULE
+        run = session.get_one(WorkflowRun, failed.workflow_run_id)
+        assert run.triggered_from == WorkflowRunTriggeredFrom.SCHEDULE
+        assert run.inputs is not None
+        assert json.loads(run.inputs)["schedule_id"] == plan.id
+        assert run.error == failed.error == APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE

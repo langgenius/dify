@@ -153,6 +153,7 @@ class InvokeFrom(StrEnum):
     """How a conversation/message was invoked"""
 
     SERVICE_API = "service-api"
+    MCP = "mcp"
     WEB_APP = "web-app"
     TRIGGER = "trigger"
     EXPLORE = "explore"
@@ -172,6 +173,7 @@ class InvokeFrom(StrEnum):
             InvokeFrom.EXPLORE: "explore_app",
             InvokeFrom.TRIGGER: "trigger",
             InvokeFrom.SERVICE_API: "api",
+            InvokeFrom.MCP: "mcp",
             InvokeFrom.OPENAPI: "openapi",
         }
         return source_mapping.get(self, "dev")
