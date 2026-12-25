@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "儲存並設為預設",
   "auth.connection.saveWithProvider": "儲存 {{provider}} 連線",
   "auth.connection.setWorkspaceDefault": "設為工作區預設連線",
-  "auth.credentialUnavailable": "凭證目前無法使用。請聯繫管理員。",
+  "auth.credentialUnavailable": "此憑證無法使用。請聯絡有權管理憑證的工作空間成員進行檢查。",
   "auth.credentialUnavailableInButton": "憑證不可用",
   "auth.custom": "自訂",
   "auth.customClientInfo": "使用你自己的 OAuth 應用程式。輸入其用戶端 ID 和用戶端密鑰，並註冊以下重新導向 URI。",

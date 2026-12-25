@@ -1,7 +1,7 @@
 {
   "allExternalTip": "केवल बाहरी ज्ञान का उपयोग करते समय, उपयोगकर्ता यह चुन सकता है कि Rerank मॉडल को सक्षम करना है या नहीं। यदि सक्षम नहीं है, तो पुनर्प्राप्त किए गए विखंडू स्कोर के आधार पर क्रमबद्ध किए जाएंगे। जब विभिन्न ज्ञान आधारों की पुनर्प्राप्ति रणनीतियाँ असंगत होती हैं, तो यह गलत होगी।",
   "allKnowledge": "सर्व ज्ञान",
-  "allKnowledgeDescription": "इस कार्यस्थान में सभी ज्ञान प्रदर्शित करने के लिए चयन करें. केवल कार्यस्थान स्वामी ही सभी ज्ञान का प्रबंधन कर सकता है.",
+  "allKnowledgeDescription": "इस कार्यस्थान के सभी नॉलेज बेस दिखाने के लिए चुनें। प्रबंधन से जुड़ी कार्रवाइयाँ हर नॉलेज बेस पर आपके एक्सेस पर निर्भर करती हैं।",
   "appCount": " जुड़े हुए ऐप्स",
   "batchAction.archive": "पुरालेख",
   "batchAction.cancel": "रद्द करना",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "उपयोग के लिए तैयार नॉलेज बेस बनाएं",
-  "firstEmpty.noCreatePermission": "कोई सुलभ नॉलेज बेस नहीं है।\nऐक्सेस का अनुरोध करने के लिए संसाधन के रखरखावकर्ता या वर्कस्पेस के मालिक से संपर्क करें।",
+  "firstEmpty.noCreatePermission": "आपके लिए कोई नॉलेज बेस उपलब्ध नहीं है।\nआपको जिस नॉलेज बेस की ज़रूरत है, उसका प्रबंधन करने वाले व्यक्ति से ऐक्सेस का अनुरोध करें।",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "विशेष डेटा के लिए अपना चंकिंग, क्लीनअप और इंडेक्सिंग फ़्लो परिभाषित करें.",
   "firstEmpty.pipelineTitle": "कस्टम नॉलेज बेस बनाएं",

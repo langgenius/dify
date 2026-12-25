@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Opslaan als standaard",
   "auth.connection.saveWithProvider": "{{provider}}-verbinding opslaan",
   "auth.connection.setWorkspaceDefault": "Instellen als standaard voor de werkruimte",
-  "auth.credentialUnavailable": "Credentials currently unavailable. Please contact admin.",
+  "auth.credentialUnavailable": "Deze inloggegevens zijn niet beschikbaar. Vraag een werkruimtelid dat inloggegevens kan beheren om ze te controleren.",
   "auth.credentialUnavailableInButton": "Credential unavailable",
   "auth.custom": "Custom",
   "auth.customClientInfo": "Gebruik je eigen OAuth-app. Voer de client-ID en het clientgeheim in en registreer de onderstaande omleidings-URI.",

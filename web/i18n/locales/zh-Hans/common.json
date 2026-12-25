@@ -320,7 +320,7 @@
   "settings.ipPolicyUsedBy": "仍有 {{count}} 个应用在引用",
   "settings.ipPolicyUsedByLabel": "使用此策略的应用",
   "settings.ipPolicyUsedBy_one": "仍有 {{count}} 个应用在引用",
-  "settings.ipPolicyViewDescription": "只有工作空间的 Owner 和 Admin 可以编辑 IP 策略。",
+  "settings.ipPolicyViewDescription": "你可以查看 IP 策略，但没有编辑权限。",
   "sort.cancelled": "已取消对 {{item}} 的排序。",
   "sort.finished": "已确认 {{item}} 位于第 {{position}} 项，共 {{count}} 项。",
   "sort.handle": "调整 {{item}} 的顺序",

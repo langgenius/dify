@@ -320,7 +320,7 @@
   "settings.ipPolicyUsedBy": "Encore utilisée par {{count}} applications",
   "settings.ipPolicyUsedByLabel": "Utilisé par",
   "settings.ipPolicyUsedBy_one": "Encore utilisée par {{count}} application",
-  "settings.ipPolicyViewDescription": "Seuls le propriétaire et les administrateurs de l’espace de travail peuvent modifier les politiques IP.",
+  "settings.ipPolicyViewDescription": "Vous pouvez consulter les politiques IP, mais vous n’êtes pas autorisé à les modifier.",
   "sort.cancelled": "Tri de {{item}} annulé.",
   "sort.finished": "{{item}} placé à la position {{position}} sur {{count}}.",
   "sort.handle": "Réordonner {{item}}",

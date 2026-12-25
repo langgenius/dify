@@ -116,7 +116,7 @@
   "code.no_audio_uploaded": "Prześlij plik audio.",
   "code.no_file_uploaded": "Prześlij plik.",
   "code.normalized_email_already_in_use": "Konto z równoważnym adresem e-mail już istnieje.",
-  "code.not_allowed_create_workspace": "Nie należysz do żadnej przestrzeni roboczej. Poproś administratora o zaproszenie.",
+  "code.not_allowed_create_workspace": "Nie należysz jeszcze do żadnego obszaru roboczego. Poproś osobę, która może zapraszać członków, o wysłanie Ci zaproszenia.",
   "code.not_chat_app": "Ta akcja jest dostępna tylko dla aplikacji czatu.",
   "code.not_completion_app": "Ta akcja jest dostępna tylko dla aplikacji uzupełniania tekstu.",
   "code.not_init_validated": "Weryfikacja inicjalizacji nie została ukończona. Najpierw ją ukończ.",

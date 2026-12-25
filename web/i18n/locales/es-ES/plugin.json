@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Guardar como predeterminada",
   "auth.connection.saveWithProvider": "Guardar conexión de {{provider}}",
   "auth.connection.setWorkspaceDefault": "Establecer como predeterminada del espacio de trabajo",
-  "auth.credentialUnavailable": "Credenciales actualmente no disponibles. Por favor, contacte al administrador.",
+  "auth.credentialUnavailable": "Estas credenciales no están disponibles. Pida a un miembro del espacio de trabajo que pueda administrar credenciales que las revise.",
   "auth.credentialUnavailableInButton": "Credencial no disponible",
   "auth.custom": "Personalizado",
   "auth.customClientInfo": "Usa tu propia aplicación OAuth. Introduce su ID de cliente y su secreto de cliente, y registra la siguiente URI de redirección.",

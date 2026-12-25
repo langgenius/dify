@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Save as default",
   "auth.connection.saveWithProvider": "Save {{provider}} connection",
   "auth.connection.setWorkspaceDefault": "Set as workspace default",
-  "auth.credentialUnavailable": "Credentials currently unavailable. Please contact admin.",
+  "auth.credentialUnavailable": "These credentials are unavailable. Ask a workspace member who can manage credentials to check them.",
   "auth.credentialUnavailableInButton": "Credential unavailable",
   "auth.custom": "Custom",
   "auth.customClientInfo": "Use your own OAuth app. Enter its Client ID and Client Secret, and register the following redirect URI.",

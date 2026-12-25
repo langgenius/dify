@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Deconectezi {{name}}?",
   "mcpServer.endsIfUnused": "Expiră dacă nu e folosit",
   "mcpServer.noAgents": "Niciun agent conectat",
-  "mcpServer.offDescription": "Agenții nu se pot conecta până când un administrator îl activează. Cât timp este dezactivat, nici conexiunile existente nu funcționează.",
+  "mcpServer.offDescription": "Cât timp serverul MCP este dezactivat, agenții nu se pot conecta, iar conexiunile existente nu funcționează.",
   "mcpServer.offTitle": "Serverul MCP este dezactivat în această implementare",
   "mcpServer.statusOff": "MCP: dezactivat",
   "mcpServer.statusOn": "MCP: activat",
