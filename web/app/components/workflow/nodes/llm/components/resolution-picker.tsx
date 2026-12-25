@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { Resolution } from '@/types/app'
@@ -13,14 +13,11 @@ type Props = {
 const ResolutionPicker = ({ value, onChange }: Props) => {
   const { t } = useTranslation(['workflowModels'])
 
-  const handleOnChange = useCallback(
-    (value: Resolution) => {
-      return () => {
-        onChange(value)
-      }
-    },
-    [onChange],
-  )
+  const handleOnChange = (value: Resolution) => {
+    return () => {
+      onChange(value)
+    }
+  }
   return (
     <div className="flex items-center justify-between">
       <div className="me-2 text-xs font-medium text-text-secondary uppercase">

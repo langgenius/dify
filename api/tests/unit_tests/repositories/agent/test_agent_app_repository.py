@@ -327,7 +327,8 @@ def test_agent_list_loads_agent_identity_and_tags_once_for_the_page(
     )
     assert len(page.data) == 3
     assert all(item.app.bound_agent_id == item.agent_id for item in page.data)
-    assert [read for read in owner_reads if "Agent" in read] == [("Agent",)]
+    # One identity lookup and one direct-caller projection for the entire page.
+    assert [read for read in owner_reads if "Agent" in read] == [("Agent",), ("Agent", "App")]
     assert [read for read in owner_reads if "Tag" in read] == [("Tag",)]
 
 

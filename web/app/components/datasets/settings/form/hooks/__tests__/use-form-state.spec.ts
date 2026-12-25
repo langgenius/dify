@@ -171,18 +171,10 @@ const createDefaultMockDataset = (): DatasetDetailWithPartialMembersResponse => 
 let mockDataset: DatasetDetailWithPartialMembersResponse = createDefaultMockDataset()
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: {
-      dataset: DatasetDetailWithPartialMembersResponse | null
-      mutateDatasetRes: () => void
-    }) => unknown,
-  ) => {
-    const state = {
-      dataset: mockDataset,
-      mutateDatasetRes: mockMutateDatasets,
-    }
-    return selector(state)
-  },
+  useDatasetDetailContext: () => ({
+    dataset: mockDataset,
+    mutateDatasetRes: mockMutateDatasets,
+  }),
 }))
 
 // Mock services

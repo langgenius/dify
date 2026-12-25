@@ -17,7 +17,6 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import {
@@ -107,8 +106,7 @@ const render = (ui: ReactElement) => {
   )
   navigation.navigate(`?${mocks.state.searchParams}`)
   const view = renderWithConsoleQuery(
-    <ContextSelectorProvider
-      context={DatasetDetailContext}
+    <DatasetDetailContext
       value={{
         dataset: mocks.state.dataset
           ? createDatasetFixture({ id: 'ds-1', ...mocks.state.dataset })
@@ -121,7 +119,7 @@ const render = (ui: ReactElement) => {
           <AppToaster timeout={0} />
         </EventEmitterContextProvider>
       </NuqsTestingAdapter>
-    </ContextSelectorProvider>,
+    </DatasetDetailContext>,
     { queryClient, workspacePermissionKeys: [] },
   )
   return { ...view, queryClient }

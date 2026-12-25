@@ -11,7 +11,6 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceType } from '@/models/datasets'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -43,8 +42,7 @@ const createWrapper = (Navigation?: ComponentType<{ children: ReactNode }>) => {
     return (
       <NavigationProvider>
         <QueryClientWrapper>
-          <ContextSelectorProvider
-            context={DatasetDetailContext}
+          <DatasetDetailContext
             value={{ dataset: createDatasetFixture({ permission_keys: ['dataset.acl.edit'] }) }}
           >
             <CheckboxGroup value={selected} onValueChange={setSelected} allValues={['doc-1']}>
@@ -52,7 +50,7 @@ const createWrapper = (Navigation?: ComponentType<{ children: ReactNode }>) => {
                 <tbody>{children}</tbody>
               </table>
             </CheckboxGroup>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </QueryClientWrapper>
       </NavigationProvider>
     )

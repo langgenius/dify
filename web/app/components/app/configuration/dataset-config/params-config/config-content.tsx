@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useEffect, useId, useMemo } from 'react'
+import { memo, useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
@@ -86,12 +86,10 @@ const ConfigContent = ({
       datasetConfigs.reranking_model?.reranking_model_name || validDefaultRerankModel?.model || '',
   })
 
-  const rerankModel = useMemo(() => {
-    return {
-      provider_name: datasetConfigs.reranking_model?.reranking_provider_name ?? '',
-      model_name: datasetConfigs.reranking_model?.reranking_model_name ?? '',
-    }
-  }, [datasetConfigs.reranking_model])
+  const rerankModel = {
+    provider_name: datasetConfigs.reranking_model?.reranking_provider_name ?? '',
+    model_name: datasetConfigs.reranking_model?.reranking_model_name ?? '',
+  }
 
   const handleParamChange = (key: string, value: number) => {
     if (key === 'top_k') {
@@ -186,17 +184,14 @@ const ConfigContent = ({
     return datasetConfigs.reranking_enable
   }, [datasetConfigs.reranking_enable, canManuallyToggleRerank])
 
-  const handleManuallyToggleRerank = useCallback(
-    (enable: boolean) => {
-      if (!currentRerankModel && enable)
-        toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
-      onChange({
-        ...datasetConfigs,
-        reranking_enable: enable,
-      })
-    },
-    [currentRerankModel, datasetConfigs, onChange, t],
-  )
+  const handleManuallyToggleRerank = (enable: boolean) => {
+    if (!currentRerankModel && enable)
+      toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
+    onChange({
+      ...datasetConfigs,
+      reranking_enable: enable,
+    })
+  }
 
   return (
     <div>

@@ -1,6 +1,6 @@
 """Framework-independent contracts for Agent App console use cases."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 from services.entities.app_entities import AgentAppPublicationCounts, AppRecord
@@ -19,6 +19,18 @@ class AgentReferencingWorkflow(TypedDict):
     workflow_id: str
     workflow_version: str
     node_ids: list[str]
+
+
+class AgentAppReference(TypedDict):
+    """A visible, directly calling Agent App. Never expose its configuration."""
+
+    agent_id: str
+    app_id: str
+    app_name: str
+    app_icon_type: str | None
+    app_icon: str | None
+    app_icon_background: str | None
+    app_updated_at: int | None
 
 
 class AgentAppNotFoundError(Exception):
@@ -46,6 +58,7 @@ class AgentAppListItem:
     reference_count: int | None
     published_references: list[AgentReferencingWorkflow]
     permission_keys: list[str]
+    agent_app_references: list[AgentAppReference] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

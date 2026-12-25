@@ -122,6 +122,16 @@ describe('PluginAuth', () => {
     expect(onAuthorizationItemClick).not.toHaveBeenCalled()
   })
 
+  it('shows a failed connection request in the plugin panel and recovers on retry', async () => {
+    const user = userEvent.setup()
+    requests.credentials.mockRejectedValueOnce(new Error('Connection request failed'))
+    renderAuth()
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByRole('button', { name: 'plugin.auth.useApiAuth' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('leaves the test credential unselected when Workspace credentials become available', async () => {
     const user = userEvent.setup()
     const onAuthorizationItemClick = vi.fn()

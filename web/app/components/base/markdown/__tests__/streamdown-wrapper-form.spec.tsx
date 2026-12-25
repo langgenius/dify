@@ -35,7 +35,7 @@ describe('StreamdownWrapper Markdown form field names', () => {
 `
 
     render(
-      <ChatContextProvider chatList={[]} onSend={mockOnSend}>
+      <ChatContextProvider onSend={mockOnSend}>
         <StreamdownWrapper latexContent={content} mode="static" />
       </ChatContextProvider>,
     )
@@ -107,7 +107,7 @@ describe('StreamdownWrapper Markdown form field names', () => {
 `
 
     render(
-      <ChatContextProvider chatList={[]} onSend={mockOnSend}>
+      <ChatContextProvider onSend={mockOnSend}>
         <StreamdownWrapper latexContent={content} mode="static" />
       </ChatContextProvider>,
     )

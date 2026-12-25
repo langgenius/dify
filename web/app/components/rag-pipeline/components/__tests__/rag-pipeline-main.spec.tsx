@@ -84,10 +84,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-// These use-context-selector contexts expose Provider components, not React 19 context components.
-const DatasetDetailProvider = DatasetDetailContext.Provider
-const WorkflowEventProvider = EventEmitterContext.Provider
-
 const nodes = [
   createNode({
     id: 'code',
@@ -131,13 +127,13 @@ function renderMain(
   })
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter>
-      <DatasetDetailProvider value={{ dataset }}>
-        <WorkflowEventProvider value={{ eventEmitter }}>
+      <DatasetDetailContext value={{ dataset }}>
+        <EventEmitterContext value={{ eventEmitter }}>
           <WorkflowWithDefaultContext nodes={nodes} edges={[]}>
             <RagPipelineMain nodes={nodes} edges={[]} viewport={{ x: 0, y: 0, zoom: 1 }} />
           </WorkflowWithDefaultContext>
-        </WorkflowEventProvider>
-      </DatasetDetailProvider>
+        </EventEmitterContext>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,

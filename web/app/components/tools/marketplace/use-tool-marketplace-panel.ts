@@ -23,13 +23,13 @@ export function useToolMarketplacePanel({
   const { handleScroll } = marketplaceContext
   const [isMarketplaceArrowVisible, setIsMarketplaceArrowVisible] = useState(true)
 
-  const showMarketplacePanel = useCallback(() => {
+  const showMarketplacePanel = () => {
     setMarketplaceActivated(true)
     containerRef.current?.scrollTo({
       top: toolListTailRef.current ? toolListTailRef.current.offsetTop - 80 : 0,
       behavior: 'smooth',
     })
-  }, [containerRef])
+  }
 
   const onContainerScroll = useCallback(
     (e: Event) => {

@@ -1,12 +1,13 @@
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
 import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
@@ -36,25 +37,25 @@ const Installed = ({
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version
-  const pluginId = `${payload.author}/${payload.name}`
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
-  })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
-  const hasInstalled = !!installedVersion
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
+
+  const [isInstalling, setIsInstalling] = useState(false)
 
   const notifyInstalled = useEffectEvent(() => {
     onInstalled()
   })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
-  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
-  const [isInstalling, setIsInstalling] = useState(false)
   const { mutateAsync: installPackageFromLocal } = useMutation(
     consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
   )
@@ -66,6 +67,7 @@ const Installed = ({
     }),
   )
 
+  const { canReplaceWithPackage } = usePluginAccess()
   const { check, stop } = checkTaskStatus()
 
   const handleCancel = () => {
@@ -84,7 +86,7 @@ const Installed = ({
         // Replacing an installed package keeps its credentials for the new version.
         await uninstallPlugin({
           body: {
-            plugin_installation_id: installedInfoPayload.installedId,
+            plugin_installation_id: installedPlugin.id,
             preserve_credentials: true,
           },
         })
@@ -176,7 +178,7 @@ const Installed = ({
         <Button
           variant="primary"
           className="flex min-w-18"
-          disabled={isInstalling || isLoading}
+          disabled={isInstalling || isLoading || (hasInstalled && !canReplaceWithPackage)}
           onClick={handleInstall}
         >
           {isInstalling && (

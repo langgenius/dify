@@ -147,12 +147,14 @@ describe('member invitation policies', () => {
 describe('workflow publish policies', () => {
   const workflows = consoleQuery.apps.byAppId.workflows
   const params = { app_id: 'app-1' }
-  // Evaluation metrics and pickers, roster agents, and deployments read the published workflow.
+  // Evaluation metrics and pickers, roster agents, deployments, and the usage counts of trigger
+  // subscriptions read the published workflow.
   const publishedWorkflowReaders = [
     'byEvaluateTargetType',
     'workspaces.current.availableEvaluationWorkflows',
     'agent',
     'enterprise.appDeploy',
+    'workspaces.current.triggerProvider.byProvider.subscriptions.list',
   ]
 
   it('waits for the published workflow and declares its readers after a standard publish', async () => {

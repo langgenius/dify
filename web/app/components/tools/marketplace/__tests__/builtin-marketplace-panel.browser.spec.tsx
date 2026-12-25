@@ -1,11 +1,12 @@
 import type { MarketplaceCollection } from '@dify/contracts/marketplace'
+import { zGetWorkspacesCurrentPluginMarketplacePkgResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { createRef } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { BuiltinMarketplacePanel } from '../builtin-marketplace-panel'
@@ -49,10 +50,44 @@ beforeEach(async () => {
   await page.viewport(1200, 800)
 })
 
-async function renderPanel(keywords = '', tagFilterValue: string[] = [], belowFold = false) {
+const installerApi = (onInstall: () => void) => ({
+  console: {
+    workspaces: {
+      current: {
+        plugin: {
+          install: {
+            marketplace: {
+              post: () => {
+                onInstall()
+                return { all_installed: true, task_id: '' }
+              },
+            },
+          },
+          tasks: { get: () => ({ tasks: [] }) },
+          marketplace: {
+            pkg: {
+              get: () =>
+                zGetWorkspacesCurrentPluginMarketplacePkgResponse.parse({
+                  manifest: createPluginEntity().declaration,
+                }),
+            },
+          },
+        },
+      },
+    },
+  },
+})
+
+async function renderPanel(
+  keywords = '',
+  tagFilterValue: string[] = [],
+  belowFold = false,
+  permissionKeys: string[] = [],
+) {
   const containerRef = createRef<HTMLDivElement>()
   const { wrapper: Providers } = createConsoleQueryWrapper({
-    workspacePermissionKeys: [],
+    workspacePermissionKeys: permissionKeys,
+    accountProfileMeta: { currentVersion: '1.0.0' },
     systemFeatures: { rbac_enabled: true },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -156,4 +191,50 @@ it('offers another try when the installed plugins fail to load', async () => {
   await screen.getByRole('button', { name: 'common.operation.retry' }).click()
   await expect.element(screen.getByText('Weather Tool', { exact: true })).toBeVisible()
   await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+})
+
+it.each([
+  { catalog: 'collections', keywords: '' },
+  { catalog: 'search', keywords: 'weather' },
+])('offers another try when the $catalog fails to load', async ({ catalog, keywords }) => {
+  const request =
+    catalog === 'search' ? fake.marketplace.searchAdvanced : fake.marketplace.collections
+  request.mockImplementationOnce(() => {
+    throw apiError({ status: 500, message: 'Unavailable' })
+  })
+  const screen = await renderPanel(keywords)
+  await expect.element(screen.getByRole('alert')).toMatchTextContent('common.errorBoundary.title')
+  await expect.element(screen.getByText('plugin.marketplace.noPluginFound')).not.toBeInTheDocument()
+
+  await screen.getByRole('button', { name: 'common.operation.retry' }).click()
+
+  await expect.element(screen.getByText('Weather Tool', { exact: true })).toBeVisible()
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+  expect(fake.console.workspaces.current.plugin.installedIds.get).toHaveBeenCalledOnce()
+})
+
+it('keeps reporting an installation when the search that follows it fails', async () => {
+  let isInstalled = false
+  fake.console.workspaces.current.plugin.installedIds.get.mockImplementation(() => ({
+    plugin_ids: isInstalled ? [plugin.plugin_id] : [],
+  }))
+  fake.marketplace.searchAdvanced.mockImplementation(() => {
+    if (isInstalled) throw apiError({ status: 500, message: 'Unavailable' })
+    return { data: { plugins: [plugin], total: 1 } }
+  })
+  fake.use(installerApi(() => (isInstalled = true)))
+  const screen = await renderPanel('weather', [], false, ['plugin.install'])
+  await screen.getByRole('link', { name: 'Weather Tool' }).hover({ position: { x: 20, y: 20 } })
+  await screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' }).click()
+  await screen
+    .getByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+    .getByRole('button', { name: 'plugin.installModal.install', exact: true })
+    .click()
+
+  await expect
+    .element(page.getByText('common.errorBoundary.title', { exact: true }))
+    .toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }))
+    .toBeVisible()
 })

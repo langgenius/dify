@@ -203,12 +203,8 @@ function DatasetScopeContent({
       refetchOnMount: 'always',
     }),
   )
-  const datasets = useMemo<SelectedKb[]>(
-    () =>
-      (datasetsQuery.data?.pages ?? []).flatMap((page) =>
-        page.data.map(({ id, name }) => ({ id, name, kind: 'dataset' })),
-      ),
-    [datasetsQuery.data],
+  const datasets: SelectedKb[] = (datasetsQuery.data?.pages ?? []).flatMap((page) =>
+    page.data.map(({ id, name }) => ({ id, name, kind: 'dataset' })),
   )
   // KnowledgeFS spaces come from their own list endpoint, which only exists when the
   // workspace has KnowledgeFS enabled.
@@ -226,17 +222,13 @@ function DatasetScopeContent({
     }),
     enabled: scope === 'specific' && knowledgeFsEnabled,
   })
-  const knowledgeSpaces = useMemo<SelectedKb[]>(
-    () =>
-      (knowledgeSpacesQuery.data?.pages ?? [])
-        .flatMap((page) => page.data)
-        .map((space) => ({
-          kind: 'knowledge_space',
-          id: space.control_space_id,
-          name: space.technical_summary?.name ?? space.control_space_id,
-        })),
-    [knowledgeSpacesQuery.data],
-  )
+  const knowledgeSpaces: SelectedKb[] = (knowledgeSpacesQuery.data?.pages ?? [])
+    .flatMap((page) => page.data)
+    .map((space) => ({
+      kind: 'knowledge_space',
+      id: space.control_space_id,
+      name: space.technical_summary?.name ?? space.control_space_id,
+    }))
   const pickerItems = useMemo(
     () => (knowledgeFsEnabled ? [...knowledgeSpaces, ...datasets] : datasets),
     [knowledgeFsEnabled, knowledgeSpaces, datasets],

@@ -70,10 +70,13 @@ const PAGE_QUERIES = {
       },
     }),
   ],
-  '/integrations/*': (context) =>
-    isModelProvider(context)
-      ? [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()]
-      : [],
+  '/integrations/*': (context) => {
+    if (isModelProvider(context))
+      return [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()]
+    if (context.params['*'] === 'data-source')
+      return [consoleQuery.auth.plugin.datasource.list.get.queryOptions()]
+    return []
+  },
   '/published-apps': ({ searchParams }) => {
     const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(searchParams)
     return [publishedAppsInfiniteOptions({ category, sortBy })]
@@ -83,17 +86,17 @@ const PAGE_QUERIES = {
 
 export type PageDataRoute = keyof typeof PAGE_QUERIES
 
-/** What a page also shows first when a system feature is on. */
-const FEATURE_QUERIES: Partial<
+type FeatureQueries = Partial<
   Record<
     PageDataRoute,
     (systemFeatures: ConsoleSystemFeatureResponse, context: PageContext) => PrefetchQuery[]
   >
-> = {
-  '/': ({ enable_explore_banner, enable_learn_app }, { locale }) => [
-    ...(enable_explore_banner ? [homeExploreBannersQueryOptions(locale)] : []),
-    ...(enable_learn_app && !isLearnDifyHidden() ? [learnDifyQueryOptions(locale)] : []),
-  ],
+>
+
+/** What a page also shows first when a system feature is on. */
+const FEATURE_QUERIES: FeatureQueries = {
+  '/': ({ enable_explore_banner }, { locale }) =>
+    enable_explore_banner ? [homeExploreBannersQueryOptions(locale)] : [],
   '/integrations/*': ({ deployment_edition }, context) =>
     deployment_edition === 'CLOUD' && isModelProvider(context)
       ? [
@@ -101,6 +104,12 @@ const FEATURE_QUERIES: Partial<
           consoleQuery.workspaces.current.modelProviders.credits.get.queryOptions(),
         ]
       : [],
+}
+
+/** Like `FEATURE_QUERIES`, for a section that keeps its own place, so the page does not wait for it. */
+const SECTION_QUERIES: FeatureQueries = {
+  '/': ({ enable_learn_app }, { locale }) =>
+    enable_learn_app && !isLearnDifyHidden() ? [learnDifyQueryOptions(locale)] : [],
 }
 
 const pageRoutes = Object.keys(PAGE_QUERIES).map((path) => ({ path: path as PageDataRoute }))
@@ -124,12 +133,14 @@ export function getLinkQueries(
   return [
     ...PAGE_QUERIES[path](context),
     ...((systemFeatures && FEATURE_QUERIES[path]?.(systemFeatures, context)) ?? []),
+    ...((systemFeatures && SECTION_QUERIES[path]?.(systemFeatures, context)) ?? []),
   ]
 }
 
 /**
- * Requests the queries of a page that is being opened, and settles when they do. The page's
- * components join these requests and show the errors, so failures stay silent here.
+ * Requests the queries of a page that is being opened, and settles when they do, except for those of
+ * `SECTION_QUERIES`. The page's components join these requests and show the errors, so failures stay
+ * silent here.
  */
 export async function requestPageQueries(
   queryClient: QueryClient,
@@ -144,12 +155,15 @@ export async function requestPageQueries(
     )
   const requestFeatureQueries = async () => {
     const getFeatureQueries = FEATURE_QUERIES[route]
-    if (!getFeatureQueries) return
+    const getSectionQueries = SECTION_QUERIES[route]
+    if (!getFeatureQueries && !getSectionQueries) return
     // On a first visit the system features are still loading at this point.
     const systemFeatures = await queryClient
       .query({ ...systemFeaturesQueryOptions(), staleTime: 'static', retry: retryUnlessRefused })
       .catch(noop)
-    if (systemFeatures) await request(getFeatureQueries(systemFeatures, context))
+    if (!systemFeatures) return
+    if (getSectionQueries) void request(getSectionQueries(systemFeatures, context))
+    if (getFeatureQueries) await request(getFeatureQueries(systemFeatures, context))
   }
 
   await Promise.all([request(PAGE_QUERIES[route](context)), requestFeatureQueries()])

@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -102,12 +102,9 @@ export function ReasoningConfigForm({
     [onChange, schemas, value],
   )
 
-  const visibleSchemas = useMemo(
-    () => schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value)),
-    [schemas, value],
-  )
+  const visibleSchemas = schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value))
 
-  const schemasVarsKey = useMemo(() => schemas.map((s) => s.variable).join('\0'), [schemas])
+  const schemasVarsKey = schemas.map((s) => s.variable).join('\0')
   const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
 
   useEffect(() => {
@@ -142,50 +139,35 @@ export function ReasoningConfigForm({
     handleChange(updateInputAutoState(value, key, val, type))
   }
 
-  const handleTypeChange = useCallback(
-    (variable: string, defaultValue: unknown) => {
-      return (newType: VarKindType) => {
-        handleChange(updateVariableTypeValue(value, variable, newType, defaultValue))
-      }
-    },
-    [handleChange, value],
-  )
+  const handleTypeChange = (variable: string, defaultValue: unknown) => {
+    return (newType: VarKindType) => {
+      handleChange(updateVariableTypeValue(value, variable, newType, defaultValue))
+    }
+  }
 
-  const handleValueChange = useCallback(
-    (variable: string, varType: string) => {
-      return (newValue: unknown) => {
-        handleChange(updateReasoningValue(value, variable, varType, newValue))
-      }
-    },
-    [handleChange, value],
-  )
+  const handleValueChange = (variable: string, varType: string) => {
+    return (newValue: unknown) => {
+      handleChange(updateReasoningValue(value, variable, varType, newValue))
+    }
+  }
 
-  const handleAppChange = useCallback(
-    (variable: string) => {
-      return (app: { app_id: string; inputs: Record<string, unknown>; files?: unknown[] }) => {
-        handleChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
-      }
-    },
-    [handleChange, value],
-  )
+  const handleAppChange = (variable: string) => {
+    return (app: { app_id: string; inputs: Record<string, unknown>; files?: unknown[] }) => {
+      handleChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
+    }
+  }
 
-  const handleModelChange = useCallback(
-    (variable: string) => {
-      return (model: Record<string, unknown>) => {
-        handleChange(mergeReasoningValue(value, variable, model))
-      }
-    },
-    [handleChange, value],
-  )
+  const handleModelChange = (variable: string) => {
+    return (model: Record<string, unknown>) => {
+      handleChange(mergeReasoningValue(value, variable, model))
+    }
+  }
 
-  const handleVariableSelectorChange = useCallback(
-    (variable: string) => {
-      return (newValue: ValueSelector | string) => {
-        handleChange(updateVariableSelectorValue(value, variable, newValue))
-      }
-    },
-    [handleChange, value],
-  )
+  const handleVariableSelectorChange = (variable: string) => {
+    return (newValue: ValueSelector | string) => {
+      handleChange(updateVariableSelectorValue(value, variable, newValue))
+    }
+  }
 
   const renderField = (schema: ToolFormSchema) => {
     const {

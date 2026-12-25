@@ -1,7 +1,7 @@
 import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 
@@ -50,28 +50,25 @@ const TagInput = ({
     copyItems.splice(index, 1)
     onChange(copyItems)
   }
-  const handleNewTag = useCallback(
-    (value: string) => {
-      const valueTrimmed = value.trim()
-      if (!valueTrimmed) {
-        if (required) toast.error(t(($) => $['segment.keywordEmpty'], { ns: 'datasetDocuments' }))
-        return
-      }
-      if (items.find((item) => item === valueTrimmed)) {
-        toast.error(t(($) => $['segment.keywordDuplicate'], { ns: 'datasetDocuments' }))
-        return
-      }
-      if (valueTrimmed.length > 20) {
-        toast.error(t(($) => $['segment.keywordError'], { ns: 'datasetDocuments' }))
-        return
-      }
-      onChange([...items, valueTrimmed])
-      clearInputTimeout.start(0, () => {
-        setValue('')
-      })
-    },
-    [clearInputTimeout, items, onChange, t, required],
-  )
+  const handleNewTag = (value: string) => {
+    const valueTrimmed = value.trim()
+    if (!valueTrimmed) {
+      if (required) toast.error(t(($) => $['segment.keywordEmpty'], { ns: 'datasetDocuments' }))
+      return
+    }
+    if (items.find((item) => item === valueTrimmed)) {
+      toast.error(t(($) => $['segment.keywordDuplicate'], { ns: 'datasetDocuments' }))
+      return
+    }
+    if (valueTrimmed.length > 20) {
+      toast.error(t(($) => $['segment.keywordError'], { ns: 'datasetDocuments' }))
+      return
+    }
+    onChange([...items, valueTrimmed])
+    clearInputTimeout.start(0, () => {
+      setValue('')
+    })
+  }
   const handleKeyDown = (e: KeyboardEvent) => {
     if (isSpecialMode && e.key === 'Enter') setValue(`${value}↵`)
     if (e.key === customizedConfirmKey) {

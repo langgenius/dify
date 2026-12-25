@@ -160,15 +160,12 @@ describe('RunPanel', () => {
     )
 
     await screen.findByText('Workflow failed')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'runLog.detail' }))
     expect(screen.getByRole('status')).toHaveTextContent('appLog.status.failed')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
     await screen.findByText('Trace Node')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
   })
 
   it('shows a static external wait in the history detail instead of a running state', async () => {

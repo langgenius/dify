@@ -197,7 +197,7 @@ describe('step-by-step tour state', () => {
   it('exposes exact session commands instead of a generic state setter', () => {
     store.set(startStepByStepTourTaskAtom, {
       taskId: 'studio',
-      guideGroup: 'studioEmpty',
+      guideGroup: 'studioEmptyLegacy',
     })
     store.set(advanceStepByStepTourGuideAtom, { guideIndex: 2, guideIndexes: [0, 2] })
     store.set(resolveStepByStepTourGuideGroupAtom, {

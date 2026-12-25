@@ -21,7 +21,6 @@ export const passthroughRequestErrorCodes = [
   'archive_too_large',
   'audio_too_large',
   'binding_file_download_unavailable',
-  'builder_policy_conflict',
   'cannot_operate_self',
   'child_chunk_delete_index_error',
   'child_chunk_indexing_error',
@@ -411,6 +410,7 @@ export const forbiddenMessages = {
   'context_id not found': 'oauthContextMissing',
   'Your current plan does not allow workspace ownership transfer': 'ownerTransferPlan',
   'Workspace policy prohibits ownership transfer': 'ownerTransferPolicy',
+  permission_denied: 'fileAccessDenied',
   'Personal access token has expired.': 'personalAccessTokenExpired',
   'WebApp request origin is not allowed.': 'webAppOriginNotAllowed',
 } as const

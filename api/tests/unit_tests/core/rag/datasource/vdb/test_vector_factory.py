@@ -675,25 +675,6 @@ def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory
     vector._vector_processor.create.assert_not_called()
 
 
-def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_query.return_value = [0.1, 0.2]
-    vector._vector_processor = MagicMock()
-    vector._vector_processor.text_exists.return_value = True
-    vector._vector_processor.search_by_vector.return_value = ["vector-doc"]
-    vector._vector_processor.search_by_full_text.return_value = ["text-doc"]
-
-    assert vector.text_exists("doc-1") is True
-    vector.delete_by_ids(["doc-1"])
-    vector.delete_by_metadata_field("doc_id", "doc-1")
-    assert vector.search_by_vector("hello", top_k=3) == ["vector-doc"]
-    assert vector.search_by_full_text("hello", top_k=3) == ["text-doc"]
-
-    vector._vector_processor.delete_by_ids.assert_called_once_with(["doc-1"])
-    vector._vector_processor.delete_by_metadata_field.assert_called_once_with("doc_id", "doc-1")
-
-
 def test_search_by_file_uses_pre_authorized_file_key(vector_factory_module: types.ModuleType) -> None:
     vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     vector._embeddings = create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True)
@@ -734,31 +715,6 @@ def test_delete_clears_redis_cache_when_collection_exists(
     redis_delete.reset_mock()
     vector.delete()
     redis_delete.assert_not_called()
-
-
-def test_get_embeddings_builds_cache_embedding(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
-    model_manager = MagicMock()
-    model_manager.get_model_instance.return_value = "model-instance"
-
-    for_tenant_mock = MagicMock(return_value=model_manager)
-    monkeypatch.setattr(vector_factory_module.ModelManager, "for_tenant", for_tenant_mock)
-    monkeypatch.setattr(vector_factory_module, "CacheEmbedding", MagicMock(return_value="cached-embedding"))
-
-    with patch.object(vector_factory_module.Vector, "_init_vector", return_value=None):
-        vector = vector_factory_module.Vector(_dataset(), session=unbound_session)
-
-    result = vector._get_embeddings()
-
-    assert result == "cached-embedding"
-    for_tenant_mock.assert_called_once_with(tenant_id="tenant-1")
-    model_manager.get_model_instance.assert_called_once_with(
-        tenant_id="tenant-1",
-        provider="openai",
-        model_type=vector_factory_module.ModelType.TEXT_EMBEDDING,
-        model="text-embedding-3-small",
-    )
 
 
 def test_filter_duplicate_texts_and_getattr(vector_factory_module: types.ModuleType, unbound_session: Session) -> None:

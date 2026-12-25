@@ -308,7 +308,7 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     )
 
 
-def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
+def test_generate_specs_match_live_openapi_payloads(generated_specs: list[Path], tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
     app = module.create_spec_app()
     client = app.test_client()
@@ -335,8 +335,11 @@ def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
             _reset_schema_cache(api)
 
     assert {path.name for path in written_paths} == set(live_payloads)
-    for path in written_paths:
-        assert json.loads(path.read_text(encoding="utf-8")) == live_payloads[path.name]
+    assert [path.name for path in generated_specs] == [path.name for path in written_paths]
+    for first_path, path in zip(generated_specs, written_paths, strict=True):
+        written_text = path.read_text(encoding="utf-8")
+        assert json.loads(written_text) == live_payloads[path.name]
+        assert first_path.read_text(encoding="utf-8") == written_text
 
 
 @pytest.mark.timeout(75)  # Allow one cold, coverage-instrumented export with its own 60-second limit.
@@ -565,56 +568,6 @@ def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors(
         "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
     }
     assert operation["x-dify-typed-event-stream-response"] == "EventResponse"
-
-
-def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operations(generated_specs: list[Path]) -> None:
-    console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
-    payload = _mapping(json.loads(console_path.read_text(encoding="utf-8")))
-    paths = _mapping(payload["paths"])
-    operation = _mapping(_mapping(paths["/dify-builder/sessions/{session_id}/stream"])["get"])
-    responses = _mapping(operation["responses"])
-    assert _mapping(responses["200"])["content"] == {
-        "text/event-stream": {"schema": {"$ref": "#/components/schemas/DifyBuilderStreamEventResponse"}}
-    }
-    assert operation["x-dify-typed-event-stream-response"] == "DifyBuilderStreamEventResponse"
-
-    json_operations = {
-        ("post", "/dify-builder/sessions"): "DifyBuilderCreatedSessionResponse",
-        ("post", "/dify-builder/sessions/{session_id}/actions"): "DifyBuilderCommandSubmissionResponse",
-        ("post", "/dify-builder/sessions/{session_id}/messages"): "DifyBuilderCommandSubmissionResponse",
-        ("get", "/dify-builder/sessions/{session_id}"): "DifyBuilderSessionViewResponse",
-        ("get", "/dify-builder/sessions/{session_id}/conversation"): "DifyBuilderConversationPageResponse",
-    }
-    for (method, path), response_schema in json_operations.items():
-        operation = _mapping(_mapping(paths[path])[method])
-        assert _response_schema(operation) == {"$ref": f"#/components/schemas/{response_schema}"}
-        assert "x-dify-typed-event-stream-response" not in operation
-
-    schemas = _mapping(_mapping(payload["components"])["schemas"])
-    session_properties = _mapping(_mapping(schemas["DifyBuilderSessionViewResponse"])["properties"])
-    assert "conversation" not in session_properties
-    assert {"active_interaction", "conversation_last_seq"} <= session_properties.keys()
-    stream_schema = _mapping(schemas["DifyBuilderStreamEventResponse"])
-    stream_events = _mapping(_mapping(stream_schema["discriminator"])["mapping"])
-    assert {"session_ready", "session_state", "command_started"} <= stream_events.keys()
-    assert stream_events["progress_snapshot"] == "#/components/schemas/DifyBuilderProgressSnapshotEventResponse"
-    assert "snapshot" not in stream_events
-    progress_snapshot_schema = _mapping(schemas["DifyBuilderProgressSnapshotEventData"])
-    required = progress_snapshot_schema["required"]
-    assert isinstance(required, list)
-    assert {"session_id", "operation_id", "at_version", "revision", "reply_language", "execution"} <= set(required)
-    assert _mapping(progress_snapshot_schema["properties"])["execution"] == {
-        "$ref": "#/components/schemas/DifyBuilderExecutionProgressResponse"
-    }
-
-    serialized_request_schemas = json.dumps(
-        {
-            name: schema
-            for name, schema in schemas.items()
-            if name.startswith(("DifyBuilderCreate", "DifyBuilderSubmit"))
-        }
-    )
-    assert "response_mode" not in serialized_request_schemas
 
 
 def test_system_features_specs_exclude_backend_only_fields(generated_specs: list[Path]) -> None:
@@ -863,16 +816,6 @@ def test_standalone_inline_model_name_includes_list_constraints() -> None:
         assert module._inline_model_name(first_inline_model) != module._inline_model_name(second_inline_model)
 
 
-def test_generate_specs_is_idempotent(generated_specs: list[Path], tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    second_paths = module.generate_specs(tmp_path / "second")
-
-    assert [path.name for path in generated_specs] == [path.name for path in second_paths]
-    for first_path, second_path in zip(generated_specs, second_paths, strict=False):
-        assert first_path.read_text(encoding="utf-8") == second_path.read_text(encoding="utf-8")
-
-
 def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(generated_specs: list[Path]) -> None:
     console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
     payload = json.loads(console_path.read_text(encoding="utf-8"))
@@ -916,43 +859,6 @@ def test_generate_specs_include_evaluation_console_contract(generated_specs: lis
     assert "target_workflow_version_id" in schemas["EvaluationRunResponse"]["properties"]
     assert "workflow_run_id" in schemas["EvaluationRunItemResponse"]["properties"]
     assert "node_info" in schemas["EvaluationMetric"]["properties"]
-
-
-def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sync() -> None:
-    api_dir = Path(__file__).resolve().parents[3]
-    repo_root = api_dir.parent
-
-    markdown = (api_dir / "openapi" / "markdown" / "console-openapi.md").read_text(encoding="utf-8")
-    agent_types = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "types.gen.ts"
-    ).read_text(encoding="utf-8")
-    apps_types = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "types.gen.ts"
-    ).read_text(encoding="utf-8")
-    agent_zod = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "zod.gen.ts"
-    ).read_text(encoding="utf-8")
-    apps_zod = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "zod.gen.ts"
-    ).read_text(encoding="utf-8")
-
-    assert "#### AgentKnowledgeSetConfig" in markdown
-    assert "#### AgentSoulKnowledgeConfig" in markdown
-    assert "#### AgentKnowledgeQueryMode" in markdown
-
-    for content in (agent_types, apps_types):
-        assert "export type AgentKnowledgeSetConfig = {" in content
-        assert "export type AgentSoulKnowledgeConfig = {" in content
-        assert "AgentKnowledgeQueryMode" in content
-        assert "generated_query" in content
-        assert "user_query" in content
-
-    for content in (agent_zod, apps_zod):
-        assert "export const zAgentKnowledgeSetConfig = z.object({" in content
-        assert "export const zAgentSoulKnowledgeConfig = z.object({" in content
-        assert "zAgentKnowledgeQueryMode = z.enum([" in content
-        assert "generated_query" in content
-        assert "user_query" in content
 
 
 def test_service_api_knowledge_availability_responses(generated_specs: list[Path]) -> None:

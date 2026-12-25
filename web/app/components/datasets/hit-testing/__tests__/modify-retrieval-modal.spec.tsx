@@ -6,7 +6,6 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -40,17 +39,14 @@ const show = (overrides: Partial<Parameters<typeof ModifyRetrievalModal>[0]> = {
     onOpenChange,
     ...renderWithConsoleQuery(
       <NuqsTestingAdapter>
-        <ContextSelectorProvider
-          context={DatasetDetailContext}
-          value={{ dataset: createDatasetFixture() }}
-        >
+        <DatasetDetailContext value={{ dataset: createDatasetFixture() }}>
           <Sheet open onOpenChange={onOpenChange}>
             <SheetContent className="w-160">
               <ModifyRetrievalModal {...props} />
             </SheetContent>
           </Sheet>
           <AppToaster />
-        </ContextSelectorProvider>
+        </DatasetDetailContext>
       </NuqsTestingAdapter>,
       { queryClient },
     ),

@@ -7,7 +7,7 @@ import type { ExternalAgentVerificationAction } from '@/features/agent-v2/extern
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
@@ -76,6 +76,7 @@ export function useExternalConnectionVerification(
   )
   const [failureScope, setFailureScope] = useState<string>()
   const epochRef = useRef(0)
+  const verificationScopeRef = useRef(scope)
   const verification = useMutation(
     consoleQuery.externalAgents.verify.post.mutationOptions({
       meta: { errorToast: false },
@@ -87,6 +88,8 @@ export function useExternalConnectionVerification(
   const { reset: resetVerification } = verification
 
   useEffect(() => {
+    if (verificationScopeRef.current === scope) return
+    verificationScopeRef.current = scope
     epochRef.current += 1
     resetVerification()
   }, [scope, resetVerification])
@@ -103,13 +106,13 @@ export function useExternalConnectionVerification(
     return () => clearTimeout(timeout)
   }, [evidence, scope])
 
-  const invalidate = useCallback(() => {
+  const invalidate = () => {
     epochRef.current += 1
     setProof(undefined)
     setExpiredScope(undefined)
     setFailureScope(undefined)
     resetVerification()
-  }, [resetVerification])
+  }
   const verify = (
     settings: ExternalConnectionSettings,
     onVerified: (result: ExternalAgentVerificationResponse) => void,

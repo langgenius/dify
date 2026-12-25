@@ -5,12 +5,11 @@ from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
 
-from flask import Response, request
+from flask import request
 from flask_restx import Resource
 from pydantic import ConfigDict, Field, ValidationError
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, PaidPlanRequiredError, UnauthorizedError
-from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -31,7 +30,6 @@ from controllers.console.app.error import (
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
     log_export_file_admission,
-    log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
@@ -42,6 +40,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.log_export_fields import (
     MAX_LOG_EXPORT_IDENTITY_LABELS,
+    LogExportDownloadUrlResponse,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -180,7 +179,7 @@ register_response_schema_models(
     ConversationLogExportStatusResponse,
     ConversationLogExportLatestResponse,
     LogExportEmailNotificationResponse,
-    BinaryFileResponse,
+    LogExportDownloadUrlResponse,
 )
 
 
@@ -376,37 +375,36 @@ class ConversationLogExportCancelApi(Resource):
         return dump_response(ConversationLogExportStatusResponse, task), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
 
-@console_ns.route("/apps/<uuid:app_id>/conversation-log-exports/<uuid:task_id>/file")
-class ConversationLogExportFileApi(Resource):
+@console_ns.route("/apps/<uuid:app_id>/conversation-log-exports/<uuid:task_id>/download-url")
+class ConversationLogExportDownloadUrlApi(Resource):
     @error_responses(
         AppNotFoundError,
         ConversationLogExportTaskNotFoundHTTPError,
         ConversationLogExportTaskNotReadyHTTPError,
         ConversationLogExportFileNotFoundHTTPError,
         ForbiddenError,
+        InvalidArgumentError,
         PaidPlanRequiredError,
     )
-    @console_ns.doc("download_conversation_log_export")
-    @console_ns.doc(description="Download a completed CSV directly from object storage or from the Console API")
+    @console_ns.doc("issue_conversation_log_export_download_url")
+    @console_ns.doc(description="Issue a short-lived download URL for a completed conversation log CSV export")
     @console_ns.doc(
         params={"app_id": "Application ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
     )
-    @console_ns.produces(["text/csv"])
-    @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
-        HTTPStatus.FOUND,
-        "Redirect to a pre-signed CSV download URL",
-        headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
+        HTTPStatus.OK,
+        "Short-lived CSV download URL",
+        console_ns.models[LogExportDownloadUrlResponse.__name__],
     )
     @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
-    def get(
+    def post(
         self, request_context: RequestContext, role: TenantAccountRole | None, app_id: UUID, task_id: UUID
-    ) -> Response:
-        """Admit the app and ready task before redirecting or streaming the CSV."""
+    ) -> tuple[dict[str, object], HTTPStatus, dict[str, str]]:
+        """Admit the app and ready export before issuing a short-lived CSV download URL."""
         scope = _resolve_log_export_scope(request_context, app_id, role=role)
         filename = f"conversation-logs-{task_id}.csv"
         try:
-            download = application_services().conversation_log_exports.download_csv(
+            link = application_services().conversation_log_exports.issue_download_url(
                 tenant_id=scope.tenant_id, app_id=scope.app_id, task_id=str(task_id), filename=filename
             )
         except LogExportTaskNotFoundError as exc:
@@ -415,5 +413,4 @@ class ConversationLogExportFileApi(Resource):
             raise ConversationLogExportTaskNotReadyHTTPError() from exc
         except LogExportFileNotFoundError as exc:
             raise ConversationLogExportFileNotFoundHTTPError() from exc
-        # response-contract:ignore signed redirect or streamed CSV attachment
-        return log_export_file_response(download, filename=filename)
+        return dump_response(LogExportDownloadUrlResponse, link), HTTPStatus.OK, {"Cache-Control": "no-store"}

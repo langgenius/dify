@@ -4,7 +4,6 @@ import { Suspense } from 'react'
 import { Translation } from 'react-i18next'
 import { knowledgeFsTaskFailureDetail } from '../knowledge-fs-task-error'
 
-// Successful task rows never request the failure catalog, on the server or client.
 export function KnowledgeTaskFailure({
   messageKey,
   failure,

@@ -4,7 +4,7 @@ import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { KnowledgeUpgradeContext } from './knowledge-upgrade-context-value'
 import { KnowledgeUpgradeDialogContent } from './knowledge-upgrade-dialog'
@@ -24,17 +24,17 @@ export function KnowledgeUpgradeProvider({
   const queryClient = useQueryClient()
   const [upgradeDialog] = useState(() => createAlertDialogHandle<UpgradeCandidate>())
   const [upgrades, setUpgrades] = useState<KnowledgeUpgrade[]>([])
-  const dismissUpgrade = useCallback((jobId: string) => {
+  const dismissUpgrade = (jobId: string) => {
     setUpgrades((current) => current.filter((entry) => entry.job.id !== jobId))
-  }, [])
-  const settleUpgrade = useCallback((upgrade: KnowledgeUpgrade) => {
+  }
+  const settleUpgrade = (upgrade: KnowledgeUpgrade) => {
     setUpgrades((current) => {
       const existingIndex = current.findIndex((entry) => entry.job.id === upgrade.job.id)
       if (existingIndex === -1) return [upgrade, ...current]
 
       return current.map((entry, index) => (index === existingIndex ? upgrade : entry))
     })
-  }, [])
+  }
 
   const handleStarted = (dataset: DatasetCardItem, job: KnowledgeFsUpgradeJobResponse) => {
     setUpgrades((current) => [

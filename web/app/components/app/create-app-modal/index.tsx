@@ -14,13 +14,11 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
-import { useAutoAvatar } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
   IconPicker,
   IconPickerContent,
@@ -30,10 +28,8 @@ import {
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -52,11 +48,6 @@ type CreateAppInnerProps = CreateAppProps & {
 }
 
 const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
-const DEFAULT_APP_ICON = {
-  type: 'emoji',
-  icon: '🤖',
-  background: '#FFEAD5',
-} as const satisfies IconPickerValue
 
 const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
@@ -74,22 +65,17 @@ function CreateApp({
   const contentRef = useRef<HTMLDivElement>(null)
 
   const [appMode, setAppMode] = useState<AppType>(defaultAppMode || 'advanced-chat')
+  const [appIcon, setAppIcon] = useState<IconPickerValue>({
+    type: 'emoji',
+    icon: '🤖',
+    background: '#FFEAD5',
+  })
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const autoAvatar = useAutoAvatar({
-    defaultAuto: true,
-    initialIcon: DEFAULT_APP_ICON,
-    name,
-    description,
-    fileName: 'app-icon.png',
-    emptySeedName: 'app',
-  })
-  const { resolveForSubmit: resolveAppIconForSubmit } = autoAvatar
   const [isAppTypeExpanded, setIsAppTypeExpanded] = useState(() =>
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
 
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: appQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.apps),
@@ -97,13 +83,11 @@ function CreateApp({
   )
   const isAppQuotaUnavailable = appQuota === undefined
   const isAppsFull = appQuota !== undefined && isQuotaReached(appQuota)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
   const { mutateAsync: createApp } = useMutation(
     consoleQuery.apps.post.mutationOptions({
       meta: { errorToast: false },
@@ -147,15 +131,13 @@ function CreateApp({
     setIsCreating(true)
     onCreatingChangeRef.current?.(true)
     try {
-      const resolvedIcon = await resolveAppIconForSubmit({ name, description })
-      if (!mountedRef.current) return
       const app = await createApp({
         body: {
           name,
           description,
-          icon_type: resolvedIcon.icon_type ?? DEFAULT_APP_ICON.type,
-          icon: resolvedIcon.icon ?? DEFAULT_APP_ICON.icon,
-          icon_background: resolvedIcon.icon_background ?? undefined,
+          icon_type: appIcon.type,
+          icon: appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId,
+          icon_background: appIcon.type === 'emoji' ? appIcon.background : undefined,
           mode: appModeResult.data,
         },
       })
@@ -168,14 +150,7 @@ function CreateApp({
 
       // Keep the dialog open until the new app replaces this page; closing first
       // shows the list underneath while the new app loads.
-      void navigate(
-        getRedirectionPath(app, {
-          currentUserId,
-          resourceMaintainer: app.maintainer,
-          workspacePermissionKeys,
-          isRbacEnabled,
-        }),
-      )
+      void navigate(getRedirectionPath(app, permissionContext))
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
@@ -188,15 +163,13 @@ function CreateApp({
     isAppQuotaUnavailable,
     isAppsFull,
     canCreateApp,
-    currentUserId,
     name,
     t,
     appMode,
-    resolveAppIconForSubmit,
+    appIcon,
     description,
     navigate,
-    workspacePermissionKeys,
-    isRbacEnabled,
+    permissionContext,
     createApp,
   ])
 
@@ -369,30 +342,15 @@ function CreateApp({
                     />
                   </Field>
                 </div>
-                <div className="relative shrink-0">
-                  <IconPicker
-                    value={autoAvatar.displayIcon}
-                    onValueChange={autoAvatar.selectManualIcon}
+                <IconPicker value={appIcon} onValueChange={setAppIcon}>
+                  <IconPickerTrigger
+                    aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+                    className="shrink-0 rounded-2xl"
                   >
-                    <IconPickerTrigger
-                      aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                      className="shrink-0 rounded-2xl"
-                    >
-                      <IconPickerIcon size="xxl" className="rounded-2xl" />
-                    </IconPickerTrigger>
-                    <IconPickerContent />
-                  </IconPicker>
-                  {autoAvatar.canAutoGenerate && (
-                    <AutoAvatarButton
-                      isAutoActive={autoAvatar.isAutoActive}
-                      isGenerating={autoAvatar.isGenerating}
-                      disabled={isCreating}
-                      size="xs"
-                      className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
-                      onClick={autoAvatar.regenerate}
-                    />
-                  )}
-                </div>
+                    <IconPickerIcon size="xxl" className="rounded-2xl" />
+                  </IconPickerTrigger>
+                  <IconPickerContent />
+                </IconPicker>
               </Fieldset>
               <div>
                 <div className="mb-1 flex h-6 items-center">
@@ -486,9 +444,9 @@ const CreateAppModal = ({
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
   const creatingRef = useRef(false)
-  const handleCreatingChange = useCallback((creating: boolean) => {
+  const handleCreatingChange = (creating: boolean) => {
     creatingRef.current = creating
-  }, [])
+  }
 
   return (
     <CreateAppDialogShell

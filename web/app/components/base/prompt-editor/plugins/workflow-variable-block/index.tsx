@@ -1,8 +1,9 @@
 import type { WorkflowVariableBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR, SKIP_DOM_SELECTION_TAG } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR, SKIP_DOM_SELECTION_TAG } from 'lexical'
 import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import {
   DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
   INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
@@ -10,9 +11,11 @@ import {
 } from './commands'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<WorkflowVariableBlockType['workflowNodesMap']> = {}
+
 const WorkflowVariableBlock = memo(
   ({
-    workflowNodesMap = {},
+    workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
     variables: workflowAvailableVariables,
     onInsert,
     onDelete,
@@ -51,7 +54,7 @@ const WorkflowVariableBlock = memo(
               workflowAvailableVariables || [],
             )
 
-            $insertNodes([workflowVariableBlockNode])
+            $insertInlineBlockNode(workflowVariableBlockNode)
             if (onInsert) onInsert()
 
             return true

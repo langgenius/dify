@@ -1,5 +1,5 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { isDownloadableFileDocument } from '../../../document-source'
 
 type LocalDoc = DocumentWithSegmentsResponse & { percent?: number }
@@ -15,9 +15,9 @@ export const useDocumentSelection = ({
   selectedIds,
   onSelectedIdChange,
 }: UseDocumentSelectionOptions) => {
-  const hasErrorDocumentsSelected = useMemo(() => {
-    return documents.some((doc) => selectedIds.includes(doc.id) && doc.display_status === 'error')
-  }, [documents, selectedIds])
+  const hasErrorDocumentsSelected = documents.some(
+    (doc) => selectedIds.includes(doc.id) && doc.display_status === 'error',
+  )
 
   const downloadableSelectedIds = useMemo(() => {
     const selectedSet = new Set(selectedIds)
@@ -30,9 +30,9 @@ export const useDocumentSelection = ({
       .map((doc) => doc.id)
   }, [documents, selectedIds])
 
-  const clearSelection = useCallback(() => {
+  const clearSelection = () => {
     onSelectedIdChange([])
-  }, [onSelectedIdChange])
+  }
 
   return {
     hasErrorDocumentsSelected,

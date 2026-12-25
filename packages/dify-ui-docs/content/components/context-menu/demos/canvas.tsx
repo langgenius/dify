@@ -46,7 +46,7 @@ export function ContextMenuCanvasDemo() {
             ))}
           </div>
         </div>
-        <span className="absolute start-4 bottom-3 system-xs-regular text-text-tertiary">
+        <span className="absolute inset-s-4 bottom-3 system-xs-regular text-text-tertiary">
           Right-click the board
         </span>
       </ContextMenuTrigger>

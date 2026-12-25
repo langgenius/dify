@@ -127,6 +127,19 @@ def _persist_completion_state(session: Session, mode: AppMode) -> tuple[App, End
     return app_model, end_user, conversation, message
 
 
+_SERVICE_API_APP: Flask | None = None
+
+
+def _get_service_api_app() -> Flask:
+    global _SERVICE_API_APP
+    if _SERVICE_API_APP is None:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        app.register_blueprint(bp)
+        _SERVICE_API_APP = app
+    return _SERVICE_API_APP
+
+
 class TestCompletionControllerLogic:
     """Test CompletionApi and ChatApi controller logic directly."""
 
@@ -249,7 +262,6 @@ class TestCompletionApiController:
     )
     def test_rate_limit_before_generation(
         self,
-        app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         orm_session: Session,
         app_generation: AppGenerateService,
@@ -273,9 +285,10 @@ class TestCompletionApiController:
 
         monkeypatch.setattr(CompletionApi, "post", admitted_post)
         monkeypatch.setattr(app_generation, "generate", refuse_generation)
-        app.register_blueprint(bp)
-        response = app.test_client().post(
-            "/v1/completion-messages", json={"inputs": {}, "response_mode": response_mode}
+        response = (
+            _get_service_api_app()
+            .test_client()
+            .post("/v1/completion-messages", json={"inputs": {}, "response_mode": response_mode})
         )
 
         assert response.status_code == status

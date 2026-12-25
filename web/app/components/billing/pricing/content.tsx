@@ -6,8 +6,8 @@ import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
+import { canChangePlanAtom } from '../permissions'
 import { PricingFooter } from './footer'
 import Header from './header'
 import { CloudPlanCard } from './plan-card'
@@ -17,16 +17,16 @@ import styles from './pricing.module.css'
 type BillingInterval = GetBillingSubscriptionData['query']['interval']
 
 const intervalOptionClassName =
-  'group/interval relative flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-center gap-1 rounded-full px-3 py-1 text-lg leading-6 font-medium text-(--pricing-subdued) outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:data-checked:underline data-checked:text-(--pricing-ink) sm:min-w-[190px] sm:flex-none sm:px-6 sm:text-2xl sm:leading-[30px]'
+  'group/interval relative flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-center gap-1 rounded-full px-3 py-1 text-lg leading-6 font-medium text-(--pricing-subdued) outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:data-checked:underline data-checked:text-(--pricing-ink) sm:min-w-47.5 sm:flex-none sm:px-6 sm:text-2xl sm:leading-7.5'
 
 export function PricingContent() {
   const { t } = useTranslation(['billing', 'common'])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const { data: features } = featuresQuery
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
   const currentCloudPlan = features?.billing.subscription.plan
   const checkEducationEligibility =
-    canManageBilling &&
+    canChangePlan &&
     currentCloudPlan === 'sandbox' &&
     features?.education.enabled === true &&
     !features.education.activated
@@ -46,7 +46,7 @@ export function PricingContent() {
   const defaultBillingInterval: BillingInterval =
     paidInterval === 'year' || paidInterval === 'month'
       ? paidInterval
-      : canManageBilling && isEducationDiscountEligible
+      : canChangePlan && isEducationDiscountEligible
         ? 'year'
         : 'month'
   const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()

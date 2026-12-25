@@ -43,7 +43,7 @@ function useTasksWithStreamProgress(tasks: BackgroundTask[], store: TaskProgress
   // The store mutates its entries and only publishes a revision, which React Compiler cannot relate
   // to the `get` calls below.
   'use no memo'
-  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  useSyncExternalStore(store.subscribe, store.getSnapshot)
   return tasks.map((task) => taskWithStreamProgress(task, store.get(task.id)))
 }
 
@@ -79,7 +79,7 @@ export function DocumentDetailTasksDrawerContent() {
     if (queryDocuments.some((document) => document.id === currentDocument.id)) return queryDocuments
     return [currentDocument, ...queryDocuments]
   }, [currentDocument, documentsQuery.data])
-  const documentIds = useMemo(() => new Set(documents.map((document) => document.id)), [documents])
+  const documentIds = new Set(documents.map((document) => document.id))
   const hasUnresolvedTaskDocuments = tasks.some(
     (task) => task.documentId && !documentIds.has(task.documentId),
   )
@@ -120,14 +120,8 @@ export function DocumentDetailTasksDrawerContent() {
   const queryRetryFocusRequestedRef = useRef(false)
   const loadMoreButtonRef = useRef<HTMLButtonElement>(null)
   const [visibleTaskLimit, setVisibleTaskLimit] = useState(TASK_DRAWER_LIMIT)
-  const documentTitles = useMemo(
-    () => new Map(documents.map((document) => [document.id, document.title])),
-    [documents],
-  )
-  const orderedBaseTasks = useMemo(
-    () => selectTaskDrawerTasks(tasks, visibleTaskLimit),
-    [tasks, visibleTaskLimit],
-  )
+  const documentTitles = new Map(documents.map((document) => [document.id, document.title]))
+  const orderedBaseTasks = selectTaskDrawerTasks(tasks, visibleTaskLimit)
   const hasMoreTasks =
     tasks.length > orderedBaseTasks.length ||
     hasNextTaskPage ||

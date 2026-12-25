@@ -10,7 +10,7 @@
   "end.unavailable.description": "ワークスペースに戻って作業を続けましょう。",
   "end.unavailable.title": "このワークスペースでは共同編集を利用できません",
   "end.upgrade.action": "アップグレードの選択肢を見る",
-  "end.upgrade.contactAdmin": "アップグレードについて、ワークスペース管理者にお問い合わせください。",
+  "end.upgrade.contactAdmin": "アップグレードするには、プランを変更できるワークスペースのメンバーにご依頼ください。",
   "end.upgrade.description": "Professional または Team にアップグレードすると、チームで編集やコメントができます。",
   "end.upgrade.title": "アップグレードして共同編集",
   "exit": "デモを終了",

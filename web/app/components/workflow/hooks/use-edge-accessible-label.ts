@@ -66,10 +66,11 @@ export const useEdgeAccessibleLabel = (
 
   useLayoutEffect(() => {
     // React Flow 11 owns the focusable wrapper and has no wrapper slot. Keep its
-    // accessible name in the rendered SVG, out of persisted graph edge data.
+    // accessible name in the rendered SVG, out of persisted graph edge data. It also rewrites the
+    // attribute when the endpoints change, so restore the name after every commit.
     const edgeWrapper = edgeRef.current?.closest('.react-flow__edge')
     if (edgeWrapper && label) edgeWrapper.setAttribute('aria-label', label)
-  }, [label, source, target])
+  })
 
   return edgeRef
 }

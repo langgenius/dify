@@ -412,6 +412,7 @@ export const WorkflowRunningStatus = {
   Succeeded: 'succeeded',
   Failed: 'failed',
   Stopped: 'stopped',
+  StopUnconfirmed: 'stop_unconfirmed',
   Paused: 'paused',
 } as const
 
@@ -433,6 +434,7 @@ export const NodeRunningStatus = {
   Exception: 'exception',
   Retry: 'retry',
   Stopped: 'stopped',
+  StopUnconfirmed: 'stop_unconfirmed',
   Paused: 'paused',
 } as const
 
