@@ -347,18 +347,23 @@ it('dismisses without resurrecting when the user closes a toast while download-u
       fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post,
     )
     fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
-    await renderConsole()
+    const { queryClient } = await renderConsole()
     await expect.element(readyToast()).toBeVisible()
     await readyToast().getByRole('button', { name: 'Download' }).click()
     await pendingUrl.arrived
+    const downloadMutation = queryClient
+      .getMutationCache()
+      .getAll()
+      .find((mutation) => mutation.state.status === 'pending')
+    expect(downloadMutation).toBeDefined()
 
     await readyToast().getByRole('button', { name: 'Close notification' }).click()
     await expect.element(readyToast()).not.toBeInTheDocument()
     await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
 
     pendingUrl.reject(apiError({ status: 503, message: 'Temporary outage' }))
-    await Promise.resolve()
-    await Promise.resolve()
+    await expect.poll(() => downloadMutation?.state.status).toBe('error')
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(downloads).toHaveLength(0)
     expect(errorToast).not.toHaveBeenCalled()
     await expect.element(readyToast()).not.toBeInTheDocument()
@@ -385,13 +390,18 @@ it('ignores a settled download-url request after switching workspaces', async ()
     await expect.element(readyToast()).toBeVisible()
     await readyToast().getByRole('button', { name: 'Download' }).click()
     await pendingUrl.arrived
+    const downloadMutation = queryClient
+      .getMutationCache()
+      .getAll()
+      .find((mutation) => mutation.state.status === 'pending')
+    expect(downloadMutation).toBeDefined()
 
     seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'owner' })
     await expect.element(notificationsRegion().getByText(/Other workspace/)).toBeVisible()
 
     pendingUrl.release()
-    await Promise.resolve()
-    await Promise.resolve()
+    await expect.poll(() => downloadMutation?.state.status).toBe('success')
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(downloads).toHaveLength(0)
     expect(errorToast).not.toHaveBeenCalled()
     expect(resultActions().delete).not.toHaveBeenCalled()

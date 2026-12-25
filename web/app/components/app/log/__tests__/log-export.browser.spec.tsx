@@ -457,7 +457,7 @@ it('copies Chatflow list filters including all time into export while keeping ed
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
 })
 
-it('keeps keyboard focus on the download-again button while pending and isolates failures in a hidden iframe', async () => {
+it('keeps keyboard focus on the download-again button while pending and ignores duplicate activation', async () => {
   const { trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
   await trigger.click()
@@ -474,9 +474,8 @@ it('keeps keyboard focus on the download-again button while pending and isolates
   await userEvent.keyboard('{Enter}')
   expect(byTaskId.downloadUrl.post).toHaveBeenCalledTimes(2)
 
-  const currentHref = window.location.href
   pendingManual.release()
   await expect.poll(() => downloadRequests.length).toBe(2)
   await expect.element(downloadAgain).not.toHaveAttribute('aria-disabled')
-  expect(window.location.href).toBe(currentHref)
+  expect(downloadRequests[1]).toEqual(expectedLogExportDownload('conversation', appId, taskId))
 })

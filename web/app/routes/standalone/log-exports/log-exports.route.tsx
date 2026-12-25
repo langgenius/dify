@@ -2,14 +2,19 @@ import type { LogExportDownloadErrorCode } from '@/features/log-export/download-
 import type { LogExportKind } from '@/features/log-export/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { validate as isUuid } from 'uuid'
+import { toast } from '@/app/notifications'
 import { logExportLogsPagePath, useLogExportDownload } from '@/features/log-export/download'
 import { logExportDownloadErrorKey } from '@/features/log-export/download-error'
+import { consoleQuery } from '@/service/console'
 import { isErrorHandled } from '@/service/handled-error'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
+import { basePath } from '@/utils/var'
 
 type DownloadPageState =
   | { status: 'loading' }
@@ -58,7 +63,28 @@ function LogExportDownloadCard({ target }: { target: ParsedLogExportTarget }) {
   const { download, pending: downloading } = useLogExportDownload()
   const [state, setState] = useState<DownloadPageState>({ status: 'loading' })
   const startedRef = useRef(false)
+  const mountedRef = useRef(true)
+  const openLogsInFlightRef = useRef(false)
   const { workspaceId, kind, appId, taskId } = target
+  const logsPath = logExportLogsPagePath(kind, appId)
+
+  const {
+    mutateAsync: switchWorkspace,
+    isPending: isSwitchingWorkspace,
+    isSuccess: didSwitchWorkspace,
+  } = useMutation(
+    consoleQuery.workspaces.switch.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const openingLogs = isSwitchingWorkspace || didSwitchWorkspace
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const runDownload = useCallback(async () => {
     const outcome = await download({ workspaceId, kind, appId, taskId }, { silent: true })
@@ -78,61 +104,75 @@ function LogExportDownloadCard({ target }: { target: ParsedLogExportTarget }) {
     void runDownload()
   }, [runDownload])
 
-  const logsPath = logExportLogsPagePath(kind, appId)
+  const handleOpenLogs = useCallback(async () => {
+    if (openLogsInFlightRef.current || openingLogs) return
+    openLogsInFlightRef.current = true
+    try {
+      await switchWorkspace({ body: { tenant_id: workspaceId } })
+      if (!mountedRef.current) return
+      window.location.assign(`${basePath}${logsPath}`)
+    } catch (error) {
+      openLogsInFlightRef.current = false
+      if (!mountedRef.current || isErrorHandled(error)) return
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
+    }
+  }, [logsPath, openingLogs, switchWorkspace, t, workspaceId])
 
   return (
     <>
-      {state.status === 'loading' && (
-        <p role="status" className="system-sm-regular text-text-secondary">
-          {t(($) => $['export.loading'], { ns: 'appLog' })}
+      <div>
+        <p
+          role="status"
+          className={
+            state.status === 'loading'
+              ? 'system-sm-regular text-text-secondary'
+              : state.status === 'ready'
+                ? 'system-sm-medium text-text-primary'
+                : 'sr-only'
+          }
+        >
+          {state.status === 'loading'
+            ? t(($) => $['export.loading'], { ns: 'appLog' })
+            : state.status === 'ready'
+              ? t(($) => $['export.progressReady'], { ns: 'appLog' })
+              : ''}
         </p>
-      )}
 
-      {state.status === 'ready' && (
-        <>
-          <p role="status" className="system-sm-medium text-text-primary">
-            {t(($) => $['export.progressReady'], { ns: 'appLog' })}
-          </p>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <Button
-              type="button"
-              variant="primary"
-              loading={downloading}
-              onClick={() => {
-                void runDownload()
-              }}
-            >
-              <span className="i-ri-download-line size-4" aria-hidden />
-              {t(($) => $['operation.download'], { ns: 'common' })}
-            </Button>
-            <Link to={logsPath} className={cn(buttonVariants({ variant: 'secondary' }))}>
-              {t(($) => $.title, { ns: 'appLog' })}
-            </Link>
-          </div>
-        </>
-      )}
-
-      {state.status === 'error' && (
-        <>
+        {state.status === 'error' && (
           <p role="alert" className="system-sm-medium text-text-destructive">
             {t(($) => $[logExportDownloadErrorKey(state.code)], { ns: 'appLog' })}
           </p>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <Button
-              type="button"
-              variant="primary"
-              loading={downloading}
-              onClick={() => {
-                void runDownload()
-              }}
-            >
-              {t(($) => $['operation.retry'], { ns: 'common' })}
-            </Button>
-            <Link to={logsPath} className={cn(buttonVariants({ variant: 'secondary' }))}>
-              {t(($) => $.title, { ns: 'appLog' })}
-            </Link>
-          </div>
-        </>
+        )}
+      </div>
+
+      {state.status !== 'loading' && (
+        <div className="flex flex-wrap gap-2 pt-2">
+          <Button
+            type="button"
+            variant="primary"
+            loading={downloading}
+            onClick={() => {
+              void runDownload()
+            }}
+          >
+            {state.status === 'ready' && <span className="i-ri-download-line size-4" aria-hidden />}
+            {t(($) => $[state.status === 'ready' ? 'operation.download' : 'operation.retry'], {
+              ns: 'common',
+            })}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            loading={openingLogs}
+            onClick={() => {
+              void handleOpenLogs()
+            }}
+          >
+            {t(($) => $.title, { ns: 'appLog' })}
+          </Button>
+        </div>
       )}
     </>
   )
