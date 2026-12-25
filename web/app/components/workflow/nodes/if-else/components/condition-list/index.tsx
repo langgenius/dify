@@ -105,7 +105,7 @@ const ConditionList = ({
           className={cn(
             isSubVariable &&
               conditions.length > 1 &&
-              (logical_operator === LogicalOperator.and ? 'ps-[51px]' : 'ps-[42px]'),
+              (logical_operator === LogicalOperator.and ? 'ps-[51px]' : 'ps-10.5'),
           )}
           disabled={disabled}
           caseId={caseId}
