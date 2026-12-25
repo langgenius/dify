@@ -3,10 +3,13 @@ import type { ComponentProps } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import CreateAppTemplateDialog from '../index'
 
-const { importApp, push } = vi.hoisted(() => ({ importApp: vi.fn(), push: vi.fn() }))
+const render = createRouterTestRenderer(renderWithoutRouter)
+
+const { importApp } = vi.hoisted(() => ({ importApp: vi.fn() }))
 const template: RecommendedAppResponse = {
   app_id: 'catalog-app',
   app: {
@@ -23,13 +26,6 @@ const template: RecommendedAppResponse = {
   description: 'Template description',
   position: 0,
 }
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push }),
-    params: () => ({}),
-  })
-})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')

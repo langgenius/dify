@@ -44,12 +44,12 @@ import {
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
   getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { AgentCardHeader } from './agent-card-header'
@@ -101,7 +101,7 @@ function ExternalAgentCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const itemRef = useRef<HTMLLIElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
-  const canEditTags = getAgentACLCapabilities(agent.permissionKeys).canEdit
+  const canEditTags = useAgentACLCapabilities(agent.permissionKeys).canEdit
   function actionTarget(): ExternalAgentEditRequest {
     return {
       agent,
@@ -235,7 +235,7 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
       >
         {count}
       </MenuTrigger>
-      <MenuContent align="start" className="w-66 max-w-[calc(100vw-2rem)]">
+      <MenuContent align="start" className="w-66">
         <MenuGroup>
           <MenuGroupLabel className="pt-2 pb-1.5 system-xs-medium wrap-anywhere normal-case">
             {label}

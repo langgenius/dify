@@ -28,7 +28,7 @@ const HeaderTable = ({ readonly = false, headers = [], onChange }: HeaderTablePr
       key: 'required',
       title: t(($) => $['nodes.triggerWebhook.required'], { ns: 'workflowIntegrations' }),
       type: 'switch',
-      width: 'w-[88px]',
+      width: 'w-22',
     },
   ]
 

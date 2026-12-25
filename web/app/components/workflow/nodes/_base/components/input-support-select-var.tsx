@@ -31,7 +31,7 @@ const Editor = ({
   className,
   placeholder,
   placeholderClassName,
-  promptMinHeightClassName = 'min-h-[20px]',
+  promptMinHeightClassName = 'min-h-5',
   value,
   onChange,
   onFocusChange,

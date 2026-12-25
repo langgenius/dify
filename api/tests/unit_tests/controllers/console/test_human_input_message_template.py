@@ -195,6 +195,19 @@ def test_test_channel_discovery_returns_empty_when_workspace_is_unconfigured(
     assert response.get_json() == {"channels": []}
 
 
+_CONSOLE_TEMPLATE_APP: Flask | None = None
+
+
+def _get_console_template_app() -> Flask:
+    global _CONSOLE_TEMPLATE_APP
+    if _CONSOLE_TEMPLATE_APP is None:
+        application = Flask(__name__)
+        LoginManager(application)
+        application.register_blueprint(console_bp)
+        _CONSOLE_TEMPLATE_APP = application
+    return _CONSOLE_TEMPLATE_APP
+
+
 @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
 def test_test_channel_discovery_requires_dify_authentication_before_channel_reads(
     monkeypatch: pytest.MonkeyPatch,
@@ -211,11 +224,8 @@ def test_test_channel_discovery_requires_dify_authentication_before_channel_read
     monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", unexpected_read)
     monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", unexpected_read)
     monkeypatch.setattr(channel_controller, "build_message_template_test_service", unexpected_read)
-    application = Flask(__name__)
-    LoginManager(application)
-    application.register_blueprint(console_bp)
 
-    response = application.test_client().get(_TEST_CHANNELS_URL)
+    response = _get_console_template_app().test_client().get(_TEST_CHANNELS_URL)
 
     assert response.status_code == 401
 
@@ -399,12 +409,6 @@ def test_enterprise_template_test_requires_authentication_without_channel_manage
     monkeypatch: pytest.MonkeyPatch,
     prefix: str,
 ) -> None:
-    from flask_login import LoginManager
-
-    from configs import dify_config
-    from controllers.console import bp as console_bp
-    from enums import DeploymentEdition
-
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", False)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
@@ -414,14 +418,15 @@ def test_enterprise_template_test_requires_authentication_without_channel_manage
         raise AssertionError("Unauthenticated requests must not build the service")
 
     monkeypatch.setattr(controller, "build_message_template_test_service", unexpected_build)
-    application = Flask(__name__)
-    LoginManager(application)
-    application.register_blueprint(console_bp)
 
-    response = application.test_client().post(
-        f"/console/api/apps/00000000-0000-0000-0000-000000000001/{prefix}"
-        "/draft/human-input/nodes/approval/message-template/test",
-        json={"invalid": "payload"},
+    response = (
+        _get_console_template_app()
+        .test_client()
+        .post(
+            f"/console/api/apps/00000000-0000-0000-0000-000000000001/{prefix}"
+            "/draft/human-input/nodes/approval/message-template/test",
+            json={"invalid": "payload"},
+        )
     )
 
     assert response.status_code == 401

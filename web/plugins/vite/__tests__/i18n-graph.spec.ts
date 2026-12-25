@@ -15,7 +15,7 @@ const checkTranslationGraph = (root: string, modules: ReadonlyMap<string, string
     undefined,
     createAnalysisContext(root, [
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-      { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
+      { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
         module: 'app/route-metadata.ts',
         exportName: 'getRouteMetadata',
@@ -56,7 +56,7 @@ describe('translation graph analysis', () => {
     )
     writeSource('placeholder.ts', '')
     writeSource(
-      'i18n/server.ts',
+      'i18n/translation.ts',
       'export function getTranslation(locale: string, ns: string) { return {} }',
     )
     writeFileSync(
@@ -84,7 +84,7 @@ describe('translation graph analysis', () => {
           'src/page.ts',
           `
         import { useTranslation as clientTranslation } from '../i18n/lib.client'
-        import { getTranslation as serverTranslation } from '../i18n/server'
+        import { getTranslation as serverTranslation } from '../i18n/translation'
         import { getRouteMetadata as metadata } from '../app/route-metadata'
         export function page(ns: string) {
           clientTranslation(${mode === 'static' ? "'common'" : 'ns'})
@@ -99,7 +99,7 @@ describe('translation graph analysis', () => {
         expect(unknown.every((item) => item.file === 'src/page.ts')).toBe(true)
         expect(result.unused).toEqual({ common: ['unused'] })
         expect(result.protectedNamespaces).toEqual([])
-        for (const file of ['i18n/lib.client.ts', 'i18n/server.ts', 'app/route-metadata.ts']) {
+        for (const file of ['i18n/lib.client.ts', 'i18n/translation.ts', 'app/route-metadata.ts']) {
           expect(result.moduleNamespaces.get(path.join(webRoot, file))).toEqual(new Set())
         }
       },
@@ -263,7 +263,7 @@ describe('translation graph analysis', () => {
         'src/page.ts',
         `
         import { useTranslation } from 'react-i18next'
-        import { getTranslation } from '@/i18n/server'
+        import { getTranslation } from '@/i18n/translation'
         useTranslation(['app', 'common'])
         getTranslation('en-US', 'login')
         export function boundary(requiredNamespaces: ('workflow' | 'dataset')[]) {
@@ -294,7 +294,7 @@ describe('translation graph analysis', () => {
         `
         import { workflow, extras } from './namespaces'
         import { useTranslation } from 'react-i18next'
-        import { getTranslation } from '@/i18n/server'
+        import { getTranslation } from '@/i18n/translation'
         const shared = ['common', ...extras] as const
         useTranslation([workflow, ...['common']])
         useTranslation(shared)

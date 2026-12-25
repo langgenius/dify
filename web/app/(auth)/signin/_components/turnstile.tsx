@@ -72,9 +72,8 @@ type TurnstileWindow = Window & {
 }
 
 const getTurnstileApi = (node?: Node | null): TurnstileApi | undefined => {
-  const win = (node?.ownerDocument?.defaultView ??
-    (typeof window === 'undefined' ? undefined : window)) as TurnstileWindow | undefined
-  return win?.turnstile
+  const win = (node?.ownerDocument?.defaultView ?? window) as TurnstileWindow
+  return win.turnstile
 }
 
 export type TurnstileActions = {

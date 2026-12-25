@@ -116,7 +116,7 @@
   "code.no_audio_uploaded": "Téléversez un fichier audio.",
   "code.no_file_uploaded": "Téléversez un fichier.",
   "code.normalized_email_already_in_use": "Un compte avec une adresse e-mail équivalente existe déjà.",
-  "code.not_allowed_create_workspace": "Vous n'appartenez à aucun espace de travail. Demandez à un administrateur de vous inviter.",
+  "code.not_allowed_create_workspace": "Vous n'appartenez encore à aucun espace de travail. Demandez à une personne autorisée à inviter des membres de vous envoyer une invitation.",
   "code.not_chat_app": "Cette action n'est disponible que pour les applications de chat.",
   "code.not_completion_app": "Cette action n'est disponible que pour les applications de complétion.",
   "code.not_init_validated": "La validation de l'initialisation n'est pas terminée. Effectuez-la d'abord.",

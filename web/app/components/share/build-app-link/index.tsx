@@ -1,11 +1,10 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 
 type BuildAppLinkProps = {
   entryPoint: 'web_app' | 'personal_apps'
@@ -14,11 +13,7 @@ type BuildAppLinkProps = {
 
 export default function BuildAppLink({ entryPoint, variant = 'sidebar' }: BuildAppLinkProps) {
   const { t } = useTranslation(['app'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

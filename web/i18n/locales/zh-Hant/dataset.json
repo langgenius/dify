@@ -1,7 +1,7 @@
 {
   "allExternalTip": "僅使用外部知識時，使用者可以選擇是否啟用 Rerank 模型。如果未啟用，則檢索到的數據塊將根據分數進行排序。當不同知識庫的檢索策略不一致時，就會不準確。",
   "allKnowledge": "所有知識",
-  "allKnowledgeDescription": "選擇以顯示此工作區中的所有知識。只有 Workspace 擁有者可以管理所有知識。",
+  "allKnowledgeDescription": "選擇以顯示此工作區中的所有知識庫。可執行的管理操作取決於你對各知識庫的存取權限。",
   "appCount": " 關聯應用",
   "batchAction.archive": "檔案",
   "batchAction.cancel": "取消",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "已有知識庫？透過 API 直接連接，無需遷移資料。",
   "firstEmpty.createDescription": "最快的開始方式。之後可隨時切換為自訂。",
   "firstEmpty.createTitle": "建立即用型知識庫",
-  "firstEmpty.noCreatePermission": "暫無可存取的知識庫。\n請聯絡資源維護者或工作空間擁有者以取得權限。",
+  "firstEmpty.noCreatePermission": "暫無可存取的知識庫。\n請向負責管理所需知識庫的人員申請存取權限。",
   "firstEmpty.or": "或",
   "firstEmpty.pipelineDescription": "為專用資料定義自己的分段、清理與索引流程。",
   "firstEmpty.pipelineTitle": "建立自訂知識庫",

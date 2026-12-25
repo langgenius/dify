@@ -3,16 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { marketplaceLinks } from '@/features/marketplace/links'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createPlugin } from '../../__tests__/factories'
 import useStickyScroll, { ScrollPosition } from '../../use-sticky-scroll'
 import Item from '../item'
 import List from '../list'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
   default: ({
@@ -39,15 +37,9 @@ vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () =
     ),
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 vi.mock('../../use-sticky-scroll', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../use-sticky-scroll')>()),

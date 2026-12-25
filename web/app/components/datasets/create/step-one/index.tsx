@@ -240,7 +240,7 @@ const StepOne = ({
                   <FileUploader
                     fileList={files}
                     titleClassName={
-                      !shouldShowDataSourceTypeList ? 'mt-[30px] mb-[44px]! text-lg!' : undefined
+                      !shouldShowDataSourceTypeList ? 'mt-7.5 mb-11! text-lg!' : undefined
                     }
                     prepareFileList={updateFileList}
                     onFileListUpdate={updateFileList}

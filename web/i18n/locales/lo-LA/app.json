@@ -254,7 +254,7 @@
   "newApp.noTemplateFound": "ບໍ່ພົບແມ່ແບບ",
   "newApp.noTemplateFoundTip": "ລອງຄົ້ນຫາໂດຍໃຊ້ຄຳສຳຄັນອື່ນ.",
   "newApp.optimizeFailed": "ບໍ່ສາມາດປັບປຸງຄຳສັ່ງໄດ້. ກະລຸນາລອງໃໝ່.",
-  "newApp.optimizeModelContactAdmin": "ກະລຸນາຂໍໃຫ້ຜູ້ດູແລພື້ນທີ່ເຮັດວຽກຕັ້ງຄ່າໃຫ້ສຳເລັດ.",
+  "newApp.optimizeModelContactAdmin": "ກະລຸນາຂໍໃຫ້ສະມາຊິກພື້ນທີ່ເຮັດວຽກທີ່ມີສິດຕັ້ງຄ່າໂມເດວ ຕັ້ງຄ່າໂມເດວພາສາເລີ່ມຕົ້ນ.",
   "newApp.optimizeModelRequired": "ກ່ອນປັບປຸງຄຳສັ່ງ, ໃຫ້ຕັ້ງຄ່າໂມເດວພາສາເລີ່ມຕົ້ນຂອງລະບົບທີ່ໃຊ້ງານໄດ້ໃນການຕັ້ງຄ່າໂມເດວ.",
   "newApp.optimizeNoChange": "ຄຳສັ່ງຂອງທ່ານບໍ່ໄດ້ຖືກປ່ຽນແປງ.",
   "newApp.optimizeWithAI": "ປັບປຸງດ້ວຍ AI",

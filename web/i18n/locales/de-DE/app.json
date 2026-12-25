@@ -254,7 +254,7 @@
   "newApp.noTemplateFound": "Keine Vorlagen gefunden",
   "newApp.noTemplateFoundTip": "Versuchen Sie, mit verschiedenen Schlüsselwörtern zu suchen.",
   "newApp.optimizeFailed": "Der Prompt konnte nicht optimiert werden. Versuche es erneut.",
-  "newApp.optimizeModelContactAdmin": "Bitte einen Workspace-Administrator, die Konfiguration abzuschließen.",
+  "newApp.optimizeModelContactAdmin": "Bitte ein Workspace-Mitglied, das Modelle konfigurieren darf, das Standard-Sprachmodell einzurichten.",
   "newApp.optimizeModelRequired": "Konfiguriere vor der Prompt-Optimierung in den Modelleinstellungen ein verfügbares Standard-Sprachmodell für das System.",
   "newApp.optimizeNoChange": "Dein Prompt wurde nicht geändert.",
   "newApp.optimizeWithAI": "Mit KI optimieren",

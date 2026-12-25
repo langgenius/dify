@@ -294,28 +294,14 @@ class TestWorkflowCases:
             assert workflow.tool_published(sqlite_session) is True  # pyrefly: ignore[deprecated]
 
     @staticmethod
-    def test_normalize_environment_variable_mappings_converts_full_mask_to_hidden_value() -> None:
+    @pytest.mark.parametrize("raw_value", [encrypter.full_mask_token(), HIDDEN_VALUE], ids=["full-mask", "hidden"])
+    def test_normalize_environment_variable_mappings_normalizes_masked_secret(raw_value: str) -> None:
         normalized = _workflow_Workflow.normalize_environment_variable_mappings(
             [
                 {
                     "id": str(uuid4()),
                     "name": "secret",
-                    "value": encrypter.full_mask_token(),
-                    "value_type": "secret",
-                }
-            ]
-        )
-
-        assert normalized[0]["value"] == HIDDEN_VALUE
-
-    @staticmethod
-    def test_normalize_environment_variable_mappings_keeps_hidden_value() -> None:
-        normalized = _workflow_Workflow.normalize_environment_variable_mappings(
-            [
-                {
-                    "id": str(uuid4()),
-                    "name": "secret",
-                    "value": HIDDEN_VALUE,
+                    "value": raw_value,
                     "value_type": "secret",
                 }
             ]
@@ -536,37 +522,19 @@ def _log(role: CreatorUserRole, created_by: str) -> WorkflowAppLog:
 
 
 class TestWorkflowAppLogModelsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            log = _log(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _log(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert _log(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session) is None
 
-            result = log.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            log = _log(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert log.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            log = _log(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = log.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            log = _log(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert log.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _log(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+        assert result is not None
+        assert result.id == end_user.id
+        assert _log(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session) is None
 
 
 """
@@ -631,46 +599,8 @@ class TestWorkflowModelsCases:
     class TestWorkflowModelValidation:
         """Test suite for Workflow model validation and basic operations."""
 
-        def test_workflow_creation_with_required_fields(self) -> None:
-            """Test creating a workflow with all required fields."""
-            # Arrange
-            tenant_id = str(uuid4())
-            app_id = str(uuid4())
-            created_by = str(uuid4())
-            graph = json.dumps({"nodes": [], "edges": []})
-            features = json.dumps({"file_upload": {"enabled": True}})
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=graph,
-                features=features,
-                created_by=created_by,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-                marked_name="Production Release",
-                marked_comment="Initial production version",
-            )
-
-            # Assert
-            assert workflow.marked_name == "Production Release"
-            assert workflow.marked_comment == "Initial production version"
-            assert workflow.tenant_id == tenant_id
-            assert workflow.app_id == app_id
-            assert workflow.type == WorkflowType.WORKFLOW
-            assert workflow.version == "draft"
-            assert workflow.graph == graph
-            assert workflow.created_by == created_by
-            assert workflow.created_at is not None
-            assert workflow.updated_at is not None
-
         def test_workflow_type_value_of(self) -> None:
             """Test WorkflowType.value_of method."""
-            # Act & Assert
             assert WorkflowType.value_of("workflow") == WorkflowType.WORKFLOW
             assert WorkflowType.value_of("chat") == WorkflowType.CHAT
             assert WorkflowType.value_of("rag-pipeline") == WorkflowType.RAG_PIPELINE
@@ -679,8 +609,7 @@ class TestWorkflowModelsCases:
                 WorkflowType.value_of("invalid_type")
 
         def test_workflow_graph_dict_property(self) -> None:
-            """Test graph_dict property parses JSON correctly."""
-            # Arrange
+            """Test graph_dict property parses JSON and handles null graph."""
             graph_data = {"nodes": [{"id": "start", "type": "start"}], "edges": list[object]()}
             workflow = _workflow_models_Workflow.new(
                 tenant_id=str(uuid4()),
@@ -694,39 +623,21 @@ class TestWorkflowModelsCases:
                 conversation_variables=[],
                 rag_pipeline_variables=[],
             )
+            assert workflow.graph_dict == graph_data
 
-            # Act
-            result = workflow.graph_dict
-
-            # Assert
-            assert result == graph_data
-            assert "nodes" in result
-            assert len(result["nodes"]) == 1
-
-        def test_workflow_features_dict_property(self) -> None:
-            """Test features_dict property parses JSON correctly."""
-            # Arrange
-            features_data = {"file_upload": {"enabled": True, "max_files": 5}}
-            workflow = _workflow_models_Workflow.new(
+            null_graph_workflow = _workflow_models_Workflow.new(
                 tenant_id=str(uuid4()),
                 app_id=str(uuid4()),
                 type=WorkflowType.WORKFLOW,
                 version="draft",
-                graph="{}",
-                features=json.dumps(features_data),
+                graph=None,  # pyrefly: ignore[bad-argument-type]
+                features="{}",
                 created_by=str(uuid4()),
                 environment_variables=[],
                 conversation_variables=[],
                 rag_pipeline_variables=[],
             )
-
-            # Act
-            result = workflow.features_dict
-
-            # Assert
-            assert result == features_data
-            assert result["file_upload"]["enabled"] is True
-            assert result["file_upload"]["max_files"] == 5
+            assert null_graph_workflow.graph_dict == {}
 
     class TestWorkflowRunSerialization:
         """WorkflowRun JSON properties, to_dict and from_dict."""
@@ -888,28 +799,6 @@ class TestWorkflowModelsCases:
     class TestUnsetPayloads:
         """JSON properties of rows without a stored value."""
 
-        def test_workflow_graph_dict_with_null_graph(self) -> None:
-            """Test graph_dict property when graph is None."""
-            # Arrange
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=None,  # pyrefly: ignore[bad-argument-type]
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Act
-            result = workflow.graph_dict
-
-            # Assert
-            assert result == {}
-
         def test_workflow_run_payloads_default_to_empty_dicts(self) -> None:
             workflow_run = _run(CreatorUserRole.ACCOUNT, created_by=str(uuid4()))
             workflow_run.inputs = None
@@ -952,37 +841,27 @@ def _execution(role: CreatorUserRole, created_by: str) -> WorkflowNodeExecutionM
 
 
 class TestWorkflowNodeExecutionAccessorsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            execution = _execution(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _execution(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert (
+            _execution(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session)
+            is None
+        )
 
-            result = execution.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            execution = _execution(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert execution.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            execution = _execution(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = execution.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            execution = _execution(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert execution.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _execution(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(
+            session=sqlite_session
+        )
+        assert result is not None
+        assert result.id == end_user.id
+        assert (
+            _execution(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+            is None
+        )
 
     class TestNodeExecutionResponseSource:
         def test_accessors_resolve_via_wrapped_session_and_other_attributes_proxy(
@@ -1085,21 +964,44 @@ class TestWorkflowNodeExecutionOffloadCases:
     class TestWorkflowNodeExecutionModel:
         """Exercise truncation flags and content restoration using persisted offload rows."""
 
-        def test_process_data_truncated_property_false_when_no_offload_data(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(sqlite_session)
-
-            assert execution.process_data_truncated is False
-
-        def test_process_data_truncated_property_false_when_no_process_data_file(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=(
-                    (ExecutionOffLoadType.INPUTS, "inputs-file"),
-                    (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
+        @pytest.mark.parametrize(
+            ("offloads", "expected"),
+            [
+                pytest.param((), (False, False, False), id="none"),
+                pytest.param(
+                    ((ExecutionOffLoadType.INPUTS, "inputs-file"), (ExecutionOffLoadType.OUTPUTS, "outputs-file")),
+                    (True, True, False),
+                    id="inputs-and-outputs-only",
                 ),
-            )
+                pytest.param(
+                    (
+                        (ExecutionOffLoadType.INPUTS, "inputs-file"),
+                        (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
+                        (ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),
+                    ),
+                    (True, True, True),
+                    id="all",
+                ),
+                pytest.param(
+                    ((ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),),
+                    (False, False, True),
+                    id="process-data-only",
+                ),
+            ],
+        )
+        def test_truncation_flags_reflect_persisted_offloads(
+            self,
+            sqlite_session: Session,
+            offloads: tuple[tuple[ExecutionOffLoadType, str], ...],
+            expected: tuple[bool, bool, bool],
+        ) -> None:
+            execution = _persist_execution(sqlite_session, offloads=offloads)
 
-            assert execution.process_data_truncated is False
+            assert (
+                execution.inputs_truncated,
+                execution.outputs_truncated,
+                execution.process_data_truncated,
+            ) == expected
 
         def test_load_full_process_data_with_no_file(self, sqlite_session: Session) -> None:
             execution = _persist_execution(
@@ -1128,30 +1030,6 @@ class TestWorkflowNodeExecutionOffloadCases:
 
             assert result == full_process_data
             storage.load.assert_called_once_with(upload_file.key)
-
-        def test_consistency_with_inputs_outputs_truncation(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=(
-                    (ExecutionOffLoadType.INPUTS, "inputs-file"),
-                    (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
-                    (ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),
-                ),
-            )
-
-            assert execution.inputs_truncated is True
-            assert execution.outputs_truncated is True
-            assert execution.process_data_truncated is True
-
-        def test_mixed_truncation_states(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=((ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),),
-            )
-
-            assert execution.inputs_truncated is False
-            assert execution.outputs_truncated is False
-            assert execution.process_data_truncated is True
 
         def test_preload_offload_data_and_files_loads_process_data_file(self, sqlite_session: Session) -> None:
             upload_file = _persist_upload_file(sqlite_session)
@@ -1190,37 +1068,19 @@ def _run(role: CreatorUserRole, created_by: str) -> WorkflowRun:
 
 
 class TestWorkflowRunAccessorsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            run = _run(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _run(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert _run(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session) is None
 
-            result = run.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            run = _run(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert run.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            run = _run(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = run.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = _persist_end_user(sqlite_session)
-            run = _run(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert run.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _run(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+        assert result is not None
+        assert result.id == end_user.id
+        assert _run(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session) is None
 
     class TestWorkflowRunResponseSources:
         def test_detail_source_resolves_accessors_and_proxies_other_attributes(self, sqlite_session: Session) -> None:

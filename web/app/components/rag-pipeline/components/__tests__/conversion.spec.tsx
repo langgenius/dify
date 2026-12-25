@@ -3,8 +3,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import { renderWithAccountProfile as render } from '@/test/console/account-profile'
+import { renderWithAccountProfile as renderWithoutRouter } from '@/test/console/account-profile'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Conversion from '../conversion'
+
+const navigation = createTestNavigation({
+  url: '/datasets/ds-123',
+  params: { datasetId: 'ds-123' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockConvert = vi.fn()
 const datasetDetailKey = consoleQuery.datasets.byDatasetId.get.queryKey({
@@ -15,13 +22,6 @@ vi.mock('@/context/workspace-state', async () => {
   return createWorkspaceStateModuleMock(() => ({
     currentWorkspace: { id: 'workspace-1' },
   }))
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ datasetId: 'ds-123' }),
-  })
 })
 
 let mockDatasetDetailState = {

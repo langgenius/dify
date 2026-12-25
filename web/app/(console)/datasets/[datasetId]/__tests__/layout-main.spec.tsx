@@ -1,22 +1,30 @@
-import { screen, waitFor } from '@testing-library/react'
+import type { QueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter,
 } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { DatasetACLPermission } from '@/utils/permission'
 import CreateDocumentsPage from '../documents/create/page'
 import DatasetDetailLayout from '../layout-main'
 
-const mockReplace = vi.fn()
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQueryWithoutUrlState = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutUrlStateWithoutRouter,
+  navigation,
+)
+
 let mockIsRbacEnabled = true
-const mockNavigation = vi.hoisted(() => ({
-  pathname: vi.fn(),
-  navigation: vi.fn(),
-}))
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
 const onUrlUpdate = vi.fn()
 const renderWithConsoleQuery = createNuqsTestRenderer(
@@ -26,8 +34,18 @@ const renderWithConsoleQuery = createNuqsTestRenderer(
 
 let dataset: ReturnType<typeof createDatasetFixture> | undefined
 const { loadDataset } = vi.hoisted(() => ({ loadDataset: vi.fn() }))
-const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
-  const queryClient = createConsoleQueryClient()
+const render = (
+  ui: Parameters<typeof renderWithConsoleQuery>[0],
+  {
+    queryClient = createConsoleQueryClient(),
+    accountProfile = { id: 'user-1' },
+    workspacePermissionKeys = [],
+  }: {
+    queryClient?: QueryClient
+    accountProfile?: { id: string } | null
+    workspacePermissionKeys?: string[]
+  } = {},
+) => {
   queryClient.setQueryData(
     consoleQuery.workspaces.current.defaultModel.get.queryKey({
       input: { query: { model_type: 'text-embedding' } },
@@ -46,17 +64,15 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   return renderWithConsoleQuery(ui, {
     queryClient,
-    systemFeatures: { rbac_enabled: mockIsRbacEnabled },
+    accountProfile,
+    workspacePermissionKeys,
+    systemFeatures: {
+      rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
+    },
   })
 }
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    ...mockNavigation,
-    params: () => ({ datasetId: 'dataset-1' }),
-  })
-})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -89,16 +105,6 @@ vi.mock('@/context/workspace-state', async () => {
 
   return createWorkspaceStateModuleMock(() => ({}))
 })
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createPermissionStateModuleMock(() => ({
-    workspacePermissionKeys: [],
-  }))
-})
-
-const mockUsePathname = mockNavigation.pathname
-
 describe('DatasetDetailLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -106,10 +112,8 @@ describe('DatasetDetailLayout', () => {
     dataset = undefined
     document.title = ''
     mockIsRbacEnabled = true
-    mockUsePathname.mockReturnValue('/datasets/dataset-1/documents')
-    mockNavigation.navigation.mockReturnValue({
-      replace: mockReplace,
-    })
+    mockDeploymentEdition = 'ENTERPRISE'
+    navigation.navigate('/datasets/dataset-1/documents')
   })
 
   describe('Document title', () => {
@@ -124,7 +128,7 @@ describe('DatasetDetailLayout', () => {
       ['/datasets/dataset-1/access-config', 'navigation.settings.resourceAccess'],
       ['/datasets/dataset-1/api', 'common.appMenus.apiAccess'],
     ])('identifies the current detail page for %s', async (pathname, pageTitle) => {
-      mockUsePathname.mockReturnValue(pathname)
+      navigation.navigate(pathname)
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -149,7 +153,7 @@ describe('DatasetDetailLayout', () => {
       '/datasets/dataset-1/documents/document-1',
       '/datasets/dataset-1/documents/document-1/settings',
     ])('delegates the document title for %s to the document page', (pathname) => {
-      mockUsePathname.mockReturnValue(pathname)
+      navigation.navigate(pathname)
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -169,7 +173,7 @@ describe('DatasetDetailLayout', () => {
     })
 
     it('keeps the dataset title when the document creation route is composed', async () => {
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/documents/create')
+      navigation.navigate('/datasets/dataset-1/documents/create')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -207,7 +211,7 @@ describe('DatasetDetailLayout', () => {
 
         // Assert
         await waitFor(() => {
-          expect(mockReplace).toHaveBeenCalledWith('/datasets')
+          expect(navigation.router.replace).toHaveBeenCalledWith('/datasets')
         })
         expect(screen.queryByText('Pipeline content')).not.toBeInTheDocument()
       },
@@ -217,7 +221,7 @@ describe('DatasetDetailLayout', () => {
   describe('Rendering', () => {
     it('should render document creation route content without owning the main skip target', () => {
       // Arrange
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/documents/create')
+      navigation.navigate('/datasets/dataset-1/documents/create')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -241,7 +245,7 @@ describe('DatasetDetailLayout', () => {
 
   describe('Permission Route Guards', () => {
     it('should render evaluation with pipeline-test permission', () => {
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/evaluation')
+      navigation.navigate('/datasets/dataset-1/evaluation')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -258,11 +262,11 @@ describe('DatasetDetailLayout', () => {
       )
 
       expect(screen.getByText('Evaluation content')).toBeInTheDocument()
-      expect(mockReplace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
     })
 
     it('should redirect evaluation when pipeline-test permission is missing', async () => {
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/evaluation')
+      navigation.navigate('/datasets/dataset-1/evaluation')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -279,13 +283,13 @@ describe('DatasetDetailLayout', () => {
       )
 
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
       })
       expect(screen.queryByText('Evaluation content')).not.toBeInTheDocument()
     })
 
     it('should redirect evaluation for external datasets', async () => {
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/evaluation')
+      navigation.navigate('/datasets/dataset-1/evaluation')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -302,13 +306,13 @@ describe('DatasetDetailLayout', () => {
       )
 
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/settings')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/settings')
       })
       expect(screen.queryByText('Evaluation content')).not.toBeInTheDocument()
     })
 
     it('should redirect evaluation while a RAG pipeline is unpublished', async () => {
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/evaluation')
+      navigation.navigate('/datasets/dataset-1/evaluation')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -325,14 +329,14 @@ describe('DatasetDetailLayout', () => {
       )
 
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/pipeline')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/pipeline')
       })
       expect(screen.queryByText('Evaluation content')).not.toBeInTheDocument()
     })
 
     it('should redirect from hit testing when retrieval recall permission is missing', async () => {
       // Arrange
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/hitTesting')
+      navigation.navigate('/datasets/dataset-1/hitTesting')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -351,14 +355,14 @@ describe('DatasetDetailLayout', () => {
 
       // Assert
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/settings')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/settings')
       })
       expect(screen.queryByText('Hit testing content')).not.toBeInTheDocument()
     })
 
     it('should redirect from access config when access config permission is missing', async () => {
       // Arrange
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/access-config')
+      navigation.navigate('/datasets/dataset-1/access-config')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -377,14 +381,14 @@ describe('DatasetDetailLayout', () => {
 
       // Assert
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
       })
       expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
     })
 
     it('should render access config when access config permission is granted', () => {
       // Arrange
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/access-config')
+      navigation.navigate('/datasets/dataset-1/access-config')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -403,13 +407,44 @@ describe('DatasetDetailLayout', () => {
 
       // Assert
       expect(screen.getByText('Access config content')).toBeInTheDocument()
-      expect(mockReplace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
+    })
+
+    it('should wait for the account profile before redirecting a dataset maintainer', async () => {
+      vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+      navigation.navigate('/datasets/dataset-1/access-config')
+      dataset = createDatasetFixture({
+        id: 'dataset-1',
+        maintainer: 'user-1',
+        permission_keys: [],
+      })
+      const queryClient = createConsoleQueryClient()
+
+      render(
+        <DatasetDetailLayout datasetId="dataset-1">
+          <div>Access config content</div>
+        </DatasetDetailLayout>,
+        {
+          queryClient,
+          accountProfile: null,
+          workspacePermissionKeys: ['dataset.create_and_management'],
+        },
+      )
+      expect(navigation.router.replace).not.toHaveBeenCalled()
+      expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
+
+      act(() => {
+        seedAccountProfileQuery(queryClient, { id: 'user-1' })
+      })
+
+      expect(await screen.findByText('Access config content')).toBeInTheDocument()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
     })
 
     it('should redirect from access config when RBAC is disabled', async () => {
       // Arrange
       mockIsRbacEnabled = false
-      mockUsePathname.mockReturnValue('/datasets/dataset-1/access-config')
+      navigation.navigate('/datasets/dataset-1/access-config')
       dataset = createDatasetFixture({
         id: 'dataset-1',
         name: 'Dataset 1',
@@ -428,7 +463,31 @@ describe('DatasetDetailLayout', () => {
 
       // Assert
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
+      })
+      expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
+    })
+
+    it('should redirect from access config on Cloud even when RBAC is enabled', async () => {
+      mockDeploymentEdition = 'CLOUD'
+      navigation.navigate('/datasets/dataset-1/access-config')
+      dataset = createDatasetFixture({
+        id: 'dataset-1',
+        name: 'Dataset 1',
+        provider: 'vendor',
+        runtime_mode: 'general',
+        is_published: true,
+        permission_keys: [DatasetACLPermission.AccessConfig],
+      })
+
+      render(
+        <DatasetDetailLayout datasetId="dataset-1">
+          <div>Access config content</div>
+        </DatasetDetailLayout>,
+      )
+
+      await waitFor(() => {
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
       })
       expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
     })

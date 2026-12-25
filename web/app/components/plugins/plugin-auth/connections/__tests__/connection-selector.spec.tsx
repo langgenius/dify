@@ -1,11 +1,12 @@
 import type { Credential } from '../../types'
 import type { ConnectionSelectorDataSource } from '../connection-selector'
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { PermissionLevel } from '@/models/permission'
-import { CredentialTypeEnum } from '../../types'
+import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { AuthCategory, CredentialTypeEnum } from '../../types'
 import ConnectionSelector from '../connection-selector'
 
 const personal: Credential = {
@@ -27,7 +28,6 @@ const warning = 'plugin.auth.connection.reauthorizationRequired'
 const createDataSource = (
   overrides: Partial<ConnectionSelectorDataSource> = {},
 ): ConnectionSelectorDataSource => {
-  const apiKey = { schemas: [], save: vi.fn().mockResolvedValue(undefined) }
   return {
     credentials: [workspace, personal],
     selectedCredential: personal,
@@ -42,13 +42,14 @@ const createDataSource = (
     select: vi.fn(),
     addOAuth: vi.fn(),
     openOAuthClientSettings: vi.fn(),
-    apiKey,
+    onCreated: vi.fn().mockResolvedValue(undefined),
+    pluginPayload: { category: AuthCategory.tool, provider: 'gmail' },
     connectionActions: {
       canManageConnection: () => false,
       canEditConnection: () => false,
       remove: vi.fn().mockResolvedValue(undefined),
       edit: { canEdit: false, canUse: true, save: vi.fn().mockResolvedValue(undefined) },
-      apiKey,
+      onApiKeyReplaced: vi.fn(),
     },
     ...overrides,
   }

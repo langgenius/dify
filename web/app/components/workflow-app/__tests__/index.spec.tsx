@@ -15,12 +15,19 @@ import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import { seedAppDetail, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import WorkflowApp from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleState = createRouterTestRenderer(
+  renderWithConsoleStateWithoutRouter,
+  navigation,
+)
 
 const mockFetchRunDetail = vi.fn()
 let workflowStore: ReturnType<typeof useWorkflowStore>
@@ -49,8 +56,6 @@ let appTriggersState: {
     }>
   }
 }
-
-let searchParamsValue: string | null = null
 
 const render = (
   ui: ReactElement,
@@ -103,16 +108,6 @@ vi.mock('@/context/permission-state', async () => {
     userProfile: consoleState.userProfile,
     workspacePermissionKeys: consoleState.workspacePermissionKeys,
   }))
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    searchParams: () => ({
-      get: (key: string) => (key === 'replayRunId' ? searchParamsValue : null),
-    }),
-  })
 })
 
 vi.mock('@/service/workflow', async (importOriginal) => ({
@@ -193,7 +188,7 @@ describe('WorkflowApp', () => {
       workspacePermissionKeys: [],
     }
     appTriggersState = {}
-    searchParamsValue = null
+    navigation.navigate('?')
     fetchFeatures.mockReset()
     mockFetchRunDetail.mockReset().mockResolvedValue({ inputs: null })
   })
@@ -364,7 +359,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should replay workflow inputs from replayRunId', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs:
         '{"sys.query":"hidden","foo":"bar","count":2,"flag":true,"obj":{"nested":true},"nil":null}',
@@ -398,7 +393,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should skip replay lookups when test/run permission is missing', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     appDetail = createAppDetailFixture({
       id: 'app-1',
       mode: 'workflow' as const,
@@ -417,7 +412,7 @@ describe('WorkflowApp', () => {
 
   it('should stop replay recovery when workflow run inputs cannot be parsed', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs: '{invalid-json}',
     })
@@ -443,7 +438,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should ignore replay inputs when they only contain sys variables', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs: '{"sys.query":"hidden","sys.user_id":"u-1"}',
     })

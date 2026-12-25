@@ -3,15 +3,13 @@ import type {
   KnowledgeFsTidyFindingResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { PlanConfirmation } from '../card-parts'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DuplicateGroupCard } from '../duplicate-group-card'
 import { groupDuplicates } from '../review'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const evidence = (documentId: string) => ({
   documentId,

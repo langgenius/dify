@@ -18,13 +18,11 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { submitHumanInputForm } from '@/service/workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import WorkflowPreview from '../workflow-preview'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter)
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),

@@ -1,7 +1,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useRef } from 'react'
@@ -23,9 +22,7 @@ import {
 } from '@/app/components/base/resource-card'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { TagSelector } from '@/features/tag-management/tag-selector'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
@@ -69,29 +66,16 @@ export const AppCard = memo(
   }: AppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
     const { t } = useTranslation(['app', 'common', 'time'])
-    const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-    const { data: currentUserId } = useSuspenseQuery({
-      ...userProfileQueryOptions(),
-      select: (data) => data.profile.id,
-    })
-    const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const isRbacEnabled = systemFeatures.rbac_enabled
-    const resourceMaintainer = app.maintainer ?? undefined
-    const maintainerPermissionOptions = useMemo(
-      () => ({
-        currentUserId,
-        resourceMaintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-      [currentUserId, isRbacEnabled, resourceMaintainer, workspacePermissionKeys],
-    )
+    const permissionContext = useAtomValue(permissionContextAtom)
     const appACLCapabilities = useMemo(
-      () => getAppACLCapabilities(app.permission_keys, maintainerPermissionOptions),
-      [app.permission_keys, maintainerPermissionOptions],
+      () => getAppACLCapabilities(app, permissionContext),
+      [app, permissionContext],
     )
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
-    const canManageAppTags = hasPermission(workspacePermissionKeys, 'app.tag.manage')
+    const canManageAppTags = hasPermission(
+      permissionContext.workspacePermissionKeys,
+      'app.tag.manage',
+    )
     const canBindOrUnbindTags = !isPreviewOnly && (canManageAppTags || appACLCapabilities.canEdit)
     const editTimeText = useMemo(() => {
       const timestamp = app.updated_at || app.created_at
@@ -133,7 +117,7 @@ export const AppCard = memo(
         (user) => user.id,
       )
     }, [app.id, onlineUsers])
-    const appHref = getRedirectionPath(app, maintainerPermissionOptions)
+    const appHref = getRedirectionPath(app, permissionContext)
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
@@ -157,7 +141,7 @@ export const AppCard = memo(
             <AppIcon size="large" icon={app} />
             <AppTypeIcon
               type={app.mode}
-              wrapperClassName="absolute -end-0.5 -bottom-0.5 size-4 shadow-sm"
+              wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 shadow-sm"
               className="size-3"
             />
           </div>

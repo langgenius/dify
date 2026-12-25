@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Verbinding met {{name}} verbreken?",
   "mcpServer.endsIfUnused": "Verloopt bij geen gebruik",
   "mcpServer.noAgents": "Geen gekoppelde agents",
-  "mcpServer.offDescription": "Agents kunnen geen verbinding maken tot een beheerder hem aanzet. Zolang hij uit staat, werken bestaande verbindingen ook niet.",
+  "mcpServer.offDescription": "Zolang de MCP-server uit staat, kunnen agents geen verbinding maken en werken bestaande verbindingen niet.",
   "mcpServer.offTitle": "De MCP-server staat uit in deze installatie",
   "mcpServer.statusOff": "MCP: uit",
   "mcpServer.statusOn": "MCP: aan",

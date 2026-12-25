@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Când utilizează numai cunoștințe externe, utilizatorul poate alege dacă să activeze modelul Rerank. Dacă nu este activată, bucățile preluate vor fi sortate pe baza scorurilor. Când strategiile de recuperare a diferitelor baze de cunoștințe sunt inconsistente, acestea vor fi inexacte.",
   "allKnowledge": "Toate cunoștințele",
-  "allKnowledgeDescription": "Selectați pentru a afișa toate cunoștințele din acest spațiu de lucru. Doar proprietarul spațiului de lucru poate gestiona toate cunoștințele.",
+  "allKnowledgeDescription": "Selectați pentru a afișa toate bazele de cunoștințe din acest spațiu de lucru. Acțiunile de gestionare depind de accesul dvs. la fiecare bază de cunoștințe.",
   "appCount": " aplicații conectate",
   "batchAction.archive": "Arhivă",
   "batchAction.cancel": "Anula",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "Creează o bază de cunoștințe gata de utilizare",
-  "firstEmpty.noCreatePermission": "Nu există baze de cunoștințe accesibile.\nContactează întreținătorul resursei sau proprietarul spațiului de lucru pentru a solicita acces.",
+  "firstEmpty.noCreatePermission": "Nu ai la dispoziție nicio bază de cunoștințe.\nSolicită acces persoanei care gestionează baza de cunoștințe de care ai nevoie.",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "Definește propriul flux de fragmentare, curățare și indexare pentru date specializate.",
   "firstEmpty.pipelineTitle": "Construiește o bază de cunoștințe personalizată",

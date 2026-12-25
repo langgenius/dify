@@ -1,9 +1,16 @@
-export const SubscriptionListMode = {
-  PANEL: 'panel',
-  SELECTOR: 'selector',
-} as const
+import type {
+  ParametersSchema,
+  PluginTriggerSubscriptionConstructor,
+} from '@/app/components/plugins/types'
 
-export type SubscriptionListMode = (typeof SubscriptionListMode)[keyof typeof SubscriptionListMode]
+/** The trigger plugin subscriptions are created for. */
+export type TriggerPlugin = {
+  pluginId: string
+  name: string
+  provider: string
+  subscriptionSchema?: ParametersSchema[]
+  subscriptionConstructor?: PluginTriggerSubscriptionConstructor | null
+}
 
 export type SimpleSubscription = {
   id: string

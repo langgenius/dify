@@ -210,16 +210,21 @@ export const selectApiSchemaParameters = (data: ApiSchemaParseResponse) => ({
 })
 
 // Stored API tool credentials hold the fields of their auth type. A provider saved without an
-// auth type sends no credentials.
-const toCredential = (credentials: Record<string, unknown>): Credential => ({
-  auth_type: isOneOf(AuthType, credentials.auth_type) ? credentials.auth_type : AuthType.none,
-  api_key_header: getString(credentials, 'api_key_header'),
-  api_key_value: getString(credentials, 'api_key_value'),
-  api_key_header_prefix: isOneOf(AuthHeaderPrefix, credentials.api_key_header_prefix)
-    ? credentials.api_key_header_prefix
-    : undefined,
-  api_key_query_param: getString(credentials, 'api_key_query_param'),
-})
+// auth type sends no credentials. A legacy `api_key` without a prefix sends its value unprefixed.
+const toCredential = (credentials: Record<string, unknown>): Credential => {
+  const api_key_value = getString(credentials, 'api_key_value')
+  return {
+    auth_type: isOneOf(AuthType, credentials.auth_type) ? credentials.auth_type : AuthType.none,
+    api_key_header: getString(credentials, 'api_key_header'),
+    api_key_value,
+    api_key_header_prefix: isOneOf(AuthHeaderPrefix, credentials.api_key_header_prefix)
+      ? credentials.api_key_header_prefix
+      : credentials.auth_type === AuthType.apiKey && api_key_value
+        ? AuthHeaderPrefix.custom
+        : undefined,
+    api_key_query_param: getString(credentials, 'api_key_query_param'),
+  }
+}
 
 /** The custom tool editor state for a stored API provider. */
 export const selectCustomCollection = (detail: ApiProviderDetailResponse) => ({
@@ -230,4 +235,5 @@ export const selectCustomCollection = (detail: ApiProviderDetailResponse) => ({
   privacy_policy: detail.privacy_policy ?? '',
   custom_disclaimer: detail.custom_disclaimer ?? '',
   tools: detail.tools.map(toCustomParamSchema),
+  labels: detail.labels ?? [],
 })

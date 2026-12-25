@@ -24,7 +24,7 @@ import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './c
 import { AgentPreviewChatConversation } from './chat-conversation'
 import styles from './chat-layout.module.css'
 
-const chatContentClassName = 'w-full max-w-150 min-[1920px]:max-w-200 min-[2560px]:max-w-240'
+const chatContentClassName = 'w-full max-w-150 min-[1920px]:max-w-200 2k:max-w-240'
 
 export function AgentPreviewChatSession({
   conversationSessionKey,

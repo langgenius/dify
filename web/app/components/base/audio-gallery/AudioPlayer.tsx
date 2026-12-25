@@ -1,5 +1,6 @@
 import type { MouseEvent, TouchEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -18,6 +19,7 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const [bufferedTime, setBufferedTime] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const waveformTimeout = useTimeout()
   const [hasStartedPlaying, setHasStartedPlaying] = useState(false)
   const [hoverTime, setHoverTime] = useState(0)
   const [isAudioAvailable, setIsAudioAvailable] = useState(true)
@@ -126,22 +128,22 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     audio.load()
     // Use the first source or src to generate waveform
     const primarySrc = srcs?.[0] || src
-    const timer = primarySrc
-      ? setTimeout(() => {
-          void generateWaveformData(primarySrc, () => active)
-        }, 1000)
-      : undefined
+    if (primarySrc) {
+      waveformTimeout.start(1000, () => {
+        void generateWaveformData(primarySrc, () => active)
+      })
+    }
     return () => {
       active = false
+      waveformTimeout.clear()
       audio.pause()
       audio.removeEventListener('loadedmetadata', setAudioData)
       audio.removeEventListener('timeupdate', setAudioTime)
       audio.removeEventListener('progress', handleProgress)
       audio.removeEventListener('ended', handleEnded)
       audio.removeEventListener('error', handleError)
-      clearTimeout(timer)
     }
-  }, [src, srcs])
+  }, [src, srcs, waveformTimeout])
   const togglePlay = useCallback(() => {
     const audio = audioRef.current
     if (audio && isAudioAvailable) {

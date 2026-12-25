@@ -1,17 +1,15 @@
 import type { TriggerWithProvider } from '../types'
 import type { Plugin } from '@/app/components/plugins/types'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PluginCategoryEnum, SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { marketplaceLinks } from '@/features/marketplace/links'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { BlockEnum } from '../../types'
 import FeaturedTriggers from '../featured-triggers'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', () => ({
   default: () => <button type="button" aria-label="common.operation.more" />,
@@ -22,12 +20,9 @@ vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () =
     !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({ canInstallPlugin: true, currentDifyVersion: '1.0.0' }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()

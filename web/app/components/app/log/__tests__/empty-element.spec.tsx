@@ -8,7 +8,7 @@ import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import {
@@ -16,13 +16,11 @@ import {
   createAppModelConfigFixture,
   createAppSiteFixture,
 } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import EmptyElement from '../empty-element'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/utils/var', () => ({
   basePath: '/base',
@@ -144,8 +142,12 @@ describe('EmptyElement', () => {
       systemFeatures: { webapp_auth: { enabled: true } },
     })
     expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
-    await waitFor(() => {
-      expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
-    })
+    // The first request in this file also loads the enterprise contract.
+    await waitFor(
+      () => {
+        expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+      },
+      { timeout: 4000 },
+    )
   })
 })

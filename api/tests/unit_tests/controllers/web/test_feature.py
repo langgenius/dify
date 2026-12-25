@@ -9,6 +9,18 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from tests.helpers.unit.config_override import apply_config_overrides
 
+_FEATURE_APP: Flask | None = None
+
+
+def _get_feature_app() -> Flask:
+    global _FEATURE_APP
+    if _FEATURE_APP is None:
+        app = Flask(__name__)
+        app.register_blueprint(web_bp)
+        app.register_blueprint(console_bp)
+        _FEATURE_APP = app
+    return _FEATURE_APP
+
 
 @pytest.mark.parametrize("login_enabled", [True, False])
 @pytest.mark.parametrize("console_url", ["https://console.example.com", "https://console.example.com/base///", ""])
@@ -25,10 +37,8 @@ def test_public_system_features_exposes_web_console_url(
         CONSOLE_WEB_URL=console_url,
         LOGIN_DISABLED=False,
     )
-    app = Flask(__name__)
-    app.extensions["application_services"] = account_application_services
-    app.register_blueprint(web_bp)
-    app.register_blueprint(console_bp)
+    app = _get_feature_app()
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     client = app.test_client()
 
     response = client.get("/api/system-features")

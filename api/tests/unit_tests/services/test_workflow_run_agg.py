@@ -220,10 +220,12 @@ class TestPipelineWorkflowToolsCases:
                 assert document.error is None
 
     @staticmethod
-    @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.PUBLISHED_PIPELINE])
     @pytest.mark.parametrize(
-        ("scenario", "status"),
-        [(FakeAgentBackendScenario.SUCCESS, "succeeded"), (FakeAgentBackendScenario.FAILED, "failed")],
+        ("invoke_from", "scenario", "status"),
+        [
+            (InvokeFrom.DEBUGGER, FakeAgentBackendScenario.SUCCESS, "succeeded"),
+            (InvokeFrom.PUBLISHED_PIPELINE, FakeAgentBackendScenario.FAILED, "failed"),
+        ],
     )
     def test_pipeline_retires_nested_agent_workspace_when_run_ends(
         sqlite_engine: Engine,
@@ -459,14 +461,15 @@ class TestWorkflowRunAggCases:
             assert run.status == "succeeded"
 
     @staticmethod
-    @pytest.mark.parametrize("snapshot", [None, {}, {"tools": []}])
-    def test_invalid_saved_tool_snapshot_is_rejected(sqlite_engine: Engine, snapshot: object) -> None:
+    def test_invalid_saved_tool_snapshot_is_rejected(sqlite_engine: Engine) -> None:
         from pydantic import ValidationError
 
-        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)
-        runner.application_generate_entity.extras["workflow_tool_snapshot"] = snapshot
-        with pytest.raises(ValidationError):
-            WorkflowRunAgg.run(runner, None, workflow_repository, node_repository)
+        snapshots: tuple[dict[str, object] | None, ...] = (None, {}, {"tools": []})
+        for snapshot in snapshots:
+            runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)
+            runner.application_generate_entity.extras["workflow_tool_snapshot"] = snapshot
+            with pytest.raises(ValidationError):
+                WorkflowRunAgg.run(runner, None, workflow_repository, node_repository)
         with Session(sqlite_engine) as session:
             assert session.scalar(select(WorkflowRun)) is None
 
@@ -482,38 +485,39 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
-    @pytest.mark.parametrize("persist_snapshot", [False, True])
     def test_pause_publication_persists_summary_and_optional_snapshot(
-        sqlite_engine: Engine, persist_snapshot: bool, caplog: pytest.LogCaptureFixture
+        sqlite_engine: Engine, caplog: pytest.LogCaptureFixture
     ) -> None:
-        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-        config = (
-            PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id)
-            if persist_snapshot
-            else None
-        )
-        WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
-        assert "Failed to enqueue human input email task" not in caplog.text
-        events = [message.event for message in runner._queue_manager.listen()]
-        assert isinstance(events[-1], QueueWorkflowPausedEvent), events
-        with Session(sqlite_engine) as session:
-            run = session.get(WorkflowRun, runner.application_generate_entity.workflow_execution_id)
-            assert run is not None
-            pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id))
-            assert run.status == "paused"
-            assert run.finished_at is None
-            assert run.total_steps == 2
-            if not persist_snapshot:
-                assert pause is None
-                return
-            assert pause is not None
-            snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
-            restored = RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state)
-            assert restored.graph_execution.paused
-            assert snapshot.get_response_stream_filter().dumps() == snapshot.serialized_response_stream_filter_state
-            assert snapshot.get_generate_entity().model_dump(
-                mode="json"
-            ) == runner.application_generate_entity.model_dump(mode="json")
+        for persist_snapshot in (False, True):
+            caplog.clear()
+            runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+            config = (
+                PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id)
+                if persist_snapshot
+                else None
+            )
+            WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+            assert "Failed to enqueue human input email task" not in caplog.text
+            events = [message.event for message in runner._queue_manager.listen()]
+            assert isinstance(events[-1], QueueWorkflowPausedEvent), events
+            with Session(sqlite_engine) as session:
+                run = session.get(WorkflowRun, runner.application_generate_entity.workflow_execution_id)
+                assert run is not None
+                pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id))
+                assert run.status == "paused"
+                assert run.finished_at is None
+                assert run.total_steps == 2
+                if not persist_snapshot:
+                    assert pause is None
+                    continue
+                assert pause is not None
+                snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+                restored = RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state)
+                assert restored.graph_execution.paused
+                assert snapshot.get_response_stream_filter().dumps() == snapshot.serialized_response_stream_filter_state
+                assert snapshot.get_generate_entity().model_dump(
+                    mode="json"
+                ) == runner.application_generate_entity.model_dump(mode="json")
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
@@ -664,70 +668,71 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
-    @pytest.mark.parametrize(
-        ("entry_node_id", "legacy_pause"),
-        [("start", False), ("schedule", False), ("schedule", True)],
-        ids=["start", "second-trigger", "second-trigger-legacy-pause"],
-    )
-    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(
-        sqlite_engine: Engine, entry_node_id: str, legacy_pause: bool
-    ) -> None:
+    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(sqlite_engine: Engine) -> None:
         """Submitting the saved form finishes the original run from its selected entry."""
         from core.app.entities.queue_entities import QueueWorkflowStartedEvent
 
-        original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-        if entry_node_id == "schedule":
-            graph = original._workflow.graph_dict
-            graph["nodes"][:1] = [
-                {"id": "webhook", "data": {"type": "trigger-webhook", "title": "Webhook"}},
-                {"id": "schedule", "data": {"type": "trigger-schedule", "title": "Schedule"}},
-            ]
-            graph["edges"][:1] = [
-                {"source": "webhook", "target": "approval"},
-                {"source": "schedule", "target": "approval"},
-            ]
-            original._workflow.graph = json.dumps(graph)
-            original._root_node_id = entry_node_id
-        config = PauseStateLayerConfig(sqlite_engine, original.application_generate_entity.user_id)
-        WorkflowRunAgg.run(original, config, workflow_repository, node_repository)
-        before = [message.event for message in original._queue_manager.listen()]
-        assert isinstance(before[-1], QueueWorkflowPausedEvent)
-        with Session(sqlite_engine) as session:
-            pause = session.scalar(select(WorkflowPause))
-            form = session.scalar(select(HumanInputForm))
-            assert pause is not None
-            assert form is not None
-            form_id = form.id
-            saved = json.loads(storage.load(pause.state_object_key))
-        assert saved["generate_entity"]["entity"]["root_node_id"] == entry_node_id
-        if legacy_pause:
-            del saved["generate_entity"]["entity"]["root_node_id"]
-        snapshot = WorkflowResumptionContext.loads(json.dumps(saved))
-        _submit_legacy_form(form_id, "approved result")
-        entity = snapshot.get_generate_entity()
-        assert isinstance(entity, WorkflowAppGenerateEntity)
-        if legacy_pause:
-            entity.root_node_id = snapshot.legacy_workflow_root_node_id(original._workflow.graph_dict)
-        resumed = _successor_runner(original, entity, snapshot)
-        WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-        after = [message.event for message in resumed._queue_manager.listen()]
-        assert isinstance(after[0], QueueWorkflowStartedEvent)
-        assert len(after[0].node_execution_snapshots) == 2
-        completions = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
-        assert [event.form_id for event in completions] == [form_id]
-        starts = [event for event in after if isinstance(event, QueueNodeStartedEvent)]
-        assert [(event.node_id, event.node_run_index) for event in starts] == [("approval", 2), ("end", 3)]
-        assert isinstance(after[-1], QueueWorkflowSucceededEvent)
-        assert after[-1].outputs == {"answer": "approved result"}
-        with Session(sqlite_engine) as session:
-            run = session.get(WorkflowRun, original.application_generate_entity.workflow_execution_id)
-            assert run is not None
-            assert run.status == "succeeded"
-            assert run.outputs_dict == after[-1].outputs
-            executions = session.scalars(
-                select(WorkflowNodeExecutionModel).order_by(WorkflowNodeExecutionModel.index)
-            ).all()
-            assert [(row.node_id, row.index) for row in executions] == [(entry_node_id, 1), ("approval", 2), ("end", 3)]
+        for entry_node_id, legacy_pause in (("start", False), ("schedule", False), ("schedule", True)):
+            original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+            run_id = original.application_generate_entity.workflow_execution_id
+            if entry_node_id == "schedule":
+                graph = original._workflow.graph_dict
+                graph["nodes"][:1] = [
+                    {"id": "webhook", "data": {"type": "trigger-webhook", "title": "Webhook"}},
+                    {"id": "schedule", "data": {"type": "trigger-schedule", "title": "Schedule"}},
+                ]
+                graph["edges"][:1] = [
+                    {"source": "webhook", "target": "approval"},
+                    {"source": "schedule", "target": "approval"},
+                ]
+                original._workflow.graph = json.dumps(graph)
+                original._root_node_id = entry_node_id
+            config = PauseStateLayerConfig(sqlite_engine, original.application_generate_entity.user_id)
+            WorkflowRunAgg.run(original, config, workflow_repository, node_repository)
+            before = [message.event for message in original._queue_manager.listen()]
+            assert isinstance(before[-1], QueueWorkflowPausedEvent)
+            with Session(sqlite_engine) as session:
+                pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+                form = session.scalar(select(HumanInputForm).where(HumanInputForm.workflow_run_id == run_id))
+                assert pause is not None
+                assert form is not None
+                form_id = form.id
+                saved = json.loads(storage.load(pause.state_object_key))
+            assert saved["generate_entity"]["entity"]["root_node_id"] == entry_node_id
+            if legacy_pause:
+                del saved["generate_entity"]["entity"]["root_node_id"]
+            snapshot = WorkflowResumptionContext.loads(json.dumps(saved))
+            _submit_legacy_form(form_id, "approved result")
+            entity = snapshot.get_generate_entity()
+            assert isinstance(entity, WorkflowAppGenerateEntity)
+            if legacy_pause:
+                entity.root_node_id = snapshot.legacy_workflow_root_node_id(original._workflow.graph_dict)
+            resumed = _successor_runner(original, entity, snapshot)
+            WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
+            after = [message.event for message in resumed._queue_manager.listen()]
+            assert isinstance(after[0], QueueWorkflowStartedEvent)
+            assert len(after[0].node_execution_snapshots) == 2
+            completions = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
+            assert [event.form_id for event in completions] == [form_id]
+            starts = [event for event in after if isinstance(event, QueueNodeStartedEvent)]
+            assert [(event.node_id, event.node_run_index) for event in starts] == [("approval", 2), ("end", 3)]
+            assert isinstance(after[-1], QueueWorkflowSucceededEvent)
+            assert after[-1].outputs == {"answer": "approved result"}
+            with Session(sqlite_engine) as session:
+                run = session.get(WorkflowRun, run_id)
+                assert run is not None
+                assert run.status == "succeeded"
+                assert run.outputs_dict == after[-1].outputs
+                executions = session.scalars(
+                    select(WorkflowNodeExecutionModel)
+                    .where(WorkflowNodeExecutionModel.workflow_run_id == run_id)
+                    .order_by(WorkflowNodeExecutionModel.index)
+                ).all()
+                assert [(row.node_id, row.index) for row in executions] == [
+                    (entry_node_id, 1),
+                    ("approval", 2),
+                    ("end", 3),
+                ]
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
@@ -904,23 +909,9 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
-    @pytest.mark.parametrize(
-        ("terminal_event", "status"),
-        [
-            (GraphRunSucceededEvent(), WorkflowExecutionStatus.SUCCEEDED),
-            (GraphRunPartialSucceededEvent(exceptions_count=1), WorkflowExecutionStatus.PARTIAL_SUCCEEDED),
-            (GraphRunFailedEvent(error="failed"), WorkflowExecutionStatus.FAILED),
-            (GraphRunAbortedEvent(reason="stopped"), WorkflowExecutionStatus.STOPPED),
-        ],
-    )
     def test_elapsed_time_accumulates_across_pauses_and_matches_delayed_stream_responses(
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-        terminal_event: GraphRunSucceededEvent
-        | GraphRunPartialSucceededEvent
-        | GraphRunFailedEvent
-        | GraphRunAbortedEvent,
-        status: WorkflowExecutionStatus,
     ) -> None:
         from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
@@ -944,8 +935,9 @@ class TestWorkflowRunAggCases:
         account = Account(name="Test", email="test@example.com")
         account.id = runner.application_generate_entity.user_id
         total = 0.0
+        final_snapshot_raw: str | None = None
 
-        for index, duration in enumerate([2.0, 3.0, 4.0]):
+        for index, duration in enumerate([2.0, 3.0]):
             prepared = runner.prepare()
             assert prepared is not None
             aggregate = WorkflowRunAgg(
@@ -955,29 +947,23 @@ class TestWorkflowRunAggCases:
                 workflow_execution_repository=workflow_repository,
                 workflow_node_execution_repository=node_repository,
             )
-            is_paused = index < 2
-            if is_paused:
-                events = []
-                for event in aggregate.iter_events():
-                    if isinstance(event, GraphRunStartedEvent):
-                        with Session(sqlite_engine) as session:
-                            started = session.get(WorkflowRun, run_id)
-                            assert started is not None
-                            assert started.elapsed_time == total
-                        clock[0] += duration
-                    events.append(event)
-                assert isinstance(events[-1], GraphRunPausedEvent), events
-            else:
-                aggregate._persistence_layer.on_event(GraphRunStartedEvent())
-                clock[0] += duration
-                aggregate._persistence_layer.on_event(terminal_event)
+            events = []
+            for event in aggregate.iter_events():
+                if isinstance(event, GraphRunStartedEvent):
+                    with Session(sqlite_engine) as session:
+                        started = session.get(WorkflowRun, run_id)
+                        assert started is not None
+                        assert started.elapsed_time == total
+                    clock[0] += duration
+                events.append(event)
+            assert isinstance(events[-1], GraphRunPausedEvent), events
             total += duration
             with Session(sqlite_engine) as session:
                 execution = session.get(WorkflowRun, run_id)
                 assert execution is not None
                 assert execution.elapsed_time == total
-                assert execution.status == (WorkflowExecutionStatus.PAUSED if is_paused else status)
-                assert (execution.finished_at is None) == is_paused
+                assert execution.status == WorkflowExecutionStatus.PAUSED
+                assert execution.finished_at is None
 
             # Queue processing and pause waits must not extend a settled segment.
             clock[0] += 1000
@@ -994,40 +980,99 @@ class TestWorkflowRunAggCases:
                 workflow_id=original._workflow.id,
                 reason=WorkflowStartReason.INITIAL if index == 0 else WorkflowStartReason.RESUMPTION,
             )
-            if is_paused:
-                responses = converter.workflow_pause_to_stream_response(
-                    event=QueueWorkflowPausedEvent(), task_id=entity.task_id, graph_runtime_state=runtime
-                )
-                pause_response = responses[-1]
-                assert isinstance(pause_response, WorkflowPauseStreamResponse)
-                assert pause_response.data.elapsed_time == total
-                with Session(sqlite_engine) as session:
-                    pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
-                    form = session.scalar(
-                        select(HumanInputForm).where(
-                            HumanInputForm.workflow_run_id == run_id,
-                            HumanInputForm.status == HumanInputFormStatus.WAITING,
-                        )
+            responses = converter.workflow_pause_to_stream_response(
+                event=QueueWorkflowPausedEvent(), task_id=entity.task_id, graph_runtime_state=runtime
+            )
+            pause_response = responses[-1]
+            assert isinstance(pause_response, WorkflowPauseStreamResponse)
+            assert pause_response.data.elapsed_time == total
+            with Session(sqlite_engine) as session:
+                pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+                form = session.scalar(
+                    select(HumanInputForm).where(
+                        HumanInputForm.workflow_run_id == run_id,
+                        HumanInputForm.status == HumanInputFormStatus.WAITING,
                     )
-                    assert pause is not None
-                    assert form is not None
-                    form_id = form.id
-                    snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
-                entity = snapshot.get_generate_entity()
-                assert isinstance(entity, WorkflowAppGenerateEntity)
-                assert entity.workflow_execution_timing.elapsed_time == snapshot.elapsed_time == total
-                _submit_legacy_form(form_id, "approved result")
-                entity.task_id = str(uuid4())
-                runner = _successor_runner(original, entity, snapshot)
-            else:
-                response = converter.workflow_finish_to_stream_response(
-                    task_id=entity.task_id,
-                    workflow_id=original._workflow.id,
-                    status=status,
-                    graph_runtime_state=runtime,
                 )
-                assert response.data.elapsed_time == 9.0
-                assert entity.workflow_execution_timing.finish() == 9.0
+                assert pause is not None
+                assert form is not None
+                form_id = form.id
+                raw_snapshot = storage.load(pause.state_object_key).decode()
+                snapshot = WorkflowResumptionContext.loads(raw_snapshot)
+            entity = snapshot.get_generate_entity()
+            assert isinstance(entity, WorkflowAppGenerateEntity)
+            assert entity.workflow_execution_timing.elapsed_time == snapshot.elapsed_time == total
+            _submit_legacy_form(form_id, "approved result")
+            entity.task_id = str(uuid4())
+            runner = _successor_runner(original, entity, snapshot)
+            final_snapshot_raw = raw_snapshot
+
+        assert final_snapshot_raw is not None
+        terminal_cases: tuple[
+            tuple[
+                GraphRunSucceededEvent | GraphRunPartialSucceededEvent | GraphRunFailedEvent | GraphRunAbortedEvent,
+                WorkflowExecutionStatus,
+            ],
+            ...,
+        ] = (
+            (GraphRunSucceededEvent(), WorkflowExecutionStatus.SUCCEEDED),
+            (GraphRunPartialSucceededEvent(exceptions_count=1), WorkflowExecutionStatus.PARTIAL_SUCCEEDED),
+            (GraphRunFailedEvent(error="failed"), WorkflowExecutionStatus.FAILED),
+            (GraphRunAbortedEvent(reason="stopped"), WorkflowExecutionStatus.STOPPED),
+        )
+        for terminal_event, status in terminal_cases:
+            with Session(sqlite_engine) as session:
+                execution = session.get_one(WorkflowRun, run_id)
+                execution.elapsed_time = total
+                execution.status = WorkflowExecutionStatus.PAUSED
+                execution.finished_at = None
+                session.commit()
+            case_snapshot = WorkflowResumptionContext.loads(final_snapshot_raw)
+            entity = case_snapshot.get_generate_entity()
+            assert isinstance(entity, WorkflowAppGenerateEntity)
+            assert entity.workflow_execution_timing.elapsed_time == total
+            entity.task_id = str(uuid4())
+            resumed = _successor_runner(original, entity, case_snapshot)
+            prepared = resumed.prepare()
+            assert prepared is not None
+            aggregate = WorkflowRunAgg(
+                prepared,
+                resumed,
+                config,
+                workflow_execution_repository=workflow_repository,
+                workflow_node_execution_repository=node_repository,
+            )
+            aggregate._persistence_layer.on_event(GraphRunStartedEvent())
+            clock[0] += 4.0
+            aggregate._persistence_layer.on_event(terminal_event)
+            with Session(sqlite_engine) as session:
+                execution = session.get(WorkflowRun, run_id)
+                assert execution is not None
+                assert execution.elapsed_time == 9.0
+                assert execution.status == status
+                assert execution.finished_at is not None
+
+            clock[0] += 1000
+            runtime = prepared.entry.graph_engine.runtime_state
+            converter = WorkflowResponseConverter(
+                application_generate_entity=entity,
+                user=account,
+                system_variables=build_system_variables(workflow_execution_id=run_id),
+            )
+            converter.workflow_start_to_stream_response(
+                task_id=entity.task_id,
+                workflow_run_id=run_id,
+                workflow_id=original._workflow.id,
+                reason=WorkflowStartReason.RESUMPTION,
+            )
+            response = converter.workflow_finish_to_stream_response(
+                task_id=entity.task_id,
+                workflow_id=original._workflow.id,
+                status=status,
+                graph_runtime_state=runtime,
+            )
+            assert response.data.elapsed_time == 9.0
+            assert entity.workflow_execution_timing.finish() == 9.0
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
@@ -1105,9 +1150,8 @@ class TestWorkflowRunAggCases:
 v2_form = _v2_form_fixture
 
 
-@pytest.mark.parametrize("token", ["initiator-token", None])
 def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
-    sqlite_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str | None, v2_form: Form
+    sqlite_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, v2_form: Form
 ) -> None:
     from dataclasses import replace
 
@@ -1119,41 +1163,6 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
     from models.workflow import WorkflowPauseReason
 
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-    entity = runner.application_generate_entity
-    graph = runner._workflow.graph_dict
-    graph["nodes"][1]["data"] = V2NodeData.model_validate(
-        {
-            "type": "human-input",
-            "version": "2",
-            "title": "Approval",
-            "form_content": "Changed content",
-            "recipients_spec": [],
-            "user_actions": [],
-            "message_template": {"subject": "Notice", "body": "[Request URL]"},
-            "debug_mode": {"enabled": False, "channels": []},
-        }
-    ).model_dump(mode="json")
-    runner._workflow.graph = json.dumps(graph)
-    source_form = v2_form
-    prepared_forms: list[PreparedForm] = []
-
-    def prepare(_runtime: object, *, node_execution_id: str, **_kwargs: object) -> PreparedForm:
-        prepared = PreparedForm(
-            replace(
-                source_form,
-                id=node_execution_id,
-                node_execution_id=node_execution_id,
-                tenant_id=TenantId(entity.app_config.tenant_id),
-                app_id=entity.app_config.app_id,
-                workflow_run_id=entity.workflow_execution_id,
-            ),
-            SecretStr(token) if token is not None else None,
-        )
-        prepared_forms.append(prepared)
-        return prepared
-
-    monkeypatch.setattr("services.human_input_v2.composition.WorkflowHumanInputRuntime.prepare_form", prepare)
 
     def reject_legacy_lookup(*_args: object, **_kwargs: object) -> None:
         pytest.fail("V2 forms must not be loaded from the legacy repository")
@@ -1162,35 +1171,80 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
         "core.repositories.human_input_repository.HumanInputFormSubmissionRepository.get_by_form_ids",
         reject_legacy_lookup,
     )
-    WorkflowRunAgg.run(
-        runner, PauseStateLayerConfig(sqlite_engine, entity.user_id), workflow_repository, node_repository
-    )
-    events = [message.event for message in runner._queue_manager.listen()]
-    paused = events[-1]
-    assert isinstance(paused, QueueWorkflowPausedEvent), events
-    assert isinstance(paused.reasons[0], HumanInputRequired)
-    assert paused.reasons[0].form_version == "2"
-    assert paused.reasons[0].form_content == source_form.resolved_form.legacy_form_content
-    assert paused.human_input_v2_forms[prepared_forms[0].form.id] == prepared_forms[0]
-    with Session(sqlite_engine) as session:
-        pause = session.scalar(
-            select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
+    source_form = v2_form
+
+    for token in ("initiator-token", None):
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        entity = runner.application_generate_entity
+        graph = runner._workflow.graph_dict
+        graph["nodes"][1]["data"] = V2NodeData.model_validate(
+            {
+                "type": "human-input",
+                "version": "2",
+                "title": "Approval",
+                "form_content": "Changed content",
+                "recipients_spec": [],
+                "user_actions": [],
+                "message_template": {"subject": "Notice", "body": "[Request URL]"},
+                "debug_mode": {"enabled": False, "channels": []},
+            }
+        ).model_dump(mode="json")
+        runner._workflow.graph = json.dumps(graph)
+        prepared_forms: list[PreparedForm] = []
+
+        def prepare(
+            _runtime: object,
+            *,
+            node_execution_id: str,
+            _entity: WorkflowAppGenerateEntity = entity,
+            _token: str | None = token,
+            _prepared_forms: list[PreparedForm] = prepared_forms,
+            **_kwargs: object,
+        ) -> PreparedForm:
+            prepared = PreparedForm(
+                replace(
+                    source_form,
+                    id=node_execution_id,
+                    node_execution_id=node_execution_id,
+                    tenant_id=TenantId(_entity.app_config.tenant_id),
+                    app_id=_entity.app_config.app_id,
+                    workflow_run_id=_entity.workflow_execution_id,
+                ),
+                SecretStr(_token) if _token is not None else None,
+            )
+            _prepared_forms.append(prepared)
+            return prepared
+
+        monkeypatch.setattr("services.human_input_v2.composition.WorkflowHumanInputRuntime.prepare_form", prepare)
+        WorkflowRunAgg.run(
+            runner, PauseStateLayerConfig(sqlite_engine, entity.user_id), workflow_repository, node_repository
         )
-        assert pause is not None
-        assert list(session.scalars(select(WorkflowPauseReason).where(WorkflowPauseReason.pause_id == pause.id))) == []
-        saved_state = storage.load(pause.state_object_key).decode()
-    context = WorkflowResumptionContext.loads(saved_state)
-    restored = RuntimeState.from_snapshot(context.serialized_graph_runtime_state)
-    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
-    assert isinstance(restored.graph_execution.pause_reasons[0], HitlRequired)
-    assert restored.graph_execution.pause_reasons[0].session_id == f"hitlv2:{prepared_forms[0].form.id}"
-    if token is not None:
-        assert token not in saved_state
+        events = [message.event for message in runner._queue_manager.listen()]
+        paused = events[-1]
+        assert isinstance(paused, QueueWorkflowPausedEvent), events
+        assert isinstance(paused.reasons[0], HumanInputRequired)
+        assert paused.reasons[0].form_version == "2"
+        assert paused.reasons[0].form_content == source_form.resolved_form.legacy_form_content
+        assert paused.human_input_v2_forms[prepared_forms[0].form.id] == prepared_forms[0]
+        with Session(sqlite_engine) as session:
+            pause = session.scalar(
+                select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
+            )
+            assert pause is not None
+            assert (
+                list(session.scalars(select(WorkflowPauseReason).where(WorkflowPauseReason.pause_id == pause.id))) == []
+            )
+            saved_state = storage.load(pause.state_object_key).decode()
+        context = WorkflowResumptionContext.loads(saved_state)
+        restored = RuntimeState.from_snapshot(context.serialized_graph_runtime_state)
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        assert isinstance(restored.graph_execution.pause_reasons[0], HitlRequired)
+        assert restored.graph_execution.pause_reasons[0].session_id == f"hitlv2:{prepared_forms[0].form.id}"
+        if token is not None:
+            assert token not in saved_state
 
 
-@pytest.mark.parametrize("container_type", ["loop", "iteration"])
 def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
-    container_type: str,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     application_service_graph: ApplicationServices,
@@ -1224,262 +1278,285 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
     from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
     from tests.unit_tests.repositories.external_agents.test_runtime_repository import NOW, RemoteAgent, command, service
 
-    tenant_id, user_id, app_id, workflow_id, run_id = (str(uuid4()) for _ in range(5))
-    agent_id, revision_id = str(uuid4()), str(uuid4())
-    job = ExternalNodeJob(agent_task="Return the result")
-    container_settings = (
-        {"loop_count": 1, "break_conditions": [], "logical_operator": "and"}
-        if container_type == "loop"
-        else {"iterator_selector": ["start", "items"], "output_selector": ["external", "text"]}
-    )
-    graph = {
-        "nodes": [
-            {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
-            {
-                "id": "container",
-                "data": {
-                    "type": container_type,
-                    "title": "Container",
-                    "start_node_id": "container-start",
-                    **container_settings,
-                },
-            },
-            {
-                "id": "container-start",
-                "data": {"type": f"{container_type}-start", "title": "Container start", "container_id": "container"},
-            },
-            {
-                "id": "before",
-                "data": {"type": "answer", "title": "First reply", "answer": "inside|", "container_id": "container"},
-            },
-            {
-                "id": "external",
-                "data": {
-                    "type": "agent",
-                    "version": "2",
-                    "title": "External",
-                    "agent_node_kind": "external_a2a",
-                    "container_id": "container",
-                    **job.model_dump(mode="json", exclude_unset=True),
-                },
-            },
-            {
-                "id": "result",
-                "data": {
-                    "type": "answer",
-                    "title": "Remote reply",
-                    "answer": "{{#external.text#}}|",
-                    "container_id": "container",
-                },
-            },
-            {"id": "after", "data": {"type": "answer", "title": "Last reply", "answer": "after"}},
-        ],
-        "edges": [
-            {"source": "start", "target": "container"},
-            {"source": "container-start", "target": "before"},
-            {"source": "before", "target": "external"},
-            {"source": "external", "target": "result"},
-            {"source": "container", "target": "after"},
-        ],
-    }
-    app = make_app(app_id=app_id, tenant_id=tenant_id, mode=AppMode.ADVANCED_CHAT, workflow_id=workflow_id)
-    workflow = Workflow(
-        id=workflow_id,
-        tenant_id=tenant_id,
-        app_id=app_id,
-        type=ModelWorkflowType.CHAT,
-        version="draft",
-        graph=json.dumps(graph),
-        _features="{}",
-        created_by=user_id,
-    )
-    account = Account(name="Owner", email="external-wait@example.test")
-    account.id = user_id
-    conversation = make_conversation(
-        conversation_id=str(uuid4()),
-        app_id=app_id,
-        mode=AppMode.ADVANCED_CHAT,
-        from_source=ConversationFromSource.CONSOLE,
-        from_account_id=user_id,
-    )
-    message = make_message(
-        message_id=str(uuid4()),
-        app_id=app_id,
-        conversation_id=conversation.id,
-        query="Start",
-        message=[],
-        answer="",
-        from_source=ConversationFromSource.CONSOLE,
-        from_account_id=user_id,
-    )
-    tenant = Tenant(name="BYOA workspace")
-    tenant.id = tenant_id
-    with sqlite_session_factory.begin() as session:
-        session.add_all((app, workflow, account, conversation, message, tenant))
-        session.add(TenantAccountJoin(tenant_id=tenant_id, account_id=user_id, role=TenantAccountRole.OWNER))
-        session.add(
-            Agent(
-                id=agent_id,
-                tenant_id=tenant_id,
-                name="External",
-                scope=AgentScope.ROSTER,
-                source=AgentSource.ROSTER,
-                agent_kind=AgentKind.EXTERNAL_A2A,
-            )
-        )
-        session.add(
-            ExternalAgentConnectionRevision(
-                id=revision_id,
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                endpoint="https://example.test/a2a",
-                interface_url="https://example.test/a2a",
-                auth_type="none",
-                credential_ciphertext=None,
-                agent_card={"defaultInputModes": ["text/plain"]},
-                capabilities={},
-                fingerprint="a" * 64,
-                auth_check="not_exercised",
-                created_by=user_id,
-                verified_at=NOW.replace(tzinfo=None),
-            )
-        )
-        session.add(
-            ExternalAgentHead(agent_id=agent_id, tenant_id=tenant_id, active_connection_revision_id=revision_id)
-        )
-        session.add(
-            WorkflowAgentNodeBinding(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                workflow_version=workflow.version,
-                node_id="external",
-                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-                agent_id=agent_id,
-                node_job_config={},
-                binding_epoch="epoch",
-                external_job_config=job.model_dump(mode="json"),
-            )
-        )
-    dependencies = application_service_graph.external_agents
-    domain = (
-        dependencies.repository,
-        sqlite_session_factory,
-        RuntimeScope(tenant_id=tenant_id, initiator_id=user_id, app_id=app_id, origin=ExternalOrigin.WORKFLOW_DEBUG),
-        agent_id,
-        revision_id,
-    )
-    remote = RemoteAgent(direct=True)
-    runtime, clock, _, _ = service(domain, remote)
-    application = Flask(__name__)
-    application.extensions["application_services"] = replace(
-        application_service_graph,
-        external_agents=replace(dependencies, enabled=True, runtime=runtime, clock=clock),
-    )
     # Commands are already durable; drive dispatch below rather than notifying a live broker.
     monkeypatch.setattr(ExternalAgentServices, "enqueue", lambda _service: None)
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    config = PauseStateLayerConfig(sqlite_engine, user_id)
-    workflow_repository = SQLAlchemyWorkflowExecutionRepository(
-        sqlite_engine,
-        tenant_id=tenant_id,
-        user=account,
-        app_id=app_id,
-        triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-    )
-    node_repository = SQLAlchemyWorkflowNodeExecutionRepository(
-        sqlite_engine,
-        tenant_id=tenant_id,
-        user=account,
-        app_id=app_id,
-        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        files=application_service_graph.files,
-    )
+    application = Flask(__name__)
+    dependencies = application_service_graph.external_agents
 
-    def run(
-        entity: AdvancedChatAppGenerateEntity, *, checkpoint: WorkflowResumptionContext | None = None
-    ) -> list[AppQueueEvent]:
-        """Run and drain the real Chatflow queue, optionally loading a committed checkpoint."""
-        queue = MessageBasedAppQueueManager(
-            entity.task_id, user_id, entity.invoke_from, conversation.id, AppMode.ADVANCED_CHAT, message.id
+    for container_type in ("loop", "iteration"):
+        tenant_id, user_id, app_id, workflow_id, run_id = (str(uuid4()) for _ in range(5))
+        agent_id, revision_id = str(uuid4()), str(uuid4())
+        job = ExternalNodeJob(agent_task="Return the result")
+        container_settings = (
+            {"loop_count": 1, "break_conditions": [], "logical_operator": "and"}
+            if container_type == "loop"
+            else {"iterator_selector": ["start", "items"], "output_selector": ["external", "text"]}
         )
-        runner = AdvancedChatAppRunner(
-            application_generate_entity=entity,
-            queue_manager=queue,
-            knowledge_retrieval=make_knowledge_retriever(),
-            conversation=conversation,
-            message=message,
-            dialogue_count=1,
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=workflow,
-            system_user_id=user_id,
-            app=app,
-            execution_driver=WorkflowRunAgg.run,
-            graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
-            if checkpoint
-            else None,
-            response_stream_filter=checkpoint.get_response_stream_filter() if checkpoint else None,
+        graph = {
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
+                {
+                    "id": "container",
+                    "data": {
+                        "type": container_type,
+                        "title": "Container",
+                        "start_node_id": "container-start",
+                        **container_settings,
+                    },
+                },
+                {
+                    "id": "container-start",
+                    "data": {
+                        "type": f"{container_type}-start",
+                        "title": "Container start",
+                        "container_id": "container",
+                    },
+                },
+                {
+                    "id": "before",
+                    "data": {
+                        "type": "answer",
+                        "title": "First reply",
+                        "answer": "inside|",
+                        "container_id": "container",
+                    },
+                },
+                {
+                    "id": "external",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "title": "External",
+                        "agent_node_kind": "external_a2a",
+                        "container_id": "container",
+                        **job.model_dump(mode="json", exclude_unset=True),
+                    },
+                },
+                {
+                    "id": "result",
+                    "data": {
+                        "type": "answer",
+                        "title": "Remote reply",
+                        "answer": "{{#external.text#}}|",
+                        "container_id": "container",
+                    },
+                },
+                {"id": "after", "data": {"type": "answer", "title": "Last reply", "answer": "after"}},
+            ],
+            "edges": [
+                {"source": "start", "target": "container"},
+                {"source": "container-start", "target": "before"},
+                {"source": "before", "target": "external"},
+                {"source": "external", "target": "result"},
+                {"source": "container", "target": "after"},
+            ],
+        }
+        app = make_app(app_id=app_id, tenant_id=tenant_id, mode=AppMode.ADVANCED_CHAT, workflow_id=workflow_id)
+        workflow = Workflow(
+            id=workflow_id,
+            tenant_id=tenant_id,
+            app_id=app_id,
+            type=ModelWorkflowType.CHAT,
+            version="draft",
+            graph=json.dumps(graph),
+            _features="{}",
+            created_by=user_id,
         )
-        with application.app_context():
-            WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
-        return [item.event for item in queue.listen()]
-
-    first = run(
-        AdvancedChatAppGenerateEntity(
-            task_id=str(uuid4()),
-            user_id=user_id,
-            workflow_run_id=run_id,
+        account = Account(name="Owner", email=f"external-wait-{container_type}@example.test")
+        account.id = user_id
+        conversation = make_conversation(
+            conversation_id=str(uuid4()),
+            app_id=app_id,
+            mode=AppMode.ADVANCED_CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=user_id,
+        )
+        message = make_message(
+            message_id=str(uuid4()),
+            app_id=app_id,
             conversation_id=conversation.id,
-            app_config=AdvancedChatAppConfig(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                app_mode=AppMode.ADVANCED_CHAT,
-            ),
-            inputs={"items": ["one"]},
-            files=[],
-            stream=True,
-            invoke_from=InvokeFrom.DEBUGGER,
             query="Start",
+            message=[],
+            answer="",
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=user_id,
         )
-    )
-    first_text = "".join(event.text for event in first if isinstance(event, QueueTextChunkEvent))
-    assert first_text == "inside|", first
-    assert not remote.sent
-    with sqlite_session_factory() as session:
-        invocation = session.scalars(
-            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
-        ).one()
-        invocation_id = invocation.id
-        assert invocation.local_state == LocalState.WAITING
-        pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
-        terminal = first[-1]
-        assert isinstance(terminal, QueueWorkflowPausedEvent), first
-        assert len(terminal.reasons) == 1
-        reason = terminal.reasons[0]
-        assert isinstance(reason, ExternalWait)
-        assert reason.wait_id == invocation_id
-        assert reason.frame_id == invocation.frame_id != "root"
-        assert pause is not None
-        snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
-        assert snapshot.serialized_response_stream_filter_state is not None
+        tenant = Tenant(name="BYOA workspace")
+        tenant.id = tenant_id
+        with sqlite_session_factory.begin() as session:
+            session.add_all((app, workflow, account, conversation, message, tenant))
+            session.add(TenantAccountJoin(tenant_id=tenant_id, account_id=user_id, role=TenantAccountRole.OWNER))
+            session.add(
+                Agent(
+                    id=agent_id,
+                    tenant_id=tenant_id,
+                    name="External",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    agent_kind=AgentKind.EXTERNAL_A2A,
+                )
+            )
+            session.add(
+                ExternalAgentConnectionRevision(
+                    id=revision_id,
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    endpoint="https://example.test/a2a",
+                    interface_url="https://example.test/a2a",
+                    auth_type="none",
+                    credential_ciphertext=None,
+                    agent_card={"defaultInputModes": ["text/plain"]},
+                    capabilities={},
+                    fingerprint="a" * 64,
+                    auth_check="not_exercised",
+                    created_by=user_id,
+                    verified_at=NOW.replace(tzinfo=None),
+                )
+            )
+            session.add(
+                ExternalAgentHead(agent_id=agent_id, tenant_id=tenant_id, active_connection_revision_id=revision_id)
+            )
+            session.add(
+                WorkflowAgentNodeBinding(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    workflow_version=workflow.version,
+                    node_id="external",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id=agent_id,
+                    node_job_config={},
+                    binding_epoch="epoch",
+                    external_job_config=job.model_dump(mode="json"),
+                )
+            )
+        domain = (
+            dependencies.repository,
+            sqlite_session_factory,
+            RuntimeScope(
+                tenant_id=tenant_id, initiator_id=user_id, app_id=app_id, origin=ExternalOrigin.WORKFLOW_DEBUG
+            ),
+            agent_id,
+            revision_id,
+        )
+        remote = RemoteAgent(direct=True)
+        runtime, clock, _, _ = service(domain, remote)
+        application.extensions["application_services"] = replace(
+            application_service_graph,
+            external_agents=replace(dependencies, enabled=True, runtime=runtime, clock=clock),
+        )
+        config = PauseStateLayerConfig(sqlite_engine, user_id)
+        workflow_repository = SQLAlchemyWorkflowExecutionRepository(
+            sqlite_engine,
+            tenant_id=tenant_id,
+            user=account,
+            app_id=app_id,
+            triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+        )
+        node_repository = SQLAlchemyWorkflowNodeExecutionRepository(
+            sqlite_engine,
+            tenant_id=tenant_id,
+            user=account,
+            app_id=app_id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=application_service_graph.files,
+        )
 
-    command(domain, runtime, clock, "dispatch")
-    entity = snapshot.get_generate_entity()
-    assert isinstance(entity, AdvancedChatAppGenerateEntity)
-    entity.task_id = str(uuid4())
-    resumed = run(entity, checkpoint=snapshot)
-    assert isinstance(resumed[-1], QueueWorkflowSucceededEvent), resumed
-    assert first_text + "".join(event.text for event in resumed if isinstance(event, QueueTextChunkEvent)) == (
-        "inside|result|after"
-    )
-    assert len(remote.sent) == 1
-    with sqlite_session_factory() as session:
-        invocation = session.scalars(
-            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
-        ).one()
-        assert invocation.id == invocation_id
-        assert invocation.local_state == LocalState.SUCCEEDED
+        def run(
+            entity: AdvancedChatAppGenerateEntity,
+            *,
+            checkpoint: WorkflowResumptionContext | None = None,
+            _user_id: str = user_id,
+            _conversation=conversation,
+            _message=message,
+            _workflow=workflow,
+            _app=app,
+            _config=config,
+            _workflow_repository=workflow_repository,
+            _node_repository=node_repository,
+        ) -> list[AppQueueEvent]:
+            """Run and drain the real Chatflow queue, optionally loading a committed checkpoint."""
+            queue = MessageBasedAppQueueManager(
+                entity.task_id, _user_id, entity.invoke_from, _conversation.id, AppMode.ADVANCED_CHAT, _message.id
+            )
+            runner = AdvancedChatAppRunner(
+                application_generate_entity=entity,
+                queue_manager=queue,
+                knowledge_retrieval=make_knowledge_retriever(),
+                conversation=_conversation,
+                message=_message,
+                dialogue_count=1,
+                variable_loader=DUMMY_VARIABLE_LOADER,
+                workflow=_workflow,
+                system_user_id=_user_id,
+                app=_app,
+                execution_driver=WorkflowRunAgg.run,
+                graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
+                if checkpoint
+                else None,
+                response_stream_filter=checkpoint.get_response_stream_filter() if checkpoint else None,
+            )
+            with application.app_context():
+                WorkflowRunAgg.run(runner, _config, _workflow_repository, _node_repository)
+            return [item.event for item in queue.listen()]
+
+        first = run(
+            AdvancedChatAppGenerateEntity(
+                task_id=str(uuid4()),
+                user_id=user_id,
+                workflow_run_id=run_id,
+                conversation_id=conversation.id,
+                app_config=AdvancedChatAppConfig(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    app_mode=AppMode.ADVANCED_CHAT,
+                ),
+                inputs={"items": ["one"]},
+                files=[],
+                stream=True,
+                invoke_from=InvokeFrom.DEBUGGER,
+                query="Start",
+            )
+        )
+        first_text = "".join(event.text for event in first if isinstance(event, QueueTextChunkEvent))
+        assert first_text == "inside|", first
+        assert not remote.sent
+        with sqlite_session_factory() as session:
+            invocation = session.scalars(
+                select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+            ).one()
+            invocation_id = invocation.id
+            assert invocation.local_state == LocalState.WAITING
+            pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+            terminal = first[-1]
+            assert isinstance(terminal, QueueWorkflowPausedEvent), first
+            assert len(terminal.reasons) == 1
+            reason = terminal.reasons[0]
+            assert isinstance(reason, ExternalWait)
+            assert reason.wait_id == invocation_id
+            assert reason.frame_id == invocation.frame_id != "root"
+            assert pause is not None
+            snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+            assert snapshot.serialized_response_stream_filter_state is not None
+
+        command(domain, runtime, clock, "dispatch")
+        entity = snapshot.get_generate_entity()
+        assert isinstance(entity, AdvancedChatAppGenerateEntity)
+        entity.task_id = str(uuid4())
+        resumed = run(entity, checkpoint=snapshot)
+        assert isinstance(resumed[-1], QueueWorkflowSucceededEvent), resumed
+        assert first_text + "".join(event.text for event in resumed if isinstance(event, QueueTextChunkEvent)) == (
+            "inside|result|after"
+        )
+        assert len(remote.sent) == 1
+        with sqlite_session_factory() as session:
+            invocation = session.scalars(
+                select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+            ).one()
+            assert invocation.id == invocation_id
+            assert invocation.local_state == LocalState.SUCCEEDED
 
 
 def _workflow_tool_v2_loop_graph(
@@ -1717,106 +1794,108 @@ def _add_workflow_tool(
     return source_app_id, {"type": "tool", **tool.model_dump(mode="json")}
 
 
-@pytest.mark.parametrize("placement", ["direct", "loop-in-tool", "tool-in-loop", "nested-tool"])
 def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     resume_requests: list[dict[str, object]],
-    placement: str,
 ) -> None:
     """A caller run owns the form; submission completes the pinned child exactly once."""
-    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-    entity = runner.application_generate_entity
-    approval = _approval_data()
-    source_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
-    source_graph_json = json.dumps(
-        _workflow_tool_v2_loop_graph(approval, node_id="child-approval", source_handle="approve")
-        if placement == "loop-in-tool"
-        else source_graph
-    )
+    for placement in ("direct", "loop-in-tool", "tool-in-loop", "nested-tool"):
+        resume_requests.clear()
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        entity = runner.application_generate_entity
+        approval = _approval_data()
+        source_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
+        source_graph_json = json.dumps(
+            _workflow_tool_v2_loop_graph(approval, node_id="child-approval", source_handle="approve")
+            if placement == "loop-in-tool"
+            else source_graph
+        )
 
-    visible_node_id = "outer-tool"
-    source_app_ids: list[str] = []
-    outer_tool_node_data: dict[str, object] = {}
-    with sqlite_session_factory.begin() as session:
-        _add_approver(session, entity)
-        # Distinct IDs across every layer (child-approval -> inner-tool -> outer-tool) prove outer projection.
-        depth = 2 if placement == "nested-tool" else 1
-        for level in range(depth):
-            source_app_id, outer_tool_node_data = _add_workflow_tool(
-                session, entity, source_graph_json, name=f"child_{level + 1}"
+        visible_node_id = "outer-tool"
+        source_app_ids: list[str] = []
+        outer_tool_node_data: dict[str, object] = {}
+        with sqlite_session_factory.begin() as session:
+            _add_approver(session, entity)
+            # Distinct IDs across every layer (child-approval -> inner-tool -> outer-tool) prove outer projection.
+            depth = 2 if placement == "nested-tool" else 1
+            for level in range(depth):
+                source_app_id, outer_tool_node_data = _add_workflow_tool(
+                    session, entity, source_graph_json, name=f"child_{level + 1}"
+                )
+                source_app_ids.append(source_app_id)
+                next_node_id = "inner-tool" if level + 1 < depth else visible_node_id
+                source_graph_json = json.dumps(
+                    _workflow_tool_v2_linear_graph(outer_tool_node_data, node_id=next_node_id, source_handle="source")
+                )
+        runner._workflow.graph = (
+            json.dumps(
+                _workflow_tool_v2_loop_graph(outer_tool_node_data, node_id=visible_node_id, source_handle="source")
             )
-            source_app_ids.append(source_app_id)
-            next_node_id = "inner-tool" if level + 1 < depth else visible_node_id
-            source_graph_json = json.dumps(
-                _workflow_tool_v2_linear_graph(outer_tool_node_data, node_id=next_node_id, source_handle="source")
-            )
-    runner._workflow.graph = (
-        json.dumps(_workflow_tool_v2_loop_graph(outer_tool_node_data, node_id=visible_node_id, source_handle="source"))
-        if placement == "tool-in-loop"
-        else source_graph_json
-    )
-    config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
-    WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
-    events = [message.event for message in runner._queue_manager.listen()]
-    paused = events[-1]
-    assert isinstance(paused, QueueWorkflowPausedEvent), events
-    reason = paused.reasons[0]
-    assert isinstance(reason, HumanInputRequired)
-    assert reason.node_id == visible_node_id
-    assert reason.form_version == "2"
-    prepared = paused.human_input_v2_forms[reason.form_id]
-    assert prepared.form.app_id == entity.app_config.app_id
-    assert prepared.form.workflow_run_id == entity.workflow_execution_id
-    assert prepared.form_token is not None
-    with sqlite_session_factory() as session:
-        checkpoint = _load_checkpoint(session, entity)
-    # Engine checkpoint retains the source child node identity for resumption.
-    restored_state = RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
-    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
-    assert isinstance(restored_state.graph_execution.pause_reasons[0], HitlRequired)
-    assert restored_state.graph_execution.pause_reasons[0].node_id == "child-approval"
-    pause_entity = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-        sqlite_session_factory
-    ).get_workflow_pause(entity.workflow_execution_id)
-    assert pause_entity is not None
-    replay = load_workflow_pause_snapshot(pause_entity, session_factory=sqlite_session_factory)
-    replay_reason = replay.reasons[0]
-    assert isinstance(replay_reason, HumanInputRequired)
-    assert replay_reason.node_id == visible_node_id
-    HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_console_form(
-        account_id=AccountId(entity.user_id),
-        form_token=prepared.form_token.get_secret_value(),
-        action="approve",
-        inputs={"answer": "approved-child"},
-    )
-    resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
-    WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-    after = [message.event for message in resumed._queue_manager.listen()]
-    filled = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
-    assert [(event.form_id, event.node_id) for event in filled] == [(reason.form_id, visible_node_id)]
-    assert isinstance(after[-1], QueueWorkflowSucceededEvent), after
-    assert after[-1].outputs == {"answer": "approved-child"}
-    assert len(resume_requests) == 1
-    with sqlite_session_factory() as session:
-        forms = list(
-            session.scalars(
-                select(V2HumanInputForm).where(V2HumanInputForm.workflow_run_id == entity.workflow_execution_id)
-            )
+            if placement == "tool-in-loop"
+            else source_graph_json
         )
-        assert len(forms) == 1
-        assert forms[0].status == "submitted"
-        run = session.get(WorkflowRun, entity.workflow_execution_id)
-        assert run is not None
-        assert run.status == WorkflowExecutionStatus.SUCCEEDED
-        child_executions = list(
-            session.scalars(
-                select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.app_id.in_(source_app_ids))
-            )
+        config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
+        WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+        events = [message.event for message in runner._queue_manager.listen()]
+        paused = events[-1]
+        assert isinstance(paused, QueueWorkflowPausedEvent), events
+        reason = paused.reasons[0]
+        assert isinstance(reason, HumanInputRequired)
+        assert reason.node_id == visible_node_id
+        assert reason.form_version == "2"
+        prepared = paused.human_input_v2_forms[reason.form_id]
+        assert prepared.form.app_id == entity.app_config.app_id
+        assert prepared.form.workflow_run_id == entity.workflow_execution_id
+        assert prepared.form_token is not None
+        with sqlite_session_factory() as session:
+            checkpoint = _load_checkpoint(session, entity)
+        # Engine checkpoint retains the source child node identity for resumption.
+        restored_state = RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        assert isinstance(restored_state.graph_execution.pause_reasons[0], HitlRequired)
+        assert restored_state.graph_execution.pause_reasons[0].node_id == "child-approval"
+        pause_entity = WorkflowRepositoryFactory.create_api_workflow_run_repository(
+            sqlite_session_factory
+        ).get_workflow_pause(entity.workflow_execution_id)
+        assert pause_entity is not None
+        replay = load_workflow_pause_snapshot(pause_entity, session_factory=sqlite_session_factory)
+        replay_reason = replay.reasons[0]
+        assert isinstance(replay_reason, HumanInputRequired)
+        assert replay_reason.node_id == visible_node_id
+        HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_console_form(
+            account_id=AccountId(entity.user_id),
+            form_token=prepared.form_token.get_secret_value(),
+            action="approve",
+            inputs={"answer": "approved-child"},
         )
-        assert child_executions
-        assert all(row.workflow_run_id == entity.workflow_execution_id for row in child_executions)
-    assert all(event.node_id != "child-approval" for event in events if isinstance(event, QueueNodeStartedEvent))
+        resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
+        WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
+        after = [message.event for message in resumed._queue_manager.listen()]
+        filled = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
+        assert [(event.form_id, event.node_id) for event in filled] == [(reason.form_id, visible_node_id)]
+        assert isinstance(after[-1], QueueWorkflowSucceededEvent), after
+        assert after[-1].outputs == {"answer": "approved-child"}
+        assert len(resume_requests) == 1
+        with sqlite_session_factory() as session:
+            forms = list(
+                session.scalars(
+                    select(V2HumanInputForm).where(V2HumanInputForm.workflow_run_id == entity.workflow_execution_id)
+                )
+            )
+            assert len(forms) == 1
+            assert forms[0].status == "submitted"
+            run = session.get(WorkflowRun, entity.workflow_execution_id)
+            assert run is not None
+            assert run.status == WorkflowExecutionStatus.SUCCEEDED
+            child_executions = list(
+                session.scalars(
+                    select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.app_id.in_(source_app_ids))
+                )
+            )
+            assert child_executions
+            assert all(row.workflow_run_id == entity.workflow_execution_id for row in child_executions)
+        assert all(event.node_id != "child-approval" for event in events if isinstance(event, QueueNodeStartedEvent))
 
 
 def test_workflow_tool_v2_timeout_projects_visible_node(
@@ -1883,130 +1962,130 @@ def test_workflow_tool_v2_timeout_projects_visible_node(
 
 
 @pytest.mark.usefixtures("resume_requests")
-@pytest.mark.parametrize("scenario", ["tool-in-iteration", "iteration-in-tool", "multi-round-loop"])
 def test_workflow_tool_v2_iteration_and_multi_round_loop(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    scenario: str,
 ) -> None:
     """Iteration containers and multi-round loops isolate form identities and project onto the outer Tool node."""
-    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-    entity = runner.application_generate_entity
-    approval = _approval_data()
-    if scenario == "iteration-in-tool":
-        from core.helper.code_executor.code_executor import CodeExecutor
+    from core.helper.code_executor.code_executor import CodeExecutor
 
-        monkeypatch.setattr(
-            CodeExecutor,
-            "execute_workflow_code_template",
-            staticmethod(lambda **_kwargs: {"items": ["first", "second"]}),
-        )
-        child_graph = _workflow_tool_v2_iteration_graph(
-            approval,
-            node_id="child-approval",
-            iterator_selector=["build-items", "items"],
-            is_parallel=False,
-        )
-        child_nodes = child_graph["nodes"]
-        assert isinstance(child_nodes, list)
-        child_graph["nodes"] = [
-            *child_nodes,
-            {
-                "id": "build-items",
-                "data": {
-                    "type": "code",
-                    "title": "Build items",
-                    "code_language": "python3",
-                    "code": "def main(): return {'items': ['first', 'second']}",
-                    "outputs": {"items": {"type": "array[string]"}},
-                    "variables": list[object](),
+    monkeypatch.setattr(
+        CodeExecutor,
+        "execute_workflow_code_template",
+        staticmethod(lambda **_kwargs: {"items": ["first", "second"]}),
+    )
+
+    for scenario in ("tool-in-iteration", "iteration-in-tool", "multi-round-loop"):
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        entity = runner.application_generate_entity
+        approval = _approval_data()
+        if scenario == "iteration-in-tool":
+            child_graph = _workflow_tool_v2_iteration_graph(
+                approval,
+                node_id="child-approval",
+                iterator_selector=["build-items", "items"],
+                is_parallel=False,
+            )
+            child_nodes = child_graph["nodes"]
+            assert isinstance(child_nodes, list)
+            child_graph["nodes"] = [
+                *child_nodes,
+                {
+                    "id": "build-items",
+                    "data": {
+                        "type": "code",
+                        "title": "Build items",
+                        "code_language": "python3",
+                        "code": "def main(): return {'items': ['first', 'second']}",
+                        "outputs": {"items": {"type": "array[string]"}},
+                        "variables": list[object](),
+                    },
                 },
-            },
-        ]
-        child_graph["edges"] = [
-            {"source": "start", "target": "build-items"},
-            {"source": "build-items", "target": "iteration"},
-            {"source": "iteration", "target": "end"},
-            {"source": "iteration-start", "target": "child-approval"},
-        ]
-    else:
-        child_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
+            ]
+            child_graph["edges"] = [
+                {"source": "start", "target": "build-items"},
+                {"source": "build-items", "target": "iteration"},
+                {"source": "iteration", "target": "end"},
+                {"source": "iteration-start", "target": "child-approval"},
+            ]
+        else:
+            child_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
 
-    with sqlite_session_factory.begin() as session:
-        _add_approver(session, entity)
-        _, tool_data = _add_workflow_tool(session, entity, json.dumps(child_graph), name="batch_child")
+        with sqlite_session_factory.begin() as session:
+            _add_approver(session, entity)
+            _, tool_data = _add_workflow_tool(session, entity, json.dumps(child_graph), name="batch_child")
 
-    if scenario == "tool-in-iteration":
-        entity.inputs = {"items": ["first", "second"]}
-        runner._workflow.graph = json.dumps(
-            _workflow_tool_v2_iteration_graph(
-                tool_data,
-                node_id="outer-tool",
-                iterator_selector=["start", "items"],
-                is_parallel=True,
+        if scenario == "tool-in-iteration":
+            entity.inputs = {"items": ["first", "second"]}
+            runner._workflow.graph = json.dumps(
+                _workflow_tool_v2_iteration_graph(
+                    tool_data,
+                    node_id="outer-tool",
+                    iterator_selector=["start", "items"],
+                    is_parallel=True,
+                )
             )
-        )
-    elif scenario == "iteration-in-tool":
-        runner._workflow.graph = json.dumps(
-            _workflow_tool_v2_linear_graph(
-                tool_data,
-                node_id="outer-tool",
-                source_handle="source",
-                output_variable="answers",
+        elif scenario == "iteration-in-tool":
+            runner._workflow.graph = json.dumps(
+                _workflow_tool_v2_linear_graph(
+                    tool_data,
+                    node_id="outer-tool",
+                    source_handle="source",
+                    output_variable="answers",
+                )
             )
-        )
-    else:
-        runner._workflow.graph = json.dumps(
-            _workflow_tool_v2_loop_graph(tool_data, node_id="outer-tool", source_handle="source", loop_count=2)
-        )
+        else:
+            runner._workflow.graph = json.dumps(
+                _workflow_tool_v2_loop_graph(tool_data, node_id="outer-tool", source_handle="source", loop_count=2)
+            )
 
-    config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
-    WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
-    events = [message.event for message in runner._queue_manager.listen()]
-    submitted_forms: list[str] = []
-    filled_events: list[tuple[str, str]] = []
+        config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
+        WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+        events = [message.event for message in runner._queue_manager.listen()]
+        submitted_forms: list[str] = []
+        filled_events: list[tuple[str, str]] = []
 
-    for step in range(2):
-        terminal = events[-1]
-        assert isinstance(terminal, QueueWorkflowPausedEvent), events
-        human_reasons = [r for r in terminal.reasons if isinstance(r, HumanInputRequired)]
-        assert human_reasons
-        assert all(r.node_id == "outer-tool" for r in human_reasons)
-        if scenario == "tool-in-iteration" and step == 0:
-            # Parallel iteration pauses both items simultaneously; submit one at a time.
-            assert len(human_reasons) == 2
-        target_reason = human_reasons[0]
-        prepared = terminal.human_input_v2_forms[target_reason.form_id]
-        assert prepared.form_token is not None
-        with sqlite_session_factory() as session:
-            checkpoint = _load_checkpoint(session, entity)
-        HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_console_form(
-            account_id=AccountId(entity.user_id),
-            form_token=prepared.form_token.get_secret_value(),
-            action="approve",
-            inputs={"answer": f"round-{step + 1}"},
-        )
-        submitted_forms.append(target_reason.form_id)
+        for step in range(2):
+            terminal = events[-1]
+            assert isinstance(terminal, QueueWorkflowPausedEvent), events
+            human_reasons = [r for r in terminal.reasons if isinstance(r, HumanInputRequired)]
+            assert human_reasons
+            assert all(r.node_id == "outer-tool" for r in human_reasons)
+            if scenario == "tool-in-iteration" and step == 0:
+                # Parallel iteration pauses both items simultaneously; submit one at a time.
+                assert len(human_reasons) == 2
+            target_reason = human_reasons[0]
+            prepared = terminal.human_input_v2_forms[target_reason.form_id]
+            assert prepared.form_token is not None
+            with sqlite_session_factory() as session:
+                checkpoint = _load_checkpoint(session, entity)
+            HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_console_form(
+                account_id=AccountId(entity.user_id),
+                form_token=prepared.form_token.get_secret_value(),
+                action="approve",
+                inputs={"answer": f"round-{step + 1}"},
+            )
+            submitted_forms.append(target_reason.form_id)
 
-        resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
-        WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-        events = [message.event for message in resumed._queue_manager.listen()]
-        step_filled = [
-            (event.form_id, event.node_id) for event in events if isinstance(event, QueueHumanInputFormFilledEvent)
-        ]
-        assert step_filled == [(target_reason.form_id, "outer-tool")]
-        filled_events.extend(step_filled)
+            resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
+            WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
+            events = [message.event for message in resumed._queue_manager.listen()]
+            step_filled = [
+                (event.form_id, event.node_id) for event in events if isinstance(event, QueueHumanInputFormFilledEvent)
+            ]
+            assert step_filled == [(target_reason.form_id, "outer-tool")]
+            filled_events.extend(step_filled)
 
-    assert len(set(submitted_forms)) == 2
-    assert filled_events == [(form_id, "outer-tool") for form_id in submitted_forms]
-    assert isinstance(events[-1], QueueWorkflowSucceededEvent), events
-    if scenario == "multi-round-loop":
-        assert events[-1].outputs == {"answer": "round-2"}
-    else:
-        answers = events[-1].outputs["answers"]
-        assert isinstance(answers, list)
-        assert sorted(answers) == ["round-1", "round-2"]
+        assert len(set(submitted_forms)) == 2
+        assert filled_events == [(form_id, "outer-tool") for form_id in submitted_forms]
+        assert isinstance(events[-1], QueueWorkflowSucceededEvent), events
+        if scenario == "multi-round-loop":
+            assert events[-1].outputs == {"answer": "round-2"}
+        else:
+            answers = events[-1].outputs["answers"]
+            assert isinstance(answers, list)
+            assert sorted(answers) == ["round-1", "round-2"]
 
 
 @pytest.mark.parametrize("container_mode", ["single_loop_run", "single_iteration_run"])

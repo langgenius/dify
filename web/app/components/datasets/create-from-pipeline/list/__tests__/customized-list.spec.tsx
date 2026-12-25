@@ -2,17 +2,14 @@ import type { PipelineTemplateListResponse } from '@dify/contracts/api/console/r
 import { act, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import CustomizedList from '../customized-list'
 
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 const { getTemplates } = vi.hoisted(() => ({ getTemplates: vi.fn() }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: vi.fn() }),
-  })
-})
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn() }),
 }))

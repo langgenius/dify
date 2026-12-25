@@ -5,7 +5,8 @@ import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { loadCreatorProfile } from '@/app/components/plugins/marketplace/creator-profile/data.server'
 import DifyCreatorProfile from '@/app/components/plugins/marketplace/creator-profile/dify-profile'
-import MarketplaceInstallPermissionProvider from '@/app/components/plugins/marketplace/marketplace-install-permission-provider'
+import { MarketplaceInstallPermissionContext } from '@/app/components/plugins/marketplace/install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import ConsoleNotFound from '../../../not-found'
 
 const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfile>[0]) =>
@@ -20,6 +21,7 @@ function CreatorProfile() {
   // Keeps the current profile on screen while the next sort order loads.
   const searchParams = useDeferredValue(currentSearchParams)
   const locale = useLocale()
+  const { canInstall } = usePluginAccess()
   const { data: loadedProfile } = useSuspenseQuery(
     creatorProfileQueryOptions({
       uniqueHandle,
@@ -37,9 +39,9 @@ function CreatorProfile() {
       id="marketplace-container"
       className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
     >
-      <MarketplaceInstallPermissionProvider>
+      <MarketplaceInstallPermissionContext value={canInstall}>
         <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
-      </MarketplaceInstallPermissionProvider>
+      </MarketplaceInstallPermissionContext>
     </div>
   )
 }

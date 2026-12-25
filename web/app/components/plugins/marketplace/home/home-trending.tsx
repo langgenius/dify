@@ -301,7 +301,7 @@ function HomeTrending({
         className={cn(
           styles.wrapper,
           'mx-auto w-full',
-          isMarketplacePlatform ? 'max-w-[1200px]' : 'max-w-[1188px]',
+          isMarketplacePlatform ? 'max-w-300' : 'max-w-297',
         )}
       >
         <div
@@ -312,7 +312,7 @@ function HomeTrending({
           aria-roledescription="carousel"
           aria-label={t(($) => $['marketplace.home.trendingTitle'])}
           className={cn(
-            'relative h-[200px] w-full rounded-2xl',
+            'relative h-50 w-full rounded-2xl',
             isMarketplacePlatform && styles.carouselRoot,
           )}
           data-home-trending-carousel-root

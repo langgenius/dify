@@ -4,10 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CreateFromDSLDialog from '../index'
 
-const mockPush = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
 const mockTrackCreateApp = vi.fn()
@@ -89,13 +95,6 @@ function render(ui: ReactElement) {
     features: { apps: { size: appCount, limit: appLimit } },
   })
 }
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: mockPush }),
-  })
-})
 
 function submitWithKeyboard() {
   const target =
@@ -309,12 +308,17 @@ describe('CreateFromDSLDialog', () => {
     )
     expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('app-1')
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-1', mode: 'chat', permission_keys: ['app.acl.view_layout'] },
+      {
+        id: 'app-1',
+        mode: 'chat',
+        permission_keys: ['app.acl.view_layout'],
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })
@@ -334,12 +338,17 @@ describe('CreateFromDSLDialog', () => {
     await user.click(getCreateButton())
 
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-no-permissions', mode: 'workflow' as const, permission_keys: undefined },
+      {
+        id: 'app-no-permissions',
+        mode: 'workflow' as const,
+        permission_keys: undefined,
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })
@@ -503,12 +512,17 @@ describe('CreateFromDSLDialog', () => {
       appMode: 'workflow' as const,
     })
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-3', mode: 'workflow' as const, permission_keys: ['app.acl.view_layout'] },
+      {
+        id: 'app-3',
+        mode: 'workflow' as const,
+        permission_keys: ['app.acl.view_layout'],
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })
@@ -535,7 +549,7 @@ describe('CreateFromDSLDialog', () => {
       if (confirmed)
         await user.click(await screen.findByRole('button', { name: /newApp\.Confirm/ }))
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/created-app'))
+      await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/created-app'))
       expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
         false,
         expect.objectContaining({ reason: 'imperative-action' }),

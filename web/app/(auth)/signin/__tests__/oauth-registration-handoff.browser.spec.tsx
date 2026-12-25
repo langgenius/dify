@@ -4,6 +4,7 @@ import {
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
+import { captureOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -61,7 +62,12 @@ async function renderOAuthReturn(newAccount: boolean) {
     redirect_url: destination,
     oauth_new_user: String(newAccount),
   })
-  const { wrapper: NavigationProvider } = createBrowserRouterWrapper(`/signin?${query}`)
+  // The app does this before it creates its router.
+  window.history.replaceState(null, '', `/signin?${query}`)
+  captureOAuthRegistrationSignal()
+  const { wrapper: NavigationProvider } = createBrowserRouterWrapper(
+    window.location.pathname + window.location.search,
+  )
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     accountProfile: null,
     systemFeatures: {

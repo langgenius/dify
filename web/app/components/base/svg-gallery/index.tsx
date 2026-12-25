@@ -2,12 +2,13 @@ import { SVG } from '@svgdotjs/svg.js'
 import DOMPurify from 'dompurify'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 
 const SVGRenderer = ({ content }: { content: string }) => {
   const { t } = useTranslation(['common'])
   const svgRef = useRef<HTMLDivElement>(null)
-  const [imagePreview, setImagePreview] = useState('')
+  const [preview, setPreview] = useState('')
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
 
   const svgToDataURL = (svgElement: Element): string => {
     const svgString = new XMLSerializer().serializeToString(svgElement)
@@ -39,7 +40,8 @@ const SVGRenderer = ({ content }: { content: string }) => {
       const rootElement = draw.svg(DOMPurify.sanitize(content))
 
       rootElement.click(() => {
-        setImagePreview(svgToDataURL(svgElement))
+        setPreview(svgToDataURL(svgElement))
+        setIsPreviewOpen(true)
       })
     } catch {
       /* v8 ignore next 2 -- if unmounted while handling parser/render errors, ref becomes null; guard avoids writing to a detached node. @preserve */
@@ -66,12 +68,16 @@ const SVGRenderer = ({ content }: { content: string }) => {
           margin: '0 auto',
         }}
       />
-      <ImagePreview
-        open={Boolean(imagePreview)}
-        url={imagePreview}
-        title="Preview"
-        onCancel={() => setImagePreview('')}
-      />
+      <Lightbox
+        items={[{ value: 'svg', src: preview }]}
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview('')
+        }}
+      >
+        <LightboxContent />
+      </Lightbox>
     </>
   )
 }

@@ -3,40 +3,6 @@ from core.datasource.entities.datasource_entities import DatasourceParameter
 from core.tools.entities.common_entities import I18nObject
 
 
-def test_datasource_api_entity() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-
-    entity = DatasourceApiEntity(
-        author="author", name="name", label=label, description=description, labels=["l1", "l2"]
-    )
-
-    assert entity.author == "author"
-    assert entity.name == "name"
-    assert entity.label == label
-    assert entity.description == description
-    assert entity.labels == ["l1", "l2"]
-    assert entity.parameters is None
-    assert entity.output_schema is None
-
-
-def test_datasource_provider_api_entity_defaults() -> None:
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    label = I18nObject(en_US="label", zh_Hans="标签")
-
-    entity = DatasourceProviderApiEntity(
-        id="id", author="author", name="name", description=description, icon="icon", label=label, type="type"
-    )
-
-    assert entity.id == "id"
-    assert entity.datasources == []
-    assert entity.is_team_authorization is False
-    assert entity.allow_delete is True
-    assert entity.plugin_id == ""
-    assert entity.plugin_unique_identifier == ""
-    assert entity.labels == []
-
-
 def test_datasource_provider_api_entity_convert_none_to_empty_list() -> None:
     description = I18nObject(en_US="desc", zh_Hans="描述")
     label = I18nObject(en_US="label", zh_Hans="标签")

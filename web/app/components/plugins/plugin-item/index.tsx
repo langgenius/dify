@@ -19,7 +19,7 @@ import Verified from '../base/badges/verified'
 import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
 import Title from '../card/base/title'
-import { usePluginPageContext } from '../plugin-page/context'
+import { usePluginAccess } from '../plugin-access'
 import { PluginSource } from '../types'
 import Action from './action'
 
@@ -66,36 +66,19 @@ export function PluginItemSkeleton() {
 }
 
 type Props = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
   className?: string
-  onDelete?: () => void
+  isSelected: boolean
+  onDelete: () => void
+  onSelect: () => void
   plugin: PluginDetail
 }
 
-const PluginItem = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  className,
-  onDelete,
-  plugin,
-}: Props) => {
+const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const selectedPluginID = usePluginPageContext((v) =>
-    v.selectedItem?.type === 'plugin' ? v.selectedItem.id : undefined,
-  )
-  const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
+  const { canDelete } = usePluginAccess()
 
-  const {
-    source,
-    tenant_id,
-    plugin_unique_identifier,
-    meta,
-    plugin_id,
-    status,
-    deprecated_reason,
-  } = plugin
+  const { source, tenant_id, plugin_unique_identifier, meta, status, deprecated_reason } = plugin
   const {
     category,
     author,
@@ -142,7 +125,7 @@ const PluginItem = ({
     <div
       className={cn(
         'group/plugin-item relative flex min-w-[min(100%,496px)] flex-1 flex-col overflow-hidden rounded-xl p-0.75',
-        selectedPluginID === plugin_id &&
+        isSelected &&
           "after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:inset-ring-[1.5px] after:inset-ring-components-option-card-option-selected-border after:content-['']",
         source === PluginSource.debugging
           ? 'bg-[repeating-linear-gradient(-45deg,rgba(16,24,40,0.04),rgba(16,24,40,0.04)_5px,rgba(0,0,0,0.02)_5px,rgba(0,0,0,0.02)_10px)]'
@@ -153,7 +136,7 @@ const PluginItem = ({
         type="button"
         aria-labelledby={titleId}
         className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
+        onClick={onSelect}
       />
       <PluginItemSummary
         className={className}
@@ -223,9 +206,9 @@ const PluginItem = ({
                 pluginUniqueIdentifier={plugin_unique_identifier}
                 author={author}
                 pluginName={name}
-                isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
+                isShowFetchNewVersion={source === PluginSource.github}
                 isShowInfo={source === PluginSource.github}
-                isShowDelete={canDeletePlugin}
+                isShowDelete={canDelete}
                 meta={meta}
                 onDelete={onDelete}
                 category={category}
@@ -237,11 +220,7 @@ const PluginItem = ({
       <div className="flex h-6.5 items-center gap-x-2 px-3 pt-1.5 pb-1">
         {/* Organization & Name */}
         <div className="flex grow items-center overflow-hidden">
-          <OrgInfo
-            orgName={orgName}
-            packageName={name}
-            packageNameClassName="w-auto max-w-[150px]"
-          />
+          <OrgInfo orgName={orgName} packageName={name} packageNameClassName="w-auto max-w-37.5" />
           {hasEndpointDeclaration && (
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
