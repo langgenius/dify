@@ -94,7 +94,7 @@ const applyDataArg = (
     type: BodyType.rawText,
     data: [{ type: BodyPayloadValueType.text, value: nextArg.value }],
   }
-  return { error: null, nextIndex: index + 1 }
+  return { error: null, nextIndex: index + 1, hasData: true }
 }
 
 const applyFormArg = (
@@ -120,7 +120,7 @@ const applyFormArg = (
 
   const existingData = typeof node.body.data === 'string' ? node.body.data : ''
   node.body.data = `${existingData}${existingData ? '\n' : ''}${key}:${value}`
-  return { error: null, nextIndex: index + 1 }
+  return { error: null, nextIndex: index + 1, hasData: true }
 }
 
 const applyJsonArg = (
@@ -132,7 +132,7 @@ const applyJsonArg = (
   if (nextArg.error || nextArg.value === null) return { error: nextArg.error, nextIndex: index }
 
   node.body = { type: BodyType.json, data: nextArg.value }
-  return { error: null, nextIndex: index + 1 }
+  return { error: null, nextIndex: index + 1, hasData: true }
 }
 
 const handleCurlArg = (
