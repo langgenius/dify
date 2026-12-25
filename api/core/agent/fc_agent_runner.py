@@ -122,6 +122,8 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         tool calls, content blocks, and provider state.
         Repeated names retain per-call data alongside the last value per name
         used by the classic thought API, both before and after tool execution.
+        Each round contributes its last usage snapshot to the end event.
+        Usage on chunks already yielded stays unchanged.
         Exhausting the configured tool rounds raises AgentMaxIterationError.
         """
         self.query = query
@@ -149,7 +151,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
 
         def increase_usage(final_llm_usage_dict: dict[str, LLMUsage | None], usage: LLMUsage):
             if not final_llm_usage_dict["usage"]:
-                final_llm_usage_dict["usage"] = usage
+                final_llm_usage_dict["usage"] = usage.model_copy()
             else:
                 llm_usage = final_llm_usage_dict["usage"]
                 llm_usage.prompt_tokens += usage.prompt_tokens
@@ -215,13 +217,11 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                     accumulator.consume(chunk)
                     if chunk.delta.usage:
                         current_llm_usage = chunk.delta.usage
-                        increase_usage(llm_usage, current_llm_usage)
                     yield chunk
                 result = accumulator.to_result(model=model_instance.model_name, prompt_messages=prompt_messages)
             else:
                 result = chunks
                 current_llm_usage = result.usage
-                increase_usage(llm_usage, current_llm_usage)
                 if result.message.content is None:
                     result = result.model_copy(update={"message": result.message.model_copy(update={"content": ""})})
                 self.queue_manager.publish(
@@ -233,6 +233,9 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                     system_fingerprint=result.system_fingerprint,
                     delta=LLMResultChunkDelta(index=0, message=result.message, usage=result.usage),
                 )
+
+            if current_llm_usage is not None:
+                increase_usage(llm_usage, current_llm_usage)
 
             assistant_message = result.message
             if assistant_message.content == []:
