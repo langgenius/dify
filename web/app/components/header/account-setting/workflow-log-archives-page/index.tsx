@@ -130,8 +130,8 @@ export default function WorkflowLogArchivesPage() {
       (entries) => {
         if (!entries[0]?.isIntersecting) return
 
-        setVisibleArchiveMonthCount((count) =>
-          Math.min(count + ARCHIVE_MONTH_PAGE_SIZE, archiveMonths.length),
+        setVisibleArchiveMonthCount(
+          Math.min(visibleArchiveMonthCount + ARCHIVE_MONTH_PAGE_SIZE, archiveMonths.length),
         )
       },
       { rootMargin: '120px' },

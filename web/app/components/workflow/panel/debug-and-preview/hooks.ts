@@ -139,7 +139,7 @@ export const useChat = (
   const { handleNodeCancelRunningStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
   const workflowStore = useWorkflowStore()
-  const conversationIdRef = useRef('')
+  const [conversationId, setConversationId] = useState('')
   const responseRef = useRef<PreviewResponse | null>(null)
   const [isResponding, setIsResponding] = useState(false)
   const isRespondingRef = useRef(false)
@@ -503,7 +503,7 @@ export const useChat = (
     if (isRespondingRef.current) clearResponseState(response)
     hasStopRespondedRef.current = true
     retireDebugWorkspacesRef.current?.()
-    conversationIdRef.current = ''
+    setConversationId('')
     chatTreeRef.current = []
     setChatTree(chatTreeRef.current)
     setSuggestedQuestions([])
@@ -678,7 +678,7 @@ export const useChat = (
           if (hasStopRespondedRef.current) return
           responseItem.content = responseItem.content + message
 
-          if (isFirstMessage && newConversationId) conversationIdRef.current = newConversationId
+          if (isFirstMessage && newConversationId) setConversationId(newConversationId)
           if (taskId) response.taskId = taskId
           if (messageId) setResponseId(messageId)
 
@@ -808,7 +808,7 @@ export const useChat = (
           response.taskId = task_id
           // If there are no streaming messages, we still need to set the conversation_id to avoid create a new conversation when regeneration in chat-flow.
           if (conversation_id) {
-            conversationIdRef.current = conversation_id
+            setConversationId(conversation_id)
           }
           if (message_id && !hasSetResponseId) setResponseId(message_id)
 
@@ -1057,7 +1057,7 @@ export const useChat = (
             if (msgId) responseItem.id = msgId
           })
 
-          if (newConversationId) conversationIdRef.current = newConversationId
+          if (newConversationId) setConversationId(newConversationId)
 
           if (taskId) response.taskId = taskId
           if (msgId) response.messageId = msgId
@@ -1255,7 +1255,7 @@ export const useChat = (
   )
 
   return {
-    conversationId: conversationIdRef.current,
+    conversationId,
     chatList,
     setTargetMessageId,
     handleSwitchSibling,

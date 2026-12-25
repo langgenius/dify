@@ -283,17 +283,19 @@ const Carousel = ({
   useEffect(() => {
     if (!autoplay || !api || pauseWhenOffscreen) return
 
-    const syncAutoplay = () => {
+    const syncAutoplay = (snaps: number[]) => {
       // Autoplay skips its own setup on single-page carousels, so play() would
       // crash inside the plugin; a lone page has nothing to rotate through anyway.
-      if (api.scrollSnapList().length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
+      if (snaps.length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
       else autoplay.play()
     }
 
-    syncAutoplay()
-    api.on('reInit', syncAutoplay)
+    const handleReInit = () => syncAutoplay(api.scrollSnapList())
+
+    syncAutoplay(scrollSnaps)
+    api.on('reInit', handleReInit)
     return () => {
-      api.off('reInit', syncAutoplay)
+      api.off('reInit', handleReInit)
     }
   }, [api, autoplay, isFocusPaused, isReducedMotion, pauseWhenOffscreen, scrollSnaps])
 

@@ -105,10 +105,13 @@ function AgentNodeModel({
 
 export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const { id, data } = props
+  const routes = data.agent_output_routes
   const updateNodeInternals = useUpdateNodeInternals()
   useEffect(() => {
-    updateNodeInternals(id)
-  }, [id, data.agent_output_routes, updateNodeInternals])
+    // Reordering or replacing routes moves handles without resizing the node, so React Flow does not
+    // measure them again by itself.
+    if (routes?.enabled) updateNodeInternals(id)
+  }, [id, routes, updateNodeInternals])
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const hasValidAgent = hasValidRosterAgentBinding(data)
   const isInlineAgent = hasInlineAgentBinding(data)
@@ -126,11 +129,11 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
           error={hasValidAgent ? rosterError : undefined}
           isPending={rosterAgentQuery.isPending}
         />
-        {data.agent_output_routes?.enabled && (
+        {routes?.enabled && (
           <div className="px-3 pb-2">
             <NodeBranches
               node={props}
-              branches={(data.agent_output_routes.routes ?? []).map((route) => ({
+              branches={(routes.routes ?? []).map((route) => ({
                 ...route,
                 name: route.name ?? '',
               }))}

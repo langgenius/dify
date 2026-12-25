@@ -115,13 +115,15 @@ function RetrievalResultSession() {
     }))
   }
 
+  const visibleEvidenceCount = visibleEvidence.length
   useEffect(() => {
     if (selectedCitationIndex === undefined || !selectedCitation) return
+    if (selectedCitationIndex >= visibleEvidenceCount) return
     const target = document.getElementById(`research-evidence-${selectedCitationIndex + 1}`)
     if (!target) return
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.focus({ preventScroll: true })
-  }, [selectedCitation, selectedCitationIndex, visibleEvidence.length])
+  }, [selectedCitation, selectedCitationIndex, visibleEvidenceCount])
 
   return (
     <>

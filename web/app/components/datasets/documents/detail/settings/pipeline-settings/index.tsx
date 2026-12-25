@@ -100,6 +100,7 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
     mutateAsync: runPublishedPipeline,
     isIdle,
     isPending,
+    variables,
   } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.workflows.published.run.post.mutationOptions(),
   )
@@ -218,7 +219,7 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
             websitePages={websitePages}
             onlineDriveFiles={onlineDriveFiles}
             isIdle={isIdle}
-            isPending={isPending && isPreview.current}
+            isPending={isPending && variables.body.is_preview === true}
             estimateData={estimateData}
             onPreview={onClickPreview}
             handlePreviewFileChange={noop}

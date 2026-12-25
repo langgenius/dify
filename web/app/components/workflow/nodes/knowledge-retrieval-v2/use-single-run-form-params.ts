@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
@@ -17,9 +17,8 @@ type Params = {
   id: string
   payload: KnowledgeRetrievalV2NodeType
   runInputData: Record<string, unknown>
-  runInputDataRef: RefObject<Record<string, unknown>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, unknown>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, unknown>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 
@@ -27,7 +26,6 @@ const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
 }: Params) => {
@@ -35,12 +33,12 @@ const useSingleRunFormParams = ({
   const query = typeof runInputData.query === 'string' ? runInputData.query : ''
   const queryAttachment = runInputData.queryAttachment
   const setQuery = useCallback(
-    (value: string) => setRunInputData({ ...runInputDataRef.current, query: value }),
-    [runInputDataRef, setRunInputData],
+    (value: string) => setRunInputData((previous) => ({ ...previous, query: value })),
+    [setRunInputData],
   )
   const setQueryAttachment = useCallback(
-    (value: unknown) => setRunInputData({ ...runInputDataRef.current, queryAttachment: value }),
-    [runInputDataRef, setRunInputData],
+    (value: unknown) => setRunInputData((previous) => ({ ...previous, queryAttachment: value })),
+    [setRunInputData],
   )
   const filterFileVar = useCallback(
     (variable: Var) => variable.type === VarType.file || variable.type === VarType.arrayFile,
@@ -57,12 +55,12 @@ const useSingleRunFormParams = ({
   ) as Record<string, string>
   const setMetadataVarValues = useCallback(
     (values: Record<string, unknown>) =>
-      setRunInputData({
+      setRunInputData((previous) => ({
         ...values,
-        query: runInputDataRef.current.query,
-        queryAttachment: runInputDataRef.current.queryAttachment,
-      }),
-    [runInputDataRef, setRunInputData],
+        query: previous.query,
+        queryAttachment: previous.queryAttachment,
+      })),
+    [setRunInputData],
   )
   const forms = (() => {
     const fields: FormProps[] = [

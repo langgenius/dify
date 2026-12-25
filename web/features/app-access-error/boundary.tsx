@@ -21,7 +21,7 @@ export default function AppAccessBoundary({ children }: PropsWithChildren) {
   // Stay mounted in the root layout to observe leaving application routes, even
   // when the next page makes no request that would otherwise reset the scope.
   useEffect(() => {
-    captureAppAccessScope()
+    captureAppAccessScope({ pathname, search })
   }, [pathname, search])
 
   if (denial && denial.scope.key === scopeKey)

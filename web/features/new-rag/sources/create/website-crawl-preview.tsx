@@ -458,6 +458,9 @@ export function WebsiteCrawlPreview({
   const workflowStatusUncertainRef = useRef(false)
   const selectionUncertainRef = useRef(false)
   const draftRef = useRef<PreviewDraft | undefined>(undefined)
+  // The draft as rendered. Deleting the draft leaves it in place: the flow then either starts a new
+  // draft or leaves the page, and the preview must not turn stale in between.
+  const [renderedDraft, setRenderedDraft] = useState<PreviewDraft>()
   const actionPendingRef = useRef(false)
   const retryFingerprintRef = useRef<string | undefined>(undefined)
   const cancelFingerprintRef = useRef<string | undefined>(undefined)
@@ -476,6 +479,11 @@ export function WebsiteCrawlPreview({
   const uncertainWorkflowRef = useRef<(() => Promise<SourceWorkflowRun | undefined>) | undefined>(
     undefined,
   )
+
+  const updateDraft = useCallback((draft: PreviewDraft) => {
+    draftRef.current = draft
+    setRenderedDraft(draft)
+  }, [])
 
   const deletePreviewDraftSource = useCallback(
     async (draft: PreviewDraft) => {
@@ -520,6 +528,7 @@ export function WebsiteCrawlPreview({
             source = refreshedSource
             draft.source = refreshedSource
             draft.deletionRequest = undefined
+            setRenderedDraft({ ...draft })
             continue
           }
           throw error
@@ -588,7 +597,7 @@ export function WebsiteCrawlPreview({
   )
   const currentConfigurationKey = configuration ? configurationKey(configuration) : undefined
   const previewConfigurationMatches = Boolean(
-    currentConfigurationKey && draftRef.current?.configurationKey === currentConfigurationKey,
+    currentConfigurationKey && renderedDraft?.configurationKey === currentConfigurationKey,
   )
   const active = Boolean(run && !isTerminal(run.state))
   const successfulPreview = Boolean(
@@ -663,7 +672,7 @@ export function WebsiteCrawlPreview({
           configurationKey: nextConfigurationKey,
           previewRequestId: createRequestId(),
         }
-        draftRef.current = draft
+        updateDraft(draft)
       }
       if (draft.source) return draft
 
@@ -671,7 +680,7 @@ export function WebsiteCrawlPreview({
         const reconciled = await findProvisionalSource(knowledgeSpaceId, draft.clientRequestId)
         if (reconciled) {
           const reconciledDraft = { ...draft, source: reconciled }
-          draftRef.current = reconciledDraft
+          updateDraft(reconciledDraft)
           updateWorkflowUncertain(false)
           return reconciledDraft
         }
@@ -680,7 +689,7 @@ export function WebsiteCrawlPreview({
       }
 
       draft = { ...draft, creationAttempted: true }
-      draftRef.current = draft
+      updateDraft(draft)
       let source: Source
       try {
         source = sourceFromApi(
@@ -712,7 +721,7 @@ export function WebsiteCrawlPreview({
         )
       } catch (error) {
         if (isDefinitiveRequestFailure(error)) {
-          draftRef.current = { ...draft, creationAttempted: false }
+          updateDraft({ ...draft, creationAttempted: false })
           updateWorkflowUncertain(false)
           throw error
         }
@@ -724,7 +733,7 @@ export function WebsiteCrawlPreview({
         source = reconciled
       }
       const createdDraft = { ...draft, source }
-      draftRef.current = createdDraft
+      updateDraft(createdDraft)
       updateWorkflowUncertain(false)
       return createdDraft
     },
@@ -734,6 +743,7 @@ export function WebsiteCrawlPreview({
       createSource,
       knowledgeSpaceId,
       providerName,
+      updateDraft,
       updateWorkflowUncertain,
     ],
   )
@@ -1264,7 +1274,7 @@ export function WebsiteCrawlPreview({
             />
           </CrawlPreviewProgress>
         )}
-        {showSuccess && run && draftRef.current?.source && configuration && (
+        {showSuccess && run && renderedDraft?.source && configuration && (
           <CrawlSelectionForm
             busy={starting || stopping || discarding}
             discardRequested={() => discardRequestedRef.current}
@@ -1288,7 +1298,7 @@ export function WebsiteCrawlPreview({
             pages={pages}
             rootUrl={configuration.rootUrl}
             run={run}
-            source={draftRef.current.source}
+            source={renderedDraft.source}
             syncPolicyValue={syncPolicy}
             workflowUncertain={workflowUncertain}
           />

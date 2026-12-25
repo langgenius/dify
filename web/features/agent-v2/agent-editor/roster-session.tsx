@@ -8,7 +8,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
@@ -74,7 +74,7 @@ export function AgentRosterComposerSession({
   const { composerQuery, selectedVersionId, activeVersionId, agentSoulConfig } = configureData
   const soulSourceOverride = useAtomValue(agentConfigureSoulSourceOverrideAtom)
   const setSoulSourceOverride = useSetAtom(agentConfigureSoulSourceOverrideAtom)
-  const initializedComposerAgentIdRef = useRef<string | null>(null)
+  const [initializedComposerAgentId, setInitializedComposerAgentId] = useState<string | null>(null)
   const isViewingVersion = !!selectedVersionId
   const buildDraft = useAgentConfigureBuildDraftData({
     agentId,
@@ -86,14 +86,10 @@ export function AgentRosterComposerSession({
     setSoulSourceOverride,
     soulSourceOverride,
   })
-  useEffect(() => {
-    if (!buildDraft.isPending) initializedComposerAgentIdRef.current = agentId
-  }, [agentId, buildDraft.isPending])
+  if (!buildDraft.isPending && initializedComposerAgentId !== agentId)
+    setInitializedComposerAgentId(agentId)
 
-  if (
-    configureData.isPending ||
-    (buildDraft.isPending && initializedComposerAgentIdRef.current !== agentId)
-  ) {
+  if (configureData.isPending || (buildDraft.isPending && initializedComposerAgentId !== agentId)) {
     return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
   }
 

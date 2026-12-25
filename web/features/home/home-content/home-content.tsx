@@ -136,6 +136,12 @@ export function HomeContent() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const isCurrentTryAppFromLearnDifyRef = useRef(false)
+  const [showLearnDifyCreateTarget, setShowLearnDifyCreateTarget] = useState(false)
+  // Handlers read the ref right after writing it; the state mirrors it for rendering.
+  const setIsCurrentTryAppFromLearnDify = useCallback((fromLearnDify: boolean) => {
+    isCurrentTryAppFromLearnDifyRef.current = fromLearnDify
+    setShowLearnDifyCreateTarget(fromLearnDify)
+  }, [])
   const shouldCompleteHomeTourOnCreateRef = useRef(false)
   const isSubmittingHomeTourCreateRef = useRef(false)
   const wasHomeTryAppCreateGuideActiveRef = useRef(false)
@@ -158,7 +164,7 @@ export function HomeContent() {
     if (!shouldCompleteHomeTourOnCreateRef.current) return
 
     resetStepByStepTourSession()
-    isCurrentTryAppFromLearnDifyRef.current = false
+    setIsCurrentTryAppFromLearnDify(false)
     shouldCompleteHomeTourOnCreateRef.current = false
     isSubmittingHomeTourCreateRef.current = false
     completeStepByStepTourTask({
@@ -167,7 +173,12 @@ export function HomeContent() {
         trackHomeTourCompleted(completedTaskIds, 'lesson_app_created')
       },
     })
-  }, [completeStepByStepTourTask, resetStepByStepTourSession, trackHomeTourCompleted])
+  }, [
+    completeStepByStepTourTask,
+    resetStepByStepTourSession,
+    setIsCurrentTryAppFromLearnDify,
+    trackHomeTourCompleted,
+  ])
 
   const completeHomeTourAfterOpenDetails = useCallback(() => {
     if (
@@ -195,11 +206,11 @@ export function HomeContent() {
   const abandonHomeTourCreate = useCallback(() => {
     if (!isCurrentTryAppFromLearnDifyRef.current || isSubmittingHomeTourCreateRef.current) return
 
-    isCurrentTryAppFromLearnDifyRef.current = false
+    setIsCurrentTryAppFromLearnDify(false)
     shouldCompleteHomeTourOnCreateRef.current = false
     abandonHomeTour()
     setIsPreviewOpen(false)
-  }, [abandonHomeTour])
+  }, [abandonHomeTour, setIsCurrentTryAppFromLearnDify])
 
   const homeTryAppCreateGuideActive =
     activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
@@ -234,10 +245,10 @@ export function HomeContent() {
           )
           .catch(noop)
       }
-      isCurrentTryAppFromLearnDifyRef.current = fromLearnDify
+      setIsCurrentTryAppFromLearnDify(fromLearnDify)
       previewHandle.openWithPayload(app)
     },
-    [previewHandle, queryClient],
+    [previewHandle, queryClient, setIsCurrentTryAppFromLearnDify],
   )
   const handleTryAppFromLearnDify = useCallback(
     (app: RecommendedAppResponse) => {
@@ -250,7 +261,7 @@ export function HomeContent() {
       ) {
         if (!canCreateApp) {
           completeHomeTourAfterOpenDetails()
-          isCurrentTryAppFromLearnDifyRef.current = false
+          setIsCurrentTryAppFromLearnDify(false)
           return
         }
 
@@ -267,6 +278,7 @@ export function HomeContent() {
       completedStepByStepTourTaskIds,
       completeHomeTourAfterOpenDetails,
       handleTryApp,
+      setIsCurrentTryAppFromLearnDify,
     ],
   )
   const createFromPreview = (app: RecommendedAppResponse) => {
@@ -362,7 +374,7 @@ export function HomeContent() {
         handle={previewHandle}
         canCreate={(app) => canCreateTemplate(app.app?.mode)}
         createButtonStepByStepTourTarget={
-          canCreateApp && isCurrentTryAppFromLearnDifyRef.current && !isCreateOpen
+          canCreateApp && showLearnDifyCreateTarget && !isCreateOpen
             ? STEP_BY_STEP_TOUR_TARGETS.homeTryAppCreate
             : undefined
         }

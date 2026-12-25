@@ -125,13 +125,12 @@ export const useSegmentListData = (
   }
   // Scroll to bottom when needed
   useEffect(() => {
-    if (segmentListRef.current && needScrollToBottom.current) {
-      segmentListRef.current.scrollTo({
-        top: segmentListRef.current.scrollHeight,
-        behavior: 'smooth',
-      })
-      needScrollToBottom.current = false
-    }
+    if (segments.length === 0 || !needScrollToBottom.current || !segmentListRef.current) return
+    segmentListRef.current.scrollTo({
+      top: segmentListRef.current.scrollHeight,
+      behavior: 'smooth',
+    })
+    needScrollToBottom.current = false
   }, [segments])
   const hasMountedRef = useRef(false)
   // On mount, mark already-cached pages and filters stale without cancelling or duplicating an

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import { ChatContext, ChatRespondingContext } from './context'
-import { useStableCallback } from './use-stable-callback'
 
 type ChatContextProviderProps = {
   children: ReactNode

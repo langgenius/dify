@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { TemplateTransformNodeType } from './types'
 import type { InputVar, Variable } from '@/app/components/workflow/types'
 import useNodeCrud from '../_base/hooks/use-node-crud'
@@ -7,7 +6,6 @@ type Params = {
   id: string
   payload: TemplateTransformNodeType
   runInputData: Record<string, unknown>
-  runInputDataRef: RefObject<Record<string, unknown>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, unknown>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]

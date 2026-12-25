@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { LLMNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, PromptItem, Var, Variable } from '@/app/components/workflow/types'
@@ -26,16 +26,14 @@ type Params = {
   id: string
   payload: LLMNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
   toVarInputs,
@@ -50,23 +48,17 @@ const useSingleRunFormParams = ({
   const contexts = runInputData['#context#']
   const setContexts = useCallback(
     (newContexts: string[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#context#': newContexts,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#context#': newContexts }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const visionFiles = runInputData['#files#']
   const setVisionFiles = useCallback(
     (newFiles: any[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   // model
@@ -145,14 +137,13 @@ const useSingleRunFormParams = ({
 
   const setInputVarValues = useCallback(
     (newPayload: Record<string, any>) => {
-      const newVars = {
+      setRunInputData?.((previous) => ({
         ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
+        '#context#': previous['#context#'],
+        '#files#': previous['#files#'],
+      }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const forms = (() => {

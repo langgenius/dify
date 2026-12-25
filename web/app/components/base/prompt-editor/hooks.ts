@@ -82,7 +82,7 @@ export const useSelectOrDelete: UseSelectOrDeleteHandler = <T extends HTMLElemen
       editor.registerCommand(KEY_DELETE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
     )
-  }, [editor, clearSelection, handleDelete])
+  }, [editor, handleDelete])
 
   return [setElement, isSelected]
 }

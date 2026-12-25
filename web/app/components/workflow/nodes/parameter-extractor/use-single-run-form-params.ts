@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { ParameterExtractorNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
@@ -17,16 +17,14 @@ type Params = {
   id: string
   payload: ParameterExtractorNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
 }: Params) => {
@@ -43,12 +41,9 @@ const useSingleRunFormParams = ({
   const visionFiles = runInputData['#files#']
   const setVisionFiles = useCallback(
     (newFiles: unknown[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
+      setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const varInputs = getInputVars([inputs.instruction])
@@ -65,14 +60,13 @@ const useSingleRunFormParams = ({
 
   const setInputVarValues = useCallback(
     (newPayload: Record<string, unknown>) => {
-      const newVars = {
+      setRunInputData?.((previous) => ({
         ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
+        '#context#': previous['#context#'],
+        '#files#': previous['#files#'],
+      }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const filterVisionInputVar = useCallback((varPayload: Var) => {

@@ -76,7 +76,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [isExpand, panelWidth])
+  }, [isExpand])
 
   const activeAreaRect = isExpand ? areaRect : null
   const wrapStyle: CSSProperties = (() => {

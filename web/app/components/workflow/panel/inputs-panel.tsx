@@ -111,7 +111,7 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
     <>
       <div className="px-4 pt-3 pb-2">
         {variables.map((variable, index) => (
-          <div key={variable.variable} className="mb-2 last-of-type:mb-0">
+          <div key={`${variable.variable}:${variable.type}`} className="mb-2 last-of-type:mb-0">
             <FormItem
               focusOnMount={index === 0}
               className="block!"

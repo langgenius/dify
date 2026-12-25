@@ -52,13 +52,13 @@ const useConfig = (id: string, payload: HttpNodeType) => {
 
   const isDataReady = Boolean(hasDefaultConfig && Array.isArray(inputs.body?.data))
 
-  const syncDefaultConfig = useEffectEvent(() => {
-    if (!hasDefaultConfig || readOnly) return
+  const syncDefaultConfig = useEffectEvent((config: typeof defaultConfig) => {
+    if (!config || Object.keys(config).length === 0 || readOnly) return
     setInputs(inputs)
   })
 
   useEffect(() => {
-    syncDefaultConfig()
+    syncDefaultConfig(defaultConfig)
   }, [defaultConfig])
 
   const handleMethodChange = (method: Method) => {

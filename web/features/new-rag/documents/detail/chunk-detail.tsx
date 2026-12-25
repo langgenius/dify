@@ -138,6 +138,8 @@ export function DocumentReadingPane() {
     [contentChunks, multimodalItems],
   )
   useEffect(() => {
+    // Earlier blocks shift the selected one, so every block change aligns it again.
+    if (!contentBlocks.some((block) => block.chunk.id === selectedChunkId)) return
     let alignedFrameCount = 0
     let attemptedFrameCount = 0
     let animationFrame: number

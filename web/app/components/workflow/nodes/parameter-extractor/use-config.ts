@@ -190,7 +190,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
       return
     pendingVisionSyncModelRef.current = null
     syncVisionConfigAfterModelChanged()
-  }, [isVisionModel, model.provider, model.name, model.mode])
+  }, [model.provider, model.name, model.mode])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: model.provider,
