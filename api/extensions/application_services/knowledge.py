@@ -18,6 +18,7 @@ from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepos
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.inner_query_repository import SQLAlchemyInnerKnowledgeQueryRepository
 from repositories.knowledge.metadata_repository import SQLAlchemyMetadataRepository
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
@@ -74,6 +75,7 @@ from services.knowledge.indexing.adapters.sources import (
     WebsiteSourceAdapter,
 )
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
+from services.knowledge.inner_query_service import InnerKnowledgeQueryService
 from services.knowledge.metadata.application import MetadataService
 from services.knowledge.retrieval.adapters import (
     DataPostProcessorReranker,
@@ -117,6 +119,7 @@ class KnowledgeServices:
     retrieval: KnowledgeRetriever
     hit_testing: HitTestingApplicationService
     inner_retrieval: InnerKnowledgeRetrievalService
+    inner_queries: InnerKnowledgeQueryService
     documents: DatasetDocumentApplicationService
     document_sync: DocumentSyncApplicationService
     indexing_estimates: IndexingEstimateApplicationService
@@ -365,5 +368,8 @@ def build_knowledge_services(
             indexing_state=RedisSegmentIndexingState(redis, locks=indexing_locks),
             batch_dispatcher=CelerySegmentBatchImportDispatcher(delay=batch_create_segment_to_index_task.delay),
             job_id_factory=lambda: str(uuid4()),
+        ),
+        inner_queries=InnerKnowledgeQueryService(
+            repository=SQLAlchemyInnerKnowledgeQueryRepository(session_factory=database_client),
         ),
     )
