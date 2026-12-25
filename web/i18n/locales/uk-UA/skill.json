@@ -146,6 +146,8 @@
   "skillManagement.detail.uploadFailureTitle": "Деякі завантаження не вдалося",
   "skillManagement.detail.uploadFileSuccess": "Файл завантажено.",
   "skillManagement.detail.uploadFilesButton": "Завантажте файли {{count}}",
+  "skillManagement.detail.uploadFilesFailedStatus_few": "Не вдалося завантажити файлів: {{count}}.",
+  "skillManagement.detail.uploadFilesFailedStatus_many": "Не вдалося завантажити файлів: {{count}}.",
   "skillManagement.detail.uploadFilesFailedStatus_one": "Не вдалося завантажити файл {{count}}.",
   "skillManagement.detail.uploadFilesFailedStatus_other": "Не вдалося завантажити файл {{count}}.",
   "skillManagement.detail.uploadFilesMenu": "Завантажити файли...",

@@ -774,6 +774,8 @@
   "tabs.unconfiguredStartDisabledTip": "На холст добавлен ненастроенный начальный узел. Завершите настройку, прежде чем продолжить.",
   "tabs.utilities": "Утилиты",
   "tabs.workflowTool": "Рабочий процесс",
+  "tracing.errorCount_few": "{{count}} ошибки",
+  "tracing.errorCount_many": "{{count}} ошибок",
   "tracing.errorCount_one": "{{count}} ошибка",
   "tracing.errorCount_other": "Ошибки: {{count}}",
   "tracing.status.exception": "Исключение",

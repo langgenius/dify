@@ -10,7 +10,7 @@
   "error.invalidParams": "Neveljavni parametri",
   "login": "Prijava",
   "scopes.avatar": "Avatar",
-  "scopes.email": "Email",
+  "scopes.email": "E-pošta",
   "scopes.languagePreference": "Jezikovna prednost",
   "scopes.name": "Ime",
   "scopes.timezone": "Časovni pas",
