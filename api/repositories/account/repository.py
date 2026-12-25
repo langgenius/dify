@@ -6,6 +6,7 @@ from typing import Any, override
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
@@ -743,66 +744,89 @@ class SQLAlchemyAccountRepository(
         """Atomically insert ``Account`` and its account-backed contact identity in one transaction."""
         normalized_email = normalize_email(data.email)
         status = AccountStatus(data.status)
-        with self._session_factory.begin() as session:
-            if _email_conflict_exists(session, data.email):
-                raise InnerAccountEmailConflictError("account email already exists")
+        try:
+            with self._session_factory.begin() as session:
+                if _email_conflict_exists(session, data.email):
+                    raise InnerAccountEmailConflictError("account email already exists")
 
-            account = Account(
-                name=data.name,
-                email=data.email,
-                normalized_email=normalized_email,
-                password=data.password,
-                password_salt=data.password_salt,
-                interface_language=data.interface_language,
-                interface_theme=data.interface_theme,
-                timezone=data.timezone,
-                status=status,
-                initialized_at=naive_utc_now() if status == AccountStatus.ACTIVE else None,
-            )
-            session.add(account)
-            session.flush()
-            SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(account.id))
-            session.flush()
-            session.refresh(account)
-            return self._to_inner_record(account)
+                account = Account(
+                    name=data.name,
+                    email=data.email,
+                    normalized_email=normalized_email,
+                    password=data.password,
+                    password_salt=data.password_salt,
+                    interface_language=data.interface_language,
+                    interface_theme=data.interface_theme,
+                    timezone=data.timezone,
+                    status=status,
+                    initialized_at=naive_utc_now() if status == AccountStatus.ACTIVE else None,
+                )
+                session.add(account)
+                session.flush()
+                SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(account.id))
+                session.flush()
+                session.refresh(account)
+                return self._to_inner_record(account)
+        except IntegrityError as exc:
+            raise InnerAccountEmailConflictError("account email already exists") from exc
 
     def update_account_record(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord:
         """Update non-None fields of ``Account`` inside one transaction."""
-        with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
-            if account is None:
-                raise InnerAccountNotFoundError("account not found")
+        try:
+            with self._session_factory.begin() as session:
+                account = session.get(Account, account_id)
+                if account is None:
+                    raise InnerAccountNotFoundError("account not found")
 
-            if data.email is not None:
-                if _email_conflict_exists(session, data.email, exclude_account_id=account_id):
-                    raise InnerAccountEmailConflictError("account email already exists")
-                account.email = data.email
-                account.normalized_email = normalize_email(data.email)
-            if data.name is not None:
-                account.name = data.name
-            if data.status is not None:
-                account.status = AccountStatus(data.status)
-            if data.password is not None:
-                account.password = data.password
-            if data.password_salt is not None:
-                account.password_salt = data.password_salt
-            if data.interface_language is not None:
-                account.interface_language = data.interface_language
-            if data.timezone is not None:
-                account.timezone = data.timezone
+                if data.email is not None:
+                    if _email_conflict_exists(session, data.email, exclude_account_id=account_id):
+                        raise InnerAccountEmailConflictError("account email already exists")
+                    account.email = data.email
+                    account.normalized_email = normalize_email(data.email)
+                if data.name is not None:
+                    account.name = data.name
+                if data.status is not None:
+                    new_status = AccountStatus(data.status)
+                    account.status = new_status
+                    if new_status == AccountStatus.ACTIVE and account.initialized_at is None:
+                        account.initialized_at = naive_utc_now()
+                if data.password is not None:
+                    account.password = data.password
+                if data.password_salt is not None:
+                    account.password_salt = data.password_salt
+                if data.interface_language is not None:
+                    account.interface_language = data.interface_language
+                if data.timezone is not None:
+                    account.timezone = data.timezone
 
-            session.flush()
-            session.refresh(account)
-            return self._to_inner_record(account)
+                session.flush()
+                session.refresh(account)
+                return self._to_inner_record(account)
+        except IntegrityError as exc:
+            raise InnerAccountEmailConflictError("account email already exists") from exc
 
-    def delete_account_record(self, account_id: str) -> None:
-        """Delete ``Account``, revoke its OAuth tokens, and remove dependent join/contact/integration rows."""
+    def delete_account_record(self, account_id: str) -> tuple[str, ...]:
+        """Delete ``Account``, revoke its OAuth tokens, and remove dependent join/contact/integration rows.
+
+        Returns revoked OAuth token hashes so the service layer can evict them from Redis.
+        """
         now = utc_now()
         with self._session_factory.begin() as session:
             account = session.get(Account, account_id)
             if account is None:
                 raise InnerAccountNotFoundError("account not found")
 
+            token_hashes = tuple(
+                h
+                for h in session.scalars(
+                    select(OAuthAccessToken.token_hash).where(
+                        OAuthAccessToken.account_id == account_id,
+                        OAuthAccessToken.revoked_at.is_(None),
+                        OAuthAccessToken.token_hash.is_not(None),
+                    )
+                ).all()
+                if h
+            )
             session.execute(
                 update(OAuthAccessToken)
                 .where(
@@ -811,10 +835,44 @@ class SQLAlchemyAccountRepository(
                 )
                 .values(revoked_at=now, token_hash=None)
             )
+            tenant_ids = tuple(
+                dict.fromkeys(
+                    session.scalars(
+                        select(TenantAccountJoin.tenant_id).where(TenantAccountJoin.account_id == account_id)
+                    ).all()
+                )
+            )
             session.execute(delete(HumanInputContactIdentity).where(HumanInputContactIdentity.account_id == account_id))
             session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
             session.execute(delete(AccountIntegrate).where(AccountIntegrate.account_id == account_id))
+            session.flush()
+
+            if tenant_ids:
+                from services.knowledge_fs.membership_changes import (
+                    KnowledgeFSWorkspaceMembershipChange,
+                    apply_workspace_membership_change,
+                )
+
+                for tenant_id in tenant_ids:
+                    replacement_owner_id = session.scalar(
+                        select(TenantAccountJoin.account_id).where(
+                            TenantAccountJoin.tenant_id == tenant_id,
+                            TenantAccountJoin.role == TenantAccountRole.OWNER,
+                        )
+                    )
+                    if replacement_owner_id is not None and replacement_owner_id != account_id:
+                        apply_workspace_membership_change(
+                            session=session,
+                            tenant_id=tenant_id,
+                            actor_account_id=replacement_owner_id,
+                            account_ids=(account_id,),
+                            change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
+                            removed_account_id=account_id,
+                            replacement_owner_account_id=replacement_owner_id,
+                        )
+
             session.delete(account)
+        return token_hashes
 
 
 def _email_conflict_exists(session: Session, email: str, *, exclude_account_id: str | None = None) -> bool:

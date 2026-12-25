@@ -10,7 +10,11 @@ from pydantic import BaseModel, Field
 
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
-from services.app.inner_query_service import InnerAppModelConfigRecord, InnerMessageRecord
+from services.app.inner_query_service import (
+    InnerAppModelConfigRecord,
+    InnerMessageEffectiveStatus,
+    InnerMessageRecord,
+)
 from services.inner_query_types import SortOrder
 from services.workflow.inner_query_service import (
     InnerWorkflowAppLogRecord,
@@ -18,6 +22,7 @@ from services.workflow.inner_query_service import (
     InnerWorkflowRunRecord,
     InnerWorkflowToolProviderRecord,
     WorkflowSortField,
+    WorkflowSourceMatchMode,
 )
 
 
@@ -142,6 +147,7 @@ class InnerWorkflowRunSearchPayload(BaseModel):
     type_in: list[str] | None = Field(default=None, max_length=32)
     triggered_from_in: list[str] | None = Field(default=None, max_length=32)
     invocation_source_in: list[str] | None = Field(default=None, max_length=32)
+    source_match_mode: WorkflowSourceMatchMode = WorkflowSourceMatchMode.AND
     status_in: list[str] | None = Field(default=None, max_length=32)
     created_by_in: list[UUID] | None = Field(default=None, max_length=1000)
     created_at_gte: int | None = Field(default=None, ge=0)
@@ -308,6 +314,7 @@ class InnerMessageSearchPayload(BaseModel):
     status_in: list[str] | None = Field(default=None, max_length=32)
     has_error: bool | None = None
     effective_error: bool | None = None
+    effective_status_in: list[InnerMessageEffectiveStatus] | None = Field(default=None, max_length=3)
     from_account_id: UUID | None = None
     from_end_user_id: UUID | None = None
     actor_id_in: list[UUID] | None = Field(default=None, max_length=5000)

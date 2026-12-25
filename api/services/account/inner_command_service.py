@@ -10,6 +10,7 @@ Invariants:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -65,14 +66,20 @@ class InnerAccountCommandRepository(Protocol):
 
     def update_account_record(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord: ...
 
-    def delete_account_record(self, account_id: str) -> None: ...
+    def delete_account_record(self, account_id: str) -> tuple[str, ...]: ...
 
 
 class InnerAccountCommandService:
     """Thin write application service for inner account lifecycle operations."""
 
-    def __init__(self, *, repository: InnerAccountCommandRepository) -> None:
+    def __init__(
+        self,
+        *,
+        repository: InnerAccountCommandRepository,
+        invalidate_token_cache: Callable[[str], None] | None = None,
+    ) -> None:
         self._repository = repository
+        self._invalidate_token_cache = invalidate_token_cache
 
     def create(self, data: InnerAccountCreateInput) -> InnerAccountRecord:
         """Create an account and its account-backed human-input contact identity atomically.
@@ -106,4 +113,7 @@ class InnerAccountCommandService:
             Removes the account and dependent join/integration rows in one transaction;
             raises ``InnerAccountNotFoundError`` if the account does not exist.
         """
-        self._repository.delete_account_record(account_id)
+        revoked_hashes = self._repository.delete_account_record(account_id)
+        if self._invalidate_token_cache is not None:
+            for token_hash in revoked_hashes:
+                self._invalidate_token_cache(token_hash)

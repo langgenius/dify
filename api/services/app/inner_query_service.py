@@ -21,6 +21,12 @@ class AppSortField(StrEnum):
     ID = "id"
 
 
+class InnerMessageEffectiveStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    PAUSED = "paused"
+
+
 @dataclass(frozen=True, slots=True)
 class InnerAppRecord:
     """Read projection of a Dify application."""
@@ -179,6 +185,7 @@ class InnerMessageSearchParams:
     status_in: tuple[str, ...] | None = None
     has_error: bool | None = None
     effective_error: bool | None = None
+    effective_status_in: tuple[InnerMessageEffectiveStatus, ...] | None = None
     from_account_id: str | None = None
     from_end_user_id: str | None = None
     actor_id_in: tuple[str, ...] | None = None

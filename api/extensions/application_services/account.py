@@ -388,5 +388,6 @@ def build_account_services(
         ),
         inner_commands=InnerAccountCommandService(
             repository=accounts,
+            invalidate_token_cache=partial(invalidate_oauth_token_cache, redis),
         ),
     )

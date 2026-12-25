@@ -487,26 +487,32 @@ class _RedisInnerCredentialCacheInvalidator:
 
     def invalidate_tool_credentials(self, entries: Sequence[tuple[str, str, str]]) -> None:
         from core.helper.provider_cache import ToolProviderCredentialsCache
+        from models.provider_ids import ToolProviderID
 
         for tenant_id, provider, credential_id in dict.fromkeys(entries):
+            provider_keys = {provider}
             try:
-                ToolProviderCredentialsCache(
-                    tenant_id=tenant_id,
-                    provider=provider,
-                    credential_id=credential_id,
-                    redis=self._redis,
-                ).delete()
-                ToolProviderCredentialsCache(
-                    tenant_id=tenant_id,
-                    provider=provider,
-                    credential_id=credential_id,
-                    fingerprint="",
-                    redis=self._redis,
-                ).delete()
-            except Exception:
-                logger.warning(
-                    "Failed to invalidate tool credential cache %s:%s:%s", tenant_id, provider, credential_id
-                )
+                tp = ToolProviderID(provider)
+                provider_keys.add(str(tp))
+                if str(ToolProviderID(tp.provider_name)) == str(tp):
+                    provider_keys.add(tp.provider_name)
+            except ValueError:
+                pass
+            for provider_key in provider_keys:
+                try:
+                    ToolProviderCredentialsCache(
+                        tenant_id=tenant_id,
+                        provider=provider_key,
+                        credential_id=credential_id,
+                        redis=self._redis,
+                    ).delete()
+                except Exception:
+                    logger.warning(
+                        "Failed to invalidate tool credential cache %s:%s:%s",
+                        tenant_id,
+                        provider_key,
+                        credential_id,
+                    )
 
 
 @dataclass(frozen=True, slots=True)

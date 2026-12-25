@@ -23,6 +23,7 @@ from services.app.inner_query_service import (
     InnerAppModelConfigSearchParams,
     InnerAppRecord,
     InnerAppSearchParams,
+    InnerMessageEffectiveStatus,
     InnerMessageKeysetResult,
     InnerMessageRecord,
     InnerMessageSearchParams,
@@ -316,6 +317,23 @@ class SQLAlchemyInnerAppQueryRepository:
                         or_(Message.error.is_(None), Message.error == ""),
                     )
                 )
+        if params.effective_status_in is not None:
+            if not params.effective_status_in:
+                base_conditions.append(Message.id.is_(None))
+            else:
+                no_error = or_(Message.error.is_(None), Message.error == "")
+                status_clauses: list[ColumnElement[bool]] = []
+                for eff in params.effective_status_in:
+                    if eff == InnerMessageEffectiveStatus.FAILED:
+                        status_clauses.append(
+                            or_(Message.status == "error", and_(Message.error.is_not(None), Message.error != ""))
+                        )
+                    elif eff == InnerMessageEffectiveStatus.PAUSED:
+                        status_clauses.append(and_(Message.status == "paused", no_error))
+                    elif eff == InnerMessageEffectiveStatus.SUCCEEDED:
+                        status_clauses.append(and_(Message.status != "error", Message.status != "paused", no_error))
+                if status_clauses:
+                    base_conditions.append(or_(*status_clauses))
         if params.from_account_id is not None:
             base_conditions.append(Message.from_account_id == params.from_account_id)
         if params.from_end_user_id is not None:

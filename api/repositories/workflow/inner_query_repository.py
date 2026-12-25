@@ -23,6 +23,7 @@ from services.workflow.inner_query_service import (
     InnerWorkflowToolProviderRecord,
     KeysetResult,
     WorkflowSortField,
+    WorkflowSourceMatchMode,
 )
 
 
@@ -216,25 +217,39 @@ class SQLAlchemyInnerWorkflowQueryRepository:
             )
         if params.type_in is not None:
             base_conditions.append(chunked_in(WorkflowRun.type, params.type_in))
-        if params.triggered_from_in is not None:
-            base_conditions.append(chunked_in(WorkflowRun.triggered_from, params.triggered_from_in))
-        if params.invocation_source_in is not None:
-            base_conditions.append(
-                or_(
-                    exists(
-                        select(WorkflowAppLog.id).where(
-                            WorkflowAppLog.workflow_run_id == WorkflowRun.id,
-                            chunked_in(WorkflowAppLog.created_from, params.invocation_source_in),
-                        )
-                    ),
-                    exists(
-                        select(Message.id).where(
-                            Message.workflow_run_id == WorkflowRun.id,
-                            chunked_in(Message.invoke_from, params.invocation_source_in),
-                        )
-                    ),
-                )
+        triggered_pred = (
+            chunked_in(WorkflowRun.triggered_from, params.triggered_from_in)
+            if params.triggered_from_in is not None
+            else None
+        )
+        invocation_pred = (
+            or_(
+                exists(
+                    select(WorkflowAppLog.id).where(
+                        WorkflowAppLog.workflow_run_id == WorkflowRun.id,
+                        chunked_in(WorkflowAppLog.created_from, params.invocation_source_in),
+                    )
+                ),
+                exists(
+                    select(Message.id).where(
+                        Message.app_id == WorkflowRun.app_id,
+                        Message.workflow_run_id == WorkflowRun.id,
+                        chunked_in(Message.invoke_from, params.invocation_source_in),
+                    )
+                ),
             )
+            if params.invocation_source_in is not None
+            else None
+        )
+        if triggered_pred is not None and invocation_pred is not None:
+            if params.source_match_mode == WorkflowSourceMatchMode.OR:
+                base_conditions.append(or_(triggered_pred, invocation_pred))
+            else:
+                base_conditions.extend((triggered_pred, invocation_pred))
+        elif triggered_pred is not None:
+            base_conditions.append(triggered_pred)
+        elif invocation_pred is not None:
+            base_conditions.append(invocation_pred)
         if params.status_in is not None:
             base_conditions.append(chunked_in(WorkflowRun.status, params.status_in))
         if params.created_by_in is not None:

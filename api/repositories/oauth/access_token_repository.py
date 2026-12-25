@@ -264,7 +264,7 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
     def revoke_by_id(self, token_id: str) -> bool:
         """Atomically revoke an active ``OAuthAccessToken`` (and its parent ``OAuthGrant`` if any)."""
         now = self._now()
-        token_hash: str | None = None
+        hashes_to_invalidate: set[str] = set()
         revoked = False
         with self._sessions.begin() as session:
             # Lock the grant before the bearer row, matching ``revoke`` and ``record_use``.
@@ -281,20 +281,25 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             ).one_or_none()
             if row is None:
                 return False
-            token_hash = row.token_hash
+            if row.token_hash is not None:
+                hashes_to_invalidate.add(row.token_hash)
             if row.grant_id is not None:
-                revoke_grant_rows(session, row.grant_id, revoked_at=now)
-            result = session.execute(
-                sa.update(OAuthAccessToken)
-                .where(
-                    OAuthAccessToken.id == token_id,
-                    OAuthAccessToken.revoked_at.is_(None),
+                grant_rev = revoke_grant_rows(session, row.grant_id, revoked_at=now)
+                hashes_to_invalidate.update(grant_rev.token_hashes)
+                revoked = True
+            else:
+                result = session.execute(
+                    sa.update(OAuthAccessToken)
+                    .where(
+                        OAuthAccessToken.id == token_id,
+                        OAuthAccessToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now, token_hash=None)
                 )
-                .values(revoked_at=now, token_hash=None)
-            )
-            revoked = isinstance(result, CursorResult) and (result.rowcount or 0) > 0
-        if revoked and token_hash is not None:
-            invalidate_oauth_token_cache(self._redis, token_hash)
+                revoked = isinstance(result, CursorResult) and (result.rowcount or 0) > 0
+        if revoked:
+            for token_hash in hashes_to_invalidate:
+                invalidate_oauth_token_cache(self._redis, token_hash)
         return revoked
 
     def _load(self, token_hash: str) -> StoredToken | None:

@@ -23,6 +23,11 @@ class WorkflowSortField(StrEnum):
     ID = "id"
 
 
+class WorkflowSourceMatchMode(StrEnum):
+    AND = "and"
+    OR = "or"
+
+
 @dataclass(frozen=True, slots=True)
 class InnerWorkflowRecord:
     id: str
@@ -105,6 +110,7 @@ class InnerWorkflowRunSearchParams:
     type_in: tuple[str, ...] | None = None
     triggered_from_in: tuple[str, ...] | None = None
     invocation_source_in: tuple[str, ...] | None = None
+    source_match_mode: WorkflowSourceMatchMode = WorkflowSourceMatchMode.AND
     status_in: tuple[str, ...] | None = None
     created_by_in: tuple[str, ...] | None = None
     created_at_gte: datetime | None = None

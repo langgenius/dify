@@ -219,6 +219,7 @@ class InnerV1WorkflowRunSearch(Resource):
                 invocation_source_in=(
                     tuple(args.invocation_source_in) if args.invocation_source_in is not None else None
                 ),
+                source_match_mode=args.source_match_mode,
                 status_in=tuple(args.status_in) if args.status_in is not None else None,
                 created_by_in=_uuid_tuple(args.created_by_in),
                 created_at_gte=_opt_dt(args.created_at_gte),
@@ -318,6 +319,7 @@ class InnerV1MessageSearch(Resource):
                 status_in=tuple(args.status_in) if args.status_in is not None else None,
                 has_error=args.has_error,
                 effective_error=args.effective_error,
+                effective_status_in=(tuple(args.effective_status_in) if args.effective_status_in is not None else None),
                 from_account_id=str(args.from_account_id) if args.from_account_id is not None else None,
                 from_end_user_id=str(args.from_end_user_id) if args.from_end_user_id is not None else None,
                 actor_id_in=_uuid_tuple(args.actor_id_in),
