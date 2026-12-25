@@ -150,7 +150,6 @@ const FormContent = ({
     return [
       {
         hotkey: INSERT_INPUT_FIELD_HOTKEY,
-        displayMode: 'workflow-panel-adjacent-center' as const,
         Popup: AddInputFieldShortcutPopup,
       },
     ]

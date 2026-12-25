@@ -1,7 +1,6 @@
 import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo } from 'react'
 import Field from './field'
 
@@ -11,33 +10,13 @@ type Props = {
   payload: StructuredOutput
   readonly?: boolean
   onSelect?: (valueSelector: ValueSelector, field?: FieldType) => void
-  onHovering?: (value: boolean) => void
 }
 
-export const PickerPanelMain = ({
-  className,
-  root,
-  payload,
-  readonly,
-  onHovering,
-  onSelect,
-}: Props) => {
-  const leaveTimeout = useTimeout()
-
-  const handleMouseEnter = () => {
-    leaveTimeout.clear()
-    onHovering?.(true)
-  }
-
-  const handleMouseLeave = () => {
-    leaveTimeout.start(100, () => {
-      onHovering?.(false)
-    })
-  }
+export const PickerPanelMain = ({ className, root, payload, readonly, onSelect }: Props) => {
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
   return (
-    <div className={cn(className)} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
+    <div className={cn(className)}>
       {/* Root info */}
       <div className="flex items-center justify-between px-2 py-1">
         <div className="flex">
