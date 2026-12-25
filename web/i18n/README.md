@@ -9,6 +9,7 @@ The module keeps runtime code and translation files together. `locales/` contain
 ## Owners
 
 - `languages.ts` is the source of truth for supported Web locales.
+- `content-languages.ts` owns the languages offered for user content, such as knowledge Q&A and text to speech. It is independent of the interface locales.
 - `locale.ts` owns canonical UI locale tags, the default locale, and input normalization.
 - `language.ts` owns documentation, access-template, and date-library locale mappings.
 - `metadata.ts` owns plugin/model language mappings and localized metadata selection.
@@ -36,6 +37,12 @@ Do not copy the language registry into documentation. Read the current source fi
 5. Run the complete i18n check before submitting the change.
 
 `supportedLocales` is populated from the supported entries in `languages.ts`. `language.ts` exposes the existing `LanguagesSupported` and `I18nText` contracts.
+
+## Remove a locale
+
+1. Undo the steps above, and remove the locale from `api/locales/email/` and the evaluation template translations.
+2. Add the code to `_REMOVED_LANGUAGES` in `api/constants/languages.py`. Stored accounts, web apps and exported DSLs keep the old code, and the backend must accept it as English instead of rejecting the request.
+3. Keep the language in `content-languages.ts`. Users can still need it for their content.
 
 ## Locale selection
 
