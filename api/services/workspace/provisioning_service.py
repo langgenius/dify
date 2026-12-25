@@ -58,18 +58,24 @@ class WorkspaceProvisioningStore(Protocol):
         only_if_no_active_workspace: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
+        requested_workspace: tuple[str, str] | None = None,
     ) -> CreatedWorkspace | None:
         """Hold the owner lock from eligibility checks through commit.
 
         If a joined workspace ID is supplied, create only for an existing active
         account with no recorded creation and no active membership other than
         that workspace. Ineligible calls skip preparation and return None.
+        When ``only_if_no_active_workspace`` skips creation because an active
+        membership already exists, an ``uninitialized`` owner is still activated
+        to ``active`` (with ``initialized_at`` set) in the same lock window while
+        returning None. A requested (ID, name) is reserved by the workspace
+        primary key before preparation can create resources for the ID.
         """
         ...
 
 
 class WorkspaceProvisioningEffects(Protocol):
-    def prepare(self, name: str) -> WorkspaceCreation: ...
+    def prepare(self, name: str, *, workspace_id: str | None = None) -> WorkspaceCreation: ...
 
     def bind_owner(self, workspace_id: str, account_id: str) -> None: ...
 
@@ -117,8 +123,10 @@ class WorkspaceProvisioningService:
         provisioning omits the name and uses the Account's default workspace name;
         a closed Account cannot provision automatically. The store locks the
         Account through the existence check, preparation and commit. Retries reuse
-        membership and preserve the first creation time. A missing Account or denied
-        creation leaves workspace rows unchanged.
+        membership, preserve the first creation time, and activate any
+        ``uninitialized`` Account that already holds an active membership without
+        creating an extra workspace. A missing Account or denied creation leaves
+        workspace rows unchanged.
         """
         if name is None:
             name = self._default_workspace_name(account_id)
@@ -171,7 +179,12 @@ class WorkspaceProvisioningService:
             first_workspace_after_joining=first_workspace_after_joining,
         )
 
-    def create(self, *, name: str, owner_email: str | None = None) -> CreatedWorkspace:
+    def create(self, *, name: str, owner_email: str | None = None, workspace_id: str | None = None) -> CreatedWorkspace:
+        """Create a workspace with defaults and an optional existing owner.
+
+        Internal callers may supply a fresh UUID so they can confirm the resulting
+        workspace and owner membership even if the HTTP response is lost.
+        """
         owner_id = None
         if owner_email is not None:
             owner = self._owners.find_first_by_email(owner_email)
@@ -180,7 +193,9 @@ class WorkspaceProvisioningService:
             owner_id = owner.id
             if not self._policies.has_workspace_capacity():
                 raise WorkspacesLimitExceededError()
-        workspace = self._create(name=name, owner_id=owner_id, enforce_capacity=owner_id is not None)
+        workspace = self._create(
+            name=name, owner_id=owner_id, enforce_capacity=owner_id is not None, workspace_id=workspace_id
+        )
         assert workspace is not None
         return workspace
 
@@ -207,6 +222,7 @@ class WorkspaceProvisioningService:
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
         first_workspace_after_joining: str | None = None,
+        workspace_id: str | None = None,
     ) -> CreatedWorkspace | None:
         def provision(before_commit: Callable[[], None]) -> CreatedWorkspace | None:
             conditional_creation = only_if_no_active_workspace or first_workspace_after_joining is not None
@@ -221,7 +237,11 @@ class WorkspaceProvisioningService:
                     if not self._policies.has_workspace_capacity():
                         raise WorkspacesLimitExceededError()
                 before_commit()
-                creation = self._effects.prepare(name)
+                creation = (
+                    self._effects.prepare(name)
+                    if workspace_id is None
+                    else self._effects.prepare(name, workspace_id=workspace_id)
+                )
                 if owner_id is not None:
                     self._effects.bind_owner(creation.id, owner_id)
                 return creation
@@ -233,6 +253,7 @@ class WorkspaceProvisioningService:
                 only_if_no_active_workspace=only_if_no_active_workspace,
                 before_commit=before_commit,
                 first_workspace_after_joining=first_workspace_after_joining,
+                requested_workspace=(workspace_id, name) if workspace_id is not None else None,
             )
 
         if enforce_capacity:

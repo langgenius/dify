@@ -50,14 +50,6 @@ const zPaidPlanRequiredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zBuilderPolicyConflictError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('builder_policy_conflict'),
-      status: z.literal(409),
-    }),
-  ))()
-
 const zForbiddenError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -444,11 +436,7 @@ export const putErrors = { invalid_request: { status: 400, data: zInvalidRequest
 
 export const get4Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
 
-export const put2Errors = {
-  builder_policy_conflict: { status: 409, data: zBuilderPolicyConflictError },
-}
-
-export const get14Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+export const get13Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
 
 export const delete8Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
@@ -495,11 +483,12 @@ export const post29Errors = {
   not_owner: { status: 400, data: zNotOwnerError },
 }
 
-export const put7Errors = {
+export const put6Errors = {
   cannot_operate_self: { status: 400, data: zCannotOperateSelfError },
   forbidden: { status: 403, data: zForbiddenError },
   invalid_role: { status: 400, data: zInvalidRoleError },
   member_not_found: { status: 404, data: zMemberNotFoundError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
   role_already_assigned: { status: 400, data: zRoleAlreadyAssignedError },
 }
 
@@ -543,7 +532,7 @@ export const get42Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
 
-export const put10Errors = {
+export const put9Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -645,6 +634,52 @@ export const post58Errors = {
 
 export const get58Errors = { plugin_error: { status: 400, data: zPluginError } }
 
+export const post59Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete15Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put10Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const post60Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put11Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put12Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete16Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put13Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put14Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete17Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put15Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put16Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete18Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put17Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put18Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put19Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const post61Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete19Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put20Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const post62Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put21Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put22Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const put23Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
 export const post63Errors = {
   filename_missing: { status: 400, data: zFilenameMissingError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
@@ -662,7 +697,7 @@ export const get100Errors = { invalid_request: { status: 400, data: zInvalidRequ
 
 export const patch6Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const put25Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const put24Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const post68Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 

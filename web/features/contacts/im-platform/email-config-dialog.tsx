@@ -1,5 +1,3 @@
-'use client'
-
 import type { ContactImIntegrationView, ContactImProviderDefinition } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {

@@ -64,7 +64,7 @@ it('renames an output from the task editor and keeps its declaration synchronize
   await userEvent.keyboard('/')
   await page
     .getByRole('listbox', { name: 'Typeahead menu', exact: true })
-    .getByRole('button', { name: 'New output', exact: true })
+    .getByRole('option', { name: 'New output', exact: true })
     .click()
   const name = page.getByRole('textbox', { name: 'Field name', exact: true })
   await expect.element(name).toHaveFocus()

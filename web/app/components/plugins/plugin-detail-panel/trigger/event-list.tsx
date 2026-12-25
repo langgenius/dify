@@ -5,7 +5,6 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { triggerProviderInfoQueryOptions } from '@/service/trigger-queries'
-import { usePluginStore } from '../store'
 import { EventDetailContent } from './event-detail-drawer'
 
 type TriggerEventCardProps = {
@@ -36,11 +35,9 @@ const TriggerEventCard = ({ eventInfo }: TriggerEventCardProps) => {
   )
 }
 
-export const TriggerEventsList = () => {
+export const TriggerEventsList = ({ provider }: { provider: string }) => {
   const { t } = useTranslation(['pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-
-  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider))
+  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(provider))
   const triggerEvents = providerInfo?.events || []
 
   if (!providerInfo || !triggerEvents.length) return null
@@ -63,10 +60,7 @@ export const TriggerEventsList = () => {
           <>
             <div className="flex flex-col gap-2">
               {triggerEvents.map((triggerEvent: TriggerEvent) => (
-                <TriggerEventCard
-                  key={`${detail?.plugin_id}${triggerEvent.identity?.name || ''}`}
-                  eventInfo={triggerEvent}
-                />
+                <TriggerEventCard key={triggerEvent.name} eventInfo={triggerEvent} />
               ))}
             </div>
             <SheetContent className="w-100">

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -27,7 +27,6 @@ import core.app.apps.advanced_chat.app_generator as app_generator_module
 import core.workflow.nodes.human_input.entities  # noqa: F401
 from constants import UUID_NIL
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
-from core.app.apps.advanced_chat import app_generator as adv_app_gen_module
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.advanced_chat.generate_task_pipeline import (
     ConversationSnapshot,
@@ -35,6 +34,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
     WorkflowSnapshot,
 )
 from core.app.apps.base_app_generator import noop_restore_file_access
+from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.workflow import app_generator as wf_app_gen_module
@@ -70,6 +70,7 @@ from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import BuiltinNodeTypes, NodeType, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.node_events import NodeRunResult, PauseRequestedEvent
 from graphon.nodes.base.entities import OutputVariableEntity
 from graphon.nodes.base.node import Node
@@ -282,35 +283,207 @@ def _stub_advanced_chat_generate_pipeline(
     )
 
 
+def _make_generator() -> AdvancedChatAppGenerator:
+    return AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever())
+
+
+def _build_app_config() -> WorkflowUIBasedAppConfig:
+    return WorkflowUIBasedAppConfig(
+        tenant_id="tenant",
+        app_id="app",
+        app_mode=AppMode.ADVANCED_CHAT,
+        additional_features=AppAdditionalFeatures(),
+        variables=[],
+        workflow_id="workflow-id",
+    )
+
+
+def _build_entity(app_config: WorkflowUIBasedAppConfig, **overrides: Any) -> AdvancedChatAppGenerateEntity:
+    fields: dict[str, Any] = {
+        "task_id": "task",
+        "app_config": app_config,
+        "inputs": {},
+        "query": "hello",
+        "files": [],
+        "user_id": "user",
+        "stream": False,
+        "invoke_from": InvokeFrom.WEB_APP,
+        "extras": {},
+        "trace_scope": None,
+        "workflow_run_id": "run-id",
+    }
+    return AdvancedChatAppGenerateEntity.model_construct(**(fields | overrides))
+
+
+def _stub_generate_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: WorkflowUIBasedAppConfig,
+    *,
+    engine: _app_generator_Engine,
+    session: Session,
+) -> dict[str, Any]:
+    """Stub what surrounds entity construction and return the arguments later passed to ``_generate``."""
+    captured: dict[str, Any] = {}
+
+    def fake_generate(_generator: AdvancedChatAppGenerator, **kwargs: object) -> dict[str, bool]:
+        captured.update(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        app_generator_module.AdvancedChatAppConfigManager, "get_app_config", lambda **kwargs: app_config
+    )
+    for factory_method in ("create_workflow_execution_repository", "create_workflow_node_execution_repository"):
+        monkeypatch.setattr(
+            app_generator_module.WorkflowRepositoryFactory, factory_method, lambda **kwargs: _UnusedRepository()
+        )
+    monkeypatch.setattr(app_generator_module, "db", _StubDb(engine=engine, session=session))
+    monkeypatch.setattr(AdvancedChatAppGenerator, "_generate", fake_generate)
+    return captured
+
+
+@dataclass
+class _SingleStepRecorder:
+    """What a single-node debug run prefilled and passed to ``_generate``."""
+
+    variable_loader: object
+    generate_kwargs: dict[str, Any]
+    prefill_calls: list[object] = field(default_factory=list)
+    draft_sessions: list[object] = field(default_factory=list)
+
+
+def _stub_single_step_dependencies(
+    monkeypatch: pytest.MonkeyPatch, *, engine: _app_generator_Engine, session: Session
+) -> _SingleStepRecorder:
+    recorder = _SingleStepRecorder(
+        variable_loader=object(),
+        generate_kwargs=_stub_generate_dependencies(monkeypatch, _build_app_config(), engine=engine, session=session),
+    )
+
+    class _DraftVarService:
+        def __init__(self, session: Session) -> None:
+            recorder.draft_sessions.append(session)
+
+        def prefill_conversation_variable_default_values(self, workflow: object, user_id: str) -> None:
+            recorder.prefill_calls.append((workflow, user_id))
+
+    monkeypatch.setattr(app_generator_module, "DraftVarLoader", lambda **kwargs: recorder.variable_loader)
+    monkeypatch.setattr(app_generator_module, "WorkflowDraftVariableService", _DraftVarService)
+    return recorder
+
+
+@dataclass
+class _ErrorRecorder:
+    """Queue manager side the worker uses to report a failed run."""
+
+    errors: list[tuple[Exception, PublishFrom]] = field(default_factory=list)
+
+    def publish_error(self, error: Exception, pub_from: PublishFrom) -> None:
+        self.errors.append((error, pub_from))
+
+
+def _run_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    sqlite_session: Session,
+    sqlite_engine: _app_generator_Engine,
+    queue_manager: MessageBasedAppQueueManager | _ErrorRecorder,
+    user_id: str,
+    invoke_from: InvokeFrom,
+    graph_runtime_state: object | None = None,
+) -> None:
+    """Run the worker body in the calling thread against the persisted app and workflow."""
+    generator = _make_generator()
+    generator._dialogue_count = 1
+    generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
+    generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
+
+    @contextmanager
+    def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
+        yield
+
+    monkeypatch.setattr(app_generator_module, "preserve_flask_contexts", _fake_context)
+    monkeypatch.setattr(app_generator_module, "db", _StubDb(engine=sqlite_engine, session=sqlite_session))
+
+    generator._generate_worker(
+        flask_app=SimpleNamespace(),
+        application_generate_entity=_build_entity(_build_app_config(), user_id=user_id, invoke_from=invoke_from),
+        queue_manager=queue_manager,
+        conversation_id="conv",
+        message_id="msg",
+        context=SimpleNamespace(),
+        variable_loader=SimpleNamespace(),
+        workflow_execution_repository=SimpleNamespace(),
+        workflow_node_execution_repository=SimpleNamespace(),
+        graph_runtime_state=graph_runtime_state,
+    )
+
+
+def _stub_failing_runner(monkeypatch: pytest.MonkeyPatch, error: Exception) -> dict[str, Any]:
+    """Make the run fail with ``error`` and return the arguments the runner is built with."""
+    runner_kwargs: dict[str, Any] = {}
+
+    class _Runner:
+        def __init__(self, **kwargs: object) -> None:
+            runner_kwargs.update(kwargs)
+
+        def prepare(self) -> None:
+            raise error
+
+    monkeypatch.setattr(app_generator_module, "AdvancedChatAppRunner", _Runner)
+    return runner_kwargs
+
+
+def _validation_error() -> ValidationError:
+    class _ValidationModel(BaseModel):
+        value: int
+
+    with pytest.raises(ValidationError) as error:
+        _ValidationModel(value="invalid")
+    return error.value
+
+
+def _handle_response_with_pipeline_error(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    class _Pipeline:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def process(self) -> None:
+            raise error
+
+    monkeypatch.setattr(app_generator_module, "AdvancedChatAppGenerateTaskPipeline", _Pipeline)
+    generator = _make_generator()
+    generator._dialogue_count = 1
+    generator._handle_advanced_chat_response(
+        application_generate_entity=_build_entity(_build_app_config()),
+        workflow=WorkflowSnapshot(id="wf", tenant_id="tenant", features_dict={}),
+        queue_manager=SimpleNamespace(),
+        conversation=ConversationSnapshot(id="conv", mode=AppMode.ADVANCED_CHAT),
+        message=MessageSnapshot(
+            id="msg", query="hello", created_at=naive_utc_now(), status=MessageStatus.NORMAL, answer=""
+        ),
+        user=_app_generator_make_account(),
+        draft_var_saver_factory=lambda **kwargs: None,
+        stream=False,
+    )
+
+
 class TestAdvancedChatAppGeneratorValidation:
-    def test_generate_requires_query(self, unbound_session: Session):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-
-        with pytest.raises(ValueError, match="query is required"):
-            generator.generate(
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            pytest.param({"inputs": {}}, "query is required", id="missing"),
+            pytest.param({"inputs": {}, "query": 123}, "query must be a string", id="not-a-string"),
+        ],
+    )
+    def test_generate_requires_string_query(
+        self, unbound_session: Session, args: dict[str, object], message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            _make_generator().generate(
                 app_model=_app_generator_make_app(),
                 workflow=_app_generator_make_workflow(),
                 user=_app_generator_make_account(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.WEB_APP,
-                workflow_run_id="run-id",
-                streaming=False,
-                session=unbound_session,
-            )
-
-    def test_generate_requires_string_query(self, unbound_session: Session):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-
-        with pytest.raises(ValueError, match="query must be a string"):
-            generator.generate(
-                app_model=_app_generator_make_app(),
-                workflow=_app_generator_make_workflow(),
-                user=_app_generator_make_account(),
-                args={"inputs": {}, "query": 123},
+                args=args,
                 invoke_from=InvokeFrom.WEB_APP,
                 workflow_run_id="run-id",
                 streaming=False,
@@ -318,9 +491,7 @@ class TestAdvancedChatAppGeneratorValidation:
             )
 
     def test_single_iteration_generate_validates_args(self, unbound_session: Session):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+        generator = _make_generator()
 
         with pytest.raises(ValueError, match="node_id is required"):
             generator.single_iteration_generate(
@@ -345,9 +516,7 @@ class TestAdvancedChatAppGeneratorValidation:
             )
 
     def test_single_loop_generate_validates_args(self, unbound_session: Session):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+        generator = _make_generator()
 
         with pytest.raises(ValueError, match="node_id is required"):
             generator.single_loop_generate(
@@ -373,82 +542,54 @@ class TestAdvancedChatAppGeneratorValidation:
 
 
 class TestAdvancedChatAppGeneratorInternals:
-    @staticmethod
-    def _build_app_config() -> WorkflowUIBasedAppConfig:
-        return WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-
     def test_generate_loads_conversation_and_files(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        app_config = self._build_app_config()
-
+    ) -> None:
         conversation = _make_conversation()
-        built_files: list[object] = []
-        build_files_called = {"called": False}
-        captured: dict[str, object] = {}
-        session = unbound_session
-        get_conversation = MagicMock(return_value=conversation)
+        uploaded_file = File(
+            file_type=FileType.DOCUMENT,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference=build_file_reference(record_id="f"),
+        )
+        # Each upload can be built only once.
+        uploads = {"f": uploaded_file}
+        generator = _make_generator()
+        captured = _stub_generate_dependencies(
+            monkeypatch, _build_app_config(), engine=sqlite_engine, session=unbound_session
+        )
 
+        def get_conversation(
+            *, app_model: App, conversation_id: str, user: _app_generator_Account, session: Session
+        ) -> Conversation:
+            assert conversation_id == "conversation-id"
+            assert session is unbound_session
+            return conversation
+
+        def build_from_mappings(
+            *,
+            mappings: list[dict[str, str]],
+            tenant_id: str,
+            config: dict[str, bool],
+            access_controller: DatabaseFileAccessController,
+        ) -> list[File]:
+            assert tenant_id == "tenant"
+            return [uploads.pop(mapping["id"]) for mapping in mappings]
+
+        monkeypatch.setattr(app_generator_module.ConversationService, "get_conversation", get_conversation)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.ConversationService.get_conversation",
-            get_conversation,
+            app_generator_module.FileUploadConfigManager, "convert", lambda *args, **kwargs: {"enabled": True}
         )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.FileUploadConfigManager.convert",
-            lambda *args, **kwargs: {"enabled": True},
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.file_factory.build_from_mappings",
-            lambda **kwargs: build_files_called.update({"called": True}) or built_files,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-            lambda **kwargs: app_config,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=unbound_session),
-        )
+        monkeypatch.setattr(app_generator_module.file_factory, "build_from_mappings", build_from_mappings)
         monkeypatch.setattr(generator, "_prepare_user_inputs", lambda **kwargs: kwargs["user_inputs"])
         trace_scope = _trace_scope()
         scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
-
-        def _fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"ok": True}
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        from models import Account
-
-        user = Account(name="Tester", email="tester@example.com")
-        user.id = "user-id"
-
         app_model = _app_generator_make_app()
         app_model.tracing = '{"enabled": true, "tracing_provider": "langfuse"}'
 
         result = generator.generate(
             app_model=app_model,
             workflow=_app_generator_make_workflow(),
-            user=user,
+            user=_app_generator_make_account(),
             args={
                 "query": "hello",
                 "inputs": {"k": "v"},
@@ -459,17 +600,16 @@ class TestAdvancedChatAppGeneratorInternals:
             invoke_from=InvokeFrom.WEB_APP,
             workflow_run_id="run-id",
             streaming=False,
-            session=session,
+            session=unbound_session,
         )
 
         assert result == {"ok": True}
         assert captured["conversation"] is conversation
-        assert captured["application_generate_entity"].files == built_files
-        assert captured["session"] is session
-        assert build_files_called["called"] is True
-        assert get_conversation.call_args.kwargs["session"] is session
+        assert captured["session"] is unbound_session
         application_generate_entity = captured["application_generate_entity"]
         assert isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)
+        assert application_generate_entity.files == [uploaded_file]
+        assert application_generate_entity.inputs == {"k": "v"}
         assert application_generate_entity.trace_scope is trace_scope
         assert scope_requests == [
             {
@@ -482,207 +622,66 @@ class TestAdvancedChatAppGeneratorInternals:
         ]
         assert application_generate_entity.extras["trace_session_id"] == "session-1"
 
-    def test_resume_delegates_to_generate(self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        existing_trace_scope = _trace_scope()
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=self._build_app_config(),
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=True,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=existing_trace_scope,
-            workflow_run_id="run-id",
-        )
-
-        captured_entity: AdvancedChatAppGenerateEntity | None = None
-        captured_graph_runtime_state: object | None = None
-
-        def _fake_generate(**kwargs):
-            nonlocal captured_entity, captured_graph_runtime_state
-            captured_entity = kwargs["application_generate_entity"]
-            captured_graph_runtime_state = kwargs["graph_runtime_state"]
-            return SimpleNamespace(resumed=True)
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        result = generator.resume(
-            app_model=_app_generator_make_app(app_id="app-id"),
-            workflow=_app_generator_make_workflow(),
-            user=_make_end_user(),
-            conversation=_make_conversation(),
-            message=_make_message(),
-            session=unbound_session,
-            application_generate_entity=application_generate_entity,
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=SimpleNamespace(),
-            pause_state_config=None,
-        )
-
-        assert result.resumed is True
-        assert captured_entity is not None
-        assert captured_entity.trace_scope is existing_trace_scope
-        assert captured_graph_runtime_state is not None
-
     def test_single_iteration_generate_builds_debug_task(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        app_config = self._build_app_config()
-        captured: dict[str, object] = {}
-        prefill_calls: list[object] = []
-        draft_sessions: list[object] = []
-        var_loader = SimpleNamespace(loader="draft")
+    ) -> None:
         workflow = _app_generator_make_workflow()
-        session = unbound_session
+        recorder = _stub_single_step_dependencies(monkeypatch, engine=sqlite_engine, session=unbound_session)
 
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-            lambda **kwargs: app_config,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-            lambda **kwargs: SimpleNamespace(repo="execution"),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            lambda **kwargs: SimpleNamespace(repo="node"),
-        )
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.DraftVarLoader", lambda **kwargs: var_loader)
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=unbound_session),
-        )
-
-        class _DraftVarService:
-            def __init__(self, session):
-                draft_sessions.append(session)
-
-            def prefill_conversation_variable_default_values(self, workflow, user_id):
-                prefill_calls.append((workflow, user_id))
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.WorkflowDraftVariableService", _DraftVarService)
-
-        def _fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"ok": True}
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        result = generator.single_iteration_generate(
+        result = _make_generator().single_iteration_generate(
             app_model=_app_generator_make_app(),
             workflow=workflow,
             node_id="node-1",
             user=_app_generator_make_account(),
             args={"inputs": {"foo": "bar"}, "trace_session_id": "session-1"},
             streaming=False,
-            session=session,
+            session=unbound_session,
         )
 
         assert result == {"ok": True}
-        assert prefill_calls == [(workflow, "user-id")]
-        assert draft_sessions == [session]
-        assert captured["variable_loader"] is var_loader
-        assert captured["session"] is session
-        assert captured["application_generate_entity"].single_iteration_run.node_id == "node-1"
-        assert captured["application_generate_entity"].extras["trace_session_id"] == "session-1"
+        assert recorder.prefill_calls == [(workflow, "user-id")]
+        assert recorder.draft_sessions == [unbound_session]
+        assert recorder.generate_kwargs["variable_loader"] is recorder.variable_loader
+        assert recorder.generate_kwargs["session"] is unbound_session
+        entity = recorder.generate_kwargs["application_generate_entity"]
+        assert entity.single_iteration_run.node_id == "node-1"
+        assert entity.single_iteration_run.inputs == {"foo": "bar"}
+        assert entity.extras["trace_session_id"] == "session-1"
 
     def test_single_loop_generate_builds_debug_task(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        app_config = self._build_app_config()
-        captured: dict[str, object] = {}
-        prefill_calls: list[object] = []
-        draft_sessions: list[object] = []
-        var_loader = SimpleNamespace(loader="draft")
+    ) -> None:
         workflow = _app_generator_make_workflow()
-        session = unbound_session
+        recorder = _stub_single_step_dependencies(monkeypatch, engine=sqlite_engine, session=unbound_session)
 
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-            lambda **kwargs: app_config,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-            lambda **kwargs: SimpleNamespace(repo="execution"),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            lambda **kwargs: SimpleNamespace(repo="node"),
-        )
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.DraftVarLoader", lambda **kwargs: var_loader)
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=unbound_session),
-        )
-
-        class _DraftVarService:
-            def __init__(self, session):
-                draft_sessions.append(session)
-
-            def prefill_conversation_variable_default_values(self, workflow, user_id):
-                prefill_calls.append((workflow, user_id))
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.WorkflowDraftVariableService", _DraftVarService)
-
-        def _fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"ok": True}
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        result = generator.single_loop_generate(
+        result = _make_generator().single_loop_generate(
             app_model=_app_generator_make_app(),
             workflow=workflow,
             node_id="node-2",
             user=_app_generator_make_account(),
             args=SimpleNamespace(inputs={"foo": "bar"}, trace_session_id="session-1"),
             streaming=False,
-            session=session,
+            session=unbound_session,
         )
 
         assert result == {"ok": True}
-        assert prefill_calls == [(workflow, "user-id")]
-        assert draft_sessions == [session]
-        assert captured["variable_loader"] is var_loader
-        assert captured["session"] is session
-        assert captured["application_generate_entity"].single_loop_run.node_id == "node-2"
-        assert captured["application_generate_entity"].extras["trace_session_id"] == "session-1"
+        assert recorder.prefill_calls == [(workflow, "user-id")]
+        assert recorder.draft_sessions == [unbound_session]
+        assert recorder.generate_kwargs["variable_loader"] is recorder.variable_loader
+        assert recorder.generate_kwargs["session"] is unbound_session
+        entity = recorder.generate_kwargs["application_generate_entity"]
+        assert entity.single_loop_run.node_id == "node-2"
+        assert entity.single_loop_run.inputs == {"foo": "bar"}
+        assert entity.extras["trace_session_id"] == "session-1"
 
     def test_generate_internal_flow_initial_conversation_with_pause_layer(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
     ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+        generator = _make_generator()
         generator._dialogue_count = 0
-        app_config = self._build_app_config()
+        app_config = _build_app_config()
 
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
+        application_generate_entity = _build_entity(app_config)
 
         app = _app_generator_make_app()
         workflow = _app_generator_make_workflow(workflow_id="wf-1", features={"feature": True})
@@ -803,34 +802,17 @@ class TestAdvancedChatAppGeneratorInternals:
         single_run: str | None,
         expect_retire: bool,
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        app_config = self._build_app_config()
-        entity_fields: dict[str, Any] = {
-            "task_id": "task",
-            "app_config": app_config,
-            "inputs": {},
-            "query": "hello",
-            "files": [],
-            "user_id": "user",
-            "stream": False,
-            "invoke_from": invoke_from,
-            "extras": {},
-            "trace_scope": None,
-            "workflow_run_id": "run-id",
-            "single_iteration_run": None,
-            "single_loop_run": None,
-        }
+        generator = _make_generator()
+        single_run_entity: dict[str, Any] = {}
         if single_run == "single_iteration_run":
-            entity_fields["single_iteration_run"] = AdvancedChatAppGenerateEntity.SingleIterationRunEntity(
+            single_run_entity[single_run] = AdvancedChatAppGenerateEntity.SingleIterationRunEntity(
                 node_id="node-1", inputs={}
             )
         elif single_run == "single_loop_run":
-            entity_fields["single_loop_run"] = AdvancedChatAppGenerateEntity.SingleLoopRunEntity(
+            single_run_entity[single_run] = AdvancedChatAppGenerateEntity.SingleLoopRunEntity(
                 node_id="node-1", inputs={}
             )
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(**entity_fields)
+        application_generate_entity = _build_entity(_build_app_config(), invoke_from=invoke_from, **single_run_entity)
 
         app = _app_generator_make_app()
         workflow = _app_generator_make_workflow(workflow_id="wf-debug")
@@ -882,23 +864,9 @@ class TestAdvancedChatAppGeneratorInternals:
         sqlite_session: Session,
         sqlite_engine: _app_generator_Engine,
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        app_config = self._build_app_config()
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.DEBUGGER,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
+        generator = _make_generator()
+        app_config = _build_app_config()
+        application_generate_entity = _build_entity(app_config, invoke_from=InvokeFrom.DEBUGGER)
 
         app = _app_generator_make_app()
         workflow = _app_generator_make_workflow(workflow_id="wf-existing")
@@ -946,11 +914,9 @@ class TestAdvancedChatAppGeneratorInternals:
         resuming: bool,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+        generator = _make_generator()
         generator._dialogue_count = 0
-        app_config = self._build_app_config()
+        app_config = _build_app_config()
         default_file = make_upload_file(tenant_id=app_config.tenant_id)
         app_config.variables = [
             VariableEntity.model_validate(
@@ -999,19 +965,7 @@ class TestAdvancedChatAppGeneratorInternals:
         file_runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
         monkeypatch.setattr(file_runtime, "_secret_key", lambda: b"test-key")
 
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
+        application_generate_entity = _build_entity(app_config)
 
         app = _app_generator_make_app()
         workflow = _app_generator_make_workflow(workflow_id="wf-2")
@@ -1122,61 +1076,23 @@ class TestAdvancedChatAppGeneratorInternals:
     def test_generate_worker_publishes_error_when_workflow_not_found(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-        app_config = self._build_app_config()
-
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-        generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
-
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-        )
-
         queue_manager = MessageBasedAppQueueManager(
             task_id="task",
             user_id="user",
-            invoke_from=application_generate_entity.invoke_from,
+            invoke_from=InvokeFrom.WEB_APP,
             conversation_id="conv",
             app_mode=AppMode.ADVANCED_CHAT,
             message_id="msg",
         )
 
         # The caller blocks on the queue, so the failure must arrive there instead of killing the worker.
-        generator._generate_worker(
-            flask_app=SimpleNamespace(),
-            application_generate_entity=application_generate_entity,
+        _run_worker(
+            monkeypatch,
+            sqlite_session=sqlite_session,
+            sqlite_engine=sqlite_engine,
             queue_manager=queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-            context=SimpleNamespace(),
-            variable_loader=SimpleNamespace(),
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=None,
+            user_id="user",
+            invoke_from=InvokeFrom.WEB_APP,
         )
 
         events = [message.event for message in queue_manager.listen()]
@@ -1187,63 +1103,25 @@ class TestAdvancedChatAppGeneratorInternals:
     def test_generate_worker_publishes_error_when_app_not_found_for_internal_call(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-        app_config = self._build_app_config()
-
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="internal-user",
-            stream=False,
-            invoke_from=InvokeFrom.DEBUGGER,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-        generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
         sqlite_session.add(_app_generator_make_workflow())
         sqlite_session.commit()
-
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-        )
-
         queue_manager = MessageBasedAppQueueManager(
             task_id="task",
             user_id="internal-user",
-            invoke_from=application_generate_entity.invoke_from,
+            invoke_from=InvokeFrom.DEBUGGER,
             conversation_id="conv",
             app_mode=AppMode.ADVANCED_CHAT,
             message_id="msg",
         )
 
         # The caller blocks on the queue, so the failure must arrive there instead of killing the worker.
-        generator._generate_worker(
-            flask_app=SimpleNamespace(),
-            application_generate_entity=application_generate_entity,
+        _run_worker(
+            monkeypatch,
+            sqlite_session=sqlite_session,
+            sqlite_engine=sqlite_engine,
             queue_manager=queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-            context=SimpleNamespace(),
-            variable_loader=SimpleNamespace(),
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=None,
+            user_id="internal-user",
+            invoke_from=InvokeFrom.DEBUGGER,
         )
 
         events = [message.event for message in queue_manager.listen()]
@@ -1253,452 +1131,118 @@ class TestAdvancedChatAppGeneratorInternals:
 
     def test_generate_worker_handles_stopped_error(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-        app_config = self._build_app_config()
-
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="internal-user",
-            stream=False,
-            invoke_from=InvokeFrom.DEBUGGER,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        queue_manager = MagicMock()
-        generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-        generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
-
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-
+    ) -> None:
         sqlite_session.add_all([_app_generator_make_app(), _app_generator_make_workflow()])
         sqlite_session.commit()
-
-        class _Runner:
-            def __init__(self, **kwargs):
-                _ = kwargs
-
-            def prepare(self):
-                raise GenerateTaskStoppedError()
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.AdvancedChatAppRunner", _Runner)
+        _stub_failing_runner(monkeypatch, GenerateTaskStoppedError())
         restore_workflow_run_graph = MagicMock()
-        monkeypatch.setattr(generator, "_restore_workflow_run_graph", restore_workflow_run_graph)
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-        )
+        monkeypatch.setattr(AdvancedChatAppGenerator, "_restore_workflow_run_graph", restore_workflow_run_graph)
+        queue_manager = _ErrorRecorder()
 
-        generator._generate_worker(
-            flask_app=SimpleNamespace(),
-            application_generate_entity=application_generate_entity,
+        _run_worker(
+            monkeypatch,
+            sqlite_session=sqlite_session,
+            sqlite_engine=sqlite_engine,
             queue_manager=queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-            context=SimpleNamespace(),
-            variable_loader=SimpleNamespace(),
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
+            user_id="internal-user",
+            invoke_from=InvokeFrom.DEBUGGER,
             graph_runtime_state=SimpleNamespace(),
         )
 
-        queue_manager.publish_error.assert_not_called()
+        assert queue_manager.errors == []
         assert restore_workflow_run_graph.call_args.kwargs["workflow"].id == "workflow-id"
         assert restore_workflow_run_graph.call_args.kwargs["workflow_run_id"] == "run-id"
 
-    def test_generate_worker_handles_validation_error(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-        app_config = self._build_app_config()
-
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="internal-user",
-            stream=False,
-            invoke_from=InvokeFrom.DEBUGGER,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        class _ValidationModel(BaseModel):
-            value: int
-
-        try:
-            _ValidationModel(value="invalid")
-        except ValidationError as error:
-            validation_error = error
-        else:
-            raise AssertionError("validation error should be created")
-
-        queue_manager = MagicMock()
-        generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-        generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
+    @pytest.mark.parametrize(
+        ("make_error", "log_message"),
+        [
+            pytest.param(_validation_error, "Validation Error when generating", id="validation"),
+            pytest.param(lambda: ValueError("bad input"), "Error when generating", id="value"),
+            pytest.param(lambda: RuntimeError("unexpected"), "Unknown Error when generating", id="unknown"),
+        ],
+    )
+    def test_generate_worker_publishes_run_error_once(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_engine: _app_generator_Engine,
+        caplog: pytest.LogCaptureFixture,
+        make_error: Callable[[], Exception],
+        log_message: str,
+    ) -> None:
+        error = make_error()
         sqlite_session.add_all([_app_generator_make_app(), _app_generator_make_workflow()])
         sqlite_session.commit()
+        apply_config_overrides(monkeypatch, DEBUG=True)
+        runner_kwargs = _stub_failing_runner(monkeypatch, error)
+        queue_manager = _ErrorRecorder()
 
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-
-        class _Runner:
-            def __init__(self, **kwargs):
-                _ = kwargs
-
-            def prepare(self):
-                raise validation_error
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.AdvancedChatAppRunner", _Runner)
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-        )
-
-        generator._generate_worker(
-            flask_app=SimpleNamespace(),
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-            context=SimpleNamespace(),
-            variable_loader=SimpleNamespace(),
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=None,
-        )
-
-        queue_manager.publish_error.assert_called_once()
-
-    def test_generate_worker_handles_value_and_unknown_errors(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        app_config = self._build_app_config()
-        sqlite_session.add_all([_app_generator_make_app(), _app_generator_make_workflow()])
-        sqlite_session.commit()
-
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        def _make_runner(error: Exception):
-            class _Runner:
-                def __init__(self, **kwargs):
-                    _ = kwargs
-
-                def prepare(self):
-                    raise error
-
-            return _Runner
-
-        for raised_error in [ValueError("bad input"), RuntimeError("unexpected")]:
-            generator = AdvancedChatAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-            )
-            generator._dialogue_count = 1
-            application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-                task_id="task",
-                app_config=app_config,
-                inputs={},
-                query="hello",
-                files=[],
-                user_id="internal-user",
-                stream=False,
-                invoke_from=InvokeFrom.DEBUGGER,
-                extras={},
-                trace_scope=None,
-                workflow_run_id="run-id",
-            )
-
-            queue_manager = MagicMock()
-            generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-            generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
-
-            monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-            monkeypatch.setattr(
-                "core.app.apps.advanced_chat.app_generator.AdvancedChatAppRunner",
-                _make_runner(raised_error),
-            )
-            apply_config_overrides(monkeypatch, DEBUG=True)
-            monkeypatch.setattr(
-                "core.app.apps.advanced_chat.app_generator.db",
-                SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-            )
-
-            generator._generate_worker(
-                flask_app=SimpleNamespace(),
-                application_generate_entity=application_generate_entity,
+        with caplog.at_level(logging.ERROR, logger=app_generator_module.__name__):
+            _run_worker(
+                monkeypatch,
+                sqlite_session=sqlite_session,
+                sqlite_engine=sqlite_engine,
                 queue_manager=queue_manager,
-                conversation_id="conv",
-                message_id="msg",
-                context=SimpleNamespace(),
-                variable_loader=SimpleNamespace(),
-                workflow_execution_repository=SimpleNamespace(),
-                workflow_node_execution_repository=SimpleNamespace(),
-                graph_runtime_state=None,
+                user_id="internal-user",
+                invoke_from=InvokeFrom.DEBUGGER,
             )
 
-            queue_manager.publish_error.assert_called_once()
+        assert runner_kwargs["system_user_id"] == "internal-user"
+        assert len(queue_manager.errors) == 1
+        published, pub_from = queue_manager.errors[0]
+        assert published is error
+        assert pub_from == PublishFrom.APPLICATION_MANAGER
+        assert [record.message for record in caplog.records if record.name == app_generator_module.__name__] == [
+            log_message
+        ]
 
-    def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-
-        app_config = WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        class _Pipeline:
-            def __init__(self, **kwargs) -> None:
-                _ = kwargs
-
-            def process(self):
-                raise ValueError("I/O operation on closed file.")
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppGenerateTaskPipeline",
-            _Pipeline,
-        )
-
+    def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(GenerateTaskStoppedError):
-            generator._handle_advanced_chat_response(
-                application_generate_entity=application_generate_entity,
-                workflow=WorkflowSnapshot(id="wf", tenant_id="tenant", features_dict={}),
-                queue_manager=SimpleNamespace(),
-                conversation=ConversationSnapshot(id="conv", mode=AppMode.ADVANCED_CHAT),
-                message=MessageSnapshot(
-                    id="msg",
-                    query="hello",
-                    created_at=naive_utc_now(),
-                    status=MessageStatus.NORMAL,
-                    answer="",
-                ),
-                user=_app_generator_make_account(),
-                draft_var_saver_factory=lambda **kwargs: None,
-                stream=False,
-            )
+            _handle_response_with_pipeline_error(monkeypatch, ValueError("I/O operation on closed file."))
 
     def test_handle_response_re_raises_value_error(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-        app_config = self._build_app_config()
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        class _Pipeline:
-            def __init__(self, **kwargs):
-                _ = kwargs
-
-            def process(self):
-                raise ValueError("other error")
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.AdvancedChatAppGenerateTaskPipeline", _Pipeline)
-
+    ) -> None:
         with caplog.at_level(logging.ERROR, logger="core.app.apps.advanced_chat.app_generator"):
             with pytest.raises(ValueError, match="other error"):
-                generator._handle_advanced_chat_response(
-                    application_generate_entity=application_generate_entity,
-                    workflow=WorkflowSnapshot(id="wf", tenant_id="tenant", features_dict={}),
-                    queue_manager=SimpleNamespace(),
-                    conversation=ConversationSnapshot(id="conv", mode=AppMode.ADVANCED_CHAT),
-                    message=MessageSnapshot(
-                        id="msg",
-                        query="hello",
-                        created_at=naive_utc_now(),
-                        status=MessageStatus.NORMAL,
-                        answer="",
-                    ),
-                    user=_app_generator_make_account(),
-                    draft_var_saver_factory=lambda **kwargs: None,
-                    stream=False,
-                )
+                _handle_response_with_pipeline_error(monkeypatch, ValueError("other error"))
 
         assert "Failed to process generate task pipeline, conversation_id: conv" in caplog.messages
 
     def test_generate_worker_handles_invoke_auth_error(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        generator._dialogue_count = 1
-
-        app_config = WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=app_config,
-            inputs={},
-            query="hello",
-            files=[],
-            user_id="end-user-id",
-            stream=False,
-            invoke_from=InvokeFrom.SERVICE_API,
-            extras={},
-            trace_scope=None,
-            workflow_run_id="run-id",
-        )
-
-        queue_manager = MagicMock()
-
-        generator._get_conversation = MagicMock(return_value=_make_conversation(conversation_id="conv"))
-        generator._get_message = MagicMock(return_value=_make_message(message_id="msg", conversation_id="conv"))
+    ) -> None:
         sqlite_session.add_all([_app_generator_make_app(), _app_generator_make_workflow(), _make_end_user()])
         sqlite_session.commit()
+        runner_kwargs = _stub_failing_runner(monkeypatch, InvokeAuthorizationError("bad key"))
+        queue_manager = _ErrorRecorder()
 
-        class _Runner:
-            def __init__(self, **kwargs) -> None:
-                _ = kwargs
-
-            def prepare(self):
-                from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
-
-                raise InvokeAuthorizationError("bad key")
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.AdvancedChatAppRunner", _Runner)
-
-        @contextmanager
-        def _fake_context[**P](*args: P.args, **kwargs: P.kwargs):
-            yield
-
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.preserve_flask_contexts", _fake_context)
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
-        )
-
-        generator._generate_worker(
-            flask_app=SimpleNamespace(),
-            application_generate_entity=application_generate_entity,
+        _run_worker(
+            monkeypatch,
+            sqlite_session=sqlite_session,
+            sqlite_engine=sqlite_engine,
             queue_manager=queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-            context=SimpleNamespace(),
-            variable_loader=SimpleNamespace(),
-            workflow_execution_repository=SimpleNamespace(),
-            workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=None,
+            user_id="end-user-id",
+            invoke_from=InvokeFrom.SERVICE_API,
         )
 
-        assert queue_manager.publish_error.called
+        assert runner_kwargs["system_user_id"] == "session-id"
+        assert len(queue_manager.errors) == 1
+        published, pub_from = queue_manager.errors[0]
+        assert isinstance(published, InvokeAuthorizationError)
+        assert str(published) == "Incorrect API key provided"
+        assert pub_from == PublishFrom.APPLICATION_MANAGER
 
     def test_generate_debugger_enables_retrieve_source(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+    ) -> None:
+        app_config = _build_app_config()
+        captured = _stub_generate_dependencies(monkeypatch, app_config, engine=sqlite_engine, session=unbound_session)
 
-        app_config = WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-            lambda app_model, workflow: app_config,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.FileUploadConfigManager.convert",
-            lambda features_dict, is_vision=False: None,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=unbound_session),
-        )
-
-        captured = {}
-
-        def _fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"ok": True}
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        app_model = _app_generator_make_app()
-        workflow = _app_generator_make_workflow()
-        user = _app_generator_make_account(account_id="user")
-
-        result = generator.generate(
-            app_model=app_model,
-            workflow=workflow,
-            user=user,
+        result = _make_generator().generate(
+            app_model=_app_generator_make_app(),
+            workflow=_app_generator_make_workflow(),
+            user=_app_generator_make_account(account_id="user"),
             args={"query": "hello\x00", "inputs": {}},
             invoke_from=InvokeFrom.DEBUGGER,
             workflow_run_id="run-id",
@@ -1712,57 +1256,15 @@ class TestAdvancedChatAppGeneratorInternals:
 
     def test_generate_service_api_sets_parent_message_id(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
-    ):
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+    ) -> None:
+        captured = _stub_generate_dependencies(
+            monkeypatch, _build_app_config(), engine=sqlite_engine, session=unbound_session
         )
 
-        app_config = WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-            lambda app_model, workflow: app_config,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.FileUploadConfigManager.convert",
-            lambda features_dict, is_vision=False: None,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            lambda **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
-            SimpleNamespace(engine=sqlite_engine, session=unbound_session),
-        )
-
-        captured = {}
-
-        def _fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"ok": True}
-
-        monkeypatch.setattr(generator, "_generate", _fake_generate)
-
-        app_model = _app_generator_make_app()
-        workflow = _app_generator_make_workflow()
-        user = _make_end_user(end_user_id="end-user", session_id="session")
-
-        generator.generate(
-            app_model=app_model,
-            workflow=workflow,
-            user=user,
+        _make_generator().generate(
+            app_model=_app_generator_make_app(),
+            workflow=_app_generator_make_workflow(),
+            user=_make_end_user(end_user_id="end-user", session_id="session"),
             args={"query": "hello", "inputs": {}, "parent_message_id": "p1"},
             invoke_from=InvokeFrom.SERVICE_API,
             workflow_run_id="run-id",
@@ -1774,38 +1276,15 @@ class TestAdvancedChatAppGeneratorInternals:
 
 
 class TestAdvancedChatAppGeneratorResume:
-    @staticmethod
-    def _build_app_config() -> WorkflowUIBasedAppConfig:
-        return WorkflowUIBasedAppConfig(
-            tenant_id="tenant",
-            app_id="app",
-            app_mode=AppMode.ADVANCED_CHAT,
-            additional_features=AppAdditionalFeatures(),
-            variables=[],
-            workflow_id="workflow-id",
-        )
-
     def test_resume_recreates_trace_scope_when_missing(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=self._build_app_config(),
-            file_upload_config=None,
+        generator = _make_generator()
+        application_generate_entity = _build_entity(
+            _build_app_config(),
             conversation_id="conversation-id",
-            inputs={},
-            query="hello",
-            files=[],
             parent_message_id="parent-message-id",
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
             extras={"trace_session_id": "session-1"},
-            trace_scope=None,
-            workflow_run_id="run-id",
         )
         trace_scope = _trace_scope()
         scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
@@ -1849,32 +1328,21 @@ class TestAdvancedChatAppGeneratorResume:
     def test_resume_preserves_existing_trace_scope(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
     ) -> None:
-        generator = AdvancedChatAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
+        generator = _make_generator()
         existing_trace_scope = _trace_scope()
-        application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
-            task_id="task",
-            app_config=self._build_app_config(),
-            file_upload_config=None,
+        application_generate_entity = _build_entity(
+            _build_app_config(),
             conversation_id="conversation-id",
-            inputs={},
-            query="hello",
-            files=[],
             parent_message_id="parent-message-id",
-            user_id="user",
-            stream=False,
-            invoke_from=InvokeFrom.WEB_APP,
-            extras={},
+            stream=True,
             trace_scope=existing_trace_scope,
-            workflow_run_id="run-id",
         )
         scope_requests = _record_trace_scope_requests(monkeypatch, _trace_scope())
-        captured_entity: AdvancedChatAppGenerateEntity | None = None
+        graph_runtime_state = _build_runtime_state("run-id")
+        captured: dict[str, Any] = {}
 
-        def _fake_generate(**kwargs):
-            nonlocal captured_entity
-            captured_entity = kwargs["application_generate_entity"]
+        def _fake_generate(**kwargs: object) -> SimpleNamespace:
+            captured.update(kwargs)
             return SimpleNamespace(ok=True)
 
         monkeypatch.setattr(generator, "_generate", _fake_generate)
@@ -1889,12 +1357,14 @@ class TestAdvancedChatAppGeneratorResume:
             application_generate_entity=application_generate_entity,
             workflow_execution_repository=SimpleNamespace(),
             workflow_node_execution_repository=SimpleNamespace(),
-            graph_runtime_state=SimpleNamespace(),
+            graph_runtime_state=graph_runtime_state,
+            pause_state_config=None,
         )
 
         assert result.ok is True
-        assert captured_entity is not None
-        assert captured_entity.trace_scope is existing_trace_scope
+        assert captured["application_generate_entity"].trace_scope is existing_trace_scope
+        assert captured["graph_runtime_state"] is graph_runtime_state
+        assert captured["stream"] is True
         assert scope_requests == []
 
 
@@ -1975,9 +1445,7 @@ def test_init_generate_records_sets_conversation_metadata(sqlite_session: Sessio
     app_config = _make_app_config()
     entity = _make_generate_entity(app_config)
 
-    generator = AdvancedChatAppGenerator(
-        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-    )
+    generator = _make_generator()
 
     conversation, _ = generator._init_generate_records(
         entity,
@@ -2027,9 +1495,7 @@ def test_init_generate_records_marks_existing_conversation(sqlite_session: Sessi
     sqlite_session.add(existing_conversation)
     sqlite_session.flush()
 
-    generator = AdvancedChatAppGenerator(
-        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-    )
+    generator = _make_generator()
 
     conversation, _ = generator._init_generate_records(
         entity,
@@ -2046,78 +1512,31 @@ def test_generate_falls_back_to_new_conversation_when_conversation_missing(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: _advanced_chat_app_generator_Engine,
     sqlite_session: Session,
-):
-    app_config = _make_app_config()
-    workflow = _workflow()
-    app_model = _app()
-    user = _account()
-
-    def raise_conversation_not_exists(**_kwargs):
+) -> None:
+    def raise_conversation_not_exists(**_kwargs: object) -> None:
         raise ConversationNotExistsError()
 
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.ConversationService.get_conversation",
-        raise_conversation_not_exists,
+    captured = _stub_generate_dependencies(
+        monkeypatch, _make_app_config(), engine=sqlite_engine, session=sqlite_session
     )
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.FileUploadConfigManager.convert",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.AdvancedChatAppConfigManager.get_app_config",
-        lambda **_kwargs: app_config,
-    )
-    monkeypatch.setattr(app_generator_module, "db", SimpleNamespace(engine=sqlite_engine))
-    trace_scope = TraceScope(
-        emitter=_TraceRecorder(),
-        tenant_id="tenant-id",
-        app_id="app-id",
-        user_id="user-id",
-        correlation=TraceCorrelation(
-            external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
-        ),
-    )
-    scope_requests: list[dict[str, object]] = []
+    monkeypatch.setattr(app_generator_module.ConversationService, "get_conversation", raise_conversation_not_exists)
+    trace_scope = _trace_scope()
+    scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
 
-    def create_trace_scope(**kwargs: object) -> TraceScope:
-        scope_requests.append(kwargs)
-        return trace_scope
-
-    monkeypatch.setattr(app_generator_module, "create_trace_scope", create_trace_scope)
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
-        lambda **_kwargs: SimpleNamespace(),
-    )
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-        lambda **_kwargs: SimpleNamespace(),
-    )
-
-    captured: dict[str, object] = {}
-    session = sqlite_session
-
-    def fake_generate(self, **kwargs):
-        captured.update(kwargs)
-        return {"status": "ok"}
-
-    monkeypatch.setattr(AdvancedChatAppGenerator, "_generate", fake_generate)
-
-    result = AdvancedChatAppGenerator(
-        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-    ).generate(
-        app_model=app_model,
-        workflow=workflow,
-        user=user,
+    result = _make_generator().generate(
+        app_model=_app(),
+        workflow=_workflow(),
+        user=_account(),
         args={"inputs": {}, "query": "hello", "conversation_id": "missing-conversation-id"},
         invoke_from=InvokeFrom.SERVICE_API,
         workflow_run_id="workflow-run-id",
         streaming=False,
-        session=session,
+        session=sqlite_session,
     )
 
-    assert result == {"status": "ok"}
+    assert result == {"ok": True}
     assert captured["conversation"] is None
-    assert captured["session"] is session
+    assert captured["session"] is sqlite_session
     application_generate_entity = captured["application_generate_entity"]
     assert isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)
     assert application_generate_entity.conversation_id is None
@@ -2480,9 +1899,7 @@ def test_advanced_chat_pause_resume_matches_baseline(mocker: MockerFixture, unbo
 
     resumed_state = RuntimeState.from_snapshot(snapshot)
 
-    generator = adv_app_gen_module.AdvancedChatAppGenerator(
-        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-    )
+    generator = _make_generator()
 
     def _fake_generate(**kwargs):
         state: RuntimeState = kwargs["graph_runtime_state"]

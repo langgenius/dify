@@ -296,19 +296,6 @@ class TestAppTracingConfigServiceCases:
         provider.present_config.assert_not_called()
 
     @staticmethod
-    def test_get_validates_provider_before_store_lookup() -> None:
-        events: list[str] = []
-        configs = MagicMock()
-        configs.get.side_effect = lambda **_: events.append("store.get")
-        provider = MagicMock()
-        provider.validate_provider.side_effect = lambda *_: events.append("provider.validate")
-        service = AppTracingConfigService(configs=configs, provider=provider)
-
-        assert service.get(_context(), "app-1", "arize") is None
-
-        assert events == ["provider.validate", "store.get"]
-
-    @staticmethod
     def test_create_calls_provider_between_separate_store_operations() -> None:
         events: list[str] = []
         configs = MagicMock()

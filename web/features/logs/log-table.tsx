@@ -1,5 +1,5 @@
 import type { TooltipChangeEventDetails } from '@langgenius/dify-ui/tooltip'
-import type { AriaAttributes, ReactElement, ReactNode } from 'react'
+import type { AriaAttributes, ComponentProps, ReactElement, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -9,6 +9,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useLayoutEffect, useRef } from 'react'
 import { logDetailTriggerProps, logDetailTriggerSelector } from './log-detail-trigger'
@@ -56,7 +57,7 @@ export function LogTable({ label, className, page, limit, children }: LogTablePr
 export function LogTableHead({ children }: { children: ReactNode }) {
   return (
     <thead className="sticky top-0 z-1 bg-components-panel-bg system-xs-medium-uppercase text-text-tertiary">
-      <tr className="h-7 *:bg-background-section-burn [&>:first-child]:rounded-s-lg [&>:last-child]:rounded-e-lg">
+      <tr className="h-7 *:bg-background-section-burn *:first:rounded-s-lg *:last:rounded-e-lg">
         {children}
       </tr>
     </thead>
@@ -121,19 +122,30 @@ export function LogCellText({ value, className }: LogCellTextProps) {
 type LogTitleButtonProps = {
   value: LogCellTextProps['value']
   fallbackId: string
+  indicator?: { label: string; icon: ReactNode }
   render: ReactElement
   className?: string
 }
 
-export function LogTitleButton({ value, fallbackId, render, className }: LogTitleButtonProps) {
+export function LogTitleButton({
+  value,
+  fallbackId,
+  indicator,
+  render,
+  className,
+}: LogTitleButtonProps) {
   const missing = value == null || value === ''
   return (
-    <Tooltip disabled={missing} onOpenChange={showOnlyWhenTruncated}>
+    <Tooltip
+      disabled={missing && !indicator}
+      onOpenChange={indicator ? undefined : showOnlyWhenTruncated}
+    >
       <TooltipTrigger
         {...logDetailTriggerProps}
         render={render}
         className={cn(
           'block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary',
+          indicator && 'flex items-center gap-1.5',
           !missing && className,
         )}
       >
@@ -142,28 +154,46 @@ export function LogTitleButton({ value, fallbackId, render, className }: LogTitl
             <LogCellPlaceholder />
             <span className="sr-only"> {fallbackId}</span>
           </>
+        ) : indicator ? (
+          <span className="truncate">{value}</span>
         ) : (
           value
         )}
+        {indicator?.icon}
       </TooltipTrigger>
       <TooltipContent>
+        {indicator && indicator.label !== value && <div>{indicator.label}</div>}
         <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
       </TooltipContent>
     </Tooltip>
   )
 }
 
+function LogTableRowShell({ className, ...props }: ComponentProps<'tr'>) {
+  return (
+    <tr
+      className={cn(
+        'h-10 border-b border-divider-subtle [&>td:not([data-unread-cell])]:px-3',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
 type LogTableRowProps = {
-  selected: boolean
+  selected?: boolean
   children: ReactNode
 }
 
 export function LogTableRow({ selected, children }: LogTableRowProps) {
   return (
-    <tr
+    <LogTableRowShell
       className={cn(
-        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td:not([data-unread-cell])]:px-3',
-        selected && 'bg-background-default-hover',
+        'cursor-pointer -outline-offset-2 outline-state-accent-solid hover:bg-background-default-hover has-[[data-log-detail-trigger]:focus-visible]:outline-2 has-[[data-log-detail-trigger]:focus-visible]:outline-solid [&_[data-log-detail-trigger]:focus-visible]:outline-none',
+        selected === undefined
+          ? 'has-[[data-log-detail-trigger][aria-expanded=true]]:bg-background-default-hover'
+          : selected && 'bg-background-default-hover',
       )}
       onClick={(event) => {
         const { target, currentTarget } = event
@@ -178,7 +208,19 @@ export function LogTableRow({ selected, children }: LogTableRowProps) {
       }}
     >
       {children}
-    </tr>
+    </LogTableRowShell>
+  )
+}
+
+export function LogTableSkeletonRow({ columns }: { columns: number }) {
+  return (
+    <LogTableRowShell aria-hidden="true">
+      {Array.from({ length: columns }, (_, index) => (
+        <td key={index}>
+          <SkeletonText className="w-3/4 system-sm-regular" />
+        </td>
+      ))}
+    </LogTableRowShell>
   )
 }
 

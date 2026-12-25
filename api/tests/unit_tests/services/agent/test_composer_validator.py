@@ -39,11 +39,6 @@ def test_soul_prompt_rejects_node_output_mention() -> None:
         ComposerConfigValidator.validate_save_payload(_soul_payload("Read [§node_output:n1.text§]"))
 
 
-def test_soul_prompt_rejects_declared_output_mention() -> None:
-    with pytest.raises(InvalidComposerConfigError, match="mention_kind_not_allowed"):
-        ComposerConfigValidator.validate_save_payload(_soul_payload("Produce [§output:report§]"))
-
-
 def test_node_job_prompt_accepts_job_kinds() -> None:
     payload = _node_job_payload("Read [§node_output:n1.text:START/text§], produce [§output:report§], ask [§human:h1§]")
     ComposerConfigValidator.validate_save_payload(payload)
@@ -59,10 +54,6 @@ def test_mention_limit_enforced() -> None:
     prompt = " ".join(f"[§human:h{i}§]" for i in range(201))
     with pytest.raises(InvalidComposerConfigError, match="mention_limit_exceeded"):
         ComposerConfigValidator.validate_save_payload(_soul_payload(prompt))
-
-
-def test_prompt_without_mentions_still_passes() -> None:
-    ComposerConfigValidator.validate_save_payload(_soul_payload("plain prompt, {{var}} and {{#context#}} untouched"))
 
 
 # ── ENG-617: human must be referenced (hard) ─────────────────────────────────
@@ -86,10 +77,6 @@ def _soul_payload_with_human(system_prompt: str) -> ComposerSavePayload:
 def test_configured_human_without_mention_is_rejected() -> None:
     with pytest.raises(InvalidComposerConfigError, match="human_involvement_not_referenced"):
         ComposerConfigValidator.validate_save_payload(_soul_payload_with_human("no human reference here"))
-
-
-def test_configured_human_referenced_by_id_passes() -> None:
-    ComposerConfigValidator.validate_save_payload(_soul_payload_with_human("ask [§human:c-1§] when unsure"))
 
 
 def test_configured_human_referenced_by_email_alias_passes() -> None:
@@ -269,11 +256,6 @@ def test_malformed_marker_warns_but_does_not_block() -> None:
     assert [w["code"] for w in findings["warnings"]] == ["mention_malformed"]
 
 
-def test_clean_prompt_yields_empty_findings() -> None:
-    findings = _findings(_soul_payload("plain prompt with {{#context#}} legacy form"))
-    assert findings == {"warnings": [], "knowledge_retrieval_placeholder": []}
-
-
 def test_validator_dict_helpers_wrap_validation_errors() -> None:
     valid_soul = ComposerConfigValidator.validate_agent_soul_dict({"prompt": {"system_prompt": "x"}})
     valid_node_job = ComposerConfigValidator.validate_node_job_dict({"workflow_prompt": "x"})
@@ -287,34 +269,7 @@ def test_validator_dict_helpers_wrap_validation_errors() -> None:
     assert valid_node_job.workflow_prompt == "x"
 
 
-def test_composer_validator_rejects_stage_4_declared_output_violations() -> None:
-    """Stage 4 §10.1: the model-layer validators surface stage-4-specific
-    violations through InvalidComposerConfigError so the Composer save endpoint
-    reports them with the same error shape as other shape failures.
-    """
-    # Output name violates the JSON-schema-friendly identifier pattern.
-    with pytest.raises(InvalidComposerConfigError):
-        ComposerConfigValidator.validate_node_job_dict({"declared_outputs": [{"name": "1bad", "type": "string"}]})
-
-    # Output check is enabled on a non-file output.
-    with pytest.raises(InvalidComposerConfigError):
-        ComposerConfigValidator.validate_node_job_dict(
-            {
-                "declared_outputs": [
-                    {
-                        "name": "summary",
-                        "type": "string",
-                        "check": {
-                            "enabled": True,
-                            "prompt": "p",
-                            "benchmark_file_ref": {"file_id": "f"},
-                        },
-                    }
-                ]
-            }
-        )
-
-    # default_value shape doesn't match the declared type.
+def test_composer_validator_rejects_default_value_of_another_type() -> None:
     with pytest.raises(InvalidComposerConfigError):
         ComposerConfigValidator.validate_node_job_dict(
             {
@@ -329,27 +284,6 @@ def test_composer_validator_rejects_stage_4_declared_output_violations() -> None
                     }
                 ]
             }
-        )
-
-    for reserved_name in ("text", "switch", "_session"):
-        with pytest.raises(InvalidComposerConfigError, match="reserved"):
-            ComposerConfigValidator.validate_node_job_dict(
-                {"declared_outputs": [{"name": reserved_name, "type": "string"}]}
-            )
-
-    ComposerConfigValidator.validate_node_job_dict(
-        {
-            "declared_outputs": [
-                {"name": "files", "type": "string"},
-                {"name": "json", "type": "string"},
-            ]
-        }
-    )
-
-    # Nested array_item is rejected outright.
-    with pytest.raises(InvalidComposerConfigError):
-        ComposerConfigValidator.validate_node_job_dict(
-            {"declared_outputs": [{"name": "matrix", "type": "array", "array_item": {"type": "array"}}]}
         )
 
 

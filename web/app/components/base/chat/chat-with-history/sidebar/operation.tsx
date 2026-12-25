@@ -1,7 +1,6 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -24,10 +23,10 @@ const Operation = ({
   onDelete,
 }: Props) => {
   const { t } = useTranslation(['common', 'explore'])
-  const handleDeferredAction = useCallback((action?: () => void) => {
+  const handleDeferredAction = (action?: () => void) => {
     if (!action) return
     queueMicrotask(action)
-  }, [])
+  }
   return (
     <Menu modal={false}>
       <MenuTrigger

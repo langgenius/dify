@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from core.workflow.node_validation_error import NodeConfigValidationError
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.entities.graph_config import NodeConfigDictAdapter
@@ -189,6 +190,56 @@ def test_dify_node_input_mappings(
     )
 
     assert mapping == expected
+
+
+def test_human_input_invalid_delivery_id_reports_clean_dsl_path() -> None:
+    config = NodeConfigDictAdapter.validate_python(
+        {
+            "id": "n0",
+            "data": {
+                "type": "human-input",
+                "title": "Review",
+                "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
+            },
+        }
+    )
+
+    with pytest.raises(NodeConfigValidationError) as exc_info:
+        load_additional_node_variables(
+            node_config=config,
+            graph_config={"nodes": [config]},
+            variable_mapping={},
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            variable_pool=VariablePool(),
+            user_inputs={},
+        )
+
+    assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
+
+
+def test_end_node_invalid_config_reports_clean_dsl_path() -> None:
+    config = NodeConfigDictAdapter.validate_python(
+        {
+            "id": "end-1",
+            "data": {
+                "type": "end",
+                "title": "Output",
+                "outputs": [{"variable": 123, "value_selector": ["start", "x"]}],
+            },
+        }
+    )
+
+    with pytest.raises(NodeConfigValidationError) as exc_info:
+        load_additional_node_variables(
+            node_config=config,
+            graph_config={"nodes": [config]},
+            variable_mapping={},
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            variable_pool=VariablePool(),
+            user_inputs={},
+        )
+
+    assert str(exc_info.value) == "Node 'Output' (end-1) requires text for outputs[0].variable."
 
 
 def test_missing_end_input_loads_saved_draft_value(

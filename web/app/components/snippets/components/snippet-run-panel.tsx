@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { InputVar as WorkflowInputVar } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'
@@ -19,6 +17,7 @@ import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-wor
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { getPreviewPanelMaxWidth } from '@/app/components/workflow/panel/panel-width'
+import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import ResultText from '@/app/components/workflow/run/result-text'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
@@ -89,7 +88,7 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
       : undefined
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
 
-  const previewFields = useMemo(() => buildPreviewFields(fields), [fields])
+  const previewFields = buildPreviewFields(fields)
   const initialInputs = useMemo(() => buildInitialInputs(previewFields), [previewFields])
   const [inputOverrides, setInputOverrides] = useState<Record<string, unknown> | null>(null)
   const [selectedTab, setSelectedTab] = useState<string | null>(null)
@@ -113,29 +112,26 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
     InputVarType.number,
   ].some((type) => type === previewFields[0]?.type)
 
-  const handleValueChange = useCallback(
-    (variable: string, value: unknown) => {
-      setInputOverrides((prev) => ({
-        ...(prev ?? initialInputs),
-        [variable]: value,
-      }))
-    },
-    [initialInputs],
-  )
+  const handleValueChange = (variable: string, value: unknown) => {
+    setInputOverrides((prev) => ({
+      ...(prev ?? initialInputs),
+      [variable]: value,
+    }))
+  }
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = () => {
     if (!checkInputsForm(inputs, previewFields)) return
 
     setSelectedTab('RESULT')
     handleRun({
       inputs: getProcessedInputs(inputs, previewFields),
     })
-  }, [checkInputsForm, handleRun, inputs, previewFields])
+  }
 
-  const startResizing = useCallback((e: React.MouseEvent) => {
+  const startResizing = (e: React.MouseEvent) => {
     e.preventDefault()
     setIsResizing(true)
-  }, [])
+  }
 
   const stopResizing = useCallback(() => {
     setIsResizing(false)
@@ -335,7 +331,7 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
             />
             {!workflowRunningData?.tracing?.length && (
               <div className="flex h-full items-center justify-center bg-background-section-burn!">
-                <LoadingPlaceholder />
+                <EmptyTracing status={workflowRunningData?.result?.status} />
               </div>
             )}
           </TabsPanel>

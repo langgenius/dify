@@ -1,5 +1,5 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
 type ItemProps = {
@@ -11,9 +11,9 @@ type ItemProps = {
 const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
   const { avatar_url, name } = credential
 
-  const handleCredentialChange = useCallback(() => {
+  const handleCredentialChange = () => {
     onCredentialChange(credential.id)
-  }, [credential.id, onCredentialChange])
+  }
 
   return (
     <button

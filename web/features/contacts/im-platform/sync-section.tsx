@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'

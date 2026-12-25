@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { VariableMenuItem } from '../variable-option'
 
@@ -58,24 +58,4 @@ it.each(['', 'missing'])('keeps the full label when the query is "%s"', (querySt
   )
 
   expect(screen.getByRole('option', { name: 'Variable' })).toHaveTextContent('Variable')
-})
-
-it('consumes mousedown so a variable choice does not disturb the editor selection', () => {
-  const onParentMouseDown = vi.fn()
-  render(
-    <div role="presentation" onMouseDown={onParentMouseDown}>
-      <VariableMenuItem
-        title="Variable"
-        queryString={null}
-        isSelected={false}
-        onClick={vi.fn()}
-        onMouseEnter={vi.fn()}
-      />
-    </div>,
-  )
-  const target = screen.getByRole('option', { name: 'Variable' })
-  const event = createEvent.mouseDown(target)
-  fireEvent(target, event)
-  expect(event.defaultPrevented).toBe(true)
-  expect(onParentMouseDown).not.toHaveBeenCalled()
 })

@@ -15,7 +15,7 @@ replay backed by Redis event streams.
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 
 from dify_agent.protocol.schemas import (
@@ -55,6 +55,18 @@ def create_runs_router(
             raise HTTPException(status_code=503, detail="run scheduler is shutting down") from exc
         except IdempotencyConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return CreateRunResponse(run_id=record.run_id, status=record.status)
+
+    @router.get("/admissions/{key_digest}", response_model=CreateRunResponse)
+    async def get_run_admission(
+        key_digest: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")],
+        store: Annotated[RedisRunStore, Depends(store_dep)],
+    ) -> CreateRunResponse:
+        """Resolve an existing admission after a lost response without starting another run."""
+        try:
+            record = await store.get_admitted_run(key_digest)
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="run admission not found") from exc
         return CreateRunResponse(run_id=record.run_id, status=record.status)
 
     @router.get("/{run_id}", response_model=RunStatusResponse)

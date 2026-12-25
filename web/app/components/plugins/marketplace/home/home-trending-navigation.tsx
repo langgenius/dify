@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -49,7 +47,8 @@ function TrendingNavigation({
   onPausedChange?: (paused: boolean) => void
 }) {
   const { t } = useTranslation(['plugin'])
-  const progressRef = useRef<HTMLSpanElement>(null)
+  // The progress bar remounts for each slide, which restarts its animation.
+  const [progressElement, setProgressElement] = useState<HTMLSpanElement | null>(null)
   const progressAnimationRef = useRef<Animation | null>(null)
   const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
   const [prevPrefersReducedMotion, setPrevPrefersReducedMotion] = useState(prefersReducedMotion)
@@ -91,7 +90,6 @@ function TrendingNavigation({
   }, [interactionPaused, setPauseReason])
 
   useEffect(() => {
-    const progressElement = progressRef.current
     if (!progressElement?.animate) return
 
     const progressAnimation = progressElement.animate(
@@ -114,7 +112,7 @@ function TrendingNavigation({
       progressAnimation.cancel()
       if (progressAnimationRef.current === progressAnimation) progressAnimationRef.current = null
     }
-  }, [onNext, selectedIndex, pauseReasonsRef])
+  }, [onNext, progressElement, pauseReasonsRef])
 
   useEffect(() => {
     const carouselRoot = carouselRootRef.current
@@ -209,20 +207,20 @@ function TrendingNavigation({
       aria-label={t(($) => $['marketplace.home.trendingPaginationLabel'])}
       className={cn(
         styles.navigation,
-        'absolute inset-e-0 z-10 flex h-[22px] items-center gap-2 px-5 py-2',
+        'absolute inset-e-0 z-10 flex h-5.5 items-center gap-2 px-5 py-2',
       )}
     >
       <div className="relative h-1.5 shrink-0" style={{ width: paginationWidth }}>
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-s-0 top-0 z-1 flex h-1.5 w-10 items-center overflow-hidden rounded-full bg-state-base-handle transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-s-0 top-0 flex h-1.5 w-10 items-center overflow-hidden rounded-full bg-state-base-handle transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none"
           style={{
             transform: `translate3d(calc(var(--pagination-direction) * ${selectedIndex * PAGINATION_STEP}px), 0, 0)`,
           }}
         >
           <span
             key={selectedIndex}
-            ref={progressRef}
+            ref={setProgressElement}
             data-carousel-progress
             className="h-full w-full origin-left rounded-full bg-text-accent rtl:origin-right"
             style={{ transform: 'scaleX(0)' }}
@@ -246,7 +244,7 @@ function TrendingNavigation({
                 clearImplicitPauseReasons()
               }}
               className={cn(
-                'absolute inset-s-0 top-0 z-2 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none',
+                'absolute inset-s-0 top-0 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none',
                 isCurrent ? 'bg-transparent' : 'bg-state-base-handle',
               )}
               style={{

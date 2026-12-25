@@ -1,7 +1,7 @@
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
-import { useCallback, useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useDatasourceOptions } from '../hooks/use-datasource-options'
 import OptionCard from './option-card'
 
@@ -18,18 +18,15 @@ const DataSourceOptions = ({
 }: DataSourceOptionsProps) => {
   const options = useDatasourceOptions(pipelineNodes)
 
-  const handelSelect = useCallback(
-    (value: string) => {
-      const selectedOption = options.find((option) => option.value === value)
-      if (!selectedOption) return
-      const datasource = {
-        nodeId: selectedOption.value,
-        nodeData: selectedOption.data,
-      }
-      onSelect(datasource)
-    },
-    [onSelect, options],
-  )
+  const handelSelect = (value: string) => {
+    const selectedOption = options.find((option) => option.value === value)
+    if (!selectedOption) return
+    const datasource = {
+      nodeId: selectedOption.value,
+      nodeData: selectedOption.data,
+    }
+    onSelect(datasource)
+  }
 
   const firstOptionValue = options[0]?.value
   const selectFirstOption = useEffectEvent((value: string) => {

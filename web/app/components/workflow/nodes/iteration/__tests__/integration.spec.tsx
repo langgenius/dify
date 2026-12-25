@@ -52,7 +52,6 @@ const panelProps: PanelProps = {
   getInputVars: vi.fn(() => []),
   toVarInputs: vi.fn(() => []),
   runInputData: {},
-  runInputDataRef: { current: {} },
   setRunInputData: vi.fn(),
   runResult: null,
 }

@@ -1,0 +1,7 @@
+.activityList > :not(:first-child) {
+  margin-top: var(--spacing);
+}
+
+.activityList > .agentCall + .agentCall {
+  margin-top: 0;
+}

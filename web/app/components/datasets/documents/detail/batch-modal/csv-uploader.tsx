@@ -1,4 +1,3 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
@@ -22,16 +21,13 @@ const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+  }
   const fileUpload = useCallback(
     async (fileItem: FileItem): Promise<FileItem> => {
       fileItem.progress = 0
@@ -80,39 +76,30 @@ const CSVUploader = ({ file, updateFile }: Props) => {
     },
     [t, updateFile, describeRequestError],
   )
-  const uploadFile = useCallback(
-    async (fileItem: FileItem) => {
-      await fileUpload(fileItem)
-    },
-    [fileUpload],
-  )
-  const initialUpload = useCallback(
-    (file?: File) => {
-      if (!file) return false
-      const newFile: FileItem = {
-        fileID: `file0-${Date.now()}`,
-        file,
-        progress: -1,
-      }
-      updateFile(newFile)
-      uploadFile(newFile)
-    },
-    [updateFile, uploadFile],
-  )
-  const isValid = useCallback(
-    (file: File) => {
-      const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
-      if (!isValidSize)
-        toast.error(
-          t(($) => $['stepOne.uploader.validation.size'], {
-            ns: 'datasetCreation',
-            size: fileUploadConfig.file_size_limit,
-          }),
-        )
-      return isValidSize
-    },
-    [fileUploadConfig, t],
-  )
+  const uploadFile = async (fileItem: FileItem) => {
+    await fileUpload(fileItem)
+  }
+  const initialUpload = (file?: File) => {
+    if (!file) return false
+    const newFile: FileItem = {
+      fileID: `file0-${Date.now()}`,
+      file,
+      progress: -1,
+    }
+    updateFile(newFile)
+    uploadFile(newFile)
+  }
+  const isValid = (file: File) => {
+    const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
+    if (!isValidSize)
+      toast.error(
+        t(($) => $['stepOne.uploader.validation.size'], {
+          ns: 'datasetCreation',
+          size: fileUploadConfig.file_size_limit,
+        }),
+      )
+    return isValidSize
+  }
   const selectFile = (currentFile: File) => {
     if (!isValid(currentFile)) return
     initialUpload(currentFile)
@@ -139,7 +126,7 @@ const CSVUploader = ({ file, updateFile }: Props) => {
               <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-secondary">
                 {t(($) => $['list.batchModal.csvUploadTitle'], { ns: 'datasetDocuments' })}
-                <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent">
+                <FileDropTrigger className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled">
                   {t(($) => $['list.batchModal.browse'], { ns: 'datasetDocuments' })}
                 </FileDropTrigger>
               </div>

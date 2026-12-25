@@ -1,8 +1,7 @@
 import type { Node } from 'reactflow'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { MiniMap } from 'reactflow'
 import UndoRedo from '../header/undo-redo'
-import { useWorkflowViewport } from '../hooks/use-workflow-viewport'
 import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import VariableInspectPanel from '../variable-inspect'
@@ -22,25 +21,24 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   const setShowUserComments = useStore((s) => s.setShowUserComments)
   const controlMode = useStore((s) => s.controlMode)
   const isCommentMode = controlMode === ControlMode.Comment
-  const { handleViewportUserInteraction } = useWorkflowViewport()
 
-  const handleToggleMiniMap = useCallback(() => {
+  const handleToggleMiniMap = () => {
     setShowMiniMap((prev) => !prev)
-  }, [])
+  }
 
-  const handleToggleUserCursors = useCallback(() => {
+  const handleToggleUserCursors = () => {
     setShowUserCursors(!showUserCursors)
-  }, [showUserCursors, setShowUserCursors])
+  }
 
-  const handleToggleUserComments = useCallback(() => {
+  const handleToggleUserComments = () => {
     setShowUserComments(!showUserComments)
-  }, [showUserComments, setShowUserComments])
+  }
 
-  const getMiniMapNodeClassName = useCallback((node: Node) => {
+  const getMiniMapNodeClassName = (node: Node) => {
     return node.data?.selected
       ? 'bg-workflow-minimap-block border-components-option-card-option-selected-border'
       : 'bg-workflow-minimap-block'
-  }, [])
+  }
 
   return (
     <div className="px-1">
@@ -54,8 +52,6 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
             <MiniMap
               pannable
               zoomable
-              onPointerDownCapture={handleViewportUserInteraction}
-              onWheelCapture={handleViewportUserInteraction}
               style={{
                 width: 102,
                 height: 72,

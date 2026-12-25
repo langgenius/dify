@@ -1,9 +1,7 @@
 import type { StateCreator } from 'zustand'
-import type { DataSourceNotionWorkspace, NotionPage } from '@/models/common'
+import type { NotionPage } from '@/models/common'
 
 export type OnlineDocumentSliceShape = {
-  documentsData: DataSourceNotionWorkspace[]
-  setDocumentsData: (documentData: DataSourceNotionWorkspace[]) => void
   searchValue: string
   setSearchValue: (searchValue: string) => void
   onlineDocuments: NotionPage[]
@@ -17,11 +15,6 @@ export type OnlineDocumentSliceShape = {
 
 export const createOnlineDocumentSlice: StateCreator<OnlineDocumentSliceShape> = (set, get) => {
   return {
-    documentsData: [],
-    setDocumentsData: (documentsData: DataSourceNotionWorkspace[]) =>
-      set(() => ({
-        documentsData,
-      })),
     searchValue: '',
     setSearchValue: (searchValue: string) =>
       set(() => ({

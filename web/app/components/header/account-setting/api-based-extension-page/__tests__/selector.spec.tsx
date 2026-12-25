@@ -65,6 +65,21 @@ describe('ApiBasedExtensionSelector', () => {
     expect(screen.getByRole('button', { name: /^Extension 2/ })).toBeVisible()
   })
 
+  it('says that a saved extension could not be loaded, and shows it after a retry', async () => {
+    const user = userEvent.setup()
+    listExtensions.mockRejectedValueOnce(new Error('Unavailable'))
+    render(<ApiBasedExtensionSelector value="1" onChange={mockOnChange} />)
+
+    await user.click(await screen.findByRole('button', { name: 'common.errorBoundary.title' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^Extension 1/ })).toHaveLength(2),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('opens account settings at custom endpoints when choosing manage', async () => {
     const user = userEvent.setup()
     render(<ApiBasedExtensionSelector value="" onChange={mockOnChange} />)

@@ -1,7 +1,7 @@
 import type { MetadataShape } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { noop } from 'es-toolkit/function'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import {
@@ -37,14 +37,11 @@ const MetadataFilter = ({
   const { t } = useTranslation(['workflowModels'])
   const [collapsed, setCollapsed] = useState(true)
 
-  const handleMetadataFilterModeChangeWrapped = useCallback(
-    (mode: MetadataFilteringModeEnum) => {
-      if (mode === MetadataFilteringModeEnum.automatic) setCollapsed(false)
+  const handleMetadataFilterModeChangeWrapped = (mode: MetadataFilteringModeEnum) => {
+    if (mode === MetadataFilteringModeEnum.automatic) setCollapsed(false)
 
-      handleMetadataFilterModeChange(mode)
-    },
-    [handleMetadataFilterModeChange],
-  )
+    handleMetadataFilterModeChange(mode)
+  }
 
   return (
     <Collapse

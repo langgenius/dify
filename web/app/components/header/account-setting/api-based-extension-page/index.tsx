@@ -1,122 +1,99 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { useQuery } from '@tanstack/react-query'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { SearchInput } from '@/app/components/base/search-input'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
+import { ApiBasedExtensionDialogContent } from './dialog-content'
 import { Empty } from './empty'
-import { Item } from './item'
-import { ApiBasedExtensionModal } from './modal'
-
-type ApiBasedExtensionDialogState =
-  | {
-      mode: 'create'
-    }
-  | {
-      mode: 'edit'
-      apiBasedExtension: ApiBasedExtensionResponse
-    }
-  | null
-
-type ApiBasedExtensionPageProps = {
-  layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-}
+import { Item, ItemSkeleton } from './item'
 
 function ApiBasedExtensionListSkeleton() {
   const { t } = useTranslation(['common'])
 
   return (
-    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="space-y-2">
+    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
       {Array.from({ length: 2 }, (_, index) => (
-        <div
-          key={index}
-          className="rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs"
-        >
-          <SkeletonContainer className="h-16">
-            <SkeletonRow>
-              <SkeletonRectangle className="size-8 shrink-0 animate-pulse rounded-lg" />
-              <div className="flex flex-1 flex-col gap-1">
-                <SkeletonRectangle className="h-4 w-1/3 animate-pulse" />
-                <SkeletonRectangle className="h-3 w-1/2 animate-pulse" />
-              </div>
-              <SkeletonRectangle className="h-8 w-8 animate-pulse rounded-lg" />
-            </SkeletonRow>
-          </SkeletonContainer>
-        </div>
+        <ItemSkeleton key={index} />
       ))}
     </div>
   )
 }
 
-export function ApiBasedExtensionPage({ layout }: ApiBasedExtensionPageProps = {}) {
+type ExtensionDialogHandle = DialogHandle<ApiBasedExtensionResponse | undefined>
+
+function ApiBasedExtensionToolbar({
+  canManage,
+  dialogHandle,
+  keywords,
+  onKeywordsChange,
+}: {
+  canManage: boolean
+  dialogHandle: ExtensionDialogHandle
+  keywords: string
+  onKeywordsChange: (value: string) => void
+}) {
   const { t } = useTranslation(['common'])
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canManage = hasPermission(workspacePermissionKeys, 'api_extension.manage')
-  const { data: apiBasedExtensions = [], isPending: isLoading } = useQuery(
-    consoleQuery.apiBasedExtension.get.queryOptions(),
-  )
-  const [dialogState, setDialogState] = useState<ApiBasedExtensionDialogState>(null)
-  const [keywords, setKeywords] = useState('')
 
-  const filteredApiBasedExtensions = useMemo(() => {
-    const query = keywords.trim().toLowerCase()
-    if (!query) return apiBasedExtensions
-
-    return apiBasedExtensions.filter((apiBasedExtension) => {
-      return (
-        apiBasedExtension.name.toLowerCase().includes(query) ||
-        apiBasedExtension.api_endpoint.toLowerCase().includes(query)
-      )
-    })
-  }, [apiBasedExtensions, keywords])
-  const hasApiBasedExtensions = apiBasedExtensions.length > 0
-  const hasSearchKeywords = keywords.trim().length > 0
-  const hasNoSearchResults =
-    !isLoading && hasApiBasedExtensions && hasSearchKeywords && !filteredApiBasedExtensions.length
-
-  const handleOpenApiBasedExtensionModal = () => {
-    if (!canManage) return
-
-    setDialogState({
-      mode: 'create',
-    })
-  }
-  const handleEditApiBasedExtension = (apiBasedExtension: ApiBasedExtensionResponse) => {
-    if (!canManage) return
-
-    setDialogState({
-      mode: 'edit',
-      apiBasedExtension,
-    })
-  }
-  const handleApiBasedExtensionSaved = () => {
-    setDialogState(null)
-  }
-  const handleApiBasedExtensionModalOpenChange = (open: boolean) => {
-    if (!open) setDialogState(null)
-  }
-
-  const toolbar = (
+  return (
     <div className="flex w-full items-center justify-between gap-2">
-      <SearchInput className="w-50" value={keywords} onValueChange={setKeywords} />
-      <Button variant="secondary" disabled={!canManage} onClick={handleOpenApiBasedExtensionModal}>
+      <SearchInput className="w-50" value={keywords} onValueChange={onKeywordsChange} />
+      <DialogTrigger
+        handle={dialogHandle}
+        payload={undefined}
+        disabled={!canManage}
+        render={<Button variant="secondary" />}
+      >
         <span className="i-ri-add-line size-4" aria-hidden="true" />
         {t(($) => $['apiBasedExtension.add'], { ns: 'common' })}
-      </Button>
+      </DialogTrigger>
     </div>
   )
+}
 
-  const body = (
+function ApiBasedExtensionBody({
+  canManage,
+  dialogHandle,
+  keywords,
+}: {
+  canManage: boolean
+  dialogHandle: ExtensionDialogHandle
+  keywords: string
+}) {
+  const { t } = useTranslation(['common'])
+  const extensionsQuery = useQuery(consoleQuery.apiBasedExtension.get.queryOptions())
+  const isSaving =
+    useIsMutating({
+      mutationKey: consoleQuery.apiBasedExtension.post.key({ type: 'mutation' }),
+    }) +
+      useIsMutating({
+        mutationKey: consoleQuery.apiBasedExtension.byId.post.key({ type: 'mutation' }),
+      }) >
+    0
+  const extensions = extensionsQuery.data ?? []
+  const search = keywords.trim().toLowerCase()
+  const foundExtensions = extensions.filter(
+    ({ name, api_endpoint }) =>
+      name.toLowerCase().includes(search) || api_endpoint.toLowerCase().includes(search),
+  )
+  const hasNoSearchResults = extensions.length > 0 && foundExtensions.length === 0
+
+  return (
     <>
-      {isLoading && <ApiBasedExtensionListSkeleton />}
-      {!isLoading && !hasApiBasedExtensions && <Empty />}
+      {extensionsQuery.isPending && <ApiBasedExtensionListSkeleton />}
+      {extensionsQuery.isLoadingError && (
+        <LoadError onRetry={() => void extensionsQuery.refetch()} />
+      )}
+      {extensionsQuery.data?.length === 0 && <Empty />}
       <div
         role="status"
         aria-atomic="true"
@@ -128,48 +105,59 @@ export function ApiBasedExtensionPage({ layout }: ApiBasedExtensionPageProps = {
           ? t(($) => $['dataSource.notion.selector.noSearchResult'], { ns: 'common' })
           : ''}
       </div>
-      {!isLoading &&
-        !!filteredApiBasedExtensions.length &&
-        filteredApiBasedExtensions.map((item, index) => (
-          <div
-            key={item.id}
-            data-step-by-step-tour-target={
-              index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationCustomEndpointEmpty : undefined
-            }
-          >
-            <Item
-              apiBasedExtension={item}
-              onEdit={handleEditApiBasedExtension}
-              canManage={canManage}
-            />
-          </div>
-        ))}
-      {dialogState?.mode === 'create' && (
-        <ApiBasedExtensionModal
-          open
-          mode="create"
-          onOpenChange={handleApiBasedExtensionModalOpenChange}
-          onSaved={handleApiBasedExtensionSaved}
-        />
-      )}
-      {dialogState?.mode === 'edit' && (
-        <ApiBasedExtensionModal
-          open
-          mode="edit"
-          apiBasedExtension={dialogState.apiBasedExtension}
-          onOpenChange={handleApiBasedExtensionModalOpenChange}
-          onSaved={handleApiBasedExtensionSaved}
-        />
-      )}
+      {foundExtensions.map((item, index) => (
+        <div
+          key={item.id}
+          data-step-by-step-tour-target={
+            index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationCustomEndpointEmpty : undefined
+          }
+        >
+          <Item apiBasedExtension={item} canManage={canManage} dialogHandle={dialogHandle} />
+        </div>
+      ))}
+      <Dialog
+        handle={dialogHandle}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSaving && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload: apiBasedExtension }) => (
+          <ApiBasedExtensionDialogContent
+            apiBasedExtension={apiBasedExtension}
+            onSaved={() => dialogHandle.close()}
+          />
+        )}
+      </Dialog>
     </>
   )
+}
 
-  if (layout) return layout({ body, toolbar })
+type ApiBasedExtensionPageProps = {
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+}
 
-  return (
-    <>
-      <div className="mb-3">{toolbar}</div>
-      {body}
-    </>
-  )
+export function ApiBasedExtensionPage({ layout }: ApiBasedExtensionPageProps) {
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canManage = hasPermission(workspacePermissionKeys, 'api_extension.manage')
+  const [dialogHandle] = useState<ExtensionDialogHandle>(() => createDialogHandle())
+  const [keywords, setKeywords] = useState('')
+
+  return layout({
+    toolbar: (
+      <ApiBasedExtensionToolbar
+        canManage={canManage}
+        dialogHandle={dialogHandle}
+        keywords={keywords}
+        onKeywordsChange={setKeywords}
+      />
+    ),
+    body: (
+      <ApiBasedExtensionBody
+        canManage={canManage}
+        dialogHandle={dialogHandle}
+        keywords={keywords}
+      />
+    ),
+  })
 }

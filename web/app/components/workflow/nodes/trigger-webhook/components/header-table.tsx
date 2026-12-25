@@ -1,4 +1,3 @@
-'use client'
 import type { WebhookHeader } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
 import { memo } from 'react'
@@ -29,7 +28,7 @@ const HeaderTable = ({ readonly = false, headers = [], onChange }: HeaderTablePr
       key: 'required',
       title: t(($) => $['nodes.triggerWebhook.required'], { ns: 'workflowIntegrations' }),
       type: 'switch',
-      width: 'w-[88px]',
+      width: 'w-22',
     },
   ]
 

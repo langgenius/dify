@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Field } from '@langgenius/dify-ui/field'
@@ -65,17 +64,11 @@ export function MemberSelector({ value, onSelect, exclude }: Props) {
 
   const { data } = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
 
-  const membersById = useMemo(
-    () => new Map((data?.accounts ?? []).map((account) => [account.id, account])),
-    [data?.accounts],
-  )
+  const membersById = new Map((data?.accounts ?? []).map((account) => [account.id, account]))
 
   const selectedMember = value ? (membersById.get(value) ?? null) : null
 
-  const members = useMemo(
-    () => (data?.accounts ?? []).filter((account) => !exclude?.includes(account.id)),
-    [data?.accounts, exclude],
-  )
+  const members = (data?.accounts ?? []).filter((account) => !exclude?.includes(account.id))
 
   const memberItems = useMemo(
     () =>

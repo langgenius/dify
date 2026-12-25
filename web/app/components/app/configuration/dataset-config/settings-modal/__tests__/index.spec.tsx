@@ -155,12 +155,18 @@ const createDataset = (
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({ onUrlUpdate }))
 
-const renderWithProviders = (dataset: DatasetDetailWithPartialMembersResponse) => {
+const renderWithProviders = (
+  dataset: DatasetDetailWithPartialMembersResponse,
+  systemFeaturesOverrides?: Parameters<typeof createSystemFeaturesFixture>[0],
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
   })
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
-  queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
+  queryClient.setQueryData(
+    systemFeaturesQueryOptions().queryKey,
+    createSystemFeaturesFixture(systemFeaturesOverrides),
+  )
   queryClient.setQueryData(consoleQuery.datasets.retrievalSetting.get.queryOptions().queryKey, {
     retrieval_method: [RETRIEVE_METHOD.semantic, RETRIEVE_METHOD.fullText, RETRIEVE_METHOD.hybrid],
   })
@@ -187,8 +193,11 @@ const createMemberList = (): DatasetDetailWithPartialMembersResponse['partial_me
   'member-2',
 ]
 
-const renderSettingsModal = async (dataset: DatasetDetailWithPartialMembersResponse) => {
-  renderWithProviders(dataset)
+const renderSettingsModal = async (
+  dataset: DatasetDetailWithPartialMembersResponse,
+  systemFeaturesOverrides?: Parameters<typeof createSystemFeaturesFixture>[0],
+) => {
+  renderWithProviders(dataset, systemFeaturesOverrides)
 }
 
 describe('SettingsModal', () => {
@@ -315,6 +324,62 @@ describe('SettingsModal', () => {
       expect(permission).toBeDisabled()
       await user.click(permission)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+
+    it('hides the legacy permission field on Cloud when RBAC is enabled', async () => {
+      await renderSettingsModal(createDataset(), {
+        deployment_edition: 'CLOUD',
+        rbac_enabled: true,
+      })
+
+      expect(screen.queryByText('datasetSettings.form.permissions')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'datasetSettings.form.permissionsAllMember' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it.each([
+      {
+        deployment_edition: 'ENTERPRISE' as const,
+        rbac_enabled: true,
+        expectedTriggerName: 'datasetSettings.form.permissionsAccessConfig',
+      },
+      {
+        deployment_edition: 'CLOUD' as const,
+        rbac_enabled: false,
+        expectedTriggerName: 'datasetSettings.form.permissionsAllMember',
+      },
+    ])(
+      'shows the permission field when edition=$deployment_edition and rbac=$rbac_enabled',
+      async ({ deployment_edition, rbac_enabled, expectedTriggerName }) => {
+        await renderSettingsModal(createDataset(), { deployment_edition, rbac_enabled })
+
+        expect(screen.getByText('datasetSettings.form.permissions')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: expectedTriggerName })).toBeInTheDocument()
+      },
+    )
+
+    it('keeps partial members when saving with the permission field hidden', async () => {
+      const user = userEvent.setup()
+      await renderSettingsModal(
+        createDataset({
+          permission: PermissionLevel.partialMembers,
+          partial_member_list: createMemberList(),
+        }),
+        { deployment_edition: 'CLOUD', rbac_enabled: true },
+      )
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(mockUpdateDatasetSetting).toHaveBeenCalled())
+      expect(mockUpdateDatasetSetting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permission: PermissionLevel.partialMembers,
+            partial_member_list: [{ user_id: 'member-2', role: 'editor' }],
+          }),
+        }),
+      )
     })
 
     it('saves toggled partial members without adding the current user to the member list', async () => {

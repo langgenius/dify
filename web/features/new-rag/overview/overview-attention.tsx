@@ -1,19 +1,19 @@
-'use client'
-
 import type { KnowledgeFsOverviewAttentionResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import {
   newKnowledgeDetailPath,
   newKnowledgeDocumentsPath,
   newKnowledgeRetrievalTestPath,
   newKnowledgeSettingsPath,
 } from '../routes'
-import { EmptyInline, OverviewErrorInline, Panel, Skeleton } from './overview-panel'
+import { EmptyInline, OverviewErrorInline, Panel } from './overview-panel'
 import {
   overviewAttentionDataAtom,
   overviewAttentionErrorAtom,
@@ -68,6 +68,10 @@ function attentionPresentation(
   }
 
   return { title: issue.title }
+}
+
+function AttentionItem({ children }: { children: ReactNode }) {
+  return <li className="flex h-16 min-w-0 items-center gap-4">{children}</li>
 }
 
 export function AttentionPanel() {
@@ -157,18 +161,18 @@ export function AttentionPanel() {
       </div>
       <Panel className="flex h-79.25 flex-col overflow-hidden border border-divider-subtle px-4 pt-3 pb-1 shadow-none">
         {loading ? (
-          <div>
-            {[
-              ['attention-1', 100],
-              ['attention-2', 100],
-              ['attention-3', 100],
-              ['attention-4', 100],
-            ].map(([key, width]) => (
-              <div key={key} className="flex h-16 items-center">
-                <Skeleton className="h-3.5" style={{ width: `${width}%` }} />
-              </div>
+          <ul aria-hidden="true">
+            {Array.from({ length: ATTENTION_PAGE_SIZE }, (_, index) => (
+              <AttentionItem key={index}>
+                <Skeleton className="h-5 w-14 rounded-md" />
+                <div className="min-w-0 flex-1">
+                  <SkeletonText className="w-2/5 system-sm-medium" />
+                  <SkeletonText className="mt-0.5 w-4/5 body-xs-regular" />
+                </div>
+                <Skeleton className="h-6 w-20 rounded-md" />
+              </AttentionItem>
             ))}
-          </div>
+          </ul>
         ) : actionableAttention.length ? (
           <>
             <ul className="min-h-0 flex-1 overflow-hidden">
@@ -176,7 +180,7 @@ export function AttentionPanel() {
                 const presentation = attentionPresentation(issue, t)
                 const action = issueAction(issue)
                 return (
-                  <li key={issue.issue_key} className="flex h-16 min-w-0 items-center gap-4">
+                  <AttentionItem key={issue.issue_key}>
                     <span
                       className={cn(
                         'shrink-0 rounded-md px-2 py-0.5 system-xs-medium',
@@ -204,7 +208,7 @@ export function AttentionPanel() {
                       )}
                     </div>
                     <Button
-                      render={<Link href={action.href} />}
+                      render={<Link to={action.href} />}
                       nativeButton={false}
                       size="sm"
                       tone={issue.severity === 'critical' ? 'destructive' : 'default'}
@@ -216,7 +220,7 @@ export function AttentionPanel() {
                     >
                       {action.label}
                     </Button>
-                  </li>
+                  </AttentionItem>
                 )
               })}
             </ul>
@@ -257,7 +261,7 @@ export function AttentionPanel() {
               })}
             </p>
             <Button
-              render={<Link href={newKnowledgeDocumentsPath(knowledgeSpaceId)} />}
+              render={<Link to={newKnowledgeDocumentsPath(knowledgeSpaceId)} />}
               nativeButton={false}
               size="sm"
               variant="secondary"

@@ -20,7 +20,7 @@ export class VariableValueBlockNode extends TextNode {
       'inline-flex',
       'items-center',
       'px-0.5',
-      'h-[22px]',
+      'h-5.5',
       'text-text-accent',
       'rounded-[5px]',
       'align-middle',

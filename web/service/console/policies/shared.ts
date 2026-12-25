@@ -92,6 +92,13 @@ export function logExportMutationPolicies<Scope>(
           },
         },
       },
+      downloadUrl: {
+        post: {
+          mutationOptions: {
+            meta: { readOnly: true, invalidate: false } as const,
+          },
+        },
+      },
       put: {
         mutationOptions: {
           meta,

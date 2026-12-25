@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { sendCompletionMessage } from '@/service/debug'
-import { streamEvents, streamGeneratorEvents } from '@/service/event-stream'
+import { abortStoppedStream, streamEvents, streamGeneratorEvents } from '@/service/event-stream'
 import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { generateWorkflowStream } from '@/service/workflow-generator'
@@ -83,6 +83,22 @@ describe('streamEvents', () => {
   it('dispatches frames to their callbacks in order and completes', async () => {
     const calls: string[] = []
     const onData = vi.fn(() => calls.push('data'))
+    const onAgentCall = vi.fn(() => calls.push('agent_call'))
+    const agentCall = {
+      event: 'agent_call',
+      task_id: 't-1',
+      message_id: 'm-1',
+      conversation_id: 'c-1',
+      data: {
+        call_id: 'call-1',
+        target_id: 'agent-1',
+        target_kind: 'dify',
+        created_at: '2026-12-10T00:00:00Z',
+        status: 'running',
+        reply_state: 'pending',
+        status_details: { lifecycle_status: 'running' },
+      },
+    }
     const onCompleted = run(
       () =>
         Promise.resolve(
@@ -95,6 +111,7 @@ describe('streamEvents', () => {
               conversation_id: 'c-1',
               task_id: 't-1',
             },
+            agentCall,
             {
               event: 'agent_message',
               answer: '!',
@@ -110,6 +127,7 @@ describe('streamEvents', () => {
         ),
       {
         onData,
+        onAgentCall,
         onWorkflowStarted: () => calls.push('workflow_started'),
         onNodeFinished: () => calls.push('node_finished'),
         onTTSChunk: (...args) => calls.push(`tts:${args.join(',')}`),
@@ -126,6 +144,7 @@ describe('streamEvents', () => {
     expect(calls).toEqual([
       'workflow_started',
       'data',
+      'agent_call',
       'data',
       'node_finished',
       'tts:m-1,abc,audio/mpeg',
@@ -145,6 +164,7 @@ describe('streamEvents', () => {
       false,
       expect.objectContaining({ event: 'agent_message' }),
     )
+    expect(onAgentCall).toHaveBeenCalledExactlyOnceWith(agentCall)
     expect(onCompleted).toHaveBeenCalledWith()
   })
 
@@ -159,6 +179,61 @@ describe('streamEvents', () => {
       signal: controller!.signal,
       context: { stream: true },
     })
+  })
+
+  it('skips the request and controller callback when the owner is already gone', () => {
+    const request = vi.fn<StreamRequest>()
+    const getAbortController = vi.fn()
+    const onCompleted = run(request, { ownerSignal: AbortSignal.abort(), getAbortController })
+    expect(request).not.toHaveBeenCalled()
+    expect(getAbortController).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
+  it('closes a resolved stream if its owner leaves before the first read', async () => {
+    const owner = new AbortController()
+    const cancel = vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError'))
+    const stream = new ReadableStream({ cancel })
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(stream), { ownerSignal: owner.signal, onError })
+    owner.abort()
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { late: 'buffered frame', cancels: 1 },
+    { late: 'read error', cancels: 0 },
+  ])('discards a $late after the owner leaves', async ({ late, cancels }) => {
+    const owner = new AbortController()
+    const cancel = vi.fn()
+    let source!: ReadableStreamDefaultController
+    const stream = new ReadableStream({
+      start(controller) {
+        source = controller
+      },
+      cancel,
+    })
+    const onData = vi.fn()
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(stream), {
+      ownerSignal: owner.signal,
+      onData,
+      onError,
+    })
+    source.enqueue({ event: 'message', answer: 'first' })
+    await vi.waitFor(() => expect(onData).toHaveBeenCalledOnce())
+
+    if (late === 'buffered frame') source.enqueue({ event: 'message', answer: 'late' })
+    else source.error(new Error('late read failure'))
+    owner.abort()
+    await vi.waitFor(() => expect(stream.locked).toBe(false))
+    expect(cancel).toHaveBeenCalledTimes(cancels)
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('ends the stream on an error frame and reports it once', async () => {
@@ -254,23 +329,35 @@ describe('streamEvents', () => {
     expect(onNodeStarted).toHaveBeenCalled()
   })
 
-  it('reports a failed read as a stream read error', async () => {
+  it('reports a connection lost while reading the stream', async () => {
     async function* failing() {
-      yield { event: 'message', answer: 'a', id: 'm-1', conversation_id: 'c-1' }
+      yield {
+        event: 'message',
+        answer: 'a',
+        id: 'm-1',
+        message_id: 'm-1',
+        conversation_id: 'c-1',
+      }
       throw new TypeError('network error')
     }
     const onError = vi.fn()
     const onCompleted = run(() => Promise.resolve(failing()), { onError })
 
     await vi.waitFor(() =>
-      expect(onCompleted).toHaveBeenCalledWith(true, 'TypeError: network error'),
+      expect(onCompleted).toHaveBeenCalledWith(true, 'requestErrors.generic.network'),
     )
     expect(onError).toHaveBeenCalledWith(
-      'TypeError: network error',
-      'stream_read_error',
-      expect.anything(),
+      'requestErrors.generic.network',
+      'connection_failed',
+      expect.objectContaining({
+        conversationId: 'c-1',
+        messageId: 'm-1',
+        errorCode: 'connection_failed',
+      }),
     )
-    expect(toast.error).toHaveBeenCalledWith('TypeError: network error')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
   })
 
   it('reports HTTP errors with the body message and code, then notifies', async () => {
@@ -355,11 +442,40 @@ describe('streamEvents', () => {
     expect(toast.error).toHaveBeenCalledWith('No')
   })
 
+  it('passes the text for a failed connection to an owner with its own toast', async () => {
+    const onNotifyError = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    void sendCompletionMessage(
+      'app-1',
+      {},
+      {
+        onData: vi.fn(),
+        onCompleted: vi.fn(),
+        onError: vi.fn(),
+        onMessageReplace: vi.fn(),
+        onNotifyError,
+      },
+    )
+
+    await vi.waitFor(() =>
+      expect(onNotifyError).toHaveBeenCalledExactlyOnceWith(
+        'requestErrors.generic.network',
+        'connection_failed',
+      ),
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('reports network errors and stays quiet about aborts', async () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new TypeError('Failed to fetch')), { onError })
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('TypeError: Failed to fetch'))
-    expect(toast.error).toHaveBeenCalledWith('TypeError: Failed to fetch')
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('requestErrors.generic.network', 'connection_failed'),
+    )
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
 
     vi.mocked(toast.error).mockClear()
     const onAbortError = vi.fn()
@@ -370,7 +486,10 @@ describe('streamEvents', () => {
       },
     )
     await vi.waitFor(() =>
-      expect(onAbortError).toHaveBeenCalledWith('AbortError: The operation was aborted.'),
+      expect(onAbortError).toHaveBeenCalledWith(
+        'AbortError: The operation was aborted.',
+        undefined,
+      ),
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -415,6 +534,19 @@ describe('streamGeneratorEvents', () => {
     })
     await vi.waitFor(() => expect(onUnauthorized).toHaveBeenCalledWith('Unauthorized'))
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('translates a connection that drops after the plan', async () => {
+    async function* dropped() {
+      yield { event: 'plan' }
+      throw new TypeError('network error')
+    }
+    const onError = vi.fn()
+    streamGeneratorEvents(() => Promise.resolve(dropped()), { onError })
+
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network'),
+    )
   })
 
   it('never reports aborts', async () => {
@@ -492,7 +624,36 @@ describe('generated client streams', () => {
     expect(JSON.parse(request.body)).toEqual({ inputs: { name: 'x' }, response_mode: 'streaming' })
   })
 
-  it('aborts an open stream without a toast', async () => {
+  it('retires a locally stopped stream without delivering late frames or a synthetic failure', async () => {
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+    const onData = vi.fn()
+    let controller: AbortController
+    let retired = false
+    async function* frames() {
+      try {
+        yield { event: 'message', answer: 'partial' }
+        abortStoppedStream(controller)
+        yield { event: 'message', answer: 'late' }
+      } finally {
+        retired = true
+      }
+    }
+    streamEvents(async () => frames(), {
+      getAbortController: (value) => (controller = value),
+      onData,
+      onError,
+      onCompleted,
+    })
+    await vi.waitFor(() => expect(retired).toBe(true))
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('reports a manual abort without a toast while the owner is still active', async () => {
+    const owner = new AbortController()
     let signal: AbortSignal | undefined
     vi.stubGlobal(
       'fetch',
@@ -517,11 +678,19 @@ describe('generated client streams', () => {
           { params: { app_id: 'app-1' }, body: { inputs: {}, response_mode: 'streaming' } },
           options,
         ),
-      { onData, onError, onCompleted, getAbortController: (c) => (controller = c) },
+      {
+        ownerSignal: owner.signal,
+        onData,
+        onError,
+        onCompleted,
+        getAbortController: (c) => (controller = c),
+      },
     )
 
     await vi.waitFor(() => expect(onData).toHaveBeenCalledTimes(1))
     controller!.abort()
+    expect(signal?.aborted).toBe(true)
+    expect(owner.signal.aborted).toBe(false)
 
     await vi.waitFor(() =>
       expect(onCompleted).toHaveBeenCalledWith(true, expect.stringContaining('AbortError')),
@@ -753,7 +922,7 @@ describe('generated client streams', () => {
       vi.useRealTimers()
 
       await vi.waitFor(() =>
-        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError')),
+        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError'), undefined),
       )
       expect(onCompleted).not.toHaveBeenCalled()
       expect(toast.error).not.toHaveBeenCalled()

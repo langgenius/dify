@@ -4,9 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import ConversationOpener from '../index'
-// Load the lazily imported settings modal up front so its cold transform does not
-// count against the first dialog query's timeout on a busy runner.
-import '../modal'
 
 const renderOpener = (
   opening: Features['opening'] = { enabled: false },
@@ -54,12 +51,12 @@ describe('ConversationOpener', () => {
     })
   })
 
-  it('discards unsaved edits when the modal is cancelled', async () => {
+  it.each(['cancel', 'close'])('discards unsaved edits on %s', async (action) => {
     const user = userEvent.setup({ skipHover: true })
     const { featuresStore } = renderOpener({ enabled: true, opening_statement: 'Hello' })
     const dialog = await openSettings(user)
     await replacePromptEditorText(within(dialog).getByRole('textbox'), 'Discard this')
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+    await user.click(within(dialog).getByRole('button', { name: `common.operation.${action}` }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await user.hover(screen.getByText('appDebug.feature.conversationOpener.title'))
     await user.unhover(screen.getByText('appDebug.feature.conversationOpener.title'))

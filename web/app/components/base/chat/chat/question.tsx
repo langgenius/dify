@@ -5,15 +5,14 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContextSelector } from './context'
+import { useChatConfigContext } from './context'
 import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
@@ -37,7 +36,8 @@ const Question = ({
 
   const { content, message_files } = item
 
-  const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
+  const { onRegenerate } = useChatConfigContext()
+  const canEdit = enableEdit && Boolean(onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
@@ -52,74 +52,64 @@ const Question = ({
     if (isEditing) editInputRef.current?.focus()
   }, [isEditing])
 
-  const handleEdit = useCallback(() => {
+  const handleEdit = () => {
     setIsEditing(true)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleResend = useCallback(() => {
+  const handleResend = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     onRegenerate?.(item, { message: editedContent, files: message_files })
-  }, [compositionEndTimeout, editedContent, message_files, item, onRegenerate])
+  }
 
-  const handleCancelEditing = useCallback(() => {
+  const handleCancelEditing = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     setEditedContent(content)
-  }, [compositionEndTimeout, content])
+  }
 
-  const handleEditInputKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key !== 'Enter' || e.shiftKey) return
+  const handleEditInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return
 
-      if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing) return
 
-      if (isComposingRef.current) {
-        e.preventDefault()
-        return
-      }
-
+    if (isComposingRef.current) {
       e.preventDefault()
-      handleResend()
-    },
-    [handleResend],
-  )
+      return
+    }
 
-  const handleCompositionStart = useCallback(() => {
+    e.preventDefault()
+    handleResend()
+  }
+
+  const handleCompositionStart = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = true
-  }, [compositionEndTimeout])
+  }
 
-  const handleCompositionEnd = useCallback(() => {
+  const handleCompositionEnd = () => {
     compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
     })
-  }, [compositionEndTimeout])
+  }
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
-
-  const getContentWidth = () => {
-    /* v8 ignore next 2 -- @preserve */
-    if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
   }
 
   useEffect(() => {
     /* v8 ignore next 2 -- @preserve */
     if (!contentRef.current) return
     const resizeObserver = new ResizeObserver(() => {
-      getContentWidth()
+      /* v8 ignore next 2 -- @preserve */
+      if (contentRef.current) setContentWidth(contentRef.current.clientWidth)
     })
     resizeObserver.observe(contentRef.current)
     return () => {
@@ -142,7 +132,7 @@ const Question = ({
             style={{ right: contentWidth + 8 }}
           >
             <CopyFeedback content={content} />
-            {enableEdit && (
+            {canEdit && (
               <IconButton aria-label={editLabel} onClick={handleEdit}>
                 <div className="i-ri-edit-line size-4" aria-hidden="true" />
               </IconButton>
@@ -177,13 +167,11 @@ const Question = ({
             <Markdown content={content} />
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
-                <Textarea
+              <div className="max-h-39.5 min-w-0 overflow-x-hidden overflow-y-auto pe-1">
+                <textarea
                   ref={editInputRef}
-                  className={cn(
-                    'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
-                  )}
-                  minRows={1}
+                  rows={2}
+                  className="block field-sizing-content min-h-7 w-full min-w-0 resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden"
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
                   onKeyDown={handleEditInputKeyDown}

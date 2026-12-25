@@ -1,4 +1,3 @@
-'use client'
 import type {
   ChildChunkResponse,
   SegmentResponse,
@@ -6,6 +5,7 @@ import type {
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { ChunkingMode } from '@/models/datasets'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
+import { useState } from 'react'
 import NewSegment from '@/app/components/datasets/documents/detail/new-segment'
 import ChildSegmentDetail from '../child-segment-detail'
 import NewChildSegment from '../new-child-segment'
@@ -39,13 +39,11 @@ type DrawerGroupProps = {
   currChunkId: string
   onCloseChildSegmentDetail: () => void
   onChildSegmentDetailOpenChangeComplete: (open: boolean) => void
-  onNewChunkOpenChangeComplete: (open: boolean) => void
   onUpdateChildChunk: (segmentId: string, childChunkId: string, content: string) => Promise<void>
   showNewChildSegmentModal: boolean
   onCloseNewChildChunkModal: () => void
   onSaveNewChildChunk: (newChildChunk?: ChildChunkResponse) => void
   viewNewlyAddedChildChunk: () => void
-  fullScreen: boolean
   docForm: ChunkingMode
 }
 
@@ -62,15 +60,37 @@ export function DrawerGroup({
   currChunkId,
   onCloseChildSegmentDetail,
   onChildSegmentDetailOpenChangeComplete,
-  onNewChunkOpenChangeComplete,
   onUpdateChildChunk,
   showNewChildSegmentModal,
   onCloseNewChildChunkModal,
   onSaveNewChildChunk,
   viewNewlyAddedChildChunk,
-  fullScreen,
   docForm,
 }: DrawerGroupProps) {
+  const [fullScreen, setFullScreen] = useState(false)
+  const toggleFullScreen = () => {
+    setFullScreen((prev) => !prev)
+  }
+  const isAnyDrawerOpen =
+    currSegment.showModal ||
+    currChildChunk.showModal ||
+    showNewSegmentModal ||
+    showNewChildSegmentModal
+
+  const handleSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
+  const handleChildSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onChildSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
+  const handleNewChunkOpenChangeComplete = (open: boolean) => {
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
   return (
     <>
       <Sheet
@@ -80,7 +100,7 @@ export function DrawerGroup({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onCloseSegmentDetail()
         }}
-        onOpenChangeComplete={onSegmentDetailOpenChangeComplete}
+        onOpenChangeComplete={handleSegmentDetailOpenChangeComplete}
       >
         <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
           <SegmentDetail
@@ -88,6 +108,8 @@ export function DrawerGroup({
             segInfo={currSegment.segInfo ?? { id: '' }}
             docForm={docForm}
             isEditMode={currSegment.isEditMode}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
             onUpdate={onUpdateSegment}
             onCancel={onCloseSegmentDetail}
           />
@@ -100,11 +122,13 @@ export function DrawerGroup({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onCloseNewSegmentModal()
         }}
-        onOpenChangeComplete={onNewChunkOpenChangeComplete}
+        onOpenChangeComplete={handleNewChunkOpenChangeComplete}
       >
         <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
           <NewSegment
             docForm={docForm}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
             onCancel={onCloseNewSegmentModal}
             onSave={onSaveNewSegment}
             viewNewlyAddedChunk={viewNewlyAddedChunk}
@@ -119,7 +143,7 @@ export function DrawerGroup({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onCloseChildSegmentDetail()
         }}
-        onOpenChangeComplete={onChildSegmentDetailOpenChangeComplete}
+        onOpenChangeComplete={handleChildSegmentDetailOpenChangeComplete}
       >
         <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
           <ChildSegmentDetail
@@ -127,6 +151,8 @@ export function DrawerGroup({
             chunkId={currChunkId}
             childChunkInfo={currChildChunk.childChunkInfo ?? { id: '' }}
             docForm={docForm}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
             onUpdate={onUpdateChildChunk}
             onCancel={onCloseChildSegmentDetail}
           />
@@ -139,11 +165,13 @@ export function DrawerGroup({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onCloseNewChildChunkModal()
         }}
-        onOpenChangeComplete={onNewChunkOpenChangeComplete}
+        onOpenChangeComplete={handleNewChunkOpenChangeComplete}
       >
         <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
           <NewChildSegment
             chunkId={currChunkId}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
             onCancel={onCloseNewChildChunkModal}
             onSave={onSaveNewChildChunk}
             viewNewlyAddedChildChunk={viewNewlyAddedChildChunk}

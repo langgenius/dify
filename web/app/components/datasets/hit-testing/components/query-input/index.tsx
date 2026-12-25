@@ -14,13 +14,13 @@ import type {
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import ImageUploaderInRetrievalTesting from '@/app/components/datasets/common/image-uploader/image-uploader-in-retrieval-testing'
 import { getIcon } from '@/app/components/datasets/common/retrieval-method-info'
 import ModifyExternalRetrievalModal from '@/app/components/datasets/hit-testing/modify-external-retrieval-modal'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { RETRIEVE_METHOD } from '@/types/app'
 import Textarea from './textarea'
 
@@ -67,7 +67,8 @@ const QueryInput = ({
   // Text inputs match :focus-visible even after a pointer click. Keep pointer
   // focus quiet until blur, including when the visible label focuses the field.
   const [showQueryFocusRing, setShowQueryFocusRing] = useState(true)
-  const isMultimodal = useDatasetDetailContextWithSelector((s) => !!s.dataset?.is_multimodal)
+  const { dataset } = useDatasetDetailContext()
+  const isMultimodal = !!dataset?.is_multimodal
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [externalRetrievalSettings, setExternalRetrievalSettings] = useState({
     top_k: 4,
@@ -98,9 +99,7 @@ const QueryInput = ({
     )
   }, [queries])
 
-  const isAllUploaded = useMemo(() => {
-    return images.every((image) => !!image.uploadedId)
-  }, [images])
+  const isAllUploaded = images.every((image) => !!image.uploadedId)
 
   const isSubmitDisabled =
     !canRunRetrievalRecall ||
@@ -108,56 +107,51 @@ const QueryInput = ({
     text.length > 200 ||
     (images.length > 0 && !isAllUploaded)
 
-  const handleSaveExternalRetrievalSettings = useCallback(
-    (data: { top_k: number; score_threshold: number; score_threshold_enabled: boolean }) => {
-      setExternalRetrievalSettings(data)
-      setIsSettingsOpen(false)
-    },
-    [],
-  )
+  const handleSaveExternalRetrievalSettings = (data: {
+    top_k: number
+    score_threshold: number
+    score_threshold_enabled: boolean
+  }) => {
+    setExternalRetrievalSettings(data)
+    setIsSettingsOpen(false)
+  }
 
-  const handleTextChange = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>) => {
-      const newQueries = [...queries]
-      const textQuery = newQueries.find((query) => query.content_type === 'text_query')
-      if (!textQuery) {
-        newQueries.push({
-          content: event.target.value,
-          content_type: 'text_query',
-          file_info: null,
-        })
-      } else {
-        textQuery.content = event.target.value
-      }
-      setQueries(newQueries)
-    },
-    [queries, setQueries],
-  )
-
-  const handleImageChange = useCallback(
-    (files: FileEntity[]) => {
-      let newQueries = [...queries]
-      newQueries = newQueries.filter((query) => query.content_type !== 'image_query')
-      files.forEach((file) => {
-        newQueries.push({
-          content: file.sourceUrl || '',
-          content_type: 'image_query',
-          file_info: {
-            id: file.uploadedId || '',
-            mime_type: file.mimeType,
-            source_url: file.sourceUrl || '',
-            name: file.name,
-            size: file.size,
-            extension: file.extension,
-          },
-        })
+  const handleTextChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const newQueries = [...queries]
+    const textQuery = newQueries.find((query) => query.content_type === 'text_query')
+    if (!textQuery) {
+      newQueries.push({
+        content: event.target.value,
+        content_type: 'text_query',
+        file_info: null,
       })
-      setQueries(newQueries)
-    },
-    [queries, setQueries],
-  )
+    } else {
+      textQuery.content = event.target.value
+    }
+    setQueries(newQueries)
+  }
 
-  const onSubmit = useCallback(() => {
+  const handleImageChange = (files: FileEntity[]) => {
+    let newQueries = [...queries]
+    newQueries = newQueries.filter((query) => query.content_type !== 'image_query')
+    files.forEach((file) => {
+      newQueries.push({
+        content: file.sourceUrl || '',
+        content_type: 'image_query',
+        file_info: {
+          id: file.uploadedId || '',
+          mime_type: file.mimeType,
+          source_url: file.sourceUrl || '',
+          name: file.name,
+          size: file.size,
+          extension: file.extension,
+        },
+      })
+    })
+    setQueries(newQueries)
+  }
+
+  const onSubmit = () => {
     if (isSubmitDisabled || loading) return
 
     hitTestingMutation(
@@ -177,20 +171,9 @@ const QueryInput = ({
         },
       },
     )
-  }, [
-    isSubmitDisabled,
-    loading,
-    text,
-    retrievalConfig,
-    isEconomy,
-    hitTestingMutation,
-    onUpdateList,
-    _onSubmit,
-    images,
-    setHitResult,
-  ])
+  }
 
-  const externalRetrievalTestingOnSubmit = useCallback(() => {
+  const externalRetrievalTestingOnSubmit = () => {
     if (isSubmitDisabled || loading) return
 
     externalKnowledgeBaseHitTestingMutation(
@@ -209,15 +192,7 @@ const QueryInput = ({
         },
       },
     )
-  }, [
-    isSubmitDisabled,
-    loading,
-    text,
-    externalRetrievalSettings,
-    externalKnowledgeBaseHitTestingMutation,
-    onUpdateList,
-    setExternalHitResult,
-  ])
+  }
 
   const retrievalMethod = isEconomy ? RETRIEVE_METHOD.keywordSearch : retrievalConfig.search_method
   const icon = (
@@ -227,32 +202,28 @@ const QueryInput = ({
       alt=""
     />
   )
-  const TextAreaComp = useMemo(() => {
-    return (
-      <Textarea
-        id={textareaId}
-        text={text}
-        handleTextChange={handleTextChange}
-        showFocusRing={showQueryFocusRing}
-        onPointerDown={() => setShowQueryFocusRing(false)}
-        onBlur={() => setShowQueryFocusRing(true)}
-      />
-    )
-  }, [textareaId, text, handleTextChange, showQueryFocusRing])
-  const ActionButtonComp = useMemo(() => {
-    return (
-      <Button
-        type="submit"
-        variant="primary"
-        loading={loading}
-        disabled={isSubmitDisabled}
-        className="w-22"
-      >
-        <span aria-hidden="true" className="i-ri-play-circle-line size-4" />
-        {t(($) => $['input.testing'], { ns: 'datasetHitTesting' })}
-      </Button>
-    )
-  }, [isSubmitDisabled, loading, t])
+  const TextAreaComp = (
+    <Textarea
+      id={textareaId}
+      text={text}
+      handleTextChange={handleTextChange}
+      showFocusRing={showQueryFocusRing}
+      onPointerDown={() => setShowQueryFocusRing(false)}
+      onBlur={() => setShowQueryFocusRing(true)}
+    />
+  )
+  const ActionButtonComp = (
+    <Button
+      type="submit"
+      variant="primary"
+      loading={loading}
+      disabled={isSubmitDisabled}
+      className="w-22"
+    >
+      <span aria-hidden="true" className="i-ri-play-circle-line size-4" />
+      {t(($) => $['input.testing'], { ns: 'datasetHitTesting' })}
+    </Button>
+  )
 
   return (
     <div

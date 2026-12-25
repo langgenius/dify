@@ -1,11 +1,10 @@
-'use client'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useId, useMemo } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScore from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
@@ -56,25 +55,20 @@ const RetrievalParamConfig = ({
     model: value.reranking_model?.reranking_model_name ?? '',
   })
 
-  const handleToggleRerankEnable = useCallback(
-    (enable: boolean) => {
-      if (disabled) return
-      if (enable && !currentModel)
-        toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
-      onChange({
-        ...value,
-        reranking_enable: enable,
-      })
-    },
-    [currentModel, disabled, onChange, t, value],
-  )
+  const handleToggleRerankEnable = (enable: boolean) => {
+    if (disabled) return
+    if (enable && !currentModel)
+      toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
+    onChange({
+      ...value,
+      reranking_enable: enable,
+    })
+  }
 
-  const rerankModel = useMemo(() => {
-    return {
-      provider_name: value.reranking_model.reranking_provider_name,
-      model_name: value.reranking_model.reranking_model_name,
-    }
-  }, [value.reranking_model])
+  const rerankModel = {
+    provider_name: value.reranking_model.reranking_provider_name,
+    model_name: value.reranking_model.reranking_model_name,
+  }
 
   const handleChangeRerankMode = (v: RerankingModeEnum) => {
     if (disabled) return
@@ -232,8 +226,8 @@ const RetrievalParamConfig = ({
                   <img
                     src={
                       option.value === RerankingModeEnum.WeightedScore
-                        ? ProgressIndicator.src
-                        : Reranking.src
+                        ? ProgressIndicator
+                        : Reranking
                     }
                     alt=""
                   />

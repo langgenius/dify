@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
@@ -48,7 +46,7 @@ export function AgentSkillPreviewDialogContent({
   skill?: AgentSkill
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {skill && (
         <AgentSkillPreviewSession apiContext={apiContext} canDownload={canDownload} skill={skill} />
       )}
@@ -75,9 +73,9 @@ export function AgentSkillItem({
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     onRemove(skill.id)
-  }, [onRemove, skill.id])
+  }
   const downloadSkill = useCallback(async () => {
     if (skill.isMissing) return
 
@@ -133,9 +131,9 @@ export function AgentSkillItem({
     })
     downloadUrl({ url: result.url, fileName: skill.name })
   }, [apiContext, queryClient, skill.isMissing, skill.name])
-  const handleDownload = useCallback(() => {
+  const handleDownload = () => {
     void downloadSkill().catch((error: unknown) => reportRequestError(error))
-  }, [downloadSkill])
+  }
   const onDownloadSkill = canDownload ? handleDownload : undefined
   const hasActions = (!skill.isMissing && !!onDownloadSkill) || canRemove
 
@@ -201,7 +199,7 @@ export function AgentSkillItem({
                   name: skill.name,
                 })}
                 className={cn(
-                  'pointer-events-none absolute inset-e-1 top-1/2 z-10 -translate-y-1/2 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
+                  'pointer-events-none absolute inset-e-1 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
                   isRemoveHighlighted && 'text-text-destructive!',
                 )}
                 onClick={(event) => event.stopPropagation()}

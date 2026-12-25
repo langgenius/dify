@@ -1,4 +1,3 @@
-'use client'
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useState } from 'react'

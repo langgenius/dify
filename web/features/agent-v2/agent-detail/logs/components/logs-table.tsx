@@ -19,6 +19,7 @@ import {
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { getAgentLogEndUser } from '../log-filters'
+import { getAgentLogTitle } from '../log-title'
 import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
@@ -32,9 +33,7 @@ type AgentLogsTableBodyProps = {
   logs: AgentLogListResponse | undefined
   isPending: boolean
   isPlaceholderData: boolean
-  selectedLogId?: string
   logSheet: SheetHandle<AgentLogConversationItemResponse>
-  onSelectLog: (log: AgentLogConversationItemResponse) => void
   isError?: boolean
   onRefresh: () => void
 }
@@ -83,9 +82,7 @@ function AgentLogsTableBody({
   logs: response,
   isPending,
   isPlaceholderData,
-  selectedLogId,
   logSheet,
-  onSelectLog,
   isError,
   onRefresh,
 }: AgentLogsTableBodyProps) {
@@ -93,6 +90,23 @@ function AgentLogsTableBody({
   const { t } = useTranslation(['agentV2', 'appLog'])
   const { formatTime } = useTimestamp()
   const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
+  const getDelegation = (log: AgentLogConversationItemResponse) => {
+    if (!log.is_sub_agent) return undefined
+    const label = log.caller_agent_name
+      ? t(($) => $['agentDetail.logs.table.calledBy'], { name: log.caller_agent_name })
+      : t(($) => $['agentDetail.logs.table.subagent'])
+    return {
+      label,
+      icon: (
+        <span
+          role="img"
+          aria-hidden={!log.title?.trim()}
+          aria-label={label}
+          className="i-ri-node-tree size-3.5 shrink-0 text-text-quaternary"
+        />
+      ),
+    }
+  }
   const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
   const formatLogTime = (value?: number | null) =>
     value == null ? <LogCellPlaceholder /> : formatTime(value, dateTimeFormat)
@@ -108,15 +122,14 @@ function AgentLogsTableBody({
       empty={<AgentLogsEmpty agentId={agentId} />}
     >
       {logs.map((log) => (
-        <LogTableRow key={log.id} selected={selectedLogId === log.id}>
+        <LogTableRow key={log.id}>
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
-              value={log.title}
+              value={getAgentLogTitle(log, t)}
+              indicator={getDelegation(log)}
               fallbackId={log.conversation_id}
-              render={
-                <SheetTrigger handle={logSheet} payload={log} onClick={() => onSelectLog(log)} />
-              }
+              render={<SheetTrigger handle={logSheet} payload={log} />}
             />
           </td>
           <td>

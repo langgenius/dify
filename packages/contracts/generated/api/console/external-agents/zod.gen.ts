@@ -277,6 +277,7 @@ export const zExternalMonitoringResponse = z.object({
  * ExternalAgentAppReferenceResponse
  */
 export const zExternalAgentAppReferenceResponse = z.object({
+  agent_id: z.string().nullish(),
   app_id: z.string(),
   icon: z.string().nullable(),
   icon_background: z.string().nullable(),

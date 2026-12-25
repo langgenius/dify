@@ -14,15 +14,24 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import DebugWithSingleModel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/test-app-id/configuration',
+  params: { appId: 'test-app-id' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
@@ -67,11 +76,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'test-app-id' }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
 
 const onOpenFeatures = vi.fn()
 const onOpenLog = vi.fn()
@@ -104,7 +108,7 @@ function setup({
     ...context,
   })
   renderWithConsoleQuery(
-    <ContextSelectorProvider context={ConfigContext} value={config}>
+    <ConfigContext value={config}>
       <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
         <EventEmitterContextProvider>
           <button type="button" onClick={() => ref.current?.handleRestart()}>
@@ -120,7 +124,7 @@ function setup({
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </ContextSelectorProvider>,
+    </ConfigContext>,
   )
   return userEvent.setup()
 }

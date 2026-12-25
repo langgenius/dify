@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement } from 'react'
 import type { Collaborator } from '../collaboration/components/collaborator-avatar'
 import type { OnlineUser } from '../collaboration/types/collaboration'

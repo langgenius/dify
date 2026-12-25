@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { ENABLE_AGENT_CONTENT_MODERATION } from '../../feature-flags'
 import { ConfigureSection } from '../common/section'

@@ -11,7 +11,8 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  conversationDownloadUrlHandler,
+  expectedLogExportDownload,
   logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -146,6 +147,7 @@ const fake = setupFakeApi(() => {
                 emailState = body.enabled ? 'waiting' : 'off'
                 return { email_notification: emailState }
               },
+              downloadUrl: conversationDownloadUrlHandler(),
               cancel: {
                 post: ({ params }) => {
                   if (latestTask && latestTask.task_id === params.task_id)
@@ -179,7 +181,7 @@ const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.title' })
 const progressStatus = progressDialog.getByRole('status')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'try downloading it again' })
+const progressDownload = progressDialog.getByRole('button', { name: 'try downloading it again' })
 const cancelExport = progressDialog.getByRole('button', { name: 'appLog.export.cancel' })
 const canceledToast = page.getByRole('dialog', { name: 'appLog.export.canceled' })
 const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
@@ -349,11 +351,8 @@ it('resumes progress after a page remount and retries with the original export r
   await expect.element(progressDownload).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '100')
   await expect
-    .element(progressDownload)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retriedTaskId}`,
-    )
+    .poll(() => downloadRequests)
+    .toEqual([expectedLogExportDownload('conversation', appId, retriedTaskId!)])
   expect(new Set(byTaskId.get.mock.calls.map(([{ params }]) => params.task_id))).toEqual(
     new Set([taskId, retriedTaskId]),
   )
@@ -387,16 +386,15 @@ it('downloads once while email status is still polling and lets the user downloa
 
   status = 'ready'
   await expect.element(progressDownload).toBeVisible()
-  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
-  const expectedAuto = expectedAutoLogExportDownload(href)
-  await expect.poll(() => downloadRequests).toEqual([expectedAuto])
-  await expect.element(progressDownload).toHaveAttribute('href', href)
+  const expected = expectedLogExportDownload('conversation', appId, taskId)
+  await expect.poll(() => downloadRequests).toEqual([expected])
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
   notification = 'queued'
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
-  expect(downloadRequests).toEqual([expectedAuto])
+  expect(downloadRequests).toEqual([expected])
   await progressDownload.click()
-  expect(downloadRequests).toEqual([expectedAuto, { href, target: null, rel: null, frame: null }])
+  await expect.poll(() => downloadRequests).toEqual([expected, expected])
+  expect(byTaskId.downloadUrl.post).toHaveBeenCalledTimes(2)
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([

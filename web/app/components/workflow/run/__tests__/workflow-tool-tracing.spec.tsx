@@ -54,7 +54,7 @@ describe('Workflow tool tracing', () => {
       resource: { kind: 'app', appId: 'chat-app', mode: 'advanced-chat' },
     })
 
-    await user.click(screen.getByRole('button', { name: 'runLog.tracing' }))
+    await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
     await screen.findByText('common.noData')
     expect(mockRequest).toHaveBeenCalledWith(
       expect.stringContaining(
@@ -65,9 +65,10 @@ describe('Workflow tool tracing', () => {
     )
   })
 
-  it('hides chat tool internals when console workflow scope is absent', () => {
+  it('hides chat tool internals when console workflow scope is absent', async () => {
     renderWithConsoleQuery(createChatToolProcessItem())
 
+    expect(await screen.findByText('chat-tool-execution')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'runLog.tracing' })).not.toBeInTheDocument()
     expect(mockRequest).not.toHaveBeenCalled()
   })

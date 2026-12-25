@@ -1,4 +1,3 @@
-'use client'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'

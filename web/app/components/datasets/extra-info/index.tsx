@@ -1,6 +1,6 @@
 import type { RelatedAppListResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { memo } from 'react'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import ApiAccess from './api-access'
 import Statistics from './statistics'
 
@@ -11,7 +11,8 @@ type IExtraInfoProps = {
 }
 
 const ExtraInfo = ({ relatedApps, documentCount, expand }: IExtraInfoProps) => {
-  const apiEnabled = useDatasetDetailContextWithSelector((state) => state.dataset?.enable_api)
+  const { dataset } = useDatasetDetailContext()
+  const apiEnabled = dataset?.enable_api
 
   return (
     <>

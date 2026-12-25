@@ -48,6 +48,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const webappLog: AgentLogConversationItemResponse = {
   conversation_id: 'conversation-1',
   id: 'conversation-1',
+  is_sub_agent: false,
   message_count: 1,
   source: {
     app_id: 'app-1',
@@ -217,5 +218,12 @@ describe('AgentLogDetailPanel', () => {
       screen.queryByRole('button', { name: /appLog.table.header.(adminRate|userRate)/ }),
     ).not.toBeInTheDocument()
     expect(mocks.feedbackMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('does not render the question edit button in read-only log details', async () => {
+    renderPanel(webappLog, webappMessages)
+
+    expect(await screen.findByText('Question')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   })
 })

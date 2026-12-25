@@ -1,11 +1,8 @@
-'use client'
-
 import type { DocumentDisplayStatus } from '../model'
 import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import type { DocumentRowAction } from '../state/row-actions'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
-import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -45,10 +42,7 @@ import { removeDocumentFromSelectionAtom } from '../state/selection'
 import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 
 export function useDocumentRowPendingAction(documentId: string) {
-  const pendingActionAtom = useMemo(
-    () => createDocumentRowPendingActionAtom(documentId),
-    [documentId],
-  )
+  const pendingActionAtom = createDocumentRowPendingActionAtom(documentId)
   return useAtomValue(pendingActionAtom)
 }
 
@@ -66,7 +60,7 @@ function useDocumentActionLock(documentId: string, action: DocumentRowAction) {
 }
 
 function useDocumentCanEdit(documentId: string) {
-  const canEditAtom = useMemo(() => createDocumentRowCanEditAtom(documentId), [documentId])
+  const canEditAtom = createDocumentRowCanEditAtom(documentId)
   return useAtomValue(canEditAtom)
 }
 
@@ -74,7 +68,7 @@ function useDocumentCanEdit(documentId: string) {
 function useDocumentInvalidation() {
   const queryClient = useQueryClient()
   const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
-  const invalidateDocuments = useCallback(() => {
+  const invalidateDocuments = () => {
     void invalidateQueryKeys(
       queryClient,
       [
@@ -85,7 +79,7 @@ function useDocumentInvalidation() {
         predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
       },
     ).catch(() => undefined)
-  }, [knowledgeSpaceId, queryClient])
+  }
   return { invalidateDocuments, knowledgeSpaceId }
 }
 
