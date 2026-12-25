@@ -7,13 +7,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { validate as isUuid } from 'uuid'
-import { toast } from '@/app/notifications'
 import { logExportLogsPagePath, useLogExportDownload } from '@/features/log-export/download'
 import { logExportDownloadErrorKey } from '@/features/log-export/download-error'
 import { consoleQuery } from '@/service/console'
 import { isErrorHandled } from '@/service/handled-error'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { getErrorMessage } from '@/utils/error-message'
 import { basePath } from '@/utils/var'
 
 type DownloadPageState =
@@ -63,28 +61,11 @@ function LogExportDownloadCard({ target }: { target: ParsedLogExportTarget }) {
   const { download, pending: downloading } = useLogExportDownload()
   const [state, setState] = useState<DownloadPageState>({ status: 'loading' })
   const startedRef = useRef(false)
-  const mountedRef = useRef(true)
-  const openLogsInFlightRef = useRef(false)
   const { workspaceId, kind, appId, taskId } = target
-  const logsPath = logExportLogsPagePath(kind, appId)
 
-  const {
-    mutateAsync: switchWorkspace,
-    isPending: isSwitchingWorkspace,
-    isSuccess: didSwitchWorkspace,
-  } = useMutation(
-    consoleQuery.workspaces.switch.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const openingLogs = isSwitchingWorkspace || didSwitchWorkspace
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
+  const switchWorkspace = useMutation(consoleQuery.workspaces.switch.post.mutationOptions())
+  // The switch ends in a page load, so the button stays busy until this page is gone.
+  const openingLogs = switchWorkspace.isPending || switchWorkspace.isSuccess
 
   const runDownload = useCallback(async () => {
     const outcome = await download({ workspaceId, kind, appId, taskId }, { silent: true })
@@ -104,21 +85,15 @@ function LogExportDownloadCard({ target }: { target: ParsedLogExportTarget }) {
     void runDownload()
   }, [runDownload])
 
-  const handleOpenLogs = useCallback(async () => {
-    if (openLogsInFlightRef.current || openingLogs) return
-    openLogsInFlightRef.current = true
-    try {
-      await switchWorkspace({ body: { tenant_id: workspaceId } })
-      if (!mountedRef.current) return
-      window.location.assign(`${basePath}${logsPath}`)
-    } catch (error) {
-      openLogsInFlightRef.current = false
-      if (!mountedRef.current || isErrorHandled(error)) return
-      toast.error(
-        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-      )
-    }
-  }, [logsPath, openingLogs, switchWorkspace, t, workspaceId])
+  // The console opens an app only in its own workspace.
+  function openLogs() {
+    switchWorkspace.mutate(
+      { body: { tenant_id: workspaceId } },
+      {
+        onSuccess: () => window.location.assign(`${basePath}${logExportLogsPagePath(kind, appId)}`),
+      },
+    )
+  }
 
   return (
     <>
@@ -162,14 +137,7 @@ function LogExportDownloadCard({ target }: { target: ParsedLogExportTarget }) {
               ns: 'common',
             })}
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            loading={openingLogs}
-            onClick={() => {
-              void handleOpenLogs()
-            }}
-          >
+          <Button type="button" variant="secondary" loading={openingLogs} onClick={openLogs}>
             {t(($) => $.title, { ns: 'appLog' })}
           </Button>
         </div>

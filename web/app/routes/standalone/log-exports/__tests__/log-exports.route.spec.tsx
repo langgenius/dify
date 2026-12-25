@@ -5,6 +5,7 @@ import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { Component as LogExportDownloadPage } from '../log-exports.route'
 
@@ -79,6 +80,7 @@ const fake = setupFakeApi(() => ({
 
 function renderPage(initialPath: string) {
   const queryClient = new QueryClient({
+    ...createErrorToastCaches(),
     defaultOptions: {
       mutations: { retry: false },
     },
@@ -268,10 +270,30 @@ describe('LogExportDownloadPage', () => {
     await user.click(logsButton)
 
     await waitFor(() => {
-      expect(errorToast).toHaveBeenCalledExactlyOnceWith('Account not link tenant')
+      expect(errorToast).toHaveBeenCalledExactlyOnceWith(
+        'requestErrors.code.account_not_link_tenant',
+      )
     })
     expect(locationAssignMock).not.toHaveBeenCalled()
     expect(logsButton).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('does not open the logs when the page is left while the workspace is switching', async () => {
+    const user = userEvent.setup()
+    const pendingSwitch = hold(fake.console.workspaces.switch.post)
+    const { queryClient, unmount } = renderPage(
+      `/log-exports/${ids.workspaceId}/workflow/${ids.appId}/${ids.taskId}`,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'appLog.title' }))
+    await pendingSwitch.arrived
+    unmount()
+    pendingSwitch.release()
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0)
+    })
+
+    expect(locationAssignMock).not.toHaveBeenCalled()
   })
 
   it('automatically refreshes the session on 401 and completes the download', async () => {
@@ -291,7 +313,9 @@ describe('LogExportDownloadPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('appLog.export.progressReady')
   })
 
-  it('stays in loading state when 401 refresh also fails so baseFetch redirects to signin', async () => {
+  it('hands over to sign-in with the download as the return target when the session refresh fails', async () => {
+    const path = `/log-exports/${ids.workspaceId}/workflow/${ids.appId}/${ids.taskId}`
+    window.location.pathname = path
     fake.console.apps.byAppId.workflowLogExports.byTaskId.downloadUrl.post.mockRejectedValueOnce(
       apiError({ status: 401, code: 'unauthorized', message: 'Unauthorized' }),
     )
@@ -299,10 +323,15 @@ describe('LogExportDownloadPage', () => {
       apiError({ status: 401, code: 'unauthorized', message: 'Refresh expired' }),
     )
 
-    renderPage(`/log-exports/${ids.workspaceId}/workflow/${ids.appId}/${ids.taskId}`)
+    const { queryClient } = renderPage(path)
 
     await waitFor(() => {
-      expect(fake.console.refreshToken.post).toHaveBeenCalledTimes(1)
+      expect(window.location.href).toBe(
+        `${originalLocation.origin}/signin?redirect_url=${encodeURIComponent(path)}`,
+      )
+    })
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0)
     })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('appLog.export.loading')
