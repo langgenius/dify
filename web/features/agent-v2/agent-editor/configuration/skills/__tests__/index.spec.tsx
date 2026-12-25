@@ -2,7 +2,13 @@ import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types
 import type { AgentConfigApiContext } from '../../config-context'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
@@ -16,6 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedFeatures } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentSkills, AgentTemplateSkills } from '..'
 import { AgentOrchestrateAddActionsProvider } from '../../add-actions'
 import { useAgentOrchestrateAddActions } from '../../add-actions-context'
@@ -24,6 +31,8 @@ import {
   AgentOrchestrateReadOnlyContext,
   AgentOrchestrateViewingVersionContext,
 } from '../../read-only-context'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type ConfigSkillInspectQueryOptionsInput = {
   input: {
@@ -760,6 +769,45 @@ describe('AgentSkills', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { scenario: 'picked file that is not a skill package', source: 'picker', names: ['notes.txt'] },
+    { scenario: 'dropped file that is not a skill package', source: 'drop', names: ['notes.txt'] },
+    {
+      scenario: 'several dropped skill packages',
+      source: 'drop',
+      names: ['first.zip', 'second.skill'],
+    },
+  ] as const)('should reject a $scenario without uploading', async ({ source, names }) => {
+    const user = userEvent.setup({ applyAccept: false })
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openUploadSkillDialog(user)
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentV2.agentDetail.configure.skills.upload.title',
+    })
+    const dropzone = within(dialog).getByRole('group', {
+      name: 'agentV2.agentDetail.configure.skills.upload.title',
+    })
+    const files = names.map((name) => new File(['skill'], name, { type: 'application/zip' }))
+    if (source === 'picker') {
+      await user.upload(dropzone.querySelector<HTMLInputElement>('input[type="file"]')!, files)
+    } else {
+      // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
+      fireEvent.drop(dropzone, { dataTransfer: { types: ['Files'], files } })
+    }
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.skills.upload.invalidFile',
+    )
+    for (const name of names) expect(within(dialog).queryByText(name)).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', {
+        name: /agentDetail\.configure\.skills\.upload\.action/i,
+      }),
+    ).toBeDisabled()
+    expect(mocks.uploadSkillMutationFn).not.toHaveBeenCalled()
+  })
+
   it('should bind workspace skills without adding them to inline config skills', async () => {
     const user = userEvent.setup()
     mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
@@ -958,6 +1006,45 @@ describe('AgentSkills', () => {
     })
   })
 
+  it('shows the save failure when saving library skills fails for an unknown code', async () => {
+    const user = userEvent.setup()
+    mocks.replaceAgentSkillBindingsMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'bad_request',
+        message: 'Server says why',
+      }),
+    )
+    mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
+      const { input, getNextPageParam, initialPageParam } = options as {
+        input: (pageParam: number) => { query?: { limit?: number } }
+        getNextPageParam: (lastPage: { has_more?: boolean; page?: number }) => number | undefined
+        initialPageParam: number
+      }
+
+      return {
+        queryFn: async ({ pageParam = initialPageParam }: { pageParam?: number }) => ({
+          data: [createWorkspaceSkill()],
+          has_more: false,
+          limit: input(pageParam).query?.limit ?? 20,
+          page: pageParam,
+          total: 1,
+        }),
+        getNextPageParam,
+        initialPageParam,
+      }
+    })
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+    await user.click(await screen.findByRole('button', { name: /Refund approval/ }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        'agentV2.agentDetail.configure.skills.workspaceSelector.saveFailed',
+      )
+    })
+  })
+
   it('blocks adding a 21st library skill and explains the limit before saving', async () => {
     const user = userEvent.setup()
     const boundSkills = Array.from({ length: 20 }, (_, index) =>
@@ -1024,6 +1111,22 @@ describe('AgentSkills', () => {
     await user.click(tagFilter)
     expect(await screen.findByRole('option', { name: /support/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.tag.manageTags' })).not.toBeInTheDocument()
+  })
+
+  it('should clear the workspace skill search and return focus to it', async () => {
+    const user = userEvent.setup()
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+
+    const search = await screen.findByRole('searchbox', { name: 'common.operation.search' })
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+    await user.type(search, 'support')
+    await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
   })
 
   it('should open the library flow from the prompt and return the selected skill', async () => {
@@ -1306,7 +1409,6 @@ describe('AgentSkills', () => {
 
   it('should open workspace skill details in a new tab from the row menu', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     mocks.agentSkillBindingsQueryOptions.mockImplementation((options) => {
       const { input } = options as { input: { params: { agent_id: string } } }
 
@@ -1333,13 +1435,12 @@ describe('AgentSkills', () => {
         name: 'agentV2.agentDetail.configure.skills.moreActions:{"name":"Refund approval"}',
       }),
     )
-    await user.click(await screen.findByText('agentV2.agentDetail.configure.skills.openInLibrary'))
+    const openInLibrary = await screen.findByRole('menuitem', {
+      name: 'agentV2.agentDetail.configure.skills.openInLibrary',
+    })
 
-    expect(openSpy).toHaveBeenCalledWith(
-      '/skills/workspace-skill-1',
-      '_blank',
-      'noopener,noreferrer',
-    )
+    expect(openInLibrary).toHaveAttribute('href', '/skills/workspace-skill-1')
+    expect(openInLibrary).toHaveAttribute('target', '_blank')
   })
 
   it('should show skill package guidance after failure and hide it when retrying', async () => {
@@ -1829,7 +1930,7 @@ describe('AgentSkills', () => {
     const image = await screen.findByRole('img', { name: 'icon.png' })
     expect(image).toHaveAttribute('src', 'blob:skill-image')
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
-    await expect((createObjectURL.mock.calls[0]?.[0] as Blob).text()).resolves.toBe(
+    await expect((createObjectURL.mock.calls[0]?.[0] as Blob | undefined)?.text()).resolves.toBe(
       'current skill image',
     )
 

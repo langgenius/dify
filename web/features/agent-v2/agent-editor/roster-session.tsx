@@ -1,12 +1,10 @@
-'use client'
-
-import type {
-  AgentAppDetailWithSite,
-  AgentSoulConfig,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { useAgentConfigureData } from './data'
 import type { AgentPreviewChatController } from './preview/chat-conversation'
+import type { AgentWorkingDirectorySource } from './preview/working-directory-panel'
 import type { AgentConfigureRightPanelMode } from './state'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
@@ -24,9 +22,11 @@ import {
   trackAgentPreviewModeRun,
 } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
-import { AgentConfigureClearSessionConfirmDialog } from './confirm-clear-session-dialog'
+import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
+import { AgentDraftConflict } from './draft-conflict'
 import { AgentConfigurePageLoading } from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
@@ -35,7 +35,7 @@ import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
 import { AgentConfigurePreviewBody, AgentConfigurePreviewSurface } from './preview/surface'
 import { AgentPreviewVersionsPanel } from './preview/versions-panel'
 import { invalidateAgentWorkingDirectoryFiles } from './preview/working-directory-cache'
-import { AgentWorkingDirectoryPanel } from './preview/working-directory-panel'
+import { AgentWorkingDirectoryDialogContent } from './preview/working-directory-panel'
 import {
   agentConfigureConversationIdsAtom,
   agentConfigureShowChatFeaturesAtom,
@@ -140,7 +140,6 @@ function AgentRosterEditorSession({
   onSelectVersion: (versionId: string | null) => void
 }) {
   const { agentQuery, agentSoulConfig } = configureData
-  const queryClient = useQueryClient()
   const sessionController = useAgentConfigureSessionController({
     buildDraftAgentSoulConfig: buildDraft.buildDraftAgentSoulConfig,
     hasActiveBuildDraft: buildDraft.hasActiveBuildDraft,
@@ -151,26 +150,7 @@ function AgentRosterEditorSession({
   })
   const refreshDebugConversationMutation = useMutation(
     consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions({
-      context: { silent: true },
-      onSuccess: ({
-        debug_conversation_id,
-        debug_conversation_has_messages,
-        debug_conversation_message_count,
-      }) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
-          consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
-          (agentDetail) => {
-            if (!agentDetail) return agentDetail
-
-            return {
-              ...agentDetail,
-              debug_conversation_id,
-              debug_conversation_has_messages: debug_conversation_has_messages ?? false,
-              debug_conversation_message_count: debug_conversation_message_count ?? 0,
-            }
-          },
-        )
-      },
+      meta: { errorToast: false },
     }),
   )
   const {
@@ -182,7 +162,7 @@ function AgentRosterEditorSession({
     refreshDebugConversationRequest(
       { params: { agent_id: agentId } },
       {
-        onError: (error) => toast.error(error.message),
+        onError: (error) => toast.error(getErrorMessage(error)),
       },
     )
   }
@@ -259,7 +239,6 @@ function AgentRosterEditorContent({
     agentQuery,
     composerQuery,
     versionQuery,
-    selectedVersionId,
     activeVersionId,
     activeConfigSnapshot,
     agentSoulConfig,
@@ -278,7 +257,7 @@ function AgentRosterEditorContent({
   const rightPanelChatControllerRef = useRef<AgentPreviewChatController>(null)
   const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
   const rightPanelChatMode = rightPanelMode
-  const [showWorkingDirectory, setShowWorkingDirectory] = useState(false)
+  const [workingDirectoryDialog] = useState(() => createDialogHandle<AgentWorkingDirectorySource>())
   const workingDirectoryCallerId =
     rightPanelChatMode === 'build' ? buildDraft.id : conversationIds.preview
 
@@ -306,17 +285,25 @@ function AgentRosterEditorContent({
     [rebaseComposerDraft],
   )
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
-  const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
+  const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
+  const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
+  const canEditDraft = capabilities.canEdit && isNormalDraft
+  const {
+    addCallAgent,
+    hasDraftConflict,
+    isPublishing,
+    preparePreview,
+    publishDraft,
+    removeCallAgent,
+    replaceCallAgent,
+    saveDraft,
+    setAllowTemporaryAgents,
+  } = useAgentConfigureSync({
     agentId,
     agentName: agentQuery.data?.name,
     baseConfig: agentSoulConfig,
-    enabled:
-      capabilities.canEdit && composerQuery.isSuccess && !selectedVersionId && !buildDraft.isActive,
-    publishEnabled:
-      capabilities.canReleaseAndVersion &&
-      composerQuery.isSuccess &&
-      !selectedVersionId &&
-      !buildDraft.isActive,
+    enabled: canEditDraft,
+    publishEnabled: capabilities.canReleaseAndVersion && isNormalDraft,
   })
   const {
     buildCallbackGeneration,
@@ -324,13 +311,13 @@ function AgentRosterEditorContent({
     changeMode,
     confirmSwitchToPreview: confirmSessionSwitchToPreview,
     finishBuildAction,
+    isConfirmingSwitchToPreview,
     isEnteringBuildMode,
     isBuildCallbackCurrent,
     resetBuildSession: resetSessionController,
     resetBuildSessionState,
     runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
+    switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
   const resetBuildSession = useCallback(
@@ -410,6 +397,8 @@ function AgentRosterEditorContent({
         (agentQuery.data?.debug_conversation_has_messages ?? false)))
   const showWorkingDirectoryAction =
     rightPanelChatMode === 'build' && !!buildDraft.id && buildConversationHasAgentResponse
+  const canEditCallAgents =
+    canEditDraft && !buildDraftActionsDisabled && !isPublishing && !hasDraftConflict
   const restartCurrentChat = () => {
     if (isRestartCurrentChatDisabled) return
 
@@ -467,7 +456,7 @@ function AgentRosterEditorContent({
           return preparedBuildDraft
         }
       : async () => {
-          await saveDraft()
+          await preparePreview()
           trackAgentPreviewModeRun(AgentScope.Global)
         }
   const handleSendInterrupted = () => {
@@ -486,19 +475,31 @@ function AgentRosterEditorContent({
           agentName={agentQuery.data?.name}
           currentModel={currentModel}
           isPublishing={isPublishing}
-          readOnly={
-            !capabilities.canEdit ||
-            !composerQuery.isSuccess ||
-            isViewingVersion ||
-            buildDraft.isActive ||
-            buildDraftActionsDisabled
-          }
+          readOnly={!canEditDraft || buildDraftActionsDisabled}
+          callAgents={{
+            candidates: buildDraft.agentSoulConfig?.call_agents ?? [],
+            canReadReferences: canReadCallAgentReferences,
+            allowTemporaryAgents: buildDraft.agentSoulConfig?.allow_temporary_agents,
+            onAdd: canEditCallAgents ? addCallAgent : undefined,
+            onRemove: canEditCallAgents ? removeCallAgent : undefined,
+            onReplace: canEditCallAgents ? replaceCallAgent : undefined,
+            onSetAllowTemporaryAgents: canEditCallAgents ? setAllowTemporaryAgents : undefined,
+          }}
           selectedVersionSnapshot={isViewingVersion ? activeConfigSnapshot : undefined}
           isBuildDraftActive={buildDraft.isActive}
           buildDraftChangedKeys={buildDraft.changedKeys}
           showPublishBar={capabilities.canReleaseAndVersion && !buildDraft.isActive}
           bottomAction={
-            showBuildDraftBar ? (
+            hasDraftConflict ? (
+              <AgentDraftConflict
+                onReload={async () => {
+                  const latest = await composerQuery.refetch()
+                  if (!latest.isSuccess) return false
+                  onComposerRebase()
+                  return true
+                }}
+              />
+            ) : showBuildDraftBar ? (
               <AgentBuildDraftBar
                 changeSummary={buildDraft.changeSummary}
                 changesCount={buildDraft.changesCount}
@@ -517,14 +518,12 @@ function AgentRosterEditorContent({
           onSelectModel={setConfigureModel}
           onPublish={publishDraft}
           onOpenVersions={() => {
-            setShowWorkingDirectory(false)
+            workingDirectoryDialog.close()
             setShowPreviewVersions(true)
           }}
           onExitVersions={() => selectVersion(null)}
-          onVersionRestored={async () => {
-            await composerQuery.refetch()
-            onComposerRebase()
-          }}
+          // The restore mutation has already refreshed the composer.
+          onVersionRestored={onComposerRebase}
         />
         <div className="flex min-w-105 flex-1 gap-1 overflow-hidden max-xl:w-full max-xl:min-w-0 max-xl:flex-none max-xl:flex-col max-xl:overflow-visible">
           <AgentConfigurePreviewSurface className="min-w-105 flex-1 max-xl:h-100 max-xl:w-full max-xl:min-w-0 max-xl:flex-none">
@@ -543,8 +542,14 @@ function AgentRosterEditorContent({
               }
               onModeChange={changeRightPanelMode}
               onOpenWorkingDirectory={() => {
+                if (!capabilities.canBuild || !workingDirectoryCallerId) return
                 setShowPreviewVersions(false)
-                setShowWorkingDirectory(true)
+                workingDirectoryDialog.openWithPayload({
+                  type: 'agent',
+                  agentId,
+                  callerType: rightPanelChatMode === 'build' ? 'build_draft' : 'conversation',
+                  callerId: workingDirectoryCallerId,
+                })
               }}
               onRefresh={restartCurrentChat}
               refreshDisabled={isRestartCurrentChatDisabled}
@@ -561,6 +566,7 @@ function AgentRosterEditorContent({
                   answerActionPosition="below"
                   agentName={agentQuery.data?.name}
                   agentSoulConfig={buildDraft.agentSoulConfig}
+                  canReadCallAgentReferences={canReadCallAgentReferences}
                   clearChatList={clearChatByMode[rightPanelChatMode]}
                   controllerRef={rightPanelChatControllerRef}
                   conversationIds={conversationIds}
@@ -586,7 +592,7 @@ function AgentRosterEditorContent({
               )}
             </AgentConfigurePreviewBody>
           </AgentConfigurePreviewSurface>
-          {capabilities.canReleaseAndVersion && showPreviewVersions && (
+          {capabilities.canReleaseAndVersion && showPreviewVersions && !hasDraftConflict && (
             <AgentPreviewVersionsPanel
               agentId={agentId}
               activeVersionId={activeVersionId}
@@ -603,39 +609,39 @@ function AgentRosterEditorContent({
                   await saveDraft()
                 }
               }}
-              onVersionRestored={async () => {
-                await composerQuery.refetch()
-                onComposerRebase()
-              }}
+              // The restore mutation has already refreshed the composer.
+              onVersionRestored={onComposerRebase}
               onClose={() => setShowPreviewVersions(false)}
             />
           )}
         </div>
       </section>
-      {capabilities.canBuild && workingDirectoryCallerId && (
-        <AgentWorkingDirectoryPanel
-          source={{
-            type: 'agent',
-            agentId,
-            callerType: rightPanelChatMode === 'build' ? 'build_draft' : 'conversation',
-            callerId: workingDirectoryCallerId,
-          }}
-          open={showWorkingDirectory}
-          onOpenChange={setShowWorkingDirectory}
-        />
-      )}
+      <Dialog handle={workingDirectoryDialog}>
+        {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
+      </Dialog>
       <AgentChatFeaturesPanel
         show={capabilities.canEdit && showChatFeatures}
         appFeatures={buildDraft.agentSoulConfig?.app_features}
         disabled={isChatFeaturesReadOnly}
         onClose={() => setShowChatFeatures(false)}
       />
-      <AgentConfigureClearSessionConfirmDialog
-        open={capabilities.canBuild && showSwitchToPreviewConfirm}
-        title={t(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
-        onOpenChange={setShowSwitchToPreviewConfirm}
-        onConfirm={confirmSwitchToPreview}
-      />
+      {capabilities.canBuild && (
+        <AlertDialog
+          handle={switchToPreviewConfirmDialog}
+          onOpenChange={(open, details) => {
+            if (!open && details.reason !== 'imperative-action' && isConfirmingSwitchToPreview)
+              details.cancel()
+          }}
+        >
+          <ClearSessionConfirmDialogContent
+            isConfirming={isConfirmingSwitchToPreview}
+            title={t(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
+            onConfirm={() => {
+              void confirmSwitchToPreview()
+            }}
+          />
+        </AlertDialog>
+      )}
     </>
   )
 }

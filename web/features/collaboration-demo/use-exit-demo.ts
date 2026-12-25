@@ -1,5 +1,6 @@
 import { useQueryStates } from 'nuqs'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
+import { flushEvents } from '@/app/components/base/amplitude/utils'
 import { demoSearchParams } from './query-params'
 
 function openedFromSameOrigin() {
@@ -10,14 +11,24 @@ function openedFromSameOrigin() {
   }
 }
 
+function sendQueuedEvents() {
+  return Promise.race([
+    flushEvents()?.promise,
+    new Promise((resolve) => window.setTimeout(resolve, 500)),
+  ]).catch(() => {})
+}
+
 export function useExitDemo() {
-  const router = useRouter()
+  const navigate = useNavigate()
   const [{ source }] = useQueryStates(demoSearchParams)
   return () => {
-    if (openedFromSameOrigin() || source === 'notification') {
-      window.close()
-      if (window.closed) return
+    if (!openedFromSameOrigin() && source !== 'notification') {
+      void navigate('/apps', { replace: true })
+      return
     }
-    router.replace('/apps')
+    void sendQueuedEvents().then(() => {
+      window.close()
+      if (!window.closed) void navigate('/apps', { replace: true })
+    })
   }
 }

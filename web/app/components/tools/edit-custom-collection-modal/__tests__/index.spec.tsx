@@ -1,21 +1,64 @@
+import type { ComponentProps } from 'react'
+import type { CustomCollectionBackend } from '@/app/components/tools/types'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
-import { parseParamsSchema } from '@/service/tools'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import EditCustomCollectionModal from '../index'
+import { CustomCollectionForm } from '../index'
+
+function CustomCollectionSheet({
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof CustomCollectionForm> & { onOpenChange?: (open: boolean) => void }) {
+  return (
+    <Sheet defaultOpen disablePointerDismissal onOpenChange={onOpenChange}>
+      <SheetContent>
+        <CustomCollectionForm {...props} />
+      </SheetContent>
+    </Sheet>
+  )
+}
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
-vi.mock('@/service/tools', () => ({
-  parseParamsSchema: vi.fn(),
-}))
-const parseParamsSchemaMock = vi.mocked(parseParamsSchema)
+const parseParamsSchemaMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.schema.post
+  >(),
+)
+const previewToolApiMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.test.pre.post
+  >(),
+)
+const deleteToolMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.delete.post
+  >(),
+)
+// boundary: generated schema-parse, delete and preview transport responses; form, sheet, and mutation behavior remain real.
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.toolProvider.api.schema.post': parseParamsSchemaMock,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.api.test.pre.post': previewToolApiMock,
+      'workspaces.current.toolProvider.api.delete.post': deleteToolMock,
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async () => {
   const actual = await vi.importActual<typeof import('@/context/i18n')>('@/context/i18n')
@@ -30,57 +73,37 @@ function render(...args: Parameters<typeof renderWithConsoleQuery>) {
   return renderWithConsoleQuery(...args)
 }
 
-describe('EditCustomCollectionModal', () => {
-  const mockOnHide = vi.fn()
-  const mockOnAdd = vi.fn()
-  const mockOnEdit = vi.fn()
-  const mockOnRemove = vi.fn()
+describe('CustomCollectionForm', () => {
+  const mockOnOpenChange = vi.fn()
+  const mockOnSave = vi.fn()
+  const mockOnDeleted = vi.fn()
   const toastNotifySpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 
   beforeEach(() => {
     vi.clearAllMocks()
     toastNotifySpy.mockClear()
     parseParamsSchemaMock.mockResolvedValue({
+      credentials_schema: [],
       parameters_schema: [],
       schema_type: 'openapi',
+      warning: {},
     })
+    previewToolApiMock.mockReset()
+    deleteToolMock.mockReset().mockResolvedValue({ result: 'success' })
   })
 
-  const renderModal = (props?: {
-    payload?: {
-      provider: string
-      credentials: {
-        auth_type: AuthType
-        api_key_header?: string
-        api_key_header_prefix?: AuthHeaderPrefix
-        api_key_value?: string
-      }
-      schema_type: string
-      schema: string
-      icon: { content: string; background: string }
-      privacy_policy?: string
-      custom_disclaimer?: string
-      labels?: string[]
-      tools?: Array<{
-        operation_id: string
-        summary: string
-        method: string
-        server_url: string
-        parameters: Array<{ name: string; label: { en_US: string; zh_Hans: string } }>
-      }>
-    }
-    positionLeft?: boolean
-    dialogClassName?: string
-  }) =>
+  const renderModal = ({
+    payload,
+  }: {
+    payload?: Omit<CustomCollectionBackend, 'privacy_policy' | 'custom_disclaimer' | 'labels'> &
+      Partial<CustomCollectionBackend>
+  } = {}) =>
     render(
-      <EditCustomCollectionModal
-        payload={props?.payload}
-        onHide={mockOnHide}
-        onAdd={mockOnAdd}
-        onEdit={mockOnEdit}
-        onRemove={mockOnRemove}
-        positionLeft={props?.positionLeft}
-        dialogClassName={props?.dialogClassName}
+      <CustomCollectionSheet
+        payload={payload && { privacy_policy: '', custom_disclaimer: '', labels: [], ...payload }}
+        onOpenChange={mockOnOpenChange}
+        onSave={mockOnSave}
+        onDeleted={mockOnDeleted}
       />,
     )
 
@@ -95,7 +118,7 @@ describe('EditCustomCollectionModal', () => {
       await user.click(schemaInput)
       await user.paste('{}')
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await user.click(screen.getByText('common.operation.save'))
@@ -105,7 +128,7 @@ describe('EditCustomCollectionModal', () => {
           'common.errorMsg.fieldRequired:{"field":"tools.createTool.name"}',
         )
       })
-      expect(mockOnAdd).not.toHaveBeenCalled()
+      expect(mockOnSave).not.toHaveBeenCalled()
     })
 
     it('should show error when schema is missing', async () => {
@@ -124,7 +147,7 @@ describe('EditCustomCollectionModal', () => {
           'common.errorMsg.fieldRequired:{"field":"tools.createTool.schema"}',
         )
       })
-      expect(mockOnAdd).not.toHaveBeenCalled()
+      expect(mockOnSave).not.toHaveBeenCalled()
     })
 
     it('should save a valid custom collection', async () => {
@@ -142,7 +165,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Wait for parseParamsSchema to be called and state to be updated
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       // Flush pending state updates from parseParamsSchema promise resolution
@@ -152,7 +175,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(mockOnAdd).toHaveBeenCalledWith(
+        expect(mockOnSave).toHaveBeenCalledWith(
           expect.objectContaining({
             provider: 'provider',
             schema: '{}',
@@ -171,13 +194,47 @@ describe('EditCustomCollectionModal', () => {
       })
     })
 
-    it('should call onHide when cancel is clicked', async () => {
+    it('names the tags picker by its visible label and submits the picked tag', async () => {
+      const user = userEvent.setup()
+      renderModal()
+      const providerInput = screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder')
+      await user.click(providerInput)
+      await user.paste('provider')
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.click(schemaInput)
+      await user.paste('{}')
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
+      })
+
+      const tagsTrigger = screen.getByRole('combobox', { name: 'tools.createTool.toolInput.label' })
+      expect(tagsTrigger).toHaveTextContent('tools.createTool.toolInput.labelPlaceholder')
+      await user.click(tagsTrigger)
+      await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      })
+      expect(mockOnOpenChange).not.toHaveBeenCalled()
+      expect(tagsTrigger).toHaveFocus()
+      expect(tagsTrigger).toHaveTextContent('pluginTags.tags.search')
+
+      await act(async () => {
+        await user.click(screen.getByText('common.operation.save'))
+      })
+
+      await waitFor(() => {
+        expect(mockOnSave).toHaveBeenCalledWith(expect.objectContaining({ labels: ['search'] }))
+      })
+    })
+
+    it('should close when cancel is clicked', async () => {
       const user = userEvent.setup()
       renderModal()
 
       await user.click(screen.getByText('common.operation.cancel'))
 
-      expect(mockOnHide).toHaveBeenCalled()
+      expect(mockOnOpenChange).toHaveBeenCalled()
     })
   })
 
@@ -207,22 +264,34 @@ describe('EditCustomCollectionModal', () => {
             {
               name: 'limit',
               label: { en_US: 'Limit', zh_Hans: '限制' },
+              human_description: { en_US: '', zh_Hans: '' },
+              llm_description: '',
+              type: 'number',
+              form: 'llm',
+              required: false,
             },
           ],
         },
       ],
     }
 
-    it('should call onRemove when delete button is clicked', async () => {
+    it('should delete the original provider only after confirmation', async () => {
       const user = userEvent.setup()
       renderModal({ payload: editPayload })
+      const name = screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder')
+      await user.clear(name)
+      await user.type(name, 'unsaved-name')
 
       await user.click(screen.getByText('common.operation.delete'))
+      const confirm = await screen.findByRole('alertdialog')
+      expect(deleteToolMock).not.toHaveBeenCalled()
+      await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
 
-      expect(mockOnRemove).toHaveBeenCalled()
+      await waitFor(() => expect(mockOnDeleted).toHaveBeenCalledOnce())
+      expect(deleteToolMock).toHaveBeenCalledWith({ body: { provider: 'existing-provider' } })
     })
 
-    it('should call onEdit with original_provider when saving in edit mode', async () => {
+    it('should save with original_provider when saving in edit mode', async () => {
       const user = userEvent.setup()
       renderModal({ payload: editPayload })
 
@@ -240,7 +309,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(mockOnEdit).toHaveBeenCalledWith(
+        expect(mockOnSave).toHaveBeenCalledWith(
           expect.objectContaining({
             provider: 'updated-provider',
             original_provider: 'existing-provider',
@@ -268,7 +337,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(mockOnEdit).toHaveBeenCalledWith(
+        expect(mockOnSave).toHaveBeenCalledWith(
           expect.objectContaining({
             credentials: {
               auth_type: AuthType.none,
@@ -276,10 +345,38 @@ describe('EditCustomCollectionModal', () => {
           }),
         )
         // These fields should NOT be present
-        const callArg = mockOnEdit.mock.calls[0]![0]
+        const callArg = mockOnSave.mock.calls[0]![0]
         expect(callArg.credentials.api_key_header).toBeUndefined()
         expect(callArg.credentials.api_key_header_prefix).toBeUndefined()
         expect(callArg.credentials.api_key_value).toBeUndefined()
+      })
+    })
+
+    it('skips parsing the initial schema under StrictMode and parses after a user edit', async () => {
+      const user = userEvent.setup()
+      render(
+        <StrictMode>
+          <CustomCollectionSheet
+            payload={editPayload}
+            onOpenChange={mockOnOpenChange}
+            onSave={mockOnSave}
+            onDeleted={mockOnDeleted}
+          />
+        </StrictMode>,
+      )
+
+      expect(screen.getByText('getUsers')).toBeInTheDocument()
+      expect(parseParamsSchemaMock).not.toHaveBeenCalled()
+
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.clear(schemaInput)
+      await user.click(schemaInput)
+      await user.paste('{"openapi": "3.1.0"}')
+
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledExactlyOnceWith({
+          body: { schema: '{"openapi": "3.1.0"}' },
+        })
       })
     })
   })
@@ -289,8 +386,11 @@ describe('EditCustomCollectionModal', () => {
     it('should parse schema and update params when schema changes', async () => {
       const user = userEvent.setup()
       parseParamsSchemaMock.mockResolvedValueOnce({
+        credentials_schema: [],
         parameters_schema: [
           {
+            author: '',
+            openapi: {},
             operation_id: 'newOp',
             summary: 'New operation',
             method: 'POST',
@@ -299,6 +399,7 @@ describe('EditCustomCollectionModal', () => {
           },
         ],
         schema_type: 'swagger',
+        warning: {},
       })
 
       renderModal()
@@ -309,11 +410,13 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('{"swagger": "2.0"}')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{"swagger": "2.0"}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({
+          body: { schema: '{"swagger": "2.0"}' },
+        })
       })
 
       await waitFor(() => {
-        expect(screen.getByText('newOp'))!.toBeInTheDocument()
+        expect(screen.getByText('newOp')).toBeInTheDocument()
       })
     })
 
@@ -346,7 +449,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('invalid schema')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('invalid schema')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: 'invalid schema' } })
       })
 
       await waitFor(() => expect(screen.queryByText('previousOp')).not.toBeInTheDocument())
@@ -359,10 +462,7 @@ describe('EditCustomCollectionModal', () => {
       const user = userEvent.setup()
       const client = new QueryClient()
       client.setQueryData(emojiCatalogOptions.queryKey, [])
-      render(
-        <EditCustomCollectionModal payload={undefined} onHide={mockOnHide} onAdd={mockOnAdd} />,
-        { queryClient: client },
-      )
+      render(<CustomCollectionSheet onSave={mockOnSave} />, { queryClient: client })
       await user.type(
         screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'),
         'provider',
@@ -370,18 +470,20 @@ describe('EditCustomCollectionModal', () => {
       fireEvent.change(screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder'), {
         target: { value: '{}' },
       })
-      await waitFor(() => expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}'))
+      await waitFor(() =>
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } }),
+      )
       await user.click(screen.getByRole('button', { name: 'tools.createTool.changeIcon' }))
       await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
       await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
-      expect(mockOnAdd).not.toHaveBeenCalled()
+      expect(mockOnSave).not.toHaveBeenCalled()
       await waitFor(() =>
         expect(
           screen.queryByRole('dialog', { name: 'app.iconPicker.title' }),
         ).not.toBeInTheDocument(),
       )
       await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-      expect(mockOnAdd).toHaveBeenCalledExactlyOnceWith(
+      expect(mockOnSave).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ icon: { content: '🕵️', background: '#F3FEE7' } }),
       )
       client.clear()
@@ -406,26 +508,68 @@ describe('EditCustomCollectionModal', () => {
           server_url: 'https://api.example.com/test',
           parameters: [],
         },
+        {
+          operation_id: 'secondOp',
+          summary: 'Second operation',
+          method: 'GET',
+          server_url: 'https://api.example.com/second',
+          parameters: [],
+        },
       ],
     }
 
-    it('opens the API tester for the selected operation', async () => {
+    it('opens the API tester via SheetTrigger without submitting the collection, and restores focus on close', async () => {
       const user = userEvent.setup()
+      previewToolApiMock.mockResolvedValueOnce({ result: 'preview ok' })
       renderModal({ payload: payloadWithTools })
 
-      // Find the test button
-      const testButton = screen.getByText('tools.createTool.availableTools.test')
-      await user.click(testButton)
-      expect(screen.getByRole('button', { name: 'tools.test.title' })).toBeInTheDocument()
-      expect(screen.getByRole('status')).toHaveTextContent('tools.test.testResultPlaceholder')
+      const firstRow = screen.getByRole('row', { name: /testOp/ })
+      const firstTestButton = within(firstRow).getByRole('button', {
+        name: 'tools.createTool.availableTools.test',
+      })
+      await user.click(firstTestButton)
+
+      const testDialog = await screen.findByRole('dialog', { name: 'tools.test.title testOp' })
+      expect(within(testDialog).getByRole('status')).toHaveTextContent(
+        'tools.test.testResultPlaceholder',
+      )
+      expect(mockOnSave).not.toHaveBeenCalled()
+
+      await user.click(within(testDialog).getByRole('button', { name: 'tools.test.title' }))
+      await waitFor(() => {
+        expect(within(testDialog).getByRole('status')).toHaveTextContent('preview ok')
+      })
+      expect(mockOnSave).not.toHaveBeenCalled()
+
+      await user.click(within(testDialog).getByRole('button', { name: 'common.operation.close' }))
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('dialog', { name: 'tools.test.title testOp' }),
+        ).not.toBeInTheDocument()
+      })
+      expect(mockOnOpenChange).not.toHaveBeenCalled()
+      expect(mockOnSave).not.toHaveBeenCalled()
+      expect(firstTestButton).toHaveFocus()
+
+      const secondRow = screen.getByRole('row', { name: /secondOp/ })
+      const secondTestButton = within(secondRow).getByRole('button', {
+        name: 'tools.createTool.availableTools.test',
+      })
+      await user.click(secondTestButton)
+      const secondTestDialog = await screen.findByRole('dialog', {
+        name: 'tools.test.title secondOp',
+      })
+      expect(within(secondTestDialog).getByRole('status')).toHaveTextContent(
+        'tools.test.testResultPlaceholder',
+      )
     })
 
     it('should display tool information in the table', () => {
       renderModal({ payload: payloadWithTools })
 
-      expect(screen.getByText('testOp'))!.toBeInTheDocument()
-      expect(screen.getByText('Test operation'))!.toBeInTheDocument()
-      expect(screen.getByText('POST'))!.toBeInTheDocument()
+      expect(screen.getByText('testOp')).toBeInTheDocument()
+      expect(screen.getByText('Test operation')).toBeInTheDocument()
+      expect(screen.getByText('POST')).toBeInTheDocument()
     })
   })
 
@@ -458,7 +602,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('My disclaimer')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await act(async () => {
@@ -466,7 +610,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(mockOnAdd).toHaveBeenCalledWith(
+        expect(mockOnSave).toHaveBeenCalledWith(
           expect.objectContaining({
             privacy_policy: 'https://privacy.example.com',
             custom_disclaimer: 'My disclaimer',
@@ -500,13 +644,13 @@ describe('EditCustomCollectionModal', () => {
     it('should extract path from full URL', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users/list') })
 
-      expect(screen.getByText('/users/list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users/list')).toBeInTheDocument()
     })
 
     it('should handle URL with encoded characters', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users%20list') })
 
-      expect(screen.getByText('/users list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users list')).toBeInTheDocument()
     })
 
     it('should handle invalid URL by returning the original string', () => {
@@ -514,7 +658,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Should show the original string
       // Should show the original string
-      expect(screen.getByText('not-a-valid-url'))!.toBeInTheDocument()
+      expect(screen.getByText('not-a-valid-url')).toBeInTheDocument()
     })
   })
 
@@ -524,8 +668,8 @@ describe('EditCustomCollectionModal', () => {
       renderModal()
 
       const link = screen.getByText('tools.createTool.viewSchemaSpec')
-      expect(link.closest('a'))!.toHaveAttribute('href', 'https://swagger.io/specification/')
-      expect(link.closest('a'))!.toHaveAttribute('target', '_blank')
+      expect(link.closest('a')).toHaveAttribute('href', 'https://swagger.io/specification/')
+      expect(link.closest('a')).toHaveAttribute('target', '_blank')
     })
   })
 })

@@ -3,9 +3,12 @@ import type { Role } from '@/models/access-control'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { MembersPage } from '../index'
 
 const {
@@ -35,7 +38,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': async () =>
-        (await import('@dify/contracts/api/console/features/zod.gen')).zGetFeaturesResponse.parse({
+        (await import('@/test/console/features-fixture')).createFeaturesFixture({
           is_allow_transfer_workspace: true,
         }),
       'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
@@ -101,10 +104,11 @@ const choices = [
   createRole({ id: 'role-extra', name: 'Extra role' }),
 ]
 async function renderMembersPage(options: ConsoleQueryTestOptions = {}) {
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
   const page = (
-    <NuqsTestingAdapter>
+    <UrlProvider>
       <MembersPage />
-    </NuqsTestingAdapter>
+    </UrlProvider>
   )
   const view = renderWithConsoleQuery(page, {
     accountProfile: { id: '1', email: 'owner@example.com' },
@@ -115,7 +119,7 @@ async function renderMembersPage(options: ConsoleQueryTestOptions = {}) {
     ...options,
   })
   await screen.findByRole('button', { name: 'Admin User' })
-  return view
+  return { ...view, onUrlUpdate }
 }
 const detailsDialog = () => screen.getByRole('dialog', { name: /members\.memberDetails\.title/ })
 async function chooseRoles(user: ReturnType<typeof userEvent.setup>, multiple: boolean) {
@@ -136,7 +140,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
   accounts = structuredClone(defaultAccounts)
-  membersRequest.mockImplementation(async () => ({ accounts }))
+  membersRequest.mockImplementation(async ({ query: { page, limit } }) => ({
+    accounts: accounts.slice((page - 1) * limit, page * limit),
+    total: accounts.length,
+    pending_total: accounts.filter((account) => account.status === 'pending').length,
+  }))
   removeMember.mockImplementation(async ({ params }: { params: { member_id: string } }) => {
     accounts = accounts.filter((account) => account.id !== params.member_id)
     return { result: 'success', tenant_id: 'tenant-1' }
@@ -176,34 +184,117 @@ const contactOptionsKey = consoleQuery.workspaces.current.humanInput.v2.contactO
 })
 
 describe('MembersPage removal', () => {
-  it.each([
-    { status: 'active', enabled: true, contactCopy: true },
-    { status: 'active', enabled: false, contactCopy: false },
-  ])(
-    'uses the supported member endpoint for status=$status and gate=$enabled',
-    async ({ status, enabled, contactCopy }) => {
-      contactsEnabled.mockReturnValue(enabled)
-      accounts[1] = { ...accounts[1]!, status }
-      const user = userEvent.setup()
-      const { queryClient } = await renderMembersPage()
-      queryClient.setQueryData(contactOptionsKey, { cached: true })
-      const dialog = await openAdminRemoval(user)
-      expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
-      if (contactCopy) expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
-      await user.click(
-        within(dialog).getByRole('button', {
-          name: contactCopy ? 'contacts.memberRemoval.remove' : 'common.operation.confirm',
-        }),
-      )
-      await waitFor(() =>
-        expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
-      )
-      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true)
-    },
-  )
+  async function setupActiveAdminRemoval(contactsGateEnabled: boolean) {
+    contactsEnabled.mockReturnValue(contactsGateEnabled)
+    accounts[1] = { ...accounts[1]!, status: 'active' }
+    const user = userEvent.setup()
+    // Contacts refresh through the invalidation fallback, as in the app.
+    const { queryClient } = await renderMembersPage({
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    })
+    queryClient.setQueryData(contactOptionsKey, { cached: true })
+    const dialog = await openAdminRemoval(user)
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    return { user, queryClient, dialog }
+  }
+
+  async function confirmAndVerifyRemoval(
+    user: ReturnType<typeof userEvent.setup>,
+    queryClient: ReturnType<typeof createConsoleQueryClient>,
+    dialog: HTMLElement,
+    buttonName: string,
+  ) {
+    await user.click(within(dialog).getByRole('button', { name: buttonName }))
+    await waitFor(() =>
+      expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
+    )
+    await waitFor(() =>
+      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true),
+    )
+  }
+
+  it('uses the supported member endpoint with contact impact guidance when gate is enabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(true)
+    expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'contacts.memberRemoval.remove')
+  })
+
+  it('uses the supported member endpoint without contact impact guidance when gate is disabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(false)
+    expect(dialog).not.toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'common.operation.confirm')
+  })
 })
 
 describe('MembersPage', () => {
+  it('loads the next page while keeping the workspace total', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    await renderMembersPage()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(screen.queryByText('Member 48')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('Admin User')).not.toBeInTheDocument()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(membersRequest).toHaveBeenCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 50 }),
+    })
+  })
+
+  it('keeps page 1 members visible with aria-busy while page 2 request is pending', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    const page2Deferred = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    await renderMembersPage()
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+
+    membersRequest.mockReturnValueOnce(page2Deferred.promise)
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    await waitFor(() =>
+      expect(membersRequest).toHaveBeenCalledWith({
+        query: expect.objectContaining({ page: 2, limit: 50 }),
+      }),
+    )
+
+    // Transition keeps page 1 rows rendered in DOM while page 2 is still pending.
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+    const tbody = screen.getByRole('table').querySelector('tbody')
+    expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(tbody).toHaveClass('opacity-60')
+
+    await act(async () => {
+      page2Deferred.resolve({
+        accounts: accounts.slice(50),
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('owner@example.com')).not.toBeInTheDocument()
+    expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+  })
+
   it('shows account roles and the created time fallback in separate table cells', async () => {
     accounts[1] = { ...accounts[1]!, last_active_at: null, created_at: 1700000000 }
     await renderMembersPage()
@@ -328,9 +419,16 @@ describe('MembersPage', () => {
     expect(dialog).toBeInTheDocument()
     expect(updateRoles).toHaveBeenCalledOnce()
     await act(async () => {
-      rejectSave(new Error('Save failed'))
+      rejectSave(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_role',
+          message: 'Server says why',
+        }),
+      )
     })
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.invalid_role',
+    )
     expect(within(dialog).getByText('Next role')).toBeInTheDocument()
     await user.click(save)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -468,13 +566,130 @@ describe('MembersPage', () => {
     expect(screen.getByRole('textbox', { name: /members\.emailRecipients/ })).toHaveValue('')
   })
 
-  it('keeps invitation available at the displayed plan limit', async () => {
+  it('opens pricing directly when inviting on Cloud Sandbox at the plan limit', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+        members: { size: 2, limit: 2 },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(
+      screen.queryByRole('dialog', { name: /members\.inviteTeamMember$/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps invitation available at the displayed plan limit on paid Cloud plans', async () => {
     const user = userEvent.setup()
     await renderMembersPage({
-      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true },
-      features: { billing: { subscription: { plan: 'sandbox' } }, members: { size: 2, limit: 2 } },
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'professional' } },
+        members: { size: 2, limit: 2 },
+      },
     })
     await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
     expect(screen.getByRole('dialog', { name: /members\.inviteTeamMember$/ })).toBeInTheDocument()
+  })
+
+  it('uses singular role column and opens pricing from the member menu on Cloud Sandbox when RBAC is enabled', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+      },
+    })
+
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(screen.getByRole('row', { name: /admin@example.com/ })).getByRole('button', {
+        name: /members\.memberActions/,
+      }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: /members\.editRole(?=$|:)/ }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(screen.queryByRole('dialog', { name: /members\.editRole/ })).not.toBeInTheDocument()
+    expect(updateRoles).not.toHaveBeenCalled()
+  })
+
+  it('opens pricing from member details role edit on Cloud Sandbox when RBAC is enabled', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'sandbox' } },
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Admin User' }))
+    const details = detailsDialog()
+    expect(
+      within(details).queryByRole('button', { name: 'common.operation.save' }),
+    ).not.toBeInTheDocument()
+    await user.click(within(details).getByRole('button', { name: 'common.operation.edit' }))
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(updateRoles).not.toHaveBeenCalled()
+  })
+
+  it('uses plural roles column on paid Cloud plans when RBAC management is enabled', async () => {
+    await renderMembersPage({
+      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      features: {
+        billing: { subscription: { plan: 'professional' } },
+      },
+    })
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renders a placeholder role column header in the skeleton while members are loading', async () => {
+    const pendingMembers = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    membersRequest.mockReturnValueOnce(pendingMembers.promise)
+    const { wrapper: UrlProvider } = createNuqsTestWrapper()
+    renderWithConsoleQuery(
+      <UrlProvider>
+        <MembersPage />
+      </UrlProvider>,
+      {
+        accountProfile: { id: '1', email: 'owner@example.com' },
+        currentWorkspace: { name: 'Test Workspace', role: 'owner' },
+        workspacePermissionKeys: ['workspace.member.manage'],
+        features: { billing: { subscription: { plan: 'sandbox' } } },
+        systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      },
+    )
+
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingMembers.resolve({
+        accounts,
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+    expect(
+      await screen.findByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).toBeInTheDocument()
   })
 })

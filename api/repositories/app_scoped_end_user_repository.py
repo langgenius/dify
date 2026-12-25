@@ -1,13 +1,15 @@
 """SQLAlchemy persistence adapter for app-scoped end users."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import override
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.enums import EndUserType
-from models.model import EndUser
+from models.account import Account, AccountStatus
+from models.enums import AppStatus, EndUserType
+from models.model import App, AppMCPServer, EndUser
 from services.app_scoped_end_user_query_service import AppScopedEndUserQuery
 from services.app_scoped_end_user_service import AppScopedEndUserRepository
 from services.entities.app_scoped_end_user_entities import (
@@ -17,9 +19,65 @@ from services.entities.app_scoped_end_user_entities import (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class EndUserRunAccess:
+    """Private current facts for reauthorizing an already admitted App execution."""
+
+    api_enabled: bool
+    linked_account_id: str | None
+    linked_account_active: bool
+
+
 class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[EndUser]):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def get_run_access(self, *, tenant_id: str, app_id: str, end_user_id: str) -> EndUserRunAccess | None:
+        """Return authorization facts only for the original tenant, App and EndUser."""
+        statement = (
+            select(App.enable_api, EndUser.account_id, Account.status)
+            .select_from(EndUser)
+            .join(App, App.id == EndUser.app_id)
+            .outerjoin(Account, Account.id == EndUser.account_id)
+            .where(
+                EndUser.id == end_user_id,
+                EndUser.tenant_id == tenant_id,
+                EndUser.app_id == app_id,
+                App.tenant_id == tenant_id,
+                App.status == AppStatus.NORMAL,
+            )
+        )
+        with self._session_factory() as session:
+            facts = session.execute(statement).one_or_none()
+        if facts is None:
+            return None
+        api_enabled, account_id, account_status = facts
+        return EndUserRunAccess(
+            bool(api_enabled), account_id, account_status in (AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)
+        )
+
+    def get_or_create_forwarded_mcp_user(self, *, server_id: str, tenant_id: str, app_id: str, email: str) -> EndUser:
+        with self._session_factory(expire_on_commit=False) as session, session.begin():
+            # Serialize lookup and creation across requests, without locking application execution.
+            session.scalar(select(AppMCPServer.id).where(AppMCPServer.id == server_id).with_for_update())
+            end_user = session.scalar(
+                select(EndUser)
+                .where(
+                    EndUser.tenant_id == tenant_id,
+                    EndUser.app_id == app_id,
+                    EndUser.session_id == email,
+                    EndUser.type == EndUserType.MCP,
+                )
+                .limit(1)
+            )
+            if end_user is None:
+                end_user = EndUser(
+                    tenant_id=tenant_id, app_id=app_id, type=EndUserType.MCP, name=email, session_id=email
+                )
+                session.add(end_user)
+                session.flush()
+                session.refresh(end_user)
+            return end_user
 
     @override
     def find_by_id(self, *, tenant_id: str, app_id: str, end_user_id: str) -> AppScopedEndUserRecord | None:
@@ -89,6 +147,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                     EndUser.tenant_id == tenant_id,
                     EndUser.app_id == app_id,
                     EndUser.session_id == user_id,
+                    EndUser.account_id.is_(None),
                 )
             ).all()
         return [self._stored(end_user) for end_user in end_users]
@@ -108,6 +167,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                     EndUser.tenant_id == tenant_id,
                     EndUser.app_id.in_(app_ids),
                     EndUser.session_id == user_id,
+                    EndUser.account_id.is_(None),
                     EndUser.type == EndUserType(type),
                 )
             ).all()

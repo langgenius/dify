@@ -4,6 +4,10 @@ import type { Dependency, Plugin, PluginManifestInMarket } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
+import * as themeHooks from '@/features/theme/hooks'
+import { consoleQuery } from '@/service/console'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -20,32 +24,30 @@ const { install, upgrade, installedPlugins, declaration, pollTask, marketplace, 
     marketplace: vi.fn(),
     refresh: vi.fn(),
   }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: marketplace,
-}))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  checkTaskStatus: pollTask,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: marketplace })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
+  const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.marketplace.pkg.get': declaration,
+      'workspaces.current.plugin.install.marketplace.post': install,
+      'workspaces.current.plugin.install.pkg.post': install,
+      'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.marketplace.pkg.get': declaration,
-      'workspaces.current.plugin.install.marketplace.post': install,
-      'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
     }),
   }
 })
@@ -54,18 +56,19 @@ vi.mock('../../hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
 }))
 
+const packageIdentifier = 'test-org/test-plugin:1.0.0@hash'
 const createMockManifest = (
   overrides: Partial<PluginManifestInMarket> = {},
 ): PluginManifestInMarket => ({
-  plugin_unique_identifier: 'test-unique-identifier',
+  plugin_unique_identifier: packageIdentifier,
   name: 'test-plugin',
   org: 'test-org',
   icon: 'test-icon.png',
-  label: { en_US: 'Test Plugin' } as PluginManifestInMarket['label'],
+  label: { en_US: 'Test Plugin' },
   category: PluginCategoryEnum.tool,
   version: '1.0.0',
   latest_version: '1.0.0',
-  brief: { en_US: 'A test plugin' } as PluginManifestInMarket['brief'],
+  brief: { en_US: 'A test plugin' },
   introduction: 'Introduction text',
   verified: true,
   install_count: 100,
@@ -79,7 +82,7 @@ const createMockPlugin = (overrides: Partial<Plugin> = {}): Plugin => ({
   type: 'plugin',
   org: 'test-org',
   name: 'test-plugin',
-  plugin_id: 'test-plugin-id',
+  plugin_id: 'test-org/test-plugin',
   version: '1.0.0',
   latest_version: '1.0.0',
   latest_package_identifier: 'test-package-id',
@@ -109,7 +112,7 @@ const renderInstaller = (
   const manifest = createMockManifest()
   const rendered = renderWithConsoleQuery(
     <InstallFromMarketplace
-      uniqueIdentifier="test-unique-identifier"
+      uniqueIdentifier={packageIdentifier}
       manifest={manifest}
       onClose={onClose}
       onSuccess={onSuccess}
@@ -117,7 +120,7 @@ const renderInstaller = (
     />,
     {
       accountProfileMeta: { currentVersion: '1.0.0' },
-      workspacePermissionKeys: ['plugin.install'],
+      workspacePermissionKeys: ['plugin.install', 'plugin.model_config'],
       systemFeatures: {
         enable_marketplace: true,
         rbac_enabled: true,
@@ -147,7 +150,7 @@ beforeEach(() => {
   declaration.mockResolvedValue({ manifest: createPluginDeclarationFixture() })
   pollTask.mockResolvedValue({
     task: {
-      plugins: [{ plugin_unique_identifier: 'test-unique-identifier', status: TaskStatus.success }],
+      plugins: [{ plugin_unique_identifier: packageIdentifier, status: TaskStatus.success }],
     },
   })
 })
@@ -163,7 +166,7 @@ it('installs the displayed version once while pending, refreshes the catalog and
     screen.getByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Test Plugin')).toBeInTheDocument()
-  expect(screen.getByText('1.0.0')).toBeInTheDocument()
+  expect(await screen.findByText('1.0.0')).toBeInTheDocument()
 
   await user.click(installButton())
   const installing = await screen.findByRole('button', { name: 'plugin.installModal.installing' })
@@ -212,16 +215,16 @@ it('waits for a legacy task result without refreshing the catalog a second time'
   pollTask.mockReturnValueOnce(pending.promise)
   renderInstaller()
   await user.click(installButton())
-  await waitFor(() => expect(pollTask).toHaveBeenCalledExactlyOnceWith('task-123'))
+  await waitFor(() =>
+    expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'task-123' } }),
+  )
   expect(
     screen.queryByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
   ).not.toBeInTheDocument()
   await act(async () =>
     pending.resolve({
       task: {
-        plugins: [
-          { plugin_unique_identifier: 'test-unique-identifier', status: TaskStatus.success },
-        ],
+        plugins: [{ plugin_unique_identifier: packageIdentifier, status: TaskStatus.success }],
       },
     }),
   )
@@ -240,8 +243,8 @@ it('hands a started task to the task list and closes without claiming installati
     completed_plugins: 0,
     plugins: [
       {
-        plugin_unique_identifier: 'test-unique-identifier',
-        plugin_id: 'test-plugin-id',
+        plugin_unique_identifier: packageIdentifier,
+        plugin_id: 'test-org/test-plugin',
         source: 'marketplace',
         status: TaskStatus.pending,
         message: '',
@@ -254,7 +257,13 @@ it('hands a started task to the task list and closes without claiming installati
   const { onClose, onSuccess, queryClient } = renderInstaller()
   await user.click(installButton())
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-  expect(queryClient.getQueryData(['plugins', 'pluginTaskList'])).toEqual({
+  expect(
+    queryClient.getQueryData(
+      consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
+        input: { query: { page: 1, page_size: 100 } },
+      }),
+    ),
+  ).toEqual({
     tasks: [expect.objectContaining({ id: task.id, status: TaskStatus.running })],
   })
   expect(pollTask).not.toHaveBeenCalled()
@@ -269,7 +278,7 @@ it('shows a failed task message and allows closing the result', async () => {
     task: {
       plugins: [
         {
-          plugin_unique_identifier: 'test-unique-identifier',
+          plugin_unique_identifier: packageIdentifier,
           status: TaskStatus.failed,
           message: 'Package verification failed',
         },
@@ -303,12 +312,12 @@ it('waits for installed-version lookup, then upgrades the existing plugin', asyn
   const user = userEvent.setup()
   const pending = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
   installedPlugins.mockReturnValueOnce(pending.promise)
-  renderInstaller({ manifest: createMockPlugin() })
+  renderInstaller()
   expect(installButton()).toBeDisabled()
   await user.click(installButton())
   expect(install).not.toHaveBeenCalled()
   const existingPlugin = createPluginEntity({
-    plugin_id: 'test-plugin-id',
+    plugin_id: 'test-org/test-plugin',
     plugin_unique_identifier: 'previous-version-id',
   })
   existingPlugin.declaration.version = '0.9.0'
@@ -320,7 +329,7 @@ it('waits for installed-version lookup, then upgrades the existing plugin', asyn
   expect(upgrade).toHaveBeenCalledExactlyOnceWith({
     body: {
       original_plugin_unique_identifier: 'previous-version-id',
-      new_plugin_unique_identifier: 'test-unique-identifier',
+      new_plugin_unique_identifier: packageIdentifier,
     },
   })
   expect(install).not.toHaveBeenCalled()
@@ -330,12 +339,12 @@ it('recognizes an already installed package without submitting it again', async 
   installedPlugins.mockResolvedValueOnce({
     plugins: [
       createPluginEntity({
-        plugin_id: 'test-plugin-id',
-        plugin_unique_identifier: 'test-unique-identifier',
+        plugin_id: 'test-org/test-plugin',
+        plugin_unique_identifier: packageIdentifier,
       }),
     ],
   })
-  renderInstaller({ manifest: createMockPlugin() })
+  renderInstaller()
   await successDialog()
   expect(install).not.toHaveBeenCalled()
   expect(upgrade).not.toHaveBeenCalled()
@@ -352,10 +361,7 @@ it('blocks installation when the workspace scope disallows the plugin', async ()
   expect(install).not.toHaveBeenCalled()
 })
 
-it.each([
-  ['2.0.0', true],
-  ['0.9.0', false],
-])('compares Dify 1.0.0 against the minimum version %s', async (minimumVersion, warns) => {
+const renderWithMinimumVersion = async (minimumVersion: string) => {
   const response = {
     manifest: createPluginDeclarationFixture({
       meta: { version: '1.0.0', minimum_dify_version: minimumVersion },
@@ -365,11 +371,54 @@ it.each([
   const { queryClient } = renderInstaller()
   await waitFor(() =>
     expect(
-      queryClient.getQueryData(['plugins', 'pluginDeclaration', 'test-unique-identifier']),
+      queryClient.getQueryData(
+        consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryKey({
+          input: { query: { plugin_unique_identifier: packageIdentifier } },
+        }),
+      ),
     ).toEqual(response),
   )
-  if (warns) expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
-  else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+}
+
+it('warns when Dify 1.0.0 is older than the minimum version 2.0.0', async () => {
+  await renderWithMinimumVersion('2.0.0')
+  expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
+})
+
+it('does not warn when Dify 1.0.0 satisfies the minimum version 0.9.0', async () => {
+  await renderWithMinimumVersion('0.9.0')
+  expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+})
+
+it('keeps a bundled package’s marketplace artwork through preview, task and result in dark mode', async ({
+  onTestFinished,
+}) => {
+  const theme = vi.spyOn(themeHooks, 'useResolvedTheme').mockReturnValue('dark')
+  onTestFinished(() => theme.mockRestore())
+  const manifest = createPluginDeclarationFixture({
+    author: 'test-org',
+    name: 'packaged',
+    icon: 'icon.svg',
+    icon_dark: '_assets/dark.svg',
+  })
+  const identifier = 'test-org/packaged:1.0.0'
+  const darkIcon = `${MARKETPLACE_API_PREFIX}/plugins/test-org/packaged/_assets/dark.svg`
+  install.mockResolvedValueOnce({ all_installed: false, task_id: 'bundle-task' })
+  pollTask.mockResolvedValueOnce({
+    task: { plugins: [{ plugin_unique_identifier: identifier, status: TaskStatus.success }] },
+  })
+  const { queryClient } = renderInstaller({
+    isBundle: true,
+    dependencies: [{ type: 'package', value: { manifest, unique_identifier: identifier } }],
+  })
+  await waitFor(() => expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon))
+  await waitFor(() => expect(installButton()).toBeEnabled())
+  await userEvent.setup().click(installButton())
+  await successDialog()
+  expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon)
+  expect(
+    queryClient.getQueryData(startedTaskIconOptions('bundle-task', identifier).queryKey),
+  ).toMatchObject({ icon_dark: darkIcon })
 })
 
 it('installs marketplace bundle dependencies through the real bundle flow', async () => {
@@ -397,4 +446,16 @@ it('installs marketplace bundle dependencies through the real bundle flow', asyn
   await closeResult(user)
   expect(onClose).toHaveBeenCalledOnce()
   expect(onSuccess).not.toHaveBeenCalled()
+})
+
+it('does not install over an existing version for a member who may not update', async () => {
+  const existingPlugin = createPluginEntity({
+    plugin_id: 'test-org/test-plugin',
+    plugin_unique_identifier: 'installed-identifier',
+  })
+  existingPlugin.declaration.version = '0.9.0'
+  installedPlugins.mockResolvedValue({ plugins: [existingPlugin] })
+  renderInstaller({}, { workspacePermissionKeys: ['plugin.install'] })
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(installButton()).toBeDisabled()
 })

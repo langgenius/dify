@@ -3,8 +3,7 @@ import type { OnlineDriveFile } from '@/models/pipeline'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { OnlineDriveFileType } from '@/models/pipeline'
-import { createDataSourceStore } from '../../../../store'
-import { DataSourceContext } from '../../../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../../../store'
 import List from '../index'
 
 const files: OnlineDriveFile[] = [

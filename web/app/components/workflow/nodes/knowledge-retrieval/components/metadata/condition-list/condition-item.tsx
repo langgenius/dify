@@ -6,9 +6,9 @@ import type {
   MetadataShape,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine } from '@remixicon/react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MetadataFilteringVariableType } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import MetadataIcon from '../metadata-icon'
@@ -50,7 +50,6 @@ const ConditionItem = ({
   availableCommonStringVars = [],
   availableCommonNumberVars = [],
 }: ConditionItemProps) => {
-  const metadataLabelId = useId()
   const { t } = useTranslation(['common'])
   const [isHovered, setIsHovered] = useState(false)
 
@@ -140,11 +139,7 @@ const ConditionItem = ({
   )
 
   return (
-    <fieldset
-      aria-labelledby={metadataLabelId}
-      disabled={disabled}
-      className={cn('mb-1 flex min-w-0 border-0 p-0 last-of-type:mb-0', className)}
-    >
+    <Fieldset disabled={disabled} className={cn('mb-1 flex last-of-type:mb-0', className)}>
       <div
         className={cn(
           'grow rounded-lg bg-components-input-bg-normal',
@@ -157,12 +152,9 @@ const ConditionItem = ({
               <div className="me-0.5 p-px">
                 <MetadataIcon type={currentMetadata?.type} className="size-3" />
               </div>
-              <div
-                id={metadataLabelId}
-                className="me-0.5 min-w-0 flex-1 truncate system-xs-medium text-text-secondary"
-              >
+              <FieldsetLegend className="me-0.5 min-w-0 flex-1 truncate system-xs-medium text-text-secondary">
                 {currentMetadata?.name}
-              </div>
+              </FieldsetLegend>
               <div className="system-xs-regular text-text-tertiary">{currentMetadata?.type}</div>
             </div>
           </div>
@@ -225,9 +217,9 @@ const ConditionItem = ({
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine aria-hidden className="size-4" />
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
       </IconButton>
-    </fieldset>
+    </Fieldset>
   )
 }
 

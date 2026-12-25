@@ -1,22 +1,21 @@
-'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { memo, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useGetLanguage } from '@/context/i18n'
 import { formatNumber } from '@/utils/format'
 import Action from './action'
 
-type Props = Readonly<{
+type Props = {
   marketplace: MarketplaceLinks
   payload: Plugin
-}>
+}
 
 function Item({ marketplace, payload }: Props) {
   const { t } = useTranslation(['plugin'])
@@ -24,15 +23,17 @@ function Item({ marketplace, payload }: Props) {
   const language = useGetLanguage()
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj?.[language] || obj?.['en-US'] || obj?.en_US || ''
-  const [isShowInstallModal, { setTrue: showInstallModal, setFalse: hideInstallModal }] =
-    useBoolean(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const [isShowInstallModal, setIsShowInstallModal] = useState(false)
+  const hideInstallModal = useCallback(() => setIsShowInstallModal(false), [])
+  const { canInstall } = usePluginAccess()
 
   return (
     <div className="group/plugin flex rounded-lg py-1 ps-3 pe-1 select-none hover:bg-state-base-hover">
-      <div
-        className="relative h-6 w-6 shrink-0 rounded-md border-[0.5px] border-components-panel-border-subtle bg-contain bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${payload.icon})` }}
+      <PluginIdentityIcon
+        size={24}
+        src={payload.icon}
+        darkSrc={getDarkIconUrl(payload.icon, payload.icon_dark)}
+        category={payload.type === 'bundle' ? 'bundle' : payload.category}
       />
       <div className="ms-2 flex w-0 grow">
         <div className="w-0 grow">
@@ -58,12 +59,12 @@ function Item({ marketplace, payload }: Props) {
               : 'pointer-events-none group-focus-within/plugin:pointer-events-auto group-focus-within/plugin:opacity-100 group-hover/plugin:pointer-events-auto group-hover/plugin:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
-          {canInstallPlugin && (
+          {canInstall && (
             <Button
               variant="ghost"
-              size="small"
-              className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:ring-inset"
-              onClick={showInstallModal}
+              size="sm"
+              className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
+              onClick={() => setIsShowInstallModal(true)}
             >
               {t(($) => $.installAction, { ns: 'plugin' })}
             </Button>
@@ -77,18 +78,14 @@ function Item({ marketplace, payload }: Props) {
             version={payload.latest_version}
           />
         </div>
-        {isShowInstallModal && canInstallPlugin && (
-          <PluginInstallPermissionProvider
-            canInstallPlugin={canInstallPlugin}
-            currentDifyVersion={currentDifyVersion}
-          >
-            <InstallFromMarketplace
-              uniqueIdentifier={payload.latest_package_identifier}
-              manifest={payload}
-              onSuccess={hideInstallModal}
-              onClose={hideInstallModal}
-            />
-          </PluginInstallPermissionProvider>
+        {canInstall && (
+          <InstallFromMarketplace
+            open={isShowInstallModal}
+            uniqueIdentifier={payload.latest_package_identifier}
+            manifest={payload}
+            onSuccess={hideInstallModal}
+            onClose={hideInstallModal}
+          />
         )}
       </div>
     </div>

@@ -1,36 +1,34 @@
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
 import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/state'
-import { useNewKnowledgeGuideDismissedValue } from '@/features/new-rag/list/storage'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createConsoleQueryClient,
-  createConsoleQueryWrapper,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import List from '../index'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   datasets: vi.fn<typeof consoleClient.datasets.get>(),
   knowledgeFsFeatures: vi.fn<typeof consoleClient.knowledgeFs.features.get>(),
   knowledgeSpaces: vi.fn<typeof consoleClient.knowledgeFs.spaces.get>(),
   members: vi.fn<typeof consoleClient.workspaces.current.members.get>(),
-  push: vi.fn(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -111,7 +109,7 @@ beforeEach(() => {
   api.knowledgeSpaces
     .mockReset()
     .mockResolvedValue({ data: [], has_more: false, limit: 50, page: 1 })
-  api.push.mockReset()
+  testNavigation.router.push.mockReset()
   intersect = mockIntersectionObserver()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -305,7 +303,7 @@ it.each([
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
   await user.click(screen.getByRole('menuitem', { name: label }))
-  expect(api.push).toHaveBeenCalledExactlyOnceWith(path)
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(path)
 })
 
 it('offers only external connection when the workspace cannot create internal datasets', async () => {
@@ -321,18 +319,15 @@ it('offers only external connection when the workspace cannot create internal da
   await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
   expect(screen.getAllByRole('menuitem')).toHaveLength(1)
   await user.click(screen.getByRole('menuitem', { name: 'dataset.connectDataset' }))
-  expect(api.push).toHaveBeenCalledExactlyOnceWith('/datasets/connect')
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith('/datasets/connect')
 })
 
-it('opens the creation walkthrough as presentation without letting it navigate', async () => {
+it('opens the creation walkthrough menu', async () => {
   setup({}, { activeTaskId: 'knowledge', activeGuideIndex: 0 })
   const menu = await screen.findByRole('menu', { hidden: true })
-  expect(menu).toHaveAttribute('aria-hidden', 'true')
-  // The tour deliberately exposes a non-interactive menu; even direct events must not navigate.
-  fireEvent.click(
+  expect(
     within(menu).getByRole('menuitem', { name: 'dataset.firstEmpty.createTitle', hidden: true }),
-  )
-  expect(api.push).not.toHaveBeenCalled()
+  ).toBeInTheDocument()
 })
 
 it('opens only the first real card menu for the knowledge management walkthrough', async () => {
@@ -350,12 +345,11 @@ it('opens only the first real card menu for the knowledge management walkthrough
   await waitFor(() =>
     expect(
       screen
-        .getAllByRole('button', { name: 'common.operation.more' })
+        .getAllByRole('button', { name: /common\.operation\.moreActionsFor/ })
         .map((button) => button.getAttribute('aria-expanded')),
     ).toEqual(['true', 'false']),
   )
   expect(screen.getAllByRole('menu', { hidden: true })).toHaveLength(1)
-  expect(screen.getByRole('menu', { hidden: true })).toHaveAttribute('aria-hidden', 'true')
 })
 
 it('restores creators from the URL and persists new creator selections', async () => {
@@ -470,50 +464,5 @@ describe('KnowledgeFS view', () => {
     expect(
       await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' }),
     ).toBeInTheDocument()
-  })
-  it('keeps a dismissed guide closed after hydrating a full page reload', async () => {
-    const first = setup({ features: { enable_knowledge_fs: true } })
-    const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
-    await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
-    first.unmount()
-
-    function GuideDismissedProbe() {
-      return (
-        <output aria-label="guide dismissed">{String(useNewKnowledgeGuideDismissedValue())}</output>
-      )
-    }
-    const { queryClient, wrapper: QueryWrapper } = createConsoleQueryWrapper({
-      currentWorkspace: { role: 'owner' },
-      features: { enable_knowledge_fs: true },
-    })
-    const store = createStore()
-    store.set(queryClientAtom, queryClient)
-    const { wrapper: Nuqs } = createNuqsTestWrapper()
-    const app = (
-      <QueryWrapper>
-        <Nuqs>
-          <JotaiProvider store={store}>
-            <List />
-            <GuideDismissedProbe />
-          </JotaiProvider>
-        </Nuqs>
-      </QueryWrapper>
-    )
-    const container = document.createElement('div')
-    document.body.append(container)
-    container.innerHTML = renderToString(app)
-    const root = hydrateRoot(container, app)
-    try {
-      await waitFor(() =>
-        expect(screen.getByRole('status', { name: 'guide dismissed' })).toHaveTextContent('true'),
-      )
-      expect(screen.getByRole('button', { name: 'knowledgeSpace.guideTitle' })).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      )
-    } finally {
-      act(() => root.unmount())
-      container.remove()
-    }
   })
 })

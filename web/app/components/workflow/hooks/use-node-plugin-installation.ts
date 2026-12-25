@@ -4,13 +4,14 @@ import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import { consoleQuery } from '@/service/console'
-import { useAllTriggerPlugins, useInvalidateAllTriggerPlugins } from '@/service/use-triggers'
-import { useStore } from '../store'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import {
   matchDataSource,
@@ -128,7 +129,7 @@ const useToolInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
   }, [queryClient, toolListQueryKey])
 
   const shouldDim = (!!collectionInfo && !isResolved) || (isResolved && !matchedCollection)
@@ -148,8 +149,8 @@ const useTriggerInstallation = (
   enabled: boolean,
   canInstallPlugin: boolean,
 ): InstallationState => {
-  const triggerPluginsQuery = useAllTriggerPlugins(enabled)
-  const invalidateTriggers = useInvalidateAllTriggerPlugins()
+  const triggerPluginsQuery = useQuery(allTriggerPluginsQueryOptions(enabled))
+  const queryClient = useQueryClient()
 
   const triggerProviders = triggerPluginsQuery.data
   const isLoading = triggerPluginsQuery.isLoading
@@ -165,8 +166,10 @@ const useTriggerInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    invalidateTriggers()
-  }, [invalidateTriggers])
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
+  }, [queryClient])
 
   const shouldDim = isLoading || (!isLoading && !!triggerProviders && !matchedProvider)
 
@@ -199,9 +202,7 @@ const useDataSourceInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [consoleQuery.rag.pipelines.datasourcePlugins.get.key()])
   }, [queryClient])
 
   const hasLoadedList = dataSourceList !== undefined
@@ -222,7 +223,7 @@ export const useNodePluginInstallation = (data: CommonNodeType): InstallationSta
   const isTool = data.type === BlockEnum.Tool
   const isTrigger = data.type === BlockEnum.TriggerPlugin
   const isDataSource = data.type === BlockEnum.DataSource
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const toolInstallation = useToolInstallation(data as ToolNodeType, isTool, canInstallPlugin)
   const triggerInstallation = useTriggerInstallation(

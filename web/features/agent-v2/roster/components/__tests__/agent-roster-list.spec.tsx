@@ -1,19 +1,26 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterListState } from '../agent-roster-list'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentRosterList } from '../agent-roster-list'
 
-const { duplicateAgentMutationFn } = vi.hoisted(() => ({
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
+
+const { duplicateAgentMutationFn, checkReferences } = vi.hoisted(() => ({
+  checkReferences: vi.fn(),
   duplicateAgentMutationFn: vi.fn(),
 }))
 const workspacePermissions = vi.hoisted(() => ({ canCreate: true }))
-vi.mock('@/features/agent-v2/permissions', () => ({
+vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+
   useCanCreateAgents: () => workspacePermissions.canCreate,
 }))
 
@@ -40,6 +47,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.copy.post': duplicateAgentMutationFn,
+      'agent.byAgentId.referencingWorkflows.get': checkReferences,
+      'tags.get': () => [],
     }),
   }
 })
@@ -62,38 +71,43 @@ const createAgent = (overrides: Partial<AgentAppPartial> = {}): AgentAppPartial 
   ...overrides,
 })
 
-const renderState = (state: AgentRosterListState) => {
-  const queryClient = new QueryClient()
-
-  const result = render(
-    <QueryClientProvider client={queryClient}>
+const renderState = (state: AgentRosterListState, queryOptions: ConsoleQueryTestOptions = {}) =>
+  renderWithConsoleQuery(
+    <>
       <h1 id="agent-roster-title">Agents</h1>
-      <AgentRosterList aria-labelledby="agent-roster-title" state={state} />
-    </QueryClientProvider>,
+      <AgentRosterList
+        aria-labelledby="agent-roster-title"
+        state={state}
+        onOpenTagManagement={vi.fn()}
+      />
+    </>,
+    queryOptions,
   )
-
-  return {
-    ...result,
-    queryClient,
-  }
-}
 
 type ReadyState = Extract<AgentRosterListState, { status: 'ready' }>
 
-const renderList = (agents: AgentAppPartial[], overrides: Partial<ReadyState> = {}) =>
-  renderState({
-    status: 'ready',
-    agents,
-    emptyState: 'roster',
-    footer: { status: 'none' },
-    isFetching: false,
-    ...overrides,
-  })
+const renderList = (
+  agents: AgentAppPartial[],
+  overrides: Partial<ReadyState> = {},
+  queryOptions: ConsoleQueryTestOptions = {},
+) =>
+  renderState(
+    {
+      status: 'ready',
+      agents,
+      emptyState: 'roster',
+      footer: { status: 'none' },
+      isFetching: false,
+      ...overrides,
+    },
+    queryOptions,
+  )
 
 describe('AgentRosterList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     workspacePermissions.canCreate = true
+    checkReferences.mockResolvedValue({ data: [] })
     vi.spyOn(toast, 'error').mockReturnValue('toast-id')
     vi.spyOn(toast, 'success').mockReturnValue('toast-id')
     vi.spyOn(toast, 'warning').mockReturnValue('toast-id')
@@ -126,6 +140,29 @@ describe('AgentRosterList', () => {
     )
   })
 
+  it('links an access-config-only agent to access-config on Enterprise with RBAC enabled', () => {
+    renderList(
+      [createAgent({ permission_keys: [AgentPermission.AccessConfig] })],
+      {},
+      { systemFeatures: { deployment_edition: 'ENTERPRISE', rbac_enabled: true } },
+    )
+
+    expect(screen.getByRole('link', { name: 'Research Agent' })).toHaveAttribute(
+      'href',
+      '/agents/agent-1/access-config',
+    )
+  })
+
+  it('does not link an access-config-only agent to access-config on Cloud', () => {
+    renderList(
+      [createAgent({ permission_keys: [AgentPermission.AccessConfig] })],
+      {},
+      { systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true } },
+    )
+
+    expect(screen.queryByRole('link', { name: 'Research Agent' })).not.toBeInTheDocument()
+  })
+
   it('only renders the draft badge for unpublished agents', () => {
     renderList([
       createAgent({
@@ -147,13 +184,26 @@ describe('AgentRosterList', () => {
     expect(screen.queryByText('agentRoster.roster.status.active')).not.toBeInTheDocument()
   })
 
-  it('shows the filtered empty state when no agents match', () => {
-    renderList([], { emptyState: 'filtered' })
+  it('explains how to recover from a filtered empty result', () => {
+    renderList([], { emptyState: { type: 'filtered', onClearFilters: vi.fn() } })
 
     expect(
       screen.getByRole('heading', { name: 'agentRoster.roster.emptySearch' }),
     ).toBeInTheDocument()
+    expect(screen.getByText('agentRoster.roster.emptySearchDescription')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'agentRoster.roster.clearFilters' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the initial empty roster without offering to clear filters', () => {
+    renderList([])
+
+    expect(screen.getByRole('heading', { name: 'agentRoster.roster.empty' })).toBeInTheDocument()
     expect(screen.queryByText('agentRoster.roster.emptySearchDescription')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'agentRoster.roster.clearFilters' }),
+    ).not.toBeInTheDocument()
   })
 
   it('announces a loading error and lets the user retry', async () => {
@@ -209,6 +259,76 @@ describe('AgentRosterList', () => {
     expect(workflowLink).toHaveAttribute('target', '_blank')
     expect(workflowLink).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getByText(/agentRoster\.roster\.references\.label/)).toBeInTheDocument()
+  })
+
+  // spec: agent-v2-access/count-direct-agent-app-callers-once
+  it('counts direct callers once, skips self and opens the Agent rather than its backing app', async () => {
+    const user = userEvent.setup()
+    const caller = { app_id: 'parent-app', agent_id: 'parent', app_name: 'Report Agent' }
+    renderList([
+      createAgent({
+        published_reference_count: 1,
+        published_references: [{ app_name: 'Report workflow', app_id: 'workflow' }],
+        agent_app_references: [
+          caller,
+          caller,
+          { ...caller, app_id: 'workflow', agent_id: 'overlap' },
+          { ...caller, app_id: 'app-1', agent_id: 'agent-1', app_name: 'Research Agent' },
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /agentRoster.*references.*2/ }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+    expect(screen.getByRole('menuitem', { name: /Report Agent/ })).toHaveAttribute(
+      'href',
+      '/agents/parent/configure',
+    )
+    expect(screen.getByRole('menuitem', { name: /Report workflow/ })).toHaveAttribute(
+      'href',
+      '/app/workflow/workflow',
+    )
+  })
+
+  // spec: agent-v2-access/count-direct-agent-app-callers-once
+  it('does not require Preview to delete and only shows callers returned with the roster', async () => {
+    const user = userEvent.setup()
+    renderList([
+      createAgent({
+        permission_keys: [AgentPermission.Delete],
+        agent_app_references: [
+          { agent_id: 'parent', app_id: 'parent-app', app_name: 'Billing Agent' },
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /roster.moreActions/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText('Billing Agent')).toBeInTheDocument()
+    expect(dialog.getByText('agentRoster.roster.references.agentImpact')).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'common.operation.fill' }))
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled()
+    expect(checkReferences).not.toHaveBeenCalled()
+  })
+
+  it('blocks deletion when a permitted reference check fails and retries the current agent', async () => {
+    const user = userEvent.setup()
+    checkReferences.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      data: [],
+      agent_app_references: [
+        { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
+      ],
+    })
+    renderList([createAgent()])
+    await user.click(screen.getByRole('button', { name: /roster.moreActions/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    await user.click(dialog.getByRole('button', { name: 'common.operation.fill' }))
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
+    await user.click(await dialog.findByRole('button', { name: 'common.operation.retry' }))
+    expect(await dialog.findByText('Calling Agent')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled()
+    expect(checkReferences).toHaveBeenCalledTimes(2)
+    expect(checkReferences).toHaveBeenLastCalledWith({ params: { agent_id: 'agent-1' } })
   })
 
   it('announces zero workflow references without exposing an inactive button', () => {

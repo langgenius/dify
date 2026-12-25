@@ -1,4 +1,5 @@
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { AppEnvironment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { ReactNode } from 'react'
 import { EnvironmentStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
@@ -13,18 +14,21 @@ import {
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
-import { seedSystemFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import {
   createAppDetailFixture,
   createAppModelConfigFixture,
   createAppSiteFixture,
 } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let appMode: AppMode = 'workflow'
 let appPublished = false
@@ -76,18 +80,24 @@ const appEnvironments: AppEnvironment[] = [
 const renderAccessPoint = ({
   environments = appEnvironments,
   searchParams = '',
-  cloud = false,
+  edition = 'ENTERPRISE',
+  enableAppDeploy = edition === 'ENTERPRISE',
 }: {
   environments?: AppEnvironment[]
   searchParams?: string
-  cloud?: boolean
+  edition?: DeploymentEdition
+  enableAppDeploy?: boolean
 } = {}) => {
   const queryClient = createTestQueryClient()
   seedAccessPointQueries(queryClient, 'app-1', ['staging', 'canary'])
   seedAccountProfileQuery(queryClient, mockConsoleState.userProfile)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: cloud ? 'CLOUD' : 'COMMUNITY' })
-  if (cloud) {
+  seedFeatures(queryClient)
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: enableAppDeploy,
+  })
+  if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient, { groups: [createNetworkAccessGroupFixture()] })
     seedAppNetworkAccessGroup(queryClient, 'app-1')
   }
@@ -136,7 +146,7 @@ describe('AccessPoint', () => {
   })
 
   it('does not show Access Control on community edition', () => {
-    renderAccessPoint()
+    renderAccessPoint({ edition: 'COMMUNITY' })
 
     expect(
       screen.queryByRole('button', { name: /Access Control|studio\.accessControl\.entryLabel/ }),
@@ -233,6 +243,22 @@ describe('AccessPoint', () => {
     expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
   })
 
+  it('keeps only built-in Access Point settings when deployment is disabled', async () => {
+    const user = userEvent.setup()
+    appPublished = true
+    appPermissionKeys = [
+      AppACLPermission.AccessPointView,
+      AppACLPermission.AccessPointManage,
+      AppACLPermission.Deploy,
+    ]
+    renderAccessPoint({ enableAppDeploy: false, searchParams: '?environment=canary' })
+    expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /navigation.settings.settings/ }))
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('multiEnvironmentNotice')
+  })
+
   it('hides environment tabs for app types without multi-environment support', () => {
     appMode = 'chat'
 
@@ -286,7 +312,7 @@ describe('AccessPoint', () => {
       vi.mocked(globalThis.fetch).mockImplementation(async () =>
         Response.json({ allowed: false, client_ip: '203.0.113.42', policy_version: 1 }),
       )
-      renderAccessPoint({ cloud: true })
+      renderAccessPoint({ edition: 'CLOUD' })
       await user.click(screen.getByRole('button', { name: /Access Control/ }))
       await user.click(screen.getByRole('button', { name: /Internal Network/ }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())

@@ -1,10 +1,11 @@
-'use client'
-
 import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocale, useTranslation } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
+import { MarketplaceCardSkeleton } from '@/app/components/plugins/card'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import { useMarketplaceMoreClick } from '../atoms'
@@ -90,11 +91,15 @@ const CollectionPlaceholder = ({
     {Array.from({ length: count }, (_, index) => (
       <div
         key={index}
-        className="h-[148px] min-w-0 rounded-xl border border-components-panel-border-subtle bg-background-default-subtle"
+        className="h-37 min-w-0 rounded-xl border border-components-panel-border-subtle bg-background-default-subtle"
       />
     ))}
   </div>
 )
+
+const emptySubscribe = () => () => {}
+const getMissingObserverSnapshot = () => typeof IntersectionObserver === 'undefined'
+const getServerMissingObserverSnapshot = () => false
 
 const CollectionSection = ({
   collection,
@@ -112,27 +117,28 @@ const CollectionSection = ({
   const locale = useLocale()
   const collectionLabelId = useId()
   const sectionRef = useRef<HTMLDivElement>(null)
-  const [isMounted, setIsMounted] = useState(!deferMount)
+  const [intersected, setIntersected] = useState(false)
+  const isMissingObserver = useSyncExternalStore(
+    emptySubscribe,
+    getMissingObserverSnapshot,
+    getServerMissingObserverSnapshot,
+  )
+  const isMounted = !deferMount || isMissingObserver || intersected
   const pages = useMemo(() => buildCarouselPages(plugins, itemsPerPage), [itemsPerPage, plugins])
   const hasMultiplePages = pages.length > 1
   const isPartnersCollection = PARTNER_COLLECTION_NAMES.has(collection.name)
 
   useEffect(() => {
-    if (!deferMount || isMounted) return
+    if (isMounted || typeof IntersectionObserver === 'undefined') return
 
     const section = sectionRef.current
     if (!section) return
-
-    if (typeof IntersectionObserver === 'undefined') {
-      setIsMounted(true)
-      return
-    }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry?.isIntersecting) return
 
-        setIsMounted(true)
+        setIntersected(true)
         observer.disconnect()
       },
       {
@@ -145,7 +151,7 @@ const CollectionSection = ({
     observer.observe(section)
 
     return () => observer.disconnect()
-  }, [deferMount, isMounted])
+  }, [isMounted])
 
   const carouselPages = useMemo(
     () =>
@@ -214,14 +220,10 @@ const CollectionSection = ({
             {isPartnersCollection && (
               <>
                 <span className={cn(styles.partnerSeparator, 'text-divider-regular')}>|</span>
-                <a
+                <TextLink
                   href={BECOME_PARTNER_URL}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(
-                    styles.partnerAction,
-                    'flex items-center gap-x-0.5 text-text-accent hover:underline',
-                  )}
+                  className={cn(styles.partnerAction, 'flex items-center')}
                   onClick={() => {
                     trackMarketplaceSiteEvent('marketplace_creator_partner_click', {
                       click_target: 'Become a Partner',
@@ -231,14 +233,7 @@ const CollectionSection = ({
                   <span className={styles.partnerActionLabel}>
                     {t(($) => $['marketplace.becomePartner'], { ns: 'plugin' })}
                   </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      styles.partnerActionIcon,
-                      'i-ri-external-link-line size-3 [&:dir(rtl)]:-scale-x-100',
-                    )}
-                  />
-                </a>
+                </TextLink>
               </>
             )}
           </div>
@@ -246,7 +241,7 @@ const CollectionSection = ({
         {collection.searchable && !hasMultiplePages && (
           <button
             type="button"
-            className="flex cursor-pointer items-center system-xs-medium text-text-accent"
+            className="flex items-center system-xs-medium text-text-accent"
             onClick={() => onMoreClick(collection.search_params)}
           >
             {t(($) => $['marketplace.viewMore'], { ns: 'plugin' })}
@@ -326,6 +321,28 @@ const ListWithCollection = ({
         deferMount={deferOffscreenCollections && index > 0}
       />
     ))
+}
+
+type CollectionSkeletonProps = {
+  cardContainerClassName?: string
+  /** Search results have no title. */
+  showTitle: boolean
+}
+
+/** Stands in for the first page of a collection, or of the search results. */
+export function CollectionSkeleton({ cardContainerClassName, showTitle }: CollectionSkeletonProps) {
+  const itemsPerPage = useCarouselItemsPerPage()
+
+  return (
+    <div className={cn(showTitle && 'py-3')}>
+      {showTitle && <SkeletonText className="w-24 title-xl-semi-bold" />}
+      <div className={cn(showTitle && 'mt-2', GRID_CLASS, cardContainerClassName)}>
+        {Array.from({ length: itemsPerPage }, (_, index) => (
+          <MarketplaceCardSkeleton key={index} />
+        ))}
+      </div>
+    </div>
+  )
 }
 
 export default ListWithCollection

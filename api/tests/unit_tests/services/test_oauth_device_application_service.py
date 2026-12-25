@@ -7,8 +7,8 @@ from unittest.mock import create_autospec, patch
 
 import pytest
 
-from constants.oauth_bearer import TokenType
-from libs.oauth_bearer import sha256_hex
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
+from libs.hashing import sha256_hex
 from machinery.context import RequestContext
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_adapters import OAuthDeviceTokenIssuanceGateway
@@ -18,12 +18,12 @@ from services.oauth_device_application_service import (
     OAuthDeviceTokenTTLPolicy,
 )
 from services.oauth_device_contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     AccessDeniedError,
     AlreadyResolvedError,
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceFlowStatus,
@@ -45,9 +45,6 @@ from services.oauth_device_contracts import (
     InvalidTransitionError,
     InvalidUserCodeError,
     IssuedOAuthToken,
-    OAuthDeviceSession,
-    OAuthDeviceSessionNotFoundError,
-    OAuthDeviceSessionPage,
     OAuthDeviceSSOConfigurationError,
     OAuthDeviceSSOInitiationError,
     OAuthDeviceTokenRotation,
@@ -187,8 +184,7 @@ class FakeTokens:
     external_issues: int = 0
     account_issues: int = 0
     rollbacks: list[str] = field(default_factory=list)
-    sessions: tuple[OAuthDeviceSession, ...] = ()
-    revoke_allowed: bool = True
+    live: bool = True
 
     def issue_account_token(
         self,
@@ -218,13 +214,9 @@ class FakeTokens:
         self.rollbacks.append(token.token_id)
         return True
 
-    def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
-        _ = account_id
-        return OAuthDeviceSessionPage(page=page, limit=limit, total=len(self.sessions), items=self.sessions)
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> bool:
-        _ = (account_id, token_id)
-        return self.revoke_allowed
+    def token_is_live(self, *, token_id: str, token: str) -> bool:
+        _ = (token_id, token)
+        return self.live
 
 
 @dataclass
@@ -330,11 +322,7 @@ def _harness(*, settings: FakeSettings | None = None) -> Harness:
     token = IssuedOAuthToken(
         token="secret-token",
         expires_at="2030-01-01T00:00:00+00:00",
-        rotation=OAuthDeviceTokenRotation(
-            token_id="token-1",
-            replaced_token_id=None,
-            replaced_token_hash=None,
-        ),
+        rotation=OAuthDeviceTokenRotation(token_id="token-1", replaced=None),
     )
     tokens = FakeTokens(account_token=token, external_token=token)
     external_assertion = ExternalSubjectAssertion(
@@ -359,7 +347,6 @@ def _harness(*, settings: FakeSettings | None = None) -> Harness:
         accounts=accounts,
         workspaces=workspaces,
         tokens=tokens,
-        sessions=tokens,
         sso=sso,
         external_approval_limiter=limiter,
         settings=settings or FakeSettings(),
@@ -415,33 +402,6 @@ def test_cross_ip_audit_uses_real_token_id_from_poll_payload(caplog: pytest.LogC
 
     assert "token_id=token-1" in caplog.text
     assert "transition:approve-1" not in caplog.text
-
-
-def test_account_sessions_delegate_to_token_repository() -> None:
-    harness = _harness()
-    session = OAuthDeviceSession(
-        id="token-1",
-        prefix="dfoa_",
-        client_id="difyctl",
-        device_label="CLI",
-        created_at=None,
-        last_used_at=None,
-        expires_at=None,
-    )
-    harness.tokens.sessions = (session,)
-
-    result = harness.service.list_account_sessions(account_id="account-1", page=2, limit=10)
-
-    assert result.items == (session,)
-    assert result.page == 2
-
-
-def test_revoke_account_session_hides_missing_or_foreign_token() -> None:
-    harness = _harness()
-    harness.tokens.revoke_allowed = False
-
-    with pytest.raises(OAuthDeviceSessionNotFoundError):
-        harness.service.revoke_account_session(account_id="account-1", token_id="foreign-token")
 
 
 def test_approve_mints_and_publishes_account_payload() -> None:
@@ -682,6 +642,31 @@ def test_poll_does_not_return_a_token_consumed_by_another_request() -> None:
 
     with patch.object(harness.store, "consume_on_poll", return_value=None), pytest.raises(ExpiredTokenError):
         harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+
+# spec: openapi-auth/superseded-approval-is-not-handed-out
+def test_poll_refuses_a_token_a_later_approval_replaced() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+    harness.tokens.live = False
+
+    with pytest.raises(ApprovalSupersededError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+    with pytest.raises(ExpiredTokenError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+
+def test_poll_keeps_the_approval_when_the_liveness_check_fails() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+
+    with (
+        patch.object(harness.tokens, "token_is_live", side_effect=RuntimeError("database unavailable")),
+        pytest.raises(RuntimeError),
+    ):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+    assert harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")["token"]
 
 
 def test_approved_token_is_only_returned_once() -> None:
@@ -1026,9 +1011,7 @@ def test_approval_context_requires_verified_grant() -> None:
 @pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO], ids=lambda t: t.value)
 def test_the_issuer_follows_the_subject_binding(token_type: TokenType) -> None:
     tokens = create_autospec(OAuthDeviceTokenPersistence, instance=True)
-    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(
-        token_id="token-1", replaced_token_id=None, replaced_token_hash=None
-    )
+    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(token_id="token-1", replaced=None)
     ttl_policy = create_autospec(OAuthDeviceTokenTTLPolicy, instance=True)
     ttl_policy.ttl_days.return_value = 1
     gateway = OAuthDeviceTokenIssuanceGateway(tokens=tokens, ttl_policy=ttl_policy)

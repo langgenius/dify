@@ -7,10 +7,10 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { expectLoadingButton } from '@/test/button'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import { RETRIEVE_METHOD } from '@/types/app'
 import QueryInput from '../index'
 
@@ -37,7 +37,9 @@ const imageUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAA
 const dataset = createDatasetFixture({ is_multimodal: true })
 function render(ui: ReactElement) {
   const wrap = (view: ReactElement) => (
-    <DatasetDetailContext.Provider value={{ dataset }}>{view}</DatasetDetailContext.Provider>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+      {view}
+    </ContextSelectorProvider>
   )
   const view = renderWithConsoleQuery(wrap(ui))
   return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) }
@@ -100,7 +102,6 @@ describe('QueryInput', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     defaultProps = makeDefaultProps()
-    mockFixtureImageFetch()
     vi.mocked(fileUpload).mockImplementation(({ file, onSuccessCallback }) =>
       onSuccessCallback(uploadResponse(file)),
     )
@@ -158,7 +159,7 @@ describe('QueryInput', () => {
       ] satisfies DatasetQueryContentResponse[],
     }
     render(<QueryInput {...props} />)
-    expect(screen.getByRole('button', { name: /input\.testing/ }))!.toBeDisabled()
+    expect(screen.getByRole('button', { name: /input\.testing/ })).toBeDisabled()
   })
 
   it('should disable submit button when text exceeds 200 characters', () => {
@@ -169,7 +170,7 @@ describe('QueryInput', () => {
       ] satisfies DatasetQueryContentResponse[],
     }
     render(<QueryInput {...props} />)
-    expect(screen.getByRole('button', { name: /input\.testing/ }))!.toBeDisabled()
+    expect(screen.getByRole('button', { name: /input\.testing/ })).toBeDisabled()
   })
 
   it('should show loading state on submit button when loading', () => {
@@ -183,9 +184,9 @@ describe('QueryInput', () => {
       const user = userEvent.setup()
       render(<QueryInput {...defaultProps} isExternal />)
       await user.click(screen.getByRole('button', { name: 'datasetHitTesting.settingTitle' }))
-      const topK = screen.getByRole('textbox', {
+      const topK = screen.getByRole<HTMLInputElement>('textbox', {
         name: 'appDebug.datasetConfig.top_k',
-      }) as HTMLInputElement
+      })
       expect(topK.form).toBeNull()
       await user.click(topK)
       await user.keyboard('{Enter}')
@@ -260,9 +261,9 @@ describe('QueryInput', () => {
     'blocks native form submission while invalid or pending (external: %s)',
     (isExternal) => {
       const { rerender } = render(<QueryInput {...defaultProps} isExternal={isExternal} loading />)
-      const textbox = screen.getByRole('textbox', {
+      const textbox = screen.getByRole<HTMLTextAreaElement>('textbox', {
         name: 'datasetHitTesting.input.title',
-      }) as HTMLTextAreaElement
+      })
       expect(textbox.form).not.toBeNull()
       fireEvent.submit(textbox.form!)
       expect(defaultProps.hitTestingMutation).not.toHaveBeenCalled()
@@ -465,7 +466,7 @@ describe('QueryInput', () => {
     it('should show keyword_search when isEconomy is true', () => {
       render(<QueryInput {...defaultProps} isEconomy={true} />)
 
-      expect(screen.getByText('dataset.retrieval.keyword_search.title'))!.toBeInTheDocument()
+      expect(screen.getByText('dataset.retrieval.keyword_search.title')).toBeInTheDocument()
     })
   })
 })

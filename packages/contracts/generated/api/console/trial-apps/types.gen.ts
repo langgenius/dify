@@ -63,9 +63,12 @@ export type AgentAppComposerResponse = {
   agent_soul: AgentSoulConfig
   app_id?: string | null
   backing_app_id?: string | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   draft?: AgentConfigDraftSummaryResponse | null
   hidden_app_backed?: boolean
+  invalid_call_agent_ids?: Array<string>
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
@@ -143,11 +146,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -171,11 +169,6 @@ export type TrialAppLimitExceededError = ErrorResponse & {
 export type TrialAppNotAllowedError = ErrorResponse & {
   code: 'trial_app_not_allowed'
   status: 403
-}
-
-export type AgentVersionNotFoundError = ErrorResponse & {
-  code: 'agent_version_not_found_error'
-  status: 404
 }
 
 export type AudioTooLargeError = ErrorResponse & {
@@ -310,6 +303,11 @@ export type SuggestedQuestionsResponse = {
 export type AppSuggestedQuestionsAfterAnswerDisabledError = ErrorResponse & {
   code: 'app_suggested_questions_after_answer_disabled'
   status: 403
+}
+
+export type AgentVersionNotFoundError = ErrorResponse & {
+  code: 'agent_version_not_found_error'
+  status: 404
 }
 
 export type Parameters = {
@@ -714,11 +712,6 @@ export type TextToSpeechRequest = {
   voice?: string | null
 }
 
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
-}
-
 export type TrialWorkflowResponse = {
   conversation_variables?: Array<WorkflowConversationVariableResponse>
   created_at?: number | null
@@ -864,8 +857,10 @@ export type AgentComposerAgentResponse = {
 }
 
 export type AgentSoulConfig = {
+  allow_temporary_agents?: boolean
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
+  call_agents?: Array<AgentCallCandidateRef>
   config_files?: Array<AgentConfigFileRefConfig>
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
@@ -881,6 +876,14 @@ export type AgentSoulConfig = {
   tools?: AgentSoulToolsConfig
 }
 
+export type ComposerCandidateReceipt = {
+  applied: boolean
+  candidate_agent_id: string
+  candidate_kind?: AgentCallCandidateKind
+  config_revision: string
+  idempotency_key: string
+}
+
 export type AgentConfigDraftSummaryResponse = {
   account_id?: string | null
   agent_id: string
@@ -894,6 +897,7 @@ export type AgentConfigDraftSummaryResponse = {
 }
 
 export type ComposerSaveStrategy =
+  | 'add_call_agent'
   | 'node_job_only'
   | 'save_as_new_agent'
   | 'save_as_new_version'
@@ -1025,6 +1029,11 @@ export type AppVariableConfig = {
   type: string
 }
 
+export type AgentCallCandidateRef = {
+  agent_id: string
+  kind: AgentCallCandidateKind
+}
+
 export type AgentConfigFileRefConfig = {
   file_id?: string
   file_kind: 'tool_file' | 'upload_file'
@@ -1088,6 +1097,8 @@ export type AgentSoulToolsConfig = {
   cli_tools?: Array<AgentCliToolConfig>
   dify_tools?: Array<AgentSoulDifyToolConfig>
 }
+
+export type AgentCallCandidateKind = 'dify' | 'external'
 
 export type AgentConfigDraftType = 'debug_build' | 'draft'
 
@@ -1295,6 +1306,8 @@ export type AgentSoulDifyToolConfig = {
   credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
   description?: string | null
   enabled?: boolean
+  last_max_calls_per_run?: number | null
+  max_calls_per_run?: number | null
   name?: string | null
   plugin_id?: string | null
   provider?: string | null
@@ -1310,6 +1323,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -1412,6 +1427,26 @@ export type ToolProviderType =
   | 'mcp'
   | 'plugin'
   | 'workflow'
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
+}
 
 export type AgentModerationIoConfig = {
   enabled?: boolean
@@ -1798,7 +1833,9 @@ export type GetTrialAppsByAppIdAgentConfigSkillsByNameInspectResponse =
   GetTrialAppsByAppIdAgentConfigSkillsByNameInspectResponses[keyof GetTrialAppsByAppIdAgentConfigSkillsByNameInspectResponses]
 
 export type PostTrialAppsByAppIdAudioToTextData = {
-  body?: never
+  body: {
+    file: Blob | File
+  }
   path: {
     app_id: string
   }
@@ -1813,7 +1850,6 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -1822,7 +1858,6 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: AgentVersionNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   default: ErrorResponse
@@ -2002,7 +2037,7 @@ export type GetTrialAppsByAppIdExportResponse =
 export type PostTrialAppsByAppIdFilesUploadData = {
   body: {
     file: Blob | File
-    source?: 'datasets'
+    source?: 'datasets' | 'knowledge_pipeline'
   }
   path: {
     app_id: string
@@ -2180,7 +2215,6 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403:
@@ -2188,7 +2222,6 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: AgentVersionNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2196,7 +2229,7 @@ export type PostTrialAppsByAppIdTextToAudioError =
   PostTrialAppsByAppIdTextToAudioErrors[keyof PostTrialAppsByAppIdTextToAudioErrors]
 
 export type PostTrialAppsByAppIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostTrialAppsByAppIdTextToAudioResponse =
@@ -2278,11 +2311,7 @@ export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopData = {
 
 export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopErrors = {
   400: NotWorkflowAppError | ErrorResponse
-  403:
-    | TrialAppFeatureDisabledError
-    | TrialAppLimitExceededError
-    | TrialAppNotAllowedError
-    | ErrorResponse
+  403: TrialAppFeatureDisabledError | TrialAppNotAllowedError | ErrorResponse
   default: ErrorResponse
 }
 

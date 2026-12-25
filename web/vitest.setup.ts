@@ -1,5 +1,6 @@
+import type { ChangeEvent } from 'react'
 import { act, cleanup } from '@testing-library/react'
-import * as React from 'react'
+import { createElement, useEffect, useRef } from 'react'
 import { afterEach, beforeEach, vi } from 'vite-plus/test'
 import '@testing-library/jest-dom/vitest'
 import 'vitest-canvas-mock'
@@ -115,18 +116,18 @@ vi.mock('@monaco-editor/react', () => {
     onMount?: (editor: ReturnType<typeof createEditorMock>, monaco: typeof monacoMock) => void
     options?: { readOnly?: boolean }
   }) => {
-    const editorRef = React.useRef<ReturnType<typeof createEditorMock> | null>(null)
+    const editorRef = useRef<ReturnType<typeof createEditorMock> | null>(null)
     if (!editorRef.current) editorRef.current = createEditorMock()
 
-    React.useEffect(() => {
+    useEffect(() => {
       onMount?.(editorRef.current!, monacoMock)
     }, [onMount])
 
-    return React.createElement('textarea', {
+    return createElement('textarea', {
       'data-testid': 'monaco-editor',
       readOnly: options?.readOnly,
       value,
-      onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange?.(event.target.value),
+      onChange: (event: ChangeEvent<HTMLTextAreaElement>) => onChange?.(event.target.value),
       onFocus: () => editorRef.current?.focus(),
       onBlur: () => editorRef.current?.__blur(),
     })

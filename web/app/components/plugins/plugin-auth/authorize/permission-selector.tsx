@@ -42,7 +42,7 @@ const PermissionSelector = ({ disabled, permission, onChange }: PermissionSelect
         aria-label={`${permissionLabel}: ${selectedPermissionLabel}`}
         disabled={disabled}
         className={cn(
-          'group/permission-trigger flex w-full cursor-pointer touch-manipulation items-center gap-x-0.5 rounded-lg bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
+          'group/permission-trigger flex w-full touch-manipulation items-center gap-x-0.5 rounded-lg bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
           'data-disabled:cursor-not-allowed! data-disabled:bg-components-input-bg-disabled! data-disabled:hover:bg-components-input-bg-disabled!',
         )}
       >
@@ -74,7 +74,7 @@ const PermissionSelector = ({ disabled, permission, onChange }: PermissionSelect
           className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary group-data-disabled/permission-trigger:text-components-input-text-placeholder! group-data-popup-open/permission-trigger:text-text-secondary"
         />
       </MenuTrigger>
-      <MenuContent align="start" className="w-(--anchor-width) max-w-(--available-width)">
+      <MenuContent align="start">
         <MenuRadioGroup<CredentialPermission>
           value={permission}
           onValueChange={onChange}

@@ -1,4 +1,4 @@
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import type { SnippetDraftRunPayload } from '@/types/snippet'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -10,15 +10,16 @@ import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/s
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import {
   toGraphEdges,
   toGraphNodes,
   toStoredViewport,
 } from '@/app/components/workflow/utils/published-workflow'
-import { ssePost } from '@/service/base'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useNodesSyncDraft } from './use-nodes-sync-draft'
 
@@ -85,20 +86,17 @@ export const useSnippetRun = () => {
   const queryClient = useQueryClient()
 
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const invalidateRunHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workflowRunHistoryQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
 
   const handleRun = useCallback(
-    async (params: SnippetDraftRunPayload, callback?: IOtherOptions) => {
+    async (params: SnippetDraftRunPayload, callback?: StreamCallbacks) => {
       const { getNodes, setNodes } = store.getState()
       const newNodes = produce(getNodes(), (draft) => {
         draft.forEach((node) => {
@@ -130,8 +128,6 @@ export const useSnippetRun = () => {
 
       const { clientWidth, clientHeight } = workflowContainer!
 
-      const url = `/snippets/${snippetId}/workflows/draft/run`
-
       const { setWorkflowRunningData } = workflowStore.getState()
       setWorkflowRunningData({
         result: {
@@ -147,11 +143,12 @@ export const useSnippetRun = () => {
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
 
-      ssePost(
-        url,
-        {
-          body: params,
-        },
+      streamEvents(
+        (options) =>
+          consoleClient.snippets.bySnippetId.workflows.draft.run.post(
+            { params: { snippet_id: snippetId }, body: params },
+            options,
+          ),
         {
           getAbortController: (controller: AbortController) => {
             abortControllerRef.current = controller

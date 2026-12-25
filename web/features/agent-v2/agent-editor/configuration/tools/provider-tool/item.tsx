@@ -1,40 +1,65 @@
-'use client'
-
-import type { ComponentPropsWithRef } from 'react'
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
+import type { ComponentProps } from 'react'
+import type { AgentToolPublishIssue } from '../../../tool-provider-catalog'
 import type { ToolSettingTarget } from '../types'
 import type {
   AgentProviderTool,
   AgentToolAction,
 } from '@/features/agent-v2/agent-composer/form-state'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryState } from 'nuqs'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthCategory, Authorized, usePluginAuth } from '@/app/components/plugins/plugin-auth'
+import {
+  settingsQueryParamName,
+  settingsQueryParser,
+} from '@/app/components/header/account-setting/query-params'
+import Authorized from '@/app/components/plugins/plugin-auth/authorized'
 import AuthorizedInNode from '@/app/components/plugins/plugin-auth/authorized-in-node'
+import { usePluginAuth } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
+import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
-import { useResolvedTheme } from '@/features/theme/hooks'
-import { usePluginManifestInfo } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { marketplacePluginManifestQueryOptions } from '@/service/plugin-list-queries'
+import { useAgentOrchestrateAddActions } from '../../add-actions-context'
 import { useAgentOrchestrateReadOnly } from '../../read-only-context'
+import { ToolCallLimit } from './call-limit'
 
 function ProviderIcon({
   icon,
+  iconDark,
+  providerType,
   iconClassName,
 }: {
   icon?: AgentProviderTool['icon']
+  iconDark?: AgentProviderTool['iconDark']
+  providerType: AgentProviderTool['providerType']
   iconClassName: string
 }) {
-  if (icon) {
-    return <BlockIcon className="shrink-0" type={BlockEnum.Tool} toolIcon={icon} />
+  if (icon || iconDark) {
+    return (
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        toolIcon={icon}
+        toolIconDark={iconDark}
+        toolProviderType={providerType}
+      />
+    )
   }
 
   return (
@@ -84,11 +109,11 @@ function UnauthorizedCredentialStatus({
     [credentials, onCredentialChange, tool.credentialType],
   )
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => (
+    (open: boolean, triggerProps: ComponentProps<'button'>) => (
       <Button
         {...triggerProps}
         variant="secondary"
-        size="small"
+        size="sm"
         className={cn('shrink-0', open && 'bg-components-button-secondary-bg-hover')}
       >
         {t(($) => $.notAuthorized, { ns: 'tools' })}
@@ -110,7 +135,7 @@ function UnauthorizedCredentialStatus({
       sideOffset={4}
       align="end"
       triggerPopupSameWidth={false}
-      popupClassName="w-[360px]"
+      popupClassName="w-90"
       disableSetDefault
       onItemClick={handleAuthorizationItemClick}
       showItemSelectedIcon
@@ -134,7 +159,7 @@ function UninstalledPluginStatus({
   if (installInfo) {
     return (
       <InstallPluginButton
-        size="small"
+        size="sm"
         uniqueIdentifier={installInfo}
         extraIdentifiers={extraIdentifiers}
         onSuccess={onInstall}
@@ -201,20 +226,83 @@ function CredentialStatus({
   )
 }
 
+function AudioSettingsLink({ message }: { message: string }) {
+  const [settings, setSettings] = useQueryState(settingsQueryParamName, settingsQueryParser)
+  return (
+    <button
+      type="button"
+      className="text-start underline"
+      disabled={settings === 'provider'}
+      onClick={() => void setSettings('provider')}
+    >
+      {message}
+    </button>
+  )
+}
+
+function ToolIssueLabel({
+  issue,
+  onConfigure,
+}: {
+  issue: AgentToolPublishIssue
+  onConfigure: () => void
+}) {
+  const queryClient = useQueryClient()
+  const messageFor = useToolIssueMessage()
+  const { knowledge } = useAgentOrchestrateAddActions()
+  if (issue.type === 'uninstalled' || issue.type === 'unauthorized') return null
+  const message = messageFor(issue)
+  if (issue.type === 'audio') return <AudioSettingsLink message={message} />
+  if (issue.type === 'loading') return <span>{message}</span>
+  if (issue.type === 'retry') {
+    const tools = consoleQuery.workspaces.current.tools
+    const provider = issue.tool.providerType
+    const query =
+      provider === CollectionType.custom
+        ? tools.api
+        : provider === CollectionType.workflow
+          ? tools.workflow
+          : provider === CollectionType.mcp
+            ? tools.mcp
+            : tools.builtin
+    return (
+      <button
+        type="button"
+        className="text-start underline"
+        onClick={() => void queryClient.refetchQueries({ queryKey: query.get.key() })}
+      >
+        {message}
+      </button>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="text-start underline"
+      onClick={issue.type === 'knowledge' ? () => knowledge?.() : onConfigure}
+    >
+      {message}
+    </button>
+  )
+}
+
 const ProviderToolActionItem = memo(
   ({
     action,
     tool,
+    issues,
     onConfigureAction,
     onRemoveAction,
   }: {
     action: AgentToolAction
+    issues?: AgentToolPublishIssue[]
     tool: AgentProviderTool
     onConfigureAction: (target: ToolSettingTarget) => void
     onRemoveAction: (actionId: string) => void
   }) => {
     const { t } = useTranslation(['agentV2'])
     const { t: tCommon } = useTranslation(['common'])
+    const { t: tTools } = useTranslation(['tools'])
     const readOnly = useAgentOrchestrateReadOnly()
     const handleConfigureAction = useCallback(() => {
       onConfigureAction({ actionId: action.id, toolId: tool.id })
@@ -224,72 +312,114 @@ const ProviderToolActionItem = memo(
     }, [action.id, onRemoveAction])
 
     return (
-      <div className="group relative flex min-h-7 items-center gap-1 rounded-md py-px ps-1 pe-0 hover:bg-state-base-hover">
-        <div className="absolute inset-s-[13.5px] top-0 bottom-0 w-px bg-divider-regular" />
-        <div className="flex min-w-0 flex-1 items-center py-1 ps-7">
-          <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
-            {action.name}
-          </span>
-        </div>
-        {!readOnly && (
-          <div className="hidden shrink-0 items-center gap-1 px-0.5 group-focus-within:flex group-hover:flex">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['agentDetail.configure.tools.editAction'], {
-                      name: action.name,
-                    })}
-                    onClick={handleConfigureAction}
-                  >
-                    <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-                  </IconButton>
-                }
-              />
-              <TooltipContent>{tCommon(($) => $['operation.edit'])}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['agentDetail.configure.tools.removeAction'], {
-                      name: action.name,
-                    })}
-                    tone="destructive"
-                    onClick={handleRemoveAction}
-                  >
-                    <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                  </IconButton>
-                }
-              />
-              <TooltipContent>{tCommon(($) => $['operation.remove'])}</TooltipContent>
-            </Tooltip>
+      <div>
+        <div className="group relative flex min-h-6.5 items-center gap-1 rounded-md py-px ps-1 pe-0 hover:bg-state-base-hover">
+          <div className="absolute inset-s-[13.5px] top-0 bottom-0 w-px bg-divider-regular" />
+          <div className="flex h-6 min-w-0 flex-1 items-center gap-1 ps-7">
+            <span
+              className={cn(
+                'min-w-0 truncate system-sm-regular text-text-secondary',
+                action.enabled === false && 'opacity-60',
+              )}
+            >
+              {action.name}
+            </span>
+            {action.enabled === false && <Badge>{tTools(($) => $['agentTool.disabled'])}</Badge>}
+            {!action.providerWide && (
+              <ToolCallLimit action={action} toolId={tool.id} readOnly={readOnly} />
+            )}
           </div>
-        )}
+          {!readOnly && (
+            <div className="hidden shrink-0 items-center gap-1 px-0.5 group-focus-within:flex group-hover:flex">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <IconButton
+                      aria-label={t(($) => $['agentDetail.configure.tools.editAction'], {
+                        name: action.name,
+                      })}
+                      onClick={handleConfigureAction}
+                    >
+                      <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+                    </IconButton>
+                  }
+                />
+                <TooltipContent>{tCommon(($) => $['operation.edit'])}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <IconButton
+                      aria-label={t(($) => $['agentDetail.configure.tools.removeAction'], {
+                        name: action.name,
+                      })}
+                      tone="destructive"
+                      onClick={handleRemoveAction}
+                    >
+                      <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                    </IconButton>
+                  }
+                />
+                <TooltipContent>{tCommon(($) => $['operation.remove'])}</TooltipContent>
+              </Tooltip>
+            </div>
+          )}
+        </div>
+        {!readOnly &&
+          issues?.map((issue) => (
+            <div
+              key={`${issue.actionName}-${issue.type}-${
+                'parameter' in issue ? issue.parameter : ''
+              }`}
+              className={cn(
+                'ps-7 system-xs-regular',
+                issue.warning ? 'text-text-warning' : 'text-text-destructive',
+              )}
+            >
+              {action.providerWide && issue.actionName}
+              <ToolIssueLabel
+                issue={issue}
+                onConfigure={() =>
+                  onConfigureAction({
+                    actionId: action.id,
+                    toolId: tool.id,
+                    operation: issue.actionName,
+                  })
+                }
+              />
+            </div>
+          ))}
       </div>
     )
   },
 )
 
+export type RemoveProviderToolPayload = {
+  toolId: string
+  displayName: string
+}
+
 export const AgentProviderToolItem = memo(
   ({
     tool,
     isInstalled,
+    issues,
     isExpanded,
     onOpenChange,
     onConfigureAction,
     onRemoveAction,
-    onRemoveProvider,
+    removeProviderDialog,
     onCredentialChange,
     onInstall,
   }: {
     tool: AgentProviderTool
     isInstalled?: boolean
+    issues?: AgentToolPublishIssue[]
     isExpanded: boolean
-    onOpenChange: (open: boolean) => void
+    onOpenChange: NonNullable<CollapsibleProps['onOpenChange']>
     onConfigureAction: (target: ToolSettingTarget) => void
     onRemoveAction: (actionId: string) => void
-    onRemoveProvider: () => void
+    removeProviderDialog?: AlertDialogHandle<RemoveProviderToolPayload>
     onInstall: () => void
     onCredentialChange: (
       credentialId?: string,
@@ -298,22 +428,22 @@ export const AgentProviderToolItem = memo(
   }) => {
     const { t } = useTranslation(['agentV2'])
     const readOnly = useAgentOrchestrateReadOnly()
-    const theme = useResolvedTheme()
     const shouldFetchPluginManifest =
       isInstalled === false && !!tool.pluginId && !tool.pluginUniqueIdentifier
-    const { data: pluginManifestData } = usePluginManifestInfo(
-      shouldFetchPluginManifest ? tool.pluginId! : '',
+    const { data: pluginManifestData } = useQuery(
+      marketplacePluginManifestQueryOptions(shouldFetchPluginManifest ? tool.pluginId! : ''),
     )
     const pluginManifest = pluginManifestData?.data.plugin
-    const configuredIcon = theme === 'dark' && tool.iconDark ? tool.iconDark : tool.icon
     const icon =
-      configuredIcon ??
+      tool.icon ??
       (pluginManifest && tool.pluginId ? getMarketplacePluginIconUrl(tool.pluginId) : undefined)
     const installInfo = tool.pluginUniqueIdentifier ?? pluginManifest?.latest_package_identifier
     const installIdentifiers = [tool.pluginId, tool.id].filter((identifier): identifier is string =>
       Boolean(identifier),
     )
     const displayName = tool.displayName ?? tool.name
+    const errorCount =
+      issues?.filter((issue) => !issue.warning && issue.type !== 'loading').length ?? 0
 
     return (
       <Collapsible
@@ -322,12 +452,30 @@ export const AgentProviderToolItem = memo(
         className="overflow-hidden rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
       >
         <div className="flex min-h-7 items-center gap-1 rounded-lg py-0.5 ps-1 pe-0.5">
-          <CollapsibleTrigger className="group/collapsible flex min-h-0 w-full min-w-0 flex-1 touch-manipulation items-center justify-start gap-2 rounded-md pe-1 text-start system-sm-medium text-text-secondary select-none">
-            <ProviderIcon icon={icon} iconClassName={tool.iconClassName} />
+          <CollapsibleTrigger
+            aria-label={displayName}
+            id={`agent-tool-${tool.id}`}
+            className="group/collapsible flex min-h-0 w-full min-w-0 flex-1 touch-manipulation items-center justify-start gap-2 rounded-md pe-1 text-start system-sm-medium text-text-secondary select-none"
+          >
+            <ProviderIcon
+              providerType={tool.providerType}
+              icon={icon}
+              iconDark={tool.iconDark}
+              iconClassName={tool.iconClassName}
+            />
             <span className="flex min-w-0 items-center">
-              <span className="min-w-0 truncate system-sm-medium text-text-primary">
+              <span
+                title={displayName}
+                className="min-w-0 truncate system-sm-medium text-text-primary"
+              >
                 {displayName}
               </span>
+              {errorCount > 0 && (
+                <span className="ms-1 flex items-center gap-1 text-text-destructive">
+                  <StatusDot status="error" />
+                  {errorCount}
+                </span>
+              )}
               <span
                 aria-hidden
                 className={cn(
@@ -336,27 +484,19 @@ export const AgentProviderToolItem = memo(
               />
             </span>
           </CollapsibleTrigger>
-          {!readOnly && (
-            <Menu modal={false}>
-              <MenuTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['agentDetail.configure.tools.moreActions'], {
-                      name: tool.name,
-                    })}
-                    className="shrink-0 data-popup-open:bg-state-base-hover"
-                  >
-                    <span aria-hidden className="i-ri-more-fill size-4" />
-                  </IconButton>
-                }
-              />
-              <MenuContent align="end" className="w-44">
-                <MenuItem variant="destructive" className="gap-2" onClick={onRemoveProvider}>
-                  <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
-                  <span>{t(($) => $['agentDetail.configure.tools.removeProvider'])}</span>
-                </MenuItem>
-              </MenuContent>
-            </Menu>
+          {!readOnly && removeProviderDialog && (
+            <AlertDialogTrigger
+              handle={removeProviderDialog}
+              payload={{ toolId: tool.id, displayName }}
+              render={
+                <IconButton
+                  aria-label={t(($) => $['agentDetail.configure.tools.removeProvider'])}
+                  tone="destructive"
+                >
+                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                </IconButton>
+              }
+            />
           )}
           {isInstalled === false && (
             <div className="shrink-0">
@@ -372,20 +512,26 @@ export const AgentProviderToolItem = memo(
           )}
         </div>
 
-        <CollapsiblePanel>
-          {isExpanded && (
-            <div className="flex flex-col">
-              {tool.actions.map((action) => (
-                <ProviderToolActionItem
-                  key={action.id}
-                  action={action}
-                  tool={tool}
-                  onConfigureAction={onConfigureAction}
-                  onRemoveAction={onRemoveAction}
-                />
+        <CollapsiblePanel keepMounted>
+          <div className="flex flex-col">
+            {issues
+              ?.filter((issue) => issue.type === 'loading' || issue.type === 'retry')
+              .map((issue) => (
+                <div key={issue.type} className="ps-7 system-xs-regular text-text-secondary">
+                  <ToolIssueLabel issue={issue} onConfigure={() => {}} />
+                </div>
               ))}
-            </div>
-          )}
+            {tool.actions.map((action) => (
+              <ProviderToolActionItem
+                key={action.id}
+                action={action}
+                issues={issues?.filter((issue) => issue.actionId === action.id)}
+                tool={tool}
+                onConfigureAction={onConfigureAction}
+                onRemoveAction={onRemoveAction}
+              />
+            ))}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     )

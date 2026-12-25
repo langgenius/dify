@@ -26,9 +26,7 @@ const documentChunksQueryAtom = atomWithInfiniteQuery((get) => {
           document_id: get(documentDetailDocumentIdAtom),
           revision: effectiveRevision,
         },
-        query: {
-          ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-        },
+        query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
       }),
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,
@@ -81,7 +79,6 @@ const documentOutlineQueryAtom = atomWithQuery((get) => {
   const documentAssetId = get(documentDetailAssetAtom)?.documentAssetId
   return consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.outline.get.queryOptions(
     {
-      context: { silent: true },
       input: documentAssetId
         ? {
             params: {
@@ -90,6 +87,8 @@ const documentOutlineQueryAtom = atomWithQuery((get) => {
             },
           }
         : skipToken,
+      // The outline is optional; the chunks render flat without it.
+      meta: { errorToast: false },
       retry: false,
     },
   )
@@ -99,7 +98,6 @@ const documentMultimodalQueryAtom = atomWithQuery((get) => {
   const documentAssetId = get(documentDetailAssetAtom)?.documentAssetId
   return consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.multimodal.get.queryOptions(
     {
-      context: { silent: true },
       input: documentAssetId
         ? {
             params: {
@@ -108,6 +106,8 @@ const documentMultimodalQueryAtom = atomWithQuery((get) => {
             },
           }
         : skipToken,
+      // The media manifest is optional; the content renders without its images.
+      meta: { errorToast: false },
       retry: false,
     },
   )

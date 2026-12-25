@@ -25,7 +25,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 describe('Configure Component', () => {
-  const mockOnUpdate = vi.fn()
+  const mockOnOAuthUpdate = vi.fn()
   const mockPluginPayload: PluginPayload = {
     category: AuthCategory.datasource,
     provider: 'test-provider',
@@ -80,15 +80,21 @@ describe('Configure Component', () => {
       const trigger = screen.getByRole('button', { name: /dataSource.configure/i })
       expect(trigger).toHaveAccessibleName('common.dataSource.configure Test Label')
 
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
 
       await user.click(trigger)
 
-      expect(screen.getByRole('button', { name: 'plugin.auth.addApi' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).toBeInTheDocument()
 
       await user.click(trigger)
 
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -103,9 +109,11 @@ describe('Configure Component', () => {
       render(<Configure item={itemWithApiKey} pluginPayload={mockPluginPayload} />)
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
 
-      expect(screen.getByRole('button', { name: 'plugin.auth.addApi' })).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'plugin.auth.setupOAuth' }),
+        screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
     })
 
@@ -121,8 +129,12 @@ describe('Configure Component', () => {
       render(<Configure item={itemWithOAuth} pluginPayload={mockPluginPayload} />)
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
 
-      expect(screen.getByRole('button', { name: 'plugin.auth.setupOAuth' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
     })
 
     it('should render both buttons and the OR divider when both schemes are available', async () => {
@@ -138,8 +150,12 @@ describe('Configure Component', () => {
       render(<Configure item={itemWithBoth} pluginPayload={mockPluginPayload} />)
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
 
-      expect(screen.getByRole('button', { name: 'plugin.auth.addApi' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'plugin.auth.setupOAuth' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),
+      ).toBeInTheDocument()
       expect(screen.getByText('OR')).toBeInTheDocument()
     })
   })
@@ -157,14 +173,14 @@ describe('Configure Component', () => {
         <Configure
           item={itemWithOAuth}
           pluginPayload={mockPluginPayload}
-          onUpdate={mockOnUpdate}
+          onOAuthUpdate={mockOnOAuthUpdate}
         />,
       )
 
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
-      await user.click(screen.getByRole('button', { name: 'plugin.auth.setupOAuth' }))
+      await user.click(screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }))
       const settings = screen.getByRole('dialog', { name: 'plugin.auth.oauthClientSettings' })
-      expect(mockOnUpdate).not.toHaveBeenCalled()
+      expect(mockOnOAuthUpdate).not.toHaveBeenCalled()
       await user.type(within(settings).getByRole('textbox', { name: /API Key/ }), 'client-secret')
       await user.click(within(settings).getByRole('button', { name: 'plugin.auth.saveAndAuth' }))
 
@@ -175,16 +191,16 @@ describe('Configure Component', () => {
         params: { provider_id: 'test-provider' },
         body: { client_params: { api_key: 'client-secret' }, enable_oauth_custom_client: true },
       })
-      expect(mockOnUpdate).toHaveBeenCalledOnce()
+      expect(mockOnOAuthUpdate).toHaveBeenCalledOnce()
       expect(
-        screen.queryByRole('button', { name: 'plugin.auth.setupOAuth' }),
+        screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('dialog', { name: 'plugin.auth.oauthClientSettings' }),
       ).not.toBeInTheDocument()
     })
 
-    it('should call onUpdate and close the portal when an update is triggered', async () => {
+    it('closes the menu after adding an API key and leaves the refresh to the mutation', async () => {
       const user = userEvent.setup()
       const itemWithApiKey: DatasourceProviderAuthResponse = {
         ...mockItemBase,
@@ -194,13 +210,12 @@ describe('Configure Component', () => {
         <Configure
           item={itemWithApiKey}
           pluginPayload={mockPluginPayload}
-          onUpdate={mockOnUpdate}
+          onOAuthUpdate={mockOnOAuthUpdate}
         />,
       )
 
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
-      await user.click(screen.getByRole('button', { name: 'plugin.auth.addApi' }))
-      expect(mockOnUpdate).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }))
       await user.type(screen.getByRole('textbox', { name: /API Key/ }), 'datasource-key')
       await user.type(
         screen.getByRole('textbox', { name: 'plugin.auth.authorizationName' }),
@@ -213,8 +228,10 @@ describe('Configure Component', () => {
         params: { provider_id: 'test-provider' },
         body: { credentials: { api_key: 'datasource-key' }, name: 'Team source' },
       })
-      expect(mockOnUpdate).toHaveBeenCalledTimes(1)
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
+      expect(mockOnOAuthUpdate).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -232,8 +249,10 @@ describe('Configure Component', () => {
       render(<Configure item={itemWithBoth} pluginPayload={mockPluginPayload} disabled={true} />)
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
 
-      expect(screen.getByRole('button', { name: 'plugin.auth.addApi' })).toBeDisabled()
-      expect(screen.getByRole('button', { name: 'plugin.auth.setupOAuth' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' })).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),
+      ).toBeDisabled()
     })
 
     it('should handle edge cases for missing, empty, or partial item data', async () => {
@@ -242,9 +261,11 @@ describe('Configure Component', () => {
         <Configure item={mockItemBase} pluginPayload={mockPluginPayload} />,
       )
       await user.click(screen.getByRole('button', { name: /dataSource.configure/i }))
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'plugin.auth.setupOAuth' }),
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
 
       const itemEmpty: DatasourceProviderAuthResponse = {
@@ -255,9 +276,11 @@ describe('Configure Component', () => {
 
       rerender(<Configure item={itemEmpty} pluginPayload={mockPluginPayload} />)
 
-      expect(screen.queryByRole('button', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'plugin.auth.setupOAuth' }),
+        screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
 
       const itemPartialOAuth: DatasourceProviderAuthResponse = {
@@ -270,7 +293,7 @@ describe('Configure Component', () => {
       rerender(<Configure item={itemPartialOAuth} pluginPayload={mockPluginPayload} />)
 
       expect(
-        screen.queryByRole('button', { name: 'plugin.auth.setupOAuth' }),
+        screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
       ).not.toBeInTheDocument()
     })
   })

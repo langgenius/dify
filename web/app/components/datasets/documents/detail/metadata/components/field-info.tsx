@@ -1,18 +1,19 @@
-'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { inputType } from '@/hooks/use-metadata'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
-import AutoHeightTextarea from '@/app/components/base/auto-height-textarea'
 import { getTextWidthWithCanvas } from '@/utils'
 import s from '../style.module.css'
 
@@ -28,7 +29,9 @@ type FieldInfoProps = {
   onUpdate?: (v: string) => void
 }
 
-const FieldInfo: FC<FieldInfoProps> = ({
+const EMPTY_SELECT_OPTIONS: NonNullable<FieldInfoProps['selectOptions']> = []
+
+const FieldInfo = ({
   label,
   value = '',
   valueIcon,
@@ -36,9 +39,9 @@ const FieldInfo: FC<FieldInfoProps> = ({
   defaultValue,
   showEdit = false,
   inputType = 'input',
-  selectOptions = [],
+  selectOptions = EMPTY_SELECT_OPTIONS,
   onUpdate,
-}) => {
+}: FieldInfoProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const textNeedWrap = getTextWidthWithCanvas(displayedValue) > 190
   const editAlignTop = showEdit && inputType === 'textarea'
@@ -58,8 +61,11 @@ const FieldInfo: FC<FieldInfoProps> = ({
           }}
         >
           <SelectTrigger aria-label={label} className={cn(s.select, s.selectWrapper)}>
-            {selectedOption?.name ??
-              `${t(($) => $['metadata.placeholder.select'], { ns: 'datasetDocuments' })}${label}`}
+            <SelectValue>
+              {selectedOption?.name ??
+                `${t(($) => $['metadata.placeholder.select'], { ns: 'datasetDocuments' })}${label}`}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (
@@ -75,12 +81,13 @@ const FieldInfo: FC<FieldInfoProps> = ({
 
     if (inputType === 'textarea') {
       return (
-        <AutoHeightTextarea
+        <Textarea
           aria-label={label}
-          onChange={(e) => onUpdate?.(e.target.value)}
+          size="sm"
           value={value}
-          className={s.textArea}
+          onValueChange={(nextValue) => onUpdate?.(nextValue)}
           placeholder={`${t(($) => $['metadata.placeholder.add'], { ns: 'datasetDocuments' })}${label}`}
+          className="field-sizing-content max-h-24 min-h-9 resize-none"
         />
       )
     }
@@ -112,7 +119,7 @@ const FieldInfo: FC<FieldInfoProps> = ({
       >
         {label}
       </div>
-      <div className="flex grow items-center gap-1 text-text-secondary">
+      <div className="flex min-w-0 grow items-center gap-1 text-text-secondary">
         {valueIcon}
         {renderContent()}
       </div>

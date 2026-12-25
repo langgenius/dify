@@ -160,7 +160,7 @@ it.each([
     await expect.element(image).toBeVisible()
     await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(80)
     expect(open).not.toHaveBeenCalled()
-    await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+    await dialog.getByRole('button', { name: 'common.operation.close' }).click()
     await expect.element(dialog).not.toBeInTheDocument()
     await expect.element(action('view', 'photo.svg')).toHaveFocus()
   },
@@ -189,13 +189,13 @@ it('disables unavailable attachment actions through native keyboard focus', asyn
   const downloads = captureDownloads()
   await render(
     <>
-      <button>Before attachment</button>
+      <button type="button">Before attachment</button>
       <FileInAttachmentItem
         file={createFile({ supportFileType: 'image', url: undefined, base64Url: undefined })}
         canPreview
         previewMode={PreviewMode.NewPage}
       />
-      <button>After attachment</button>
+      <button type="button">After attachment</button>
     </>,
   )
   await expect.element(action('download')).toBeDisabled()

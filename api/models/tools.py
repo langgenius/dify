@@ -477,6 +477,8 @@ class ToolFile(TypeBase):
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="tool_file_pkey"),
         sa.Index("tool_file_conversation_id_idx", "conversation_id"),
+        sa.Index("tool_file_owner_idx", "tenant_id", "user_id"),
+        sa.Index("tool_file_agent_run_idx", "tenant_id", "agent_run_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -498,6 +500,7 @@ class ToolFile(TypeBase):
     name: Mapped[str] = mapped_column(String(255), default="")
     # size
     size: Mapped[int] = mapped_column(sa.Integer, default=-1)
+    agent_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
 
 
 @deprecated

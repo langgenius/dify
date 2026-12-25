@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -8,7 +7,7 @@ import Header from '../header'
 const renderHeader = (isPreparingDataSource: boolean) =>
   renderWorkflowFlowComponent(<Header />, {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState: { isPreparingDataSource, showDebugAndPreviewPanel: true },
   })
 

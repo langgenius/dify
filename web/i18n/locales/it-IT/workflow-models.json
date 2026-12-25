@@ -65,7 +65,7 @@
   "nodes.llm.roleDescription.system": "Fornisci istruzioni di alto livello per la conversazione",
   "nodes.llm.roleDescription.user": "Fornisci istruzioni, query o qualsiasi input basato su testo al modello",
   "nodes.llm.singleRun.variable": "Variabile",
-  "nodes.llm.vision": "vision",
+  "nodes.llm.vision": "visione",
   "nodes.parameterExtractor.addExtractParameter": "Aggiungi Parametro Estratto",
   "nodes.parameterExtractor.addExtractParameterContent.description": "Descrizione",
   "nodes.parameterExtractor.addExtractParameterContent.name": "Nome",

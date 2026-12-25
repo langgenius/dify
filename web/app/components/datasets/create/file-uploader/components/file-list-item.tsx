@@ -1,18 +1,13 @@
-'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
-import dynamic from 'next/dynamic'
-import { useId, useMemo } from 'react'
+import { lazy, Suspense, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { formatFileSize, getFileExtension } from '@/utils/format'
 import { PROGRESS_COMPLETE, PROGRESS_ERROR } from '../constants'
 
-const SimplePieChart = dynamic(() => import('@/app/components/base/simple-pie-chart'), {
-  ssr: false,
-})
+const SimplePieChart = lazy(() => import('@/app/components/base/simple-pie-chart'))
 
 type FileListItemProps = {
   fileItem: FileItem
@@ -70,14 +65,21 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
       </button>
       <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
-          <SimplePieChart
-            percentage={fileItem.progress}
-            stroke={chartColor}
-            fill={chartColor}
-            animationDuration={0}
+          <Suspense fallback={null}>
+            <SimplePieChart
+              percentage={fileItem.progress}
+              stroke={chartColor}
+              fill={chartColor}
+              animationDuration={0}
+            />
+          </Suspense>
+        )}
+        {isError && (
+          <span
+            aria-hidden="true"
+            className="i-ri-error-warning-fill size-4 text-text-destructive"
           />
         )}
-        {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
         <span id={removeLabelId} className="sr-only">
           {t(($) => $['operation.remove'], { ns: 'common' })}
         </span>
@@ -86,7 +88,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           aria-labelledby={`${removeLabelId} ${fileNameId}`}
           onClick={() => onRemove(fileItem.fileID)}
         >
-          <RiDeleteBinLine aria-hidden="true" className="size-4" />
+          <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
         </IconButton>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { ConfigurationMethodEnum, ModelTypeEnum } from '../../declarations'
 import { modelProviderDetailsQueryOptions } from '../../utils'
 import ModelLoadBalancingConfigs from '../model-load-balancing-configs'
 
-const provider = modelProviderDetailsQueryOptions().select!({
+const provider = modelProviderDetailsQueryOptions().select({
   data: [createProviderResponseFixture({ provider: 'test-provider' })],
 }).data[0]!
 const model = { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration }
@@ -36,7 +36,7 @@ function DraftEditor({
 }: Partial<Omit<Props, 'draftConfig' | 'setDraftConfig'>> & {
   initialConfig?: ModelLoadBalancingConfig
 }) {
-  const [draft, setDraft] = useState<ModelLoadBalancingConfig | undefined>(initialConfig)
+  const [draft, setDraft] = useState(initialConfig)
   return (
     <>
       <output aria-label="Draft load balancing configuration">{JSON.stringify(draft)}</output>
@@ -67,7 +67,7 @@ function setup(props: ComponentProps<typeof DraftEditor> = {}, enabled = true) {
   return { user: userEvent.setup(), onUrlUpdate }
 }
 const readDraft = (): ModelLoadBalancingConfig =>
-  JSON.parse(screen.getByLabelText('Draft load balancing configuration').textContent!)
+  JSON.parse(screen.getByLabelText('Draft load balancing configuration').textContent)
 const balancingName = 'modelProvider.modelProvider.loadBalancing'
 const modeButton = () =>
   screen
@@ -94,12 +94,14 @@ it('selects an existing credential through the real menu and removes only the ch
   expect(screen.queryByText(/loadBalancingLeastKeyWarning/)).not.toBeInTheDocument()
   expect(readDraft().configs).toEqual([
     ...createDraft().configs,
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2' },
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
   ])
   await user.click(screen.getByRole('button', { name: 'common.operation.remove Key 1' }))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: 'Key 2' })).toBeChecked()
-  expect(readDraft().configs).toEqual([{ credential_id: 'cred-2', enabled: true, name: 'Key 2' }])
+  expect(readDraft().configs).toEqual([
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
+  ])
   expect(screen.getByText(/loadBalancingLeastKeyWarning/)).toBeInTheDocument()
 })
 
@@ -117,33 +119,45 @@ it('preserves credential choices and entry toggles when load balancing is disabl
   expect(readDraft()).toEqual(createDraft())
 })
 
-it.each([false, true])(
-  'blocks activation without entitlement and offers the pricing page (switch=%s)',
-  async (withSwitch) => {
-    const { user, onUrlUpdate } = setup({ initialConfig: createDraft(false), withSwitch }, false)
-    if (withSwitch) {
-      const toggle = screen.getByRole('switch', { name: balancingName })
-      expect(toggle).toHaveAttribute('aria-disabled', 'true')
-      await user.click(toggle)
-      expect(toggle).not.toBeChecked()
-    } else {
-      expect(modeButton()).toBeUndefined()
-    }
-    expect(readDraft()).toEqual(createDraft(false))
-    expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
-    expect(
-      screen.getByText('modelProvider.modelProvider.upgradeForLoadBalancing'),
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' }))
-    await waitFor(() =>
-      expect(onUrlUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          queryString: '?pricing=open',
-        }),
-      ),
-    )
-  },
-)
+async function expectUpgradeBlockedWithoutEntitlement(
+  user: ReturnType<typeof userEvent.setup>,
+  onUrlUpdate: ReturnType<typeof vi.fn>,
+) {
+  expect(readDraft()).toEqual(createDraft(false))
+  expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
+  expect(
+    screen.getByText('modelProvider.modelProvider.upgradeForLoadBalancing'),
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' }))
+  await waitFor(() =>
+    expect(onUrlUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryString: '?pricing=open',
+      }),
+    ),
+  )
+}
+
+it('blocks switch activation without entitlement and offers the pricing page', async () => {
+  const { user, onUrlUpdate } = setup(
+    { initialConfig: createDraft(false), withSwitch: true },
+    false,
+  )
+  const toggle = screen.getByRole('switch', { name: balancingName })
+  expect(toggle).toHaveAttribute('aria-disabled', 'true')
+  await user.click(toggle)
+  expect(toggle).not.toBeChecked()
+  await expectUpgradeBlockedWithoutEntitlement(user, onUrlUpdate)
+})
+
+it('hides mode activation without entitlement and offers the pricing page', async () => {
+  const { user, onUrlUpdate } = setup(
+    { initialConfig: createDraft(false), withSwitch: false },
+    false,
+  )
+  expect(modeButton()).toBeUndefined()
+  await expectUpgradeBlockedWithoutEntitlement(user, onUrlUpdate)
+})
 
 it('allows an existing configuration to be disabled after its entitlement expires', async () => {
   const { user } = setup({ withSwitch: true }, false)
@@ -152,28 +166,29 @@ it('allows an existing configuration to be disabled after its entitlement expire
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
 })
 
-it.each([ConfigurationMethodEnum.predefinedModel, ConfigurationMethodEnum.customizableModel])(
-  'keeps the inherited default credential and labels provider management for %s',
-  (configurationMethod) => {
-    setup({
-      configurationMethod,
-      initialConfig: {
-        enabled: true,
-        configs: [
-          { id: 'inherit', credential_id: '', enabled: true, name: '__inherit__', credentials: {} },
-        ],
-      },
-    })
-    expect(screen.getByText('modelProvider.modelProvider.defaultConfig')).toBeInTheDocument()
-    const managed = screen.queryByText('modelProvider.modelProvider.providerManaged')
-    if (configurationMethod === ConfigurationMethodEnum.predefinedModel)
-      expect(managed).toBeInTheDocument()
-    else expect(managed).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /common.operation.remove/ }),
-    ).not.toBeInTheDocument()
-  },
-)
+function renderInheritedDefaultConfig(configurationMethod: ConfigurationMethodEnum) {
+  setup({
+    configurationMethod,
+    initialConfig: {
+      enabled: true,
+      configs: [
+        { id: 'inherit', credential_id: '', enabled: true, name: '__inherit__', credentials: {} },
+      ],
+    },
+  })
+  expect(screen.getByText('modelProvider.modelProvider.defaultConfig')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /common.operation.remove/ })).not.toBeInTheDocument()
+}
+
+it('keeps the inherited default credential and labels provider management for predefined models', () => {
+  renderInheritedDefaultConfig(ConfigurationMethodEnum.predefinedModel)
+  expect(screen.getByText('modelProvider.modelProvider.providerManaged')).toBeInTheDocument()
+})
+
+it('keeps the inherited default credential without provider management label for customizable models', () => {
+  renderInheritedDefaultConfig(ConfigurationMethodEnum.customizableModel)
+  expect(screen.queryByText('modelProvider.modelProvider.providerManaged')).not.toBeInTheDocument()
+})
 
 it('identifies enterprise credentials while preventing use of a restricted credential', async () => {
   const restricted = {

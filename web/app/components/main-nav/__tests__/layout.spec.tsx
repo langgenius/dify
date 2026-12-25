@@ -1,29 +1,22 @@
 import type { Mock } from 'vite-plus/test'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
-import { renderToString } from 'react-dom/server'
-import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
-import DatasetDocumentCreateDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create/page'
-import {
-  detailSidebarModeAtom,
-  setDetailSidebarModeAtom,
-} from '@/app/components/detail-sidebar/state'
+import { createStore, Provider, useAtomValue } from 'jotai'
+import Cookies from 'js-cookie'
+import { DatasetDetailSidebar } from '@/app/components/app-sidebar/dataset-detail-sidebar'
+import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
+import { detailSidebarModeAtom } from '@/app/components/detail-sidebar/state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
-import { usePathname } from '@/next/navigation'
-import { render } from '@/test/console/render'
-import MainNavLayout from '../layout'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import MainNavLayout from '../main-nav-layout'
+
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 function DetailSidebarModeProbe() {
   const mode = useAtomValue(detailSidebarModeAtom)
-  const setMode = useSetAtom(setDetailSidebarModeAtom)
-  return (
-    <aside data-mode={mode}>
-      <button type="button" onClick={() => setMode('collapse')}>
-        Collapse sidebar
-      </button>
-    </aside>
-  )
+  return <aside aria-label="Detail sidebar" data-mode={mode} />
 }
 
 const mockConsoleState = vi.hoisted(() => ({
@@ -40,14 +33,6 @@ vi.mock('@/context/workspace-state', async () => {
 vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: vi.fn(),
 }))
-
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-  }
-})
 
 vi.mock('../index', () => ({
   MainNav: ({ className }: { className?: string }) => (
@@ -72,7 +57,7 @@ describe('MainNavLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    ;(usePathname as Mock).mockReturnValue('/apps')
+    testNavigation.navigate('/apps')
     mockConsoleState.current = {
       isCurrentWorkspaceDatasetOperator: false,
     }
@@ -87,96 +72,68 @@ describe('MainNavLayout', () => {
     { from: '/datasets/create', to: '/apps', name: 'Apps' },
   ])('preserves navigation focus from $from to $to', async ({ from, to, name }) => {
     const user = userEvent.setup()
-    vi.mocked(usePathname).mockReturnValue(from)
+    testNavigation.navigate(from)
     const renderLayout = () => (
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>content</div>
       </MainNavLayout>
     )
     const { rerender } = render(renderLayout())
 
     await user.click(screen.getByRole('link', { name }))
-    vi.mocked(usePathname).mockReturnValue(to)
+    act(() => testNavigation.navigate(to))
     rerender(renderLayout())
 
     expect(screen.getByRole('link', { name })).toHaveFocus()
   })
 
-  it('uses the request preference in server-rendered sidebar markup', () => {
-    ;(usePathname as Mock).mockReturnValue('/datasets/dataset-1/documents')
+  it('opens the detail sidebar in the mode saved in the cookie', () => {
+    Cookies.set(DETAIL_SIDEBAR_COOKIE_NAME, 'collapse')
+    onTestFinished(() => Cookies.remove(DETAIL_SIDEBAR_COOKIE_NAME))
+    testNavigation.navigate('/datasets/dataset-1/documents')
 
-    const html = renderToString(
+    render(
       <Provider store={createStore()}>
-        <MainNavLayout
-          initialDetailSidebarMode="collapse"
-          detailSidebar={<DetailSidebarModeProbe />}
-        >
+        <MainNavLayout detailSidebar={<DetailSidebarModeProbe />}>
           <div>dataset detail</div>
         </MainNavLayout>
       </Provider>,
     )
 
-    expect(html).toContain('data-mode="collapse"')
-  })
-
-  it('keeps an interactive change when a cached layout supplies the earlier initial value', async () => {
-    const user = userEvent.setup()
-    ;(usePathname as Mock).mockReturnValue('/datasets/dataset-1/documents')
-
-    const { rerender } = render(
-      <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<DetailSidebarModeProbe />}>
-        <div>dataset detail</div>
-      </MainNavLayout>,
-    )
-
-    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
-    expect(screen.getByText('Collapse sidebar').parentElement).toHaveAttribute(
-      'data-mode',
-      'collapse',
-    )
-
-    rerender(
-      <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<DetailSidebarModeProbe />}>
-        <div>dataset detail</div>
-      </MainNavLayout>,
-    )
-
-    expect(screen.getByText('Collapse sidebar').parentElement).toHaveAttribute(
+    expect(screen.getByRole('complementary', { name: 'Detail sidebar' })).toHaveAttribute(
       'data-mode',
       'collapse',
     )
   })
 
-  it('lets the first keyboard action skip navigation and focus the single main landmark', async () => {
+  it('renders a single main landmark paired with the skip link target without capturing pointer focus', () => {
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>content</div>
       </MainNavLayout>,
     )
 
     const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: /navigation\.skipToMain/ })
 
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(main).toHaveAttribute('id', 'main-content')
-    expect(main).toHaveAttribute('tabIndex', '-1')
-    const user = userEvent.setup()
-    await user.tab()
-    expect(screen.getByRole('link', { name: /navigation\.skipToMain/ })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(main).toHaveFocus()
+    expect(main).not.toHaveAttribute('tabIndex')
+    expect(skipLink).toHaveAttribute('href', '#main-content')
     expect(main).toHaveTextContent('content')
   })
 
-  it.each(['/datasets/dataset-1/documents', '/datasets/dataset-1/documents/document-1/settings'])(
+  it.each([
+    '/datasets/dataset-1/documents',
+    '/datasets/dataset-1/documents/document-1/settings',
+    '/external-agent/contract-review/overview',
+  ])(
     'renders the detail sidebar slot outside the single skip navigation target on route %s',
     (pathname) => {
-      ;(usePathname as Mock).mockReturnValue(pathname)
+      testNavigation.navigate(pathname)
 
       render(
-        <MainNavLayout
-          initialDetailSidebarMode="expand"
-          detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}
-        >
+        <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}>
           <div>dataset detail</div>
         </MainNavLayout>,
       )
@@ -197,11 +154,10 @@ describe('MainNavLayout', () => {
   it.each(['/datasets/new/knowledge-1/sources', '/datasets/new/create', '/collaboration-demo'])(
     'hides global navigation and ignores a retained legacy detail sidebar on New Knowledge route %s',
     (pathname) => {
-      ;(usePathname as Mock).mockReturnValue(pathname)
+      testNavigation.navigate(pathname)
 
       render(
         <MainNavLayout
-          initialDetailSidebarMode="expand"
           detailSidebar={<aside aria-label="Legacy dataset sidebar">Legacy dataset sidebar</aside>}
         >
           <div>new knowledge detail</div>
@@ -219,10 +175,10 @@ describe('MainNavLayout', () => {
   )
 
   it('hides the global main nav on a skill detail route', () => {
-    ;(usePathname as Mock).mockReturnValue('/skills/skill-1')
+    testNavigation.navigate('/skills/skill-1')
 
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>skill detail</div>
       </MainNavLayout>,
     )
@@ -234,10 +190,10 @@ describe('MainNavLayout', () => {
   })
 
   it('keeps the global main nav on the skills collection route', () => {
-    ;(usePathname as Mock).mockReturnValue('/skills')
+    testNavigation.navigate('/skills')
 
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>skills collection</div>
       </MainNavLayout>,
     )
@@ -248,18 +204,15 @@ describe('MainNavLayout', () => {
   })
 
   it.each([
-    ['/datasets/dataset-1/documents/create', DatasetDocumentCreateDetailSidebarSlot],
-    [
-      '/datasets/dataset-1/documents/create-from-pipeline',
-      DatasetDocumentCreateFromPipelineDetailSidebarSlot,
-    ],
+    ['/datasets/dataset-1/documents/create', DatasetDetailSidebar],
+    ['/datasets/dataset-1/documents/create-from-pipeline', DatasetDetailSidebar],
   ] as const)(
     'keeps the Knowledge sidebar on document upload route %s',
     (pathname, SidebarSlot) => {
-      vi.mocked(usePathname).mockReturnValue(pathname)
+      testNavigation.navigate(pathname)
 
       render(
-        <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<SidebarSlot />}>
+        <MainNavLayout detailSidebar={<SidebarSlot />}>
           <div>document upload</div>
         </MainNavLayout>,
       )
@@ -277,13 +230,10 @@ describe('MainNavLayout', () => {
     '/datasets/connect',
     '/deployments/create',
   ])('keeps the global main nav on collection and creation route %s', (pathname) => {
-    ;(usePathname as Mock).mockReturnValue(pathname)
+    testNavigation.navigate(pathname)
 
     render(
-      <MainNavLayout
-        initialDetailSidebarMode="expand"
-        detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}
-      >
+      <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}>
         <div>content</div>
       </MainNavLayout>,
     )
@@ -298,6 +248,16 @@ describe('MainNavLayout', () => {
     { pathname: '/agents/agent-1/configure', datasetOperator: true, agentV2Enabled: true },
     { pathname: '/agents/agent-1/configure', datasetOperator: false, agentV2Enabled: false },
     {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: true,
+      agentV2Enabled: true,
+    },
+    {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: false,
+      agentV2Enabled: false,
+    },
+    {
       pathname: '/deployments/app-instance-1/overview',
       datasetOperator: false,
       agentV2Enabled: true,
@@ -305,14 +265,11 @@ describe('MainNavLayout', () => {
   ])(
     'keeps global navigation on $pathname (dataset operator: $datasetOperator, agents: $agentV2Enabled)',
     ({ pathname, datasetOperator, agentV2Enabled }) => {
-      vi.mocked(usePathname).mockReturnValue(pathname)
+      testNavigation.navigate(pathname)
       vi.mocked(isAgentV2Enabled).mockReturnValue(agentV2Enabled)
       mockConsoleState.current = { isCurrentWorkspaceDatasetOperator: datasetOperator }
       render(
-        <MainNavLayout
-          initialDetailSidebarMode="expand"
-          detailSidebar={<aside aria-label="Detail sidebar" />}
-        >
+        <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar" />}>
           <div>detail route content</div>
         </MainNavLayout>,
       )

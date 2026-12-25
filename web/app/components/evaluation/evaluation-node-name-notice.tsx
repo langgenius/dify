@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -41,7 +39,6 @@ const EvaluationNodeNameNotice = ({
         params: { evaluate_target_type: resourceType, evaluate_target_id: resourceId },
         body: { metrics: [] },
       },
-      refetchOnMount: 'always',
       retry: false,
     }),
   )

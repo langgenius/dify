@@ -1,0 +1,98 @@
+---
+title: Time Picker
+description: A popover with hour and minute columns that picks a wall time.
+---
+
+import { TimePickerConstraintsDemo } from './demos/constraints'
+import { TimePickerFormDemo } from './demos/form'
+import { TimePickerHeroDemo } from './demos/hero'
+import { TimePickerStep24HourDemo } from './demos/step-24-hour'
+
+<Demo preview={<TimePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `TimePicker` for a wall time stored as 24-hour `HH:mm`, such as a daily schedule. Use [`DatePicker`](/components/date-picker) for a civil date `YYYY-MM-DD` and [`DateTimePicker`](/components/date-time-picker) for an instant (`Date`) shown in an IANA time zone. The pickers do not accept typed text.
+- `timeZone` only sets the current time that Now and an empty picker start from. It never converts the stored time, so convert API values outside the picker.
+- Edits in the popup, including Now, stay in a draft until OK. Closing the popup any other way discards the draft.
+- `hourCycle` switches between 12-hour (default) and 24-hour display; the stored value stays 24-hour. `minuteStep` limits the minute column, and Now rounds down to that step. A value off the step is invalid.
+- `isTimeUnavailable` checks the complete time. Users can move through an unavailable time, but OK is disabled and the reason is announced.
+- Naming, Clear, change details, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `TimePicker` parts. `locale` takes an Intl locale identifier here.
+
+## Anatomy
+
+```tsx
+import {
+  TimePicker,
+  TimePickerClear,
+  TimePickerContent,
+  TimePickerGroup,
+  TimePickerIcon,
+  TimePickerLabel,
+  TimePickerTrigger,
+  TimePickerValue,
+} from '@langgenius/dify-ui/time-picker'
+```
+
+```tsx
+<TimePicker>
+  <TimePickerLabel />
+  <TimePickerGroup>
+    <TimePickerTrigger>
+      <TimePickerValue />
+      <TimePickerIcon />
+    </TimePickerTrigger>
+    <TimePickerClear />
+  </TimePickerGroup>
+  <TimePickerContent />
+</TimePicker>
+```
+
+The trigger shows the value and a clock icon by default. When you pass your own children, include one `TimePickerValue` and end with `TimePickerIcon`.
+
+## Examples
+
+### Minute step and 24-hour display
+
+`hourCycle={24}` drops the period column, and `minuteStep={15}` offers quarter hours. The time-zone suffix lives inside `TimePickerValue`, so it is part of the trigger's name.
+
+<Demo preview={<TimePickerStep24HourDemo />}>
+  <include meta='title="step-24-hour.tsx"'>./demos/step-24-hour.tsx</include>
+</Demo>
+
+### Unavailable times
+
+`isTimeUnavailable` blocks business hours here. You can still move through them, but OK stays disabled until the draft is available.
+
+<Demo preview={<TimePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
+
+### Controlled value in a form
+
+The controlled value changes only when OK confirms the draft. Inside a `Field`, `onFormSubmit` receives the `HH:mm` string.
+
+<Demo preview={<TimePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `Enter`, `Space`       | Opens the popup from the trigger and focuses the selected hour.              |
+| `Tab`                  | From the trigger, moves to Clear when the field has a value.                 |
+| `Enter`, `Space`       | On Clear, empties the field and returns focus to the trigger.                |
+| `ArrowUp`, `ArrowDown` | Selects the previous or next option in the draft, stopping at the ends.      |
+| `PageUp`, `PageDown`   | Moves the selection five options.                                            |
+| `Home`, `End`          | Selects the first or last option.                                            |
+| Digits                 | Selects the option that starts with the typed number.                        |
+| `Tab`                  | Moves between the columns, Now and OK, wrapping inside the popup.            |
+| `Enter`, `Space`       | On OK, commits the draft, closes the popup and returns focus to the trigger. |
+| `Escape`               | Discards the draft, closes the popup and returns focus to the trigger.       |
+
+## API reference
+
+<ApiReference module="time-picker" />

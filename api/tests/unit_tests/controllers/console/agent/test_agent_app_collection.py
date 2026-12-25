@@ -29,8 +29,8 @@ from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.enums import TagType
 from models.model import App, AppMode, AppModelConfig, Conversation, Tag, TagBinding
 from models.provider import TenantDefaultModel
-from repositories.agent_roster_repository import SQLAlchemyAgentRosterRepository
-from repositories.app.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.invite_options_store import AgentInviteOptionsPage
 from services.enterprise.base import EnterpriseRequest
 from services.entities.app_entities import AppEvent, AppListParams
@@ -100,7 +100,7 @@ def test_list_applies_visible_agent_ids_before_pagination_and_counts(harness: Ha
         session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     )
     context = RequestContext("test", None, harness.account_id, harness.tenant_id)
-    result = repository.list_apps(context, AppListParams(mode="agent"), accessible_agent_ids={first_id})
+    result = repository.list_apps(context, AppListParams(mode="agent"), accessible_agent_ids={first_id, "absent"})
     assert result.total == 1
     assert [item.agent_id for item in result.data] == [first_id]
     assert result.publication_counts.published == 1

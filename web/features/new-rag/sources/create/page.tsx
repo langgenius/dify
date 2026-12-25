@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'
@@ -13,20 +11,25 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import { useRouter } from '@/next/navigation'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { newKnowledgeDetailPath } from '../../routes'
 import { useKnowledgeSpacePermission } from '../../space/context'
 import {
@@ -129,12 +132,14 @@ function websiteDatasourceConfiguration(
 }
 
 function findConnectionById(connections: Connection[], connectionId: string) {
-  return [...connections.filter((connection) => connection.id === connectionId)].sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
-  )[0]
+  return connections
+    .filter((connection) => connection.id === connectionId)
+    .sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
+    )[0]
 }
 
 function normalizeSourceType(value: string | null): SourceType {
@@ -196,12 +201,15 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
-            {value === 'true'
-              ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
-              : value === 'false'
-                ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
-                : '—'}
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
+            <SelectValue>
+              {value === 'true'
+                ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
+                : value === 'false'
+                  ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
+                  : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={null}>
@@ -226,23 +234,24 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </FieldLabel>
-          <Input
-            aria-describedby={descriptionId}
-            required={field.required}
-            value={value}
-            type={
-              field.secret
-                ? 'password'
-                : field.type === 'integer'
-                  ? 'number'
-                  : field.format === 'uri'
-                    ? 'url'
-                    : 'text'
-            }
-            inputMode={field.format === 'uri' ? 'url' : undefined}
-            autoComplete={field.secret ? 'new-password' : 'off'}
-            onValueChange={setValue}
-          />
+          {field.secret ? (
+            <SecretInput
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              onValueChange={setValue}
+            />
+          ) : (
+            <Input
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              type={field.type === 'integer' ? 'number' : field.format === 'uri' ? 'url' : 'text'}
+              inputMode={field.format === 'uri' ? 'url' : undefined}
+              autoComplete="off"
+              onValueChange={setValue}
+            />
+          )}
         </>
       )}
       {field.description && (
@@ -270,13 +279,20 @@ function ConnectionForm({
   credentialId?: string
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
+  const describeRequestError = useRequestErrorDescriber()
   const connectButtonLabelId = useId()
   const supportedAuthKinds = getSupportedAuthKinds(provider, credentialId)
   const [authKind, setAuthKind] = useState<ConnectionAuthKind>(supportedAuthKinds[0] ?? 'api-key')
   const [configuration, setConfiguration] = useState<Record<string, string>>({})
   const [credentials, setCredentials] = useState<Record<string, string>>({})
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<{ error?: unknown } | false>(false)
   const [pending, setPending] = useState(false)
+  const { mutateAsync: createConnection } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
+      // A failed connection is reconciled first and then shown next to the connect button.
+      meta: { errorToast: false },
+    }),
+  )
   const configurableFields = provider.configuration.filter(
     (field) => !isManagedSourceProviderFieldName(field.name),
   )
@@ -325,7 +341,7 @@ function ConnectionForm({
           .map((field) => [field.name, fieldValue(credentials[field.name] ?? '', field.type)]),
       )
       const createdConnection = sourceConnectionFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post({
+        await createConnection({
           body: {
             authKind,
             configuration: safeConfiguration,
@@ -338,7 +354,7 @@ function ConnectionForm({
       )
       setCredentials({})
       onConnected(createdConnection)
-    } catch {
+    } catch (connectionError) {
       setCredentials({})
       let reconciledConnection: Connection | undefined
       try {
@@ -346,7 +362,7 @@ function ConnectionForm({
       } catch {
         reconciledConnection = undefined
       }
-      if (!reconciledConnection) setError(true)
+      if (!reconciledConnection) setError({ error: connectionError })
     } finally {
       setPending(false)
     }
@@ -356,7 +372,7 @@ function ConnectionForm({
     <Form className="rounded-xl bg-background-section p-4" onFormSubmit={() => void handleSubmit()}>
       {supportedAuthKinds.length > 1 && (
         <Fieldset className="mb-4">
-          <FieldsetLegend className="mb-1.5 py-0 system-xs-medium">
+          <FieldsetLegend className="mb-1.5 system-xs-medium">
             {t(($) => $.authenticationMethod, { ns: 'knowledgeSources' })}
           </FieldsetLegend>
           <RadioGroup<ConnectionAuthKind>
@@ -388,7 +404,10 @@ function ConnectionForm({
       </div>
       {error && (
         <p role="alert" className="mt-3 system-xs-regular text-text-destructive">
-          {t(($) => $.connectionFailed, { ns: 'knowledgeSources', provider: providerName })}
+          {describeRequestError(
+            error.error,
+            t(($) => $.connectionFailed, { ns: 'knowledgeSources', provider: providerName }),
+          )}
         </p>
       )}
       <Button
@@ -427,8 +446,15 @@ function ManagedProviderConnection({
 }) {
   const { t } = useTranslation(['knowledgeSources'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [attempt, setAttempt] = useState(0)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<{ error?: unknown } | false>(false)
+  const { mutateAsync: createConnection } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
+      // A failed connection is reconciled first and then shown in this panel.
+      meta: { errorToast: false },
+    }),
+  )
   const requestRef = useRef<
     | {
         key: string
@@ -445,7 +471,7 @@ function ManagedProviderConnection({
         promise: (async () => {
           try {
             return sourceConnectionFromApi(
-              await consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post({
+              await createConnection({
                 body: {
                   authKind: 'endpoint',
                   configuration: {
@@ -458,8 +484,11 @@ function ManagedProviderConnection({
                 params: { control_space_id: knowledgeSpaceId },
               }),
             )
-          } catch {
-            return onReconcile()
+          } catch (error) {
+            // A failed reconcile still reports the create request's own failure.
+            const reconciled = await onReconcile().catch(() => undefined)
+            if (reconciled) return reconciled
+            throw error
           }
         })(),
       }
@@ -470,15 +499,16 @@ function ManagedProviderConnection({
       .then((connection) => {
         if (!subscribed) return
         if (connection) onConnected(connection)
-        else setError(true)
+        else setError({})
       })
-      .catch(() => {
-        if (subscribed) setError(true)
+      .catch((error: unknown) => {
+        if (subscribed) setError({ error })
       })
     return () => {
       subscribed = false
     }
   }, [
+    createConnection,
     credentialId,
     datasourceProvider,
     knowledgeSpaceId,
@@ -495,7 +525,10 @@ function ManagedProviderConnection({
         <>
           <span aria-hidden className="i-ri-error-warning-line size-5 text-text-destructive" />
           <p role="alert" className="mt-2 system-sm-semibold text-text-primary">
-            {t(($) => $.connectionFailed, { ns: 'knowledgeSources', provider: providerName })}
+            {describeRequestError(
+              error.error,
+              t(($) => $.connectionFailed, { ns: 'knowledgeSources', provider: providerName }),
+            )}
           </p>
           <Button
             className="mt-3"
@@ -510,7 +543,7 @@ function ManagedProviderConnection({
         </>
       ) : (
         <>
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p role="status" className="mt-3 system-xs-medium text-text-secondary">
             {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
           </p>
@@ -574,6 +607,7 @@ function UnconfiguredProvider({
     <div className="flex min-h-44 flex-col items-start gap-2.5 rounded-xl bg-background-section p-4">
       <span className="flex size-9 items-center justify-center rounded-lg border border-divider-subtle bg-background-default">
         <SourceProviderIcon
+          framed={false}
           fallbackIcon={providerOption.fallbackIcon}
           icon={
             providerOption.datasource.identity.icon ||
@@ -616,9 +650,16 @@ function ConnectionProblem({
 }) {
   const { t } = useTranslation(['knowledgeSources'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const refreshButtonLabelId = useId()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<{ error?: unknown } | false>(false)
+  const { mutateAsync: refreshConnection } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.byConnectionId.refresh.post.mutationOptions(
+      // A failed refresh is reconciled first and then shown next to the retry button.
+      { meta: { errorToast: false } },
+    ),
+  )
 
   const refresh = async () => {
     if (pending) return
@@ -626,25 +667,20 @@ function ConnectionProblem({
     setError(false)
     try {
       const refreshed = sourceConnectionFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceConnections.byConnectionId.refresh.post(
-          {
-            body: { expectedVersion: connection.version },
-            params: {
-              connection_id: connection.id,
-              control_space_id: knowledgeSpaceId,
-            },
+        await refreshConnection({
+          body: { expectedVersion: connection.version },
+          params: {
+            connection_id: connection.id,
+            control_space_id: knowledgeSpaceId,
           },
-        ),
+        }),
       )
       onConnected(refreshed)
-    } catch {
-      let reconciledConnection: Connection | undefined
-      try {
-        reconciledConnection = await onReconcile()
-      } catch {
-        reconciledConnection = undefined
-      }
-      if (!reconciledConnection) setError(true)
+    } catch (refreshError) {
+      // Reconciling picks up a refresh whose response was lost; a connection that recovered
+      // replaces this panel, so the failure stays visible only while it still needs attention.
+      await onReconcile().catch(() => undefined)
+      setError({ error: refreshError })
     } finally {
       setPending(false)
     }
@@ -660,7 +696,10 @@ function ConnectionProblem({
       </p>
       {error && (
         <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
-          {t(($) => $.connectionRefreshFailed, { ns: 'knowledgeSources' })}
+          {describeRequestError(
+            error.error,
+            t(($) => $.connectionRefreshFailed, { ns: 'knowledgeSources' }),
+          )}
         </p>
       )}
       <Button
@@ -687,18 +726,19 @@ function ProvisioningConnection({
   providerName: string
 }) {
   const { t } = useTranslation(['knowledgeSources'])
+  const describeRequestError = useRequestErrorDescriber()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<{ error?: unknown }>()
 
   const refresh = async () => {
     if (pending) return
     setPending(true)
-    setError(false)
+    setError(undefined)
     try {
       const reconciledConnection = await onReconcile()
-      if (!reconciledConnection) setError(true)
-    } catch {
-      setError(true)
+      if (!reconciledConnection) setError({})
+    } catch (error) {
+      setError({ error })
     } finally {
       setPending(false)
     }
@@ -711,7 +751,10 @@ function ProvisioningConnection({
       </p>
       {error && (
         <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
-          {t(($) => $.connectionRefreshFailed, { ns: 'knowledgeSources' })}
+          {describeRequestError(
+            error.error,
+            t(($) => $.connectionRefreshFailed, { ns: 'knowledgeSources' }),
+          )}
         </p>
       )}
       <Button className="mt-3" loading={pending} onClick={() => void refresh()}>
@@ -730,13 +773,13 @@ type AddSourcePageProps = {
 }
 
 export function AddSourcePage(props: AddSourcePageProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const detailPath = newKnowledgeDetailPath(props.knowledgeSpaceId)
 
   useEffect(() => {
-    if (!canManageSources) router.replace(detailPath)
-  }, [canManageSources, detailPath, router])
+    if (!canManageSources) void navigate(detailPath, { replace: true })
+  }, [canManageSources, detailPath, navigate])
 
   if (!canManageSources)
     return (
@@ -756,8 +799,8 @@ function AddSourcePageContent({
   sourceDraftKey,
 }: AddSourcePageProps) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
-  const router = useRouter()
-  const queryClient = useQueryClient()
+  const describeRequestError = useRequestErrorDescriber()
+  const navigate = useNavigate()
   const initialDraftRef = useRefWithInit<NewKnowledgeSourceDraft>(
     () =>
       initialSourceDraft ??
@@ -819,8 +862,9 @@ function AddSourcePageContent({
   }, [sourceDraftKey])
   const providersQuery = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceProviders.get.queryOptions({
+      // Failures, including a failed next page, are shown inline with a retry.
+      meta: { errorToast: false },
       input: { params: { control_space_id: knowledgeSpaceId } },
-      context: { silent: true },
       enabled: websiteSourceSelected,
       retry: false,
       select: sourceProviderListFromApi,
@@ -828,7 +872,8 @@ function AddSourcePageContent({
   )
   const datasourceAuthQuery = useQuery(
     consoleQuery.auth.plugin.datasource.defaultList.get.queryOptions({
-      context: { silent: true },
+      // Failures, including a failed next page, are shown inline with a retry.
+      meta: { errorToast: false },
       enabled: websiteSourceSelected,
       retry: false,
     }),
@@ -840,7 +885,8 @@ function AddSourcePageContent({
   )
   const connectionsQuery = useInfiniteQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.infiniteOptions({
-      context: { silent: true },
+      // Failures, including a failed next page, are shown inline with a retry.
+      meta: { errorToast: false },
       enabled: websiteSourceSelected,
       input: (pageParam) => ({
         params: { control_space_id: knowledgeSpaceId },
@@ -872,15 +918,13 @@ function AddSourcePageContent({
   const datasourceProviders = datasourceAuthQuery.data?.result ?? []
   const datasourceCredential = findDatasourceCredential(datasourceProviders, datasourceProvider)
   const difyManagedProvider = provider ? isDifyManagedProvider(provider) : false
+  const managedCredentialId = difyManagedProvider ? datasourceCredential?.id : undefined
   const datasourceIdentity = useMemo(
     () =>
       datasourceProvider
-        ? websiteDatasourceConfiguration(
-            datasourceProvider,
-            difyManagedProvider ? datasourceCredential?.id : undefined,
-          )
+        ? websiteDatasourceConfiguration(datasourceProvider, managedCredentialId)
         : undefined,
-    [datasourceCredential?.id, datasourceProvider, difyManagedProvider],
+    [datasourceProvider, managedCredentialId],
   )
   const remoteConnections =
     connectionsQuery.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
@@ -979,15 +1023,7 @@ function AddSourcePageContent({
     websiteSourceSelected,
   ])
 
-  const rememberConnection = useCallback(
-    (updatedConnection: Connection) => {
-      setConnectionOverride(updatedConnection)
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.key(),
-      })
-    },
-    [queryClient],
-  )
+  const rememberConnection = setConnectionOverride
 
   const reconcileConnection = useCallback(async () => {
     if (connection) setConnectionOverride(connection)
@@ -1005,7 +1041,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections])
+  }, [connection, datasourceIdentity, provider?.id, refetchConnections, setConnectionOverride])
 
   const loadingConnections =
     connectionsQuery.isPending ||
@@ -1029,7 +1065,7 @@ function AddSourcePageContent({
   const websitePreviewReady = sourceDraftResolved && websiteReady
   const requestExit = () => {
     clearStoredSourceDraft()
-    router.replace(detailPath)
+    void navigate(detailPath, { replace: true })
   }
 
   if (
@@ -1084,7 +1120,10 @@ function AddSourcePageContent({
               {queryError ? (
                 <div className="rounded-xl bg-background-section p-4">
                   <p className="system-sm-semibold text-text-primary">
-                    {t(($) => $.providerLoadFailed)}
+                    {describeRequestError(
+                      queryError === true ? connectionsQuery.error : queryError,
+                      t(($) => $.providerLoadFailed),
+                    )}
                   </p>
                   <Button
                     className="mt-3"
@@ -1126,7 +1165,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1176,7 +1215,7 @@ function AddSourcePageContent({
               knowledgeSpaceId={knowledgeSpaceId}
               onCompleted={() => {
                 clearStoredSourceDraft()
-                router.replace(detailPath)
+                void navigate(detailPath, { replace: true })
               }}
               onDraftChange={(draft) => {
                 updateSourceDraft(draft)
@@ -1187,7 +1226,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

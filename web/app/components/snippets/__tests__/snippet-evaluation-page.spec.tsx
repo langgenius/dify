@@ -1,21 +1,29 @@
 import type { Snippet } from '@/types/snippet'
-import { screen, waitFor } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import ErrorBoundary from '@/app/components/base/error-boundary'
+import { createHttpError } from '@/service/http-error'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SnippetEvaluationPage from '../snippet-evaluation-page'
 
-const mockReplace = vi.fn()
-const mockUseSnippetApiDetail = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-}))
+const mockGetSnippet = vi.fn()
 
-vi.mock('@/service/use-snippets', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/use-snippets')>()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
 
   return {
     ...actual,
-    useSnippetApiDetail: (snippetId: string) => mockUseSnippetApiDetail(snippetId),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.customizedSnippets.bySnippetId.get': (input) => mockGetSnippet(input),
+    }),
   }
 })
 
@@ -52,38 +60,63 @@ const createSnippet = (overrides: Partial<Snippet> = {}): Snippet => ({
 describe('SnippetEvaluationPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUseSnippetApiDetail.mockReturnValue({
-      data: createSnippet(),
-      isLoading: false,
-    })
+    mockGetSnippet.mockResolvedValue(createSnippet())
   })
 
-  it('renders evaluation for a published snippet', () => {
+  it('renders evaluation for a published snippet', async () => {
     renderWithConsoleQuery(<SnippetEvaluationPage snippetId="snippet-1" />, {
       features: { evaluation_enabled: true },
     })
 
-    expect(mockUseSnippetApiDetail).toHaveBeenCalledWith('snippet-1')
-    expect(screen.getByTestId('evaluation')).toHaveTextContent('snippet-1')
+    expect(await screen.findByTestId('evaluation')).toHaveTextContent('snippet-1')
+    expect(mockGetSnippet).toHaveBeenCalledWith({ params: { snippet_id: 'snippet-1' } })
     expect(screen.getByTestId('evaluation').parentElement).toHaveAttribute(
       'data-section',
       'evaluation',
     )
   })
 
-  it('redirects an unpublished snippet to orchestrate', async () => {
-    mockUseSnippetApiDetail.mockReturnValue({
-      data: createSnippet({ is_published: false }),
-      isLoading: false,
-    })
+  it('renders evaluation for an unpublished snippet so it can preview the page', async () => {
+    mockGetSnippet.mockResolvedValue(createSnippet({ is_published: false }))
 
     renderWithConsoleQuery(<SnippetEvaluationPage snippetId="snippet-1" />, {
       features: { evaluation_enabled: true },
     })
 
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate')
-    })
-    expect(screen.queryByTestId('evaluation')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('evaluation')).toHaveTextContent('snippet-1')
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+  })
+
+  it('returns to the list when the snippet does not exist', async () => {
+    mockGetSnippet.mockRejectedValue(
+      createHttpError(new Response(null, { status: 404 }), { message: 'Not found' }),
+    )
+    renderWithConsoleQueryWithoutRouter(
+      <MemoryRouter initialEntries={['/snippets/snippet-1/evaluation']}>
+        <Routes>
+          <Route
+            path="/snippets/:snippetId/evaluation"
+            element={<SnippetEvaluationPage snippetId="snippet-1" />}
+          />
+          <Route path="/snippets" element={<p>Snippet list</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Snippet list')).toBeInTheDocument()
+  })
+
+  it('hands other failures to the page error boundary', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockGetSnippet.mockRejectedValue(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Unavailable' }),
+    )
+    renderWithConsoleQuery(
+      <ErrorBoundary fallback={<p role="alert">Failed</p>}>
+        <SnippetEvaluationPage snippetId="snippet-1" />
+      </ErrorBoundary>,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed')
   })
 })

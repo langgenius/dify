@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetDetail } from '@/models/snippet'
 import {
   AlertDialog,
@@ -13,9 +11,11 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
 import {
   canCreateAndModifySnippets,
@@ -23,12 +23,7 @@ import {
 } from '@/app/components/snippets/utils/permission'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useRouter } from '@/next/navigation'
-import {
-  useDeleteSnippetMutation,
-  useExportSnippetMutation,
-  useUpdateSnippetMutation,
-} from '@/service/use-snippets'
+import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 
@@ -38,18 +33,30 @@ type SnippetInfoMenuProps = {
 
 const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   const { t } = useTranslation(['snippet', 'common'])
-  const { replace } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false)
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false)
-  const updateSnippetMutation = useUpdateSnippetMutation({ silent: true })
-  const exportSnippetMutation = useExportSnippetMutation({ silent: true })
-  const deleteSnippetMutation = useDeleteSnippetMutation({ silent: true })
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+  const { mutate: updateSnippet, isPending: isUpdatingSnippet } = useMutation(
+    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: exportSnippet } = useMutation(
+    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.export.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutate: deleteSnippet, isPending: isDeletingSnippet } = useMutation(
+    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
   const canManageSnippet = canManageSnippets(workspacePermissionKeys)
   const canShowOperations = canCreateAndModifySnippet || canManageSnippet
 
-  const initialValue = React.useMemo(
+  const initialValue = useMemo(
     () => ({
       name: snippet.name,
       description: snippet.description ?? undefined,
@@ -57,27 +64,30 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
     [snippet.description, snippet.name],
   )
 
-  const handleOpenEditDialog = React.useCallback(() => {
+  const handleOpenEditDialog = useCallback(() => {
     setIsEditDialogOpen(true)
   }, [])
 
-  const handleExportSnippet = React.useCallback(async () => {
+  const handleExportSnippet = useCallback(async () => {
     if (!canCreateAndModifySnippet) return
 
     try {
-      const data = await exportSnippetMutation.mutateAsync({ snippetId: snippet.id })
+      const data = await exportSnippet({
+        params: { snippet_id: snippet.id },
+        query: { include_secret: 'false' },
+      })
       const file = new Blob([data], { type: 'application/yaml' })
       downloadBlob({ data: file, fileName: `${snippet.name}.yml` })
     } catch (error) {
       toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed))
     }
-  }, [canCreateAndModifySnippet, exportSnippetMutation, snippet.id, snippet.name, t])
+  }, [canCreateAndModifySnippet, exportSnippet, snippet.id, snippet.name, t])
 
-  const handleEditSnippet = React.useCallback(
+  const handleEditSnippet = useCallback(
     async ({ name, description }: { name: string; description: string }) => {
-      updateSnippetMutation.mutate(
+      updateSnippet(
         {
-          params: { snippetId: snippet.id },
+          params: { snippet_id: snippet.id },
           body: {
             name,
             description,
@@ -88,31 +98,31 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
             setIsEditDialogOpen(false)
           },
           onError: (error) => {
-            toast.error(error instanceof Error ? error.message : t(($) => $.editFailed))
+            toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
           },
         },
       )
     },
-    [snippet.id, t, updateSnippetMutation],
+    [snippet.id, t, updateSnippet],
   )
 
-  const handleDeleteSnippet = React.useCallback(() => {
-    deleteSnippetMutation.mutate(
+  const handleDeleteSnippet = useCallback(() => {
+    deleteSnippet(
       {
-        params: { snippetId: snippet.id },
+        params: { snippet_id: snippet.id },
       },
       {
         onSuccess: () => {
           toast.success(t(($) => $.deleted))
           setIsDeleteDialogOpen(false)
-          replace('/snippets')
+          void navigate('/snippets', { replace: true })
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.deleteFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.deleteFailed))
         },
       },
     )
-  }, [deleteSnippetMutation, replace, snippet.id, t])
+  }, [deleteSnippet, navigate, snippet.id, t])
 
   if (!canShowOperations) return null
 
@@ -167,7 +177,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
           initialValue={initialValue}
           title={t(($) => $.editDialogTitle)}
           confirmText={t(($) => $['operation.save'], { ns: 'common' })}
-          isSubmitting={updateSnippetMutation.isPending}
+          isSubmitting={isUpdatingSnippet}
           onClose={() => setIsEditDialogOpen(false)}
           onConfirm={handleEditSnippet}
         />
@@ -183,10 +193,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              loading={deleteSnippetMutation.isPending}
-              onClick={handleDeleteSnippet}
-            >
+            <AlertDialogConfirmButton loading={isDeletingSnippet} onClick={handleDeleteSnippet}>
               {t(($) => $['menu.deleteSnippet'])}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>
@@ -196,4 +203,4 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   )
 }
 
-export default React.memo(SnippetInfoMenu)
+export default memo(SnippetInfoMenu)

@@ -1,14 +1,14 @@
 import type { PipelineTemplate } from '@/models/pipeline'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { useNavigate } from 'react-router'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -25,25 +25,24 @@ type TemplateCardProps = {
 
 const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const [showEditModal, setShowEditModal] = useState(false)
 
-  const queryClient = useQueryClient()
   const { refetch: getPipelineTemplateInfo } = useQuery(
     consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
-      context: { silent: true },
       input: { params: { template_id: pipeline.id }, query: { type } },
       enabled: false,
       select: selectPipelineTemplate,
+      // handleUseTemplate fetches on demand and reports a failure itself.
+      meta: { errorToast: false },
     }),
   )
   const { mutate: createDataset } = useMutation(
-    consoleQuery.rag.pipeline.dataset.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.rag.pipeline.dataset.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { handleCheckPluginDependencies } = usePluginDependencies()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
 
   const handleUseTemplate = useCallback(async () => {
     const { data: pipelineTemplateInfo, error } = await getPipelineTemplateInfo()
@@ -62,15 +61,15 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
       {
         onSuccess: async (newDataset) => {
           toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          invalidDatasetList()
-          if (newDataset.pipeline_id)
-            await handleCheckPluginDependencies(newDataset.pipeline_id, true)
+          if (newDataset.pipeline_id) {
+            await prepareNewPipeline(newDataset.pipeline_id, handleCheckPluginDependencies)
+          }
           trackEvent('create_datasets_with_pipeline', {
             template_name: pipeline.name,
             template_id: pipeline.id,
             template_type: type,
           })
-          push(`/datasets/${newDataset.dataset_id}/pipeline`)
+          void navigate(`/datasets/${newDataset.dataset_id}/pipeline`)
         },
         onError: (error) => {
           toast.error(
@@ -84,8 +83,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
     createDataset,
     t,
     handleCheckPluginDependencies,
-    push,
-    invalidDatasetList,
+    navigate,
     pipeline.name,
     pipeline.id,
     type,
@@ -101,7 +99,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
 
   const { mutate: exportPipelineDSL, isPending: isExporting } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
@@ -168,4 +166,4 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   )
 }
 
-export default React.memo(TemplateCard)
+export default memo(TemplateCard)

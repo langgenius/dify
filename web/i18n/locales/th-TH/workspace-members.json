@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "เราจะส่งรหัสการตรวจสอบชั่วคราวไปยังอีเมลนี้เพื่อทำการยืนยันตัวตนใหม่.",
   "members.transferModal.verifyEmail": "ตรวจสอบอีเมลปัจจุบันของคุณ",
   "members.transferModal.warning": "คุณกำลังจะโอนความเป็นเจ้าของของ \"{{workspace}}\" นี่จะมีผลทันทีและไม่สามารถย้อนกลับได้.",
-  "members.transferModal.warningTip": "คุณจะกลายเป็นสมาชิกผู้ดูแลระบบ และเจ้าของคนใหม่จะมีการควบคุมทั้งหมด",
+  "members.transferModal.warningTip": "หลังจากโอนสิทธิ์ คุณจะไม่มีสิทธิ์ของเจ้าของเวิร์กสเปซนี้อีกต่อไป ผู้รับโอนจะเป็นเจ้าของคนใหม่",
   "members.transferOwnership": "โอนความเป็นเจ้าของ",
   "members.you": "(คุณ)"
 }

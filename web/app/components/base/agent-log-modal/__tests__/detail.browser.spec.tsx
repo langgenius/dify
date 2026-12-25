@@ -93,7 +93,7 @@ it('renders the requested inputs, outputs and execution metadata in real readonl
   const editors = screen.getByRole('textbox', { name: 'Editor content' })
   await expect.poll(() => editors.all().length).toBe(2)
   for (const editor of editors.all()) await expect.element(editor).toHaveAttribute('readonly')
-  await expect.element(screen.getByRole('status')).toMatchTextContent('100 Tokens')
+  await expect.element(screen.getByRole('status')).toMatchTextContent('100 tokens')
   await expect.element(screen.getByText('tool1')).toBeVisible()
   await expect.element(screen.getByText('01/01/2023 08:00:00 AM')).toBeVisible()
 })
@@ -162,4 +162,31 @@ it('summarizes empty and repeated trace data from the service response', async (
   )
   await expect.element(screen.getByText('tool1, tool2')).toBeVisible()
   await expect.element(screen.getByText('2', { exact: true })).toBeVisible()
+})
+
+it('keeps showing the current record when an earlier request resolves late', async () => {
+  let resolveFirst!: (value: AgentLogResponse) => void
+  fake.console.apps.byAppId.agent.logs.get.mockReturnValueOnce(
+    new Promise<AgentLogResponse>((resolve) => {
+      resolveFirst = resolve
+    }),
+  )
+  const { rerender, screen } = await renderDetail()
+  const current = createResponse()
+  current.meta.executor = 'Current executor'
+  fake.console.apps.byAppId.agent.logs.get.mockResolvedValueOnce(current)
+  await rerender(
+    <AgentLogDetail
+      appId={appId}
+      conversationID="conv-id"
+      messageID="next-message"
+      log={{ ...log, id: 'next-message' }}
+    />,
+  )
+  await expect.element(screen.getByText('Current executor')).toBeVisible()
+  const stale = createResponse()
+  stale.meta.executor = 'Stale executor'
+  resolveFirst(stale)
+  await expect.element(screen.getByText('Stale executor')).not.toBeInTheDocument()
+  await expect.element(screen.getByText('Current executor')).toBeVisible()
 })

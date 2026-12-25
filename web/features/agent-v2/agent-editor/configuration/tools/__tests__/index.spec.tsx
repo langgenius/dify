@@ -7,6 +7,10 @@ import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
+import {
+  agentSoulConfigToFormState,
+  formStateToAgentSoulConfig,
+} from '@/features/agent-v2/agent-composer/conversions'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import {
@@ -33,28 +37,27 @@ const toolProviderState = vi.hoisted(() => ({
 
 const service = vi.hoisted(() => ({
   credentialInfo: vi.fn(),
-  getMarketplace: vi.fn(),
   installPackage: vi.fn(),
-  postMarketplace: vi.fn(),
+  pluginDetail: vi.fn(),
+  pluginsByVersions: vi.fn(),
 }))
 
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  get: service.credentialInfo,
-  getMarketplace: service.getMarketplace,
-  postMarketplace: service.postMarketplace,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginDetail: service.pluginDetail,
+    pluginsByVersions: service.pluginsByVersions,
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.install.marketplace.post': service.installPackage,
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.builtin.byProvider.credential.info.get':
+        service.credentialInfo,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.toolProvider.builtin.byProvider.oauth.clientSchema.get': async () => ({
         schema: [],
@@ -69,6 +72,18 @@ vi.mock('@/service/console', async (importOriginal) => {
         toolProviderState.customTools ?? new Promise<ToolProviderApiEntityResponse[]>(() => {}),
       'workspaces.current.tools.workflow.get': async () => [],
       'workspaces.current.tools.mcp.get': async () => [],
+      'workspaces.current.plugin.install.marketplace.post': service.installPackage,
+      'workspaces.current.plugin.permission.fetch.get': async () => ({
+        install_permission: 'everyone',
+        debug_permission: 'everyone',
+      }),
+      'workspaces.current.summary.get': async () => ({
+        id: 'workspace-1',
+        name: 'Workspace',
+        plan: null,
+        role: 'editor',
+        credits: null,
+      }),
     }),
   }
 })
@@ -364,13 +379,16 @@ const credentialInfo = (credentials: Credential[] = []) => ({
 type ComposerState = {
   dirty: boolean
   tools: AgentSoulConfigFormState['tools']
+  toolSettings: AgentSoulConfigFormState['toolSettings']
 }
 
 function ComposerStateSubscriber() {
   const draft = useAtomValue(agentComposerDraftAtom)
   const dirty = useAtomValue(isAgentComposerDirtyAtom)
   return (
-    <output aria-label="Composer state">{JSON.stringify({ dirty, tools: draft.tools })}</output>
+    <output aria-label="Composer state">
+      {JSON.stringify({ dirty, tools: draft.tools, toolSettings: draft.toolSettings })}
+    </output>
   )
 }
 
@@ -445,30 +463,85 @@ describe('AgentTools', () => {
     fallbackMarketplacePlugin = undefined
     service.credentialInfo.mockReset().mockResolvedValue(credentialInfo())
     service.installPackage.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
-    service.postMarketplace.mockReset().mockImplementation(async (path: string) => {
-      if (path === '/plugins/versions/batch') {
-        return {
-          data: {
-            list: batchMarketplacePlugin ? [{ plugin: batchMarketplacePlugin }] : [],
-          },
-        }
-      }
-      throw new Error(`Unexpected marketplace POST: ${path}`)
-    })
-    service.getMarketplace.mockReset().mockImplementation(async (path: string) => {
-      if (path === '/plugins/langgenius/google' && fallbackMarketplacePlugin) {
-        return {
-          data: {
-            plugin: fallbackMarketplacePlugin,
-            version: { version: fallbackMarketplacePlugin.version },
-          },
-        }
-      }
-      throw new Error(`Unexpected marketplace GET: ${path}`)
-    })
+    service.pluginsByVersions.mockReset().mockImplementation(async () => ({
+      data: {
+        list: batchMarketplacePlugin ? [{ plugin: batchMarketplacePlugin }] : [],
+      },
+    }))
+    service.pluginDetail
+      .mockReset()
+      .mockImplementation(
+        async ({ params }: { params: { organization: string; pluginName: string } }) => {
+          if (
+            params.organization === 'langgenius' &&
+            params.pluginName === 'google' &&
+            fallbackMarketplacePlugin
+          ) {
+            return {
+              data: {
+                plugin: fallbackMarketplacePlugin,
+                version: { version: fallbackMarketplacePlugin.version },
+              },
+            }
+          }
+          throw new Error(
+            `Unexpected marketplace plugin lookup: ${params.organization}/${params.pluginName}`,
+          )
+        },
+      )
   })
 
   describe('User Interactions', () => {
+    it('reactivates an existing disabled action instead of duplicating a provider-wide override', async () => {
+      const user = userEvent.setup()
+      toolProviderState.builtInTools = [duckDuckGoProvider]
+      const provider = {
+        provider_type: 'builtin',
+        provider_id: 'duckduckgo',
+        credential_type: 'unauthorized',
+      } as const
+      const draft = agentSoulConfigToFormState({
+        tools: {
+          dify_tools: [
+            provider,
+            {
+              ...provider,
+              tool_name: 'search',
+              enabled: false,
+              max_calls_per_run: 3,
+              runtime_parameters: { query: 'before' },
+            },
+          ],
+        },
+      })
+      renderAgentTools(draft)
+      await user.click(screen.getByRole('button', { name: 'DuckDuckGo' }))
+      expect(screen.getByText('tools.agentTool.disabled')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /agentTool.missing/ }))
+      const input = await screen.findByRole('textbox', { name: 'Search Query' })
+      expect(input).toHaveValue('before')
+      await user.clear(input)
+      await user.type(input, 'after')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+      expect(screen.queryByText('tools.agentTool.disabled')).not.toBeInTheDocument()
+      const { tools, toolSettings } = readComposerState()
+      expect(tools[0]).toMatchObject({
+        actions: [
+          { id: 'duckduckgo:*', providerWide: true },
+          { id: 'duckduckgo:search', maxCallsPerRun: 3 },
+        ],
+      })
+      const saved = formStateToAgentSoulConfig({ formState: { ...draft, tools, toolSettings } })
+      const entries = saved.tools?.dify_tools
+      expect(entries).toHaveLength(2)
+      expect(entries?.[0]).not.toHaveProperty('tool_name')
+      expect(entries?.[1]).toMatchObject({
+        tool_name: 'search',
+        enabled: true,
+        runtime_parameters: { query: 'after' },
+      })
+    })
+
     it('should remove a provider action when the remove button is clicked', async () => {
       const user = userEvent.setup()
       renderAgentTools()
@@ -487,22 +560,21 @@ describe('AgentTools', () => {
       })
     })
 
-    it('should remove all provider tools from the provider more-actions menu', async () => {
+    it('confirms before removing all operations from a provider', async () => {
       const user = userEvent.setup()
       renderAgentTools()
 
       await user.click(
         screen.getByRole('button', {
-          name: 'agentV2.agentDetail.configure.tools.moreActions:{"name":"DuckDuckGo"}',
+          name: 'agentV2.agentDetail.configure.tools.removeProvider',
         }),
       )
-      await user.click(
-        screen.getByRole('menuitem', {
-          name: /agentV2\.agentDetail\.configure\.tools\.removeProvider/,
-        }),
-      )
+      await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
 
-      expect(screen.queryByText('DuckDuckGo')).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('DuckDuckGo')).not.toBeInTheDocument())
+      expect(
+        screen.getByRole('button', { name: 'agentV2.agentDetail.configure.tools.add' }),
+      ).toHaveFocus()
       expect(readComposerState().tools).toEqual([
         expect.objectContaining({ id: 'lark-cli', kind: 'cli' }),
       ])
@@ -542,7 +614,7 @@ describe('AgentTools', () => {
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('button', {
-          name: 'agentV2.agentDetail.configure.tools.moreActions:{"name":"DuckDuckGo"}',
+          name: 'agentV2.agentDetail.configure.tools.removeProvider',
         }),
       ).not.toBeInTheDocument()
 
@@ -701,12 +773,9 @@ describe('AgentTools', () => {
           team_credentials: {},
         },
       ]
-      service.credentialInfo.mockImplementation(async (url: string) => {
-        if (
-          new URL(url, 'http://localhost').pathname !==
-          '/workspaces/current/tool-provider/builtin/google/credential/info'
-        )
-          throw new Error(`Unexpected credential GET: ${url}`)
+      service.credentialInfo.mockImplementation(async ({ params }) => {
+        if (params.provider !== 'google')
+          throw new Error(`Unexpected credential provider: ${params.provider}`)
         return credentialInfo([
           {
             id: 'workspace-oauth',

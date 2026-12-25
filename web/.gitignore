@@ -8,12 +8,9 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/.vinext/
+# build output
+/dist/
 /out/
-
-# production
 /build
 
 /.history
@@ -36,7 +33,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 # npm
 package-lock.json
@@ -48,10 +44,6 @@ package-lock.json
 
 .favorites.json
 
-# storybook
-/storybook-static
-*storybook.log
-
 # mise
 mise.toml
 
@@ -60,5 +52,5 @@ mise.toml
 .vscode/mcp.json
 .vitest/
 
-# Cloudflare Workers build output (vinext POC)
+# Cloudflare Workers build output
 .cloudflare/

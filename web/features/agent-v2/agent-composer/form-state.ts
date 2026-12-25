@@ -85,9 +85,13 @@ type AgentToolBase = {
 }
 
 export type AgentToolAction = {
+  enabled?: boolean
+  providerWide?: boolean
   id: string
   name: string
   toolName: string
+  maxCallsPerRun?: number | null
+  lastMaxCallsPerRun?: number | null
   description: string
 }
 

@@ -9,7 +9,7 @@
   "error.authorizeFailed": "Ủy quyền không thành công",
   "error.invalidParams": "Tham số không hợp lệ",
   "login": "Đăng nhập",
-  "scopes.avatar": "Avatar",
+  "scopes.avatar": "Ảnh đại diện",
   "scopes.email": "Email",
   "scopes.languagePreference": "Sở thích ngôn ngữ",
   "scopes.name": "Tên",

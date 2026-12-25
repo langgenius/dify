@@ -1,10 +1,7 @@
-'use client'
-import type { FC } from 'react'
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -12,7 +9,7 @@ import { getCanonicalClassLabel, getDisplayClassLabel } from './class-label-util
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   headerClassName?: string
   labelId?: string
@@ -27,9 +24,9 @@ type Props = Readonly<{
   placeholder?: string
   defaultLabel?: string
   onLabelEditStart?: () => void
-}>
+}
 
-const ClassItem: FC<Props> = ({
+const ClassItem = ({
   className,
   headerClassName,
   labelId,
@@ -44,7 +41,7 @@ const ClassItem: FC<Props> = ({
   onLabelEditStart,
   placeholder,
   defaultLabel,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const reactId = useId()
   const [isEditingLabel, setIsEditingLabel] = useState(false)
@@ -169,7 +166,7 @@ const ClassItem: FC<Props> = ({
       headerClassName={headerClassName}
       title={title}
       placeholder={
-        placeholder ?? t(($) => $[`${i18nPrefix}.topicPlaceholder`], { ns: 'workflowModels' })!
+        placeholder ?? t(($) => $[`${i18nPrefix}.topicPlaceholder`], { ns: 'workflowModels' })
       }
       value={payload.name}
       onChange={handleNameChange}
@@ -184,4 +181,4 @@ const ClassItem: FC<Props> = ({
     />
   )
 }
-export default React.memo(ClassItem)
+export default memo(ClassItem)

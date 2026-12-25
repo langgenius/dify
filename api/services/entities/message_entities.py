@@ -4,9 +4,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
+from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import JsonValue
 
 from graphon.file import File
+from services.agent_calls.logs import CallLogExchange
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,7 +18,10 @@ class MessageAccount:
 
 @dataclass(frozen=True, slots=True)
 class MessageEndUser:
+    """A normalized API caller; only Web admission opts into guest history transfers."""
+
     end_user_id: str
+    is_web_app: bool = False
 
 
 type MessageActor = MessageAccount | MessageEndUser
@@ -76,6 +81,8 @@ class MessageAgentThoughtRecord:
     created_at: datetime | None
     observation: str | None
     files: list[str]
+    # Historical/legacy thoughts have no authoritative native tool activity.
+    tool_activity: AgentToolActivity | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +107,7 @@ class MessageRecord:
     error: str | None
     metadata: JsonValue
     extra_contents: list[dict[str, JsonValue]] = field(default_factory=list)
+    agent_calls: tuple[CallLogExchange, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

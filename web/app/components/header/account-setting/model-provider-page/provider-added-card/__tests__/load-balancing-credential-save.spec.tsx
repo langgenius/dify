@@ -30,15 +30,12 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': api.provider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': api.model,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': async () =>
         zModelCredentialResponse.parse({
           credentials: {},
@@ -92,7 +89,7 @@ function CredentialFlow({
   configurationMethod: ConfigurationMethodEnum
   hasExistingCredential: boolean
 }) {
-  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig | undefined>({
+  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig>({
     enabled: true,
     configs: [],
   })
@@ -103,10 +100,6 @@ function CredentialFlow({
         provider={provider}
         model={model}
         configurationMethod={configurationMethod}
-        currentCustomConfigurationModelFixedFields={{
-          __model_name: model.model,
-          __model_type: model.model_type,
-        }}
         draftConfig={draftConfig}
         setDraftConfig={setDraftConfig}
         modelCredential={{
@@ -164,7 +157,7 @@ describe('Saving credentials from load balancing', () => {
       const dialog = await screen.findByRole('dialog', {
         name: 'modelProvider.modelProvider.auth.addModelCredential',
       })
-      await user.type(within(dialog).getByPlaceholderText('Enter API key'), 'test-api-key')
+      await user.type(await within(dialog).findByPlaceholderText('Enter API key'), 'test-api-key')
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
 
       const create =
@@ -176,8 +169,7 @@ describe('Saving credentials from load balancing', () => {
           params: { provider: provider.provider },
           body: expect.objectContaining({
             credentials: expect.objectContaining({ api_key: 'test-api-key' }),
-            model: model.model,
-            model_type: model.model_type,
+            ...(configurationMethod === ConfigurationMethodEnum.customizableModel ? model : {}),
           }),
         }),
       )

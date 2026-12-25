@@ -1,8 +1,6 @@
-'use client'
-
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef } from 'react'
-import { useRouter, useSearchParams } from '@/next/navigation'
+import { useNavigate, useSearchParams } from 'react-router'
 import { parseKnowledgeModelCapability, validateNewKnowledgeReturnTo } from '../routes'
 import { knowledgeSettingsHasDraftAtom } from './state/draft'
 import { knowledgeSettingsSpaceIdAtom } from './state/inputs'
@@ -10,8 +8,8 @@ import { knowledgeSettingsSettingsAtom } from './state/queries'
 import { knowledgeSettingsHasPendingSaveAtom } from './state/workflow'
 
 export function CapabilityReturnController() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const knowledgeSpaceId = useAtomValue(knowledgeSettingsSpaceIdAtom)
   const settings = useAtomValue(knowledgeSettingsSettingsAtom)
   const hasDraft = useAtomValue(knowledgeSettingsHasDraftAtom)
@@ -29,8 +27,9 @@ export function CapabilityReturnController() {
       returnWasBlockedRef.current = !available
       return
     }
-    if (returnWasBlockedRef.current && available && !hasDraft && !isSaving) router.replace(returnTo)
-  }, [hasDraft, isSaving, returnCapability, returnTo, router, settings])
+    if (returnWasBlockedRef.current && available && !hasDraft && !isSaving)
+      void navigate(returnTo, { replace: true })
+  }, [hasDraft, isSaving, returnCapability, returnTo, navigate, settings])
 
   return null
 }

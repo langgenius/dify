@@ -12,6 +12,7 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { AgentV2Panel } from '../panel'
 
@@ -28,7 +29,8 @@ export const createData = (overrides: Partial<AgentV2NodeType> = {}): AgentV2Nod
 export function createPanelEnvironment({
   data = createData(),
   resource = { kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' },
-}: { data?: AgentV2NodeType; resource?: EditorResource } = {}) {
+  readonly = false,
+}: { data?: AgentV2NodeType; resource?: EditorResource; readonly?: boolean } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['agent.create'],
     systemFeatures: { rbac_enabled: false },
@@ -66,20 +68,30 @@ export function createPanelEnvironment({
       />
     ) : null
   }
+  const { NavigationProvider } = createTestNavigation({
+    url: '/app/app-1/workflow',
+    params: { appId: 'app-1' },
+  })
   const render = createNuqsTestRenderer((ui) =>
-    renderWorkflowFlowComponent(<EventEmitterContextProvider>{ui}</EventEmitterContextProvider>, {
-      queryClient,
-      resource,
-      nodes: [
-        createNode({
-          id: 'source',
-          data: { title: 'Source', outputs: { question: { type: 'string' } } },
-        }),
-        createNode({ id: 'agent-node', data }),
-      ],
-      edges: [createEdge({ source: 'source', target: 'agent-node' })],
-      hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
-    }),
+    renderWorkflowFlowComponent(
+      <NavigationProvider>
+        <EventEmitterContextProvider>{ui}</EventEmitterContextProvider>
+      </NavigationProvider>,
+      {
+        queryClient,
+        resource,
+        nodes: [
+          createNode({
+            id: 'source',
+            data: { title: 'Source', outputs: { question: { type: 'string' } } },
+          }),
+          createNode({ id: 'agent-node', data }),
+        ],
+        edges: [createEdge({ source: 'source', target: 'agent-node' })],
+        hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
+        initialStoreState: { canvasReadOnly: readonly },
+      },
+    ),
   )
   return {
     queryClient,

@@ -8,53 +8,38 @@ import {
   PluginSource,
   TaskStatus,
 } from '@/app/components/plugins/types'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { toast } from '@/app/notifications'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import ErrorPluginItem from '../error-plugin-item'
 
 const { install, refresh } = vi.hoisted(() => ({ install: vi.fn(), refresh: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: vi.fn(),
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: vi.fn(),
 }))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: PermissionType.everyone,
-        debug_permission: PermissionType.everyone,
-      }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.marketplace.pkg.get': async () => ({
         manifest: createPluginDeclarationFixture(),
       }),
       'workspaces.current.plugin.install.marketplace.post': install,
     }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
-    }),
   }
 })
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
-
-const mockFetch = vi.mocked(fetchPluginInfoFromMarketPlace)
+const mockFetch = vi.mocked(fetchMarketplacePluginDetail)
 const mockGetIconUrl = vi.fn((icon: string) => `https://icons/${icon}`)
 
 function createMarketplaceResponse(identifier: string, version: string) {
@@ -77,13 +62,16 @@ const createPlugin = (overrides: Partial<PluginStatus> = {}): PluginStatus => ({
   status: TaskStatus.failed,
   message: '',
   icon: 'icon.png',
-  labels: { en_US: 'Test Plugin' } as PluginStatus['labels'],
+  labels: { en_US: 'Test Plugin' },
   taskId: 'task-1',
   ...overrides,
 })
 
 describe('ErrorPluginItem', () => {
-  const renderError = (overrides: Partial<PluginStatus> = {}) => {
+  const renderError = (
+    overrides: Partial<PluginStatus> = {},
+    installPolicy: PermissionType = PermissionType.everyone,
+  ) => {
     const onClear = vi.fn()
     renderWithConsoleQuery(
       <ErrorPluginItem
@@ -92,7 +80,15 @@ describe('ErrorPluginItem', () => {
         language="en_US"
         onClear={onClear}
       />,
-      { systemFeatures: { enable_marketplace: true } },
+      {
+        pluginPolicy: {
+          install_permission: installPolicy,
+          debug_permission: PermissionType.everyone,
+        },
+        currentWorkspace: { role: 'editor' },
+        systemFeatures: { enable_marketplace: true, rbac_enabled: false },
+        workspacePermissionKeys: ['plugin.install'],
+      },
     )
     return { onClear }
   }
@@ -113,21 +109,38 @@ describe('ErrorPluginItem', () => {
       'github',
       'plugin.task.installFromGithub',
     ],
-    [PluginSource.local, 'my-github-plugin', 'unknown', null],
-    [PluginSource.debugging, 'remote-plugin', 'unknown', null],
   ] as const)(
     'derives the error and retry action from %s, not the id %s',
     (source, plugin_id, message, action) => {
       renderError({ source, plugin_id })
       expect(screen.getByText('Test Plugin')).toBeInTheDocument()
       expect(screen.getByText(`plugin.task.errorMsg.${message}`)).toBeInTheDocument()
-      if (action) expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
-      else
-        expect(
-          screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
-        ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
     },
   )
+
+  it.each([
+    [PluginSource.local, 'my-github-plugin'],
+    [PluginSource.debugging, 'remote-plugin'],
+  ] as const)(
+    'shows the unknown error without a retry action for %s, not the id %s',
+    (source, plugin_id) => {
+      renderError({ source, plugin_id })
+      expect(screen.getByText('Test Plugin')).toBeInTheDocument()
+      expect(screen.getByText('plugin.task.errorMsg.unknown')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it('offers no retry action to a member the workspace policy excludes', () => {
+    renderError({}, PermissionType.admin)
+    expect(screen.getByText('plugin.task.errorMsg.marketplace')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.task.installFromMarketplace' }),
+    ).not.toBeInTheDocument()
+  })
 
   it('shows the server error and lets the user clear the failed task', async () => {
     const user = userEvent.setup()
@@ -166,12 +179,19 @@ describe('ErrorPluginItem', () => {
     expect(onClear).toHaveBeenCalledOnce()
   })
 
-  it('keeps the failed task retryable after a marketplace lookup failure', async () => {
+  it('reports a marketplace lookup failure and keeps the failed task retryable', async () => {
     const user = userEvent.setup()
-    mockFetch.mockRejectedValueOnce(new Error('Network error'))
+    const errorToast = vi.spyOn(toast, 'error')
+    mockFetch.mockRejectedValueOnce(
+      createHttpError(
+        { status: 503, statusText: '', headers: new Headers() },
+        { message: 'Marketplace unavailable' },
+      ),
+    )
     const { onClear } = renderError()
     await user.click(retry())
     await waitFor(() => expect(retry()).toBeEnabled())
+    expect(errorToast).toHaveBeenCalledExactlyOnceWith('Marketplace unavailable')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onClear).not.toHaveBeenCalled()
     await user.click(retry())

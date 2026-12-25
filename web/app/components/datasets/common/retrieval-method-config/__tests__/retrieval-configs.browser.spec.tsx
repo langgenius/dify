@@ -75,7 +75,7 @@ function RetrievalOwner({
 
 function saved(screen: Awaited<ReturnType<typeof render>>) {
   return JSON.parse(
-    screen.getByRole('status', { name: 'Saved retrieval configuration' }).element().textContent!,
+    screen.getByRole('status', { name: 'Saved retrieval configuration' }).element().textContent,
   ) as RetrievalConfig
 }
 

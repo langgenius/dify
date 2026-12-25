@@ -6,12 +6,9 @@ from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
-import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import ORMExecuteState, Session
-from testcontainers.community.mysql import MySqlContainer
-from testcontainers.community.postgres import PostgresContainer
 
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
@@ -35,32 +32,24 @@ from repositories.human_input_v2.im_binding_repository import IMBinding, IMBindi
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from tests.helpers.db_containers import separate_database
 
 
 @pytest.fixture(scope="module", params=["mysql", "postgresql"])
 def write_engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
-    """Yield a container engine with the required schema; dispose it before container shutdown."""
-    container = (
-        MySqlContainer("mysql:8.0", dialect="pymysql")
-        if request.param == "mysql"
-        else PostgresContainer("postgres:15-alpine")
-    )
-    with container:
-        engine = sa.create_engine(container.get_connection_url())
-        tables = [
-            HumanInputDelivery.metadata.tables[model.__tablename__]
-            for model in (
-                HumanInputDelivery,
-                HumanInputIMIdentity,
-                HumanInputIMBinding,
-                HumanInputIMBindingWorkspaceOverride,
-            )
-        ]
-        try:
-            HumanInputDelivery.metadata.create_all(engine, tables=tables)
-            yield engine
-        finally:
-            engine.dispose()
+    """Yield an engine for a separate database with the required schema."""
+    tables = [
+        HumanInputDelivery.metadata.tables[model.__tablename__]
+        for model in (
+            HumanInputDelivery,
+            HumanInputIMIdentity,
+            HumanInputIMBinding,
+            HumanInputIMBindingWorkspaceOverride,
+        )
+    ]
+    with separate_database(request, request.param) as engine:
+        HumanInputDelivery.metadata.create_all(engine, tables=tables)
+        yield engine
 
 
 def _delivery_params(*, im: bool) -> DeliveryCreateParams:

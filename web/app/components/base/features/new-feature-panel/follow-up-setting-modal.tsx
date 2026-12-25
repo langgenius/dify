@@ -180,7 +180,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
             })}
           </div>
           <ModelParameterModal
-            popupClassName="w-[520px]!"
+            popupClassName="w-130!"
             isAdvancedMode
             provider={selectedModel.provider}
             completionParams={selectedModel.completion_params}
@@ -200,7 +200,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
               />
             }
           >
-            <FieldsetLegend className="mb-1.5 py-0 system-sm-semibold-uppercase text-text-secondary">
+            <FieldsetLegend className="mb-1.5 system-sm-semibold-uppercase text-text-secondary">
               {t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.promptLabel'], {
                 ns: 'appDebug',
               })}

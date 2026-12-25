@@ -63,11 +63,16 @@ def _slack_directory(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
 
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("http_proxy", raising=False)
+    monkeypatch.delenv("https_proxy", raising=False)
+
     def local_web_client(*, token: str, retry_handlers: list[RetryHandler]) -> WebClient:
         return WebClient(
             token=token,
             base_url=f"http://127.0.0.1:{server.server_port}/api/",
-            proxy="",
+            proxy=None,
             timeout=5,
             retry_handlers=retry_handlers,
         )
@@ -123,6 +128,8 @@ def test_http_sync_is_consumed_by_default_worker_and_persists_results(
 ) -> None:
     account, tenant = create_console_account_and_tenant(db_session_with_containers)
     tenant.encrypt_public_key = generate_key_pair(tenant.id)
+    # Credential sealing reads the key through its own database session.
+    db_session_with_containers.commit()
     credentials = SlackCredentials(
         provider=IMProvider.SLACK,
         client_id="queue-test-client",

@@ -1,6 +1,7 @@
-'use client'
-
-import type { AgentAppPublishedReferenceResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentAppPublishedReferenceResponse,
+  AgentAppReferenceResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import {
   Menu,
   MenuContent,
@@ -10,26 +11,24 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
-
-const getWorkflowReferenceHref = (reference: AgentAppPublishedReferenceResponse) =>
-  `/app/${reference.app_id}/workflow`
+import { getReferencedAppPath } from '../../agent-references'
 
 export function AgentWorkflowReferencesMenu({
   agentName,
-  publishedReferences,
+  references,
   referenceCount,
 }: {
   agentName: string
-  publishedReferences: AgentAppPublishedReferenceResponse[]
+  references: (AgentAppPublishedReferenceResponse | AgentAppReferenceResponse)[]
   referenceCount: number
 }) {
   const { t } = useTranslation(['agentRoster'])
 
   return (
     <Menu modal={false}>
-      <MenuTrigger className="pointer-events-auto relative -m-1 flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md p-1 before:pointer-events-none before:absolute before:inset-0 before:rounded-md before:content-[''] hover:before:bg-state-base-hover data-popup-open:before:bg-state-base-hover">
+      <MenuTrigger className="relative -m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 before:pointer-events-none before:absolute before:inset-0 before:rounded-md before:content-[''] hover:before:bg-state-base-hover data-popup-open:before:bg-state-base-hover">
         <span
           aria-hidden
           className="i-custom-vender-agent-v2-plan size-3 shrink-0 text-text-tertiary"
@@ -44,13 +43,16 @@ export function AgentWorkflowReferencesMenu({
           <MenuGroupLabel className="flex w-full min-w-0 truncate ps-3 pe-4 pt-2 pb-1.5 system-xs-medium normal-case">
             {t(($) => $['roster.references.label'], { ns: 'agentRoster', name: agentName })}
           </MenuGroupLabel>
-          {publishedReferences.map((reference) => {
+          {references.map((reference) => {
             return (
               <MenuLinkItem
                 key={reference.app_id}
                 render={
                   <Link
-                    href={getWorkflowReferenceHref(reference)}
+                    to={getReferencedAppPath(
+                      reference.app_id,
+                      'agent_id' in reference ? reference.agent_id : null,
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                   />

@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
 import type { OpenUndeployDialog, UndeployHandler } from './types'
@@ -9,8 +7,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
-import { memo, useCallback, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -31,8 +28,8 @@ import { EnvironmentTableEmpty } from './empty-state'
 import { EnvironmentRow } from './row'
 import { UndeployConfirmDialogContent } from './undeploy-confirm-dialog'
 
-const DeploymentDialogContent = dynamic(() =>
-  import('../deployment-dialog').then((module) => module.DeploymentDialogContent),
+const DeploymentDialogContent = lazy(() =>
+  import('../deployment-dialog').then((module) => ({ default: module.DeploymentDialogContent })),
 )
 
 type EnvironmentTableProps = {
@@ -62,37 +59,25 @@ function EnvironmentTableHeader() {
       <tr className="sticky top-0 z-10 h-7 bg-background-section-burn">
         <th
           scope="col"
-          className="rounded-s-lg ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
+          className="rounded-s-lg ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary"
         >
           {t(($) => $['deployTab.col.environment'])}
         </th>
-        <th
-          scope="col"
-          className="ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.liveVersion'])}
         </th>
-        <th
-          scope="col"
-          className="ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['deployTab.col.status'])}
         </th>
-        <th
-          scope="col"
-          className="ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.lastActivity'])}
         </th>
-        <th
-          scope="col"
-          className="ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
-        >
+        <th scope="col" className="ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary">
           {t(($) => $['studio.accessPoints'])}
         </th>
         <th
           scope="col"
-          className="rounded-e-lg ps-3 pe-2 text-start system-xs-medium-uppercase text-text-tertiary"
+          className="rounded-e-lg ps-3 pe-2 system-xs-medium-uppercase text-text-tertiary"
         >
           {t(($) => $['deployTab.col.actions'])}
         </th>
@@ -191,7 +176,7 @@ export const EnvironmentTable = memo(
               <AlertTitle>{t(($) => $['studio.latestVersionLoadFailed'])}</AlertTitle>
               <AlertActions>
                 <Button
-                  size="small"
+                  size="sm"
                   loading={latestVersionIsRetrying}
                   onClick={() => void refetchLatestVersion()}
                 >
@@ -253,16 +238,18 @@ export const EnvironmentTable = memo(
           }}
         >
           {deploymentSession && (
-            <DeploymentDialogContent
-              appId={appId}
-              request={deploymentSession.request}
-              onClose={closeDeployment}
-              finalFocus={() =>
-                deploymentSession.returnFocusElement?.isConnected
-                  ? deploymentSession.returnFocusElement
-                  : environmentsTitleRef.current
-              }
-            />
+            <Suspense fallback={null}>
+              <DeploymentDialogContent
+                appId={appId}
+                request={deploymentSession.request}
+                onClose={closeDeployment}
+                finalFocus={() =>
+                  deploymentSession.returnFocusElement?.isConnected
+                    ? deploymentSession.returnFocusElement
+                    : environmentsTitleRef.current
+                }
+              />
+            </Suspense>
           )}
         </Dialog>
         <AlertDialog

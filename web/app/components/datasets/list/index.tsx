@@ -1,13 +1,13 @@
-'use client'
-
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
-import { useBoolean } from 'ahooks'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { parseAsStringLiteral, useQueryState } from 'nuqs'
+import { useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+// Components
+import FilterEmptyState from '@/app/components/base/filter-empty-state'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -21,32 +21,28 @@ import {
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
+import { McpConnectorButton } from '@/features/new-rag/agent-access/mcp-connector-panel'
 import { KnowledgeViewSwitcher } from '@/features/new-rag/list/knowledge-view-switcher'
 import { NewKnowledgeList } from '@/features/new-rag/list/new-knowledge-list'
 import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-upgrade-context'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
-// Components
-import FilterEmptyState from '../../base/filter-empty-state'
 import { creatorIdsParser } from '../creator-filter-query'
 import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
 import DatasetListHeader from './header'
+import { knowledgeViewParser } from './queries'
 import { KnowledgeListTitleBar } from './title-bar'
-import { useDatasetList, useInvalidDatasetList } from './use-dataset-list'
-
-const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
+import { useDatasetList } from './use-dataset-list'
 
 function LegacyList() {
   const { t } = useTranslation(['dataset'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
-  const [includeAll, { toggle: toggleIncludeAll }] = useBoolean(false)
-  const invalidDatasetList = useInvalidDatasetList()
+  const [includeAll, setIncludeAll] = useState(false)
   useDocumentTitle(t(($) => $.knowledge, { ns: 'dataset' }))
 
   const [keywords, setKeywords] = useState('')
@@ -137,11 +133,11 @@ function LegacyList() {
         isCurrentWorkspaceOwner={isCurrentWorkspaceOwner}
         keywords={keywords}
         tagFilterValue={tagFilterValue}
-        onCreateDataset={() => push('/datasets/create')}
-        onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
-        onConnectDataset={() => push('/datasets/connect')}
+        onCreateDataset={() => void navigate('/datasets/create')}
+        onCreateFromPipeline={() => void navigate('/datasets/create-from-pipeline')}
+        onConnectDataset={() => void navigate('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
-        onIncludeAllChange={toggleIncludeAll}
+        onIncludeAllChange={() => setIncludeAll((prev) => !prev)}
         onKeywordsChange={setKeywords}
         onOpenTagManagement={() => setShowTagManagementDialog(true)}
         onTagsChange={setTagFilterValue}
@@ -187,7 +183,6 @@ function LegacyList() {
         type="knowledge"
         show={showTagManagementDialog}
         onClose={() => setShowTagManagementDialog(false)}
-        onTagsChange={invalidDatasetList}
       />
     </div>
   )
@@ -205,6 +200,7 @@ function KnowledgeFsList() {
             view === 'agent' ? docLink('/api-reference/guides/knowledge-base') : undefined
           }
           className={view === 'agent' ? 'px-4 sm:px-8' : 'px-8'}
+          extraActions={view === 'agent' ? <McpConnectorButton /> : undefined}
           viewSwitcher={
             <KnowledgeViewSwitcher value={view} onChange={(nextView) => void setView(nextView)} />
           }

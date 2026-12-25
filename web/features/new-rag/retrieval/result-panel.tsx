@@ -1,18 +1,23 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { knowledgeFsTaskRecoveryPath } from '../knowledge-fs-task-error'
 import { newKnowledgeQualityPath } from '../routes'
 import { RecordTime, ResearchProcess } from './history'
 import { researchTaskCanRetry, researchTaskIsActive } from './model'
 import { RetrievalQualityWorkflow } from './quality-workflow'
 import { QueryImageThumbnail } from './query-image-thumbnail'
-import { EmptyState, EvidenceCard, FailedResult, ResearchAnswer, ResultSkeleton } from './results'
+import {
+  EmptyState,
+  EvidenceCard,
+  EvidenceCardSkeleton,
+  FailedResult,
+  ResearchAnswer,
+  ResultSkeleton,
+} from './results'
 import {
   loadMoreSelectedRetrievalEvidenceAtom,
   retrievalResultFactsAtom,
@@ -144,7 +149,7 @@ function RetrievalResultSession() {
           <button
             type="button"
             aria-pressed={selectedResearchExpanded}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={toggleSelectedResearchProcess}
           >
             <span aria-hidden className="i-ri-search-eye-line size-3.5" />
@@ -153,8 +158,8 @@ function RetrievalResultSession() {
         )}
         {selectedResearchTask?.stage === 'completed' && (
           <Link
-            href={newKnowledgeQualityPath(knowledgeSpaceId)}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            to={newKnowledgeQualityPath(knowledgeSpaceId)}
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
             {t(($) => $['retrievalTest.quality'], { ns: 'knowledgeRetrieval' })}
@@ -283,15 +288,7 @@ function RetrievalResultSession() {
                   index={index}
                 />
               ))}
-              {selectedResearchTask && selectedResearchActive && (
-                <div className="h-16.5 animate-pulse rounded-xl bg-components-panel-bg px-3 py-3.5 opacity-60 motion-reduce:animate-none">
-                  <div className="flex items-start justify-between">
-                    <div className="h-3 w-30 rounded-xs bg-divider-regular" />
-                    <div className="h-4 w-14 rounded-md bg-divider-subtle" />
-                  </div>
-                  <div className="mt-2.5 h-3 w-full rounded-xs bg-divider-subtle" />
-                </div>
-              )}
+              {selectedResearchTask && selectedResearchActive && <EvidenceCardSkeleton />}
             </div>
           </div>
         )}
@@ -301,7 +298,7 @@ function RetrievalResultSession() {
         <div className="shrink-0 ps-1">
           <button
             type="button"
-            className="flex items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowAll(true)}
           >
             {t(($) => $['retrievalTest.showAllChunks'], {

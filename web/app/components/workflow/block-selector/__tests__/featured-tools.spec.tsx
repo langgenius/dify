@@ -1,10 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { marketplaceLinks } from '@/features/marketplace/links'
+import { createRouterTestRenderer } from '@/test/navigation'
 import FeaturedTools from '../featured-tools'
 import { createPlugin, createToolProvider } from './factories'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+const render = createRouterTestRenderer(renderWithoutRouter)
+
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),
@@ -15,15 +18,13 @@ vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', ()
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: () => <div data-testid="install-from-marketplace" />,
+  default: ({ open = true }: { open?: boolean }) =>
+    !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({ canInstallPlugin: true, currentDifyVersion: '1.0.0' }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()

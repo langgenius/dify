@@ -1,5 +1,6 @@
 import type { ToolProviderType } from '@dify/contracts/api/console/agent/types.gen'
 import type { FileTransferMethod } from '@dify/contracts/api/console/apps/types.gen'
+import type { UploadConfig } from '@dify/contracts/api/console/files/types.gen'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { UploadFileSetting } from '@/app/components/workflow/types'
 import type { LanguagesSupported } from '@/i18n/language'
@@ -99,7 +100,8 @@ type ExternalDataToolFormItem = ExternalDataTool & {
   hide?: boolean
 }
 
-type JsonObjectFormItem = Omit<TextTypeFormItem, 'max_length'> & {
+type JsonObjectFormItem = Omit<TextTypeFormItem, 'max_length' | 'default'> & {
+  default?: unknown
   json_schema?: string | Record<string, unknown>
 }
 
@@ -319,6 +321,7 @@ export type VisionSettings = {
   detail: Resolution
   transfer_methods: TransferMethod[]
   image_file_size_limit?: number | string
+  fileUploadConfig?: UploadConfig
 }
 
 export type ImageFile = {

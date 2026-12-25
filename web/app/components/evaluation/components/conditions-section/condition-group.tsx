@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ComparisonOperator,
   ConditionMetricOption,
@@ -13,6 +11,7 @@ import {
   Select,
   SelectContent,
   SelectGroup,
+  SelectIcon,
   SelectItem,
   SelectLabel,
   SelectTrigger,
@@ -69,14 +68,14 @@ type ConditionGroupProps = EvaluationResourceProps
 const ConditionMetricLabel = ({ metric, placeholder }: ConditionMetricLabelProps) => {
   if (!metric)
     return (
-      <span className="px-1 system-sm-regular text-components-input-text-placeholder">
+      <span className="min-w-0 truncate px-1 system-sm-regular text-components-input-text-placeholder">
         {placeholder}
       </span>
     )
 
   if (metric.kind === 'builtin' && metric.nodeInfo) {
     return (
-      <div className="flex min-w-0 items-center gap-0.5 px-1">
+      <span className="flex min-w-0 grow items-center gap-0.5 px-1">
         <span className="truncate system-xs-medium text-text-secondary">{metric.groupLabel}</span>
         <span className="shrink-0 system-xs-regular text-text-quaternary">/</span>
         <BlockIcon
@@ -87,7 +86,7 @@ const ConditionMetricLabel = ({ metric, placeholder }: ConditionMetricLabelProps
         <span className="max-w-24 shrink-0 truncate system-xs-medium text-text-secondary">
           {metric.itemLabel}
         </span>
-      </div>
+      </span>
     )
   }
 
@@ -95,7 +94,7 @@ const ConditionMetricLabel = ({ metric, placeholder }: ConditionMetricLabelProps
   const showGroup = metric.groupLabel !== metric.itemLabel
 
   return (
-    <div className="flex min-w-0 items-center gap-0.5 px-1">
+    <span className="flex min-w-0 grow items-center gap-0.5 px-1">
       {showGroup && (
         <>
           <span className="truncate system-xs-medium text-text-secondary">{metric.groupLabel}</span>
@@ -110,7 +109,7 @@ const ConditionMetricLabel = ({ metric, placeholder }: ConditionMetricLabelProps
       >
         {metric.itemLabel}
       </span>
-    </div>
+    </span>
   )
 }
 
@@ -139,9 +138,12 @@ const ConditionMetricSelect = ({
         aria-label={t(($) => $['conditions.fieldPlaceholder'])}
         className="h-auto bg-transparent py-1 ps-1 pe-3 hover:bg-transparent focus-visible:bg-transparent"
       >
-        <ConditionMetricLabel metric={metric} placeholder={placeholder} />
+        <SelectValue className="flex items-center">
+          <ConditionMetricLabel metric={metric} placeholder={placeholder} />
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
-      <SelectContent className="w-[360px]">
+      <SelectContent className="w-90">
         {groupedMetricOptions.map((group) => (
           <SelectGroup key={group.label}>
             {shouldShowConditionGroupLabel(group) && (
@@ -178,19 +180,17 @@ const ConditionOperatorSelect = ({
   const { t: tEvaluation } = useTranslation(['evaluation'])
 
   return (
-    <Select
-      value={operator}
-      onValueChange={(value) => value && onChange(value as ComparisonOperator)}
-    >
+    <Select value={operator} onValueChange={(value) => value && onChange(value)}>
       <SelectTrigger
         aria-label={tEvaluation(($) => $['conditions.operator'])}
-        className="h-8 w-auto min-w-14 shrink-0 gap-1 rounded-md bg-transparent px-3 py-0 hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt"
+        className="w-auto min-w-14 shrink-0 gap-1 rounded-md bg-transparent px-3 py-0"
       >
-        <span className="truncate system-sm-medium text-text-secondary">
+        <SelectValue className="system-sm-medium text-text-secondary">
           {getComparisonOperatorLabel(operator, t)}
-        </span>
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
-      <SelectContent className="z-1002 w-[160px] bg-components-panel-bg-blur backdrop-blur-[10px]">
+      <SelectContent className="w-40 bg-components-panel-bg-blur backdrop-blur-[10px]">
         {operators.map((nextOperator) => (
           <SelectItem key={nextOperator} value={nextOperator}>
             {getComparisonOperatorLabel(nextOperator, t)}
@@ -215,9 +215,10 @@ const ConditionValueInput = ({ metric, condition, onChange }: ConditionValueInpu
         >
           <SelectTrigger
             aria-label={t(($) => $['conditions.selectValue'])}
-            className="bg-transparent hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt"
+            className="bg-transparent"
           >
             <SelectValue placeholder={t(($) => $['conditions.selectValue'])} />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="true">{t(($) => $['conditions.boolean.true'])}</SelectItem>
@@ -292,15 +293,15 @@ const ConditionGroup = ({ resourceType, resourceId }: ConditionGroupProps) => {
 
   return (
     <div>
-      <div className={cn('relative', hasMultipleConditions && 'ps-[48px]')}>
+      <div className={cn('relative', hasMultipleConditions && 'ps-12')}>
         {hasMultipleConditions && (
-          <div className="absolute inset-s-0 top-0 bottom-0 w-[48px]">
-            <div className="absolute inset-s-[34px] top-4 bottom-4 w-2.5 rounded-s-[8px] border border-e-0 border-divider-deep" />
+          <div className="absolute inset-s-0 top-0 bottom-0 w-12">
+            <div className="absolute inset-s-8.5 top-4 bottom-4 w-2.5 rounded-s-lg border border-e-0 border-divider-deep" />
             <div className="absolute inset-e-0 top-1/2 h-[29px] w-4 -translate-y-1/2 bg-background-default" />
             <button
               type="button"
               aria-label={logicalLabels[logicalOperator]}
-              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-[10px] font-semibold text-text-accent-secondary shadow-xs select-none"
+              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none"
               onClick={toggleLogicalOperator}
             >
               {logicalLabels[logicalOperator]}

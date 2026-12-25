@@ -22,6 +22,10 @@ on:
         description: Run Web style checks for the changed files.
         required: true
         type: boolean
+      run-web-build:
+        description: Build and measure the production Web bundle for the changed files.
+        required: true
+        type: boolean
       run-ts-common-style:
         description: Run shared TypeScript style checks for the changed files.
         required: true
@@ -61,7 +65,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
           python-version: '3.13'
@@ -76,6 +80,30 @@ jobs:
       - name: Run Import Linter
         if: inputs.run-python-style
         run: uv run --directory api --dev lint-imports
+
+      - name: Run Deptry Dependency Check
+        if: inputs.run-python-style
+        run: |
+          uv run --directory api --dev deptry .
+          uv run --directory api --dev deptry . \
+            --exclude '^\.venv' \
+            --exclude '^providers/' \
+            --exclude '^migrations/versions/' \
+            --exclude '^tests/e2e_tests/external_agents/official_sdk_(server|gateway_smoke)\.py$' \
+            --ignore DEP002,DEP004 \
+            --per-rule-ignores 'DEP003=elasticsearch|elastic_transport|qdrant_client|weaviate'
+
+      # Every other job installs the default groups. This loads the API and its workers from
+      # [project].dependencies alone, in an environment of its own.
+      - name: Check Minimal Install Loads
+        if: inputs.run-python-style
+        working-directory: api
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/minimal-venv
+        run: |
+          uv sync --locked --no-default-groups --no-dev
+          uv run --no-sync python -m dev.check_minimal_install celery_entrypoint
+          uv run --no-sync python -m dev.check_minimal_install external_agent_celery_entrypoint
 
       - name: Run Response Contract Linter
         if: inputs.run-python-style
@@ -96,6 +124,10 @@ jobs:
       - name: Run No New Session Mock Guard
         if: inputs.run-python-style
         run: uv run --project api python scripts/check_no_new_session_mock.py --base-rev "${{ inputs.base-rev }}"
+
+      - name: Run No New Global DB Session Guard
+        if: inputs.run-python-style
+        run: uv run --project api python scripts/check_no_new_global_db_session.py --base-rev "${{ inputs.base-rev }}"
 
       - name: Run No Spec Mock Guard
         if: inputs.run-python-style
@@ -131,6 +163,12 @@ jobs:
           GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
         run: uv run --project api python scripts/check_no_new_multi_string_literal.py --base-rev "$GUARD_BASE_REV"
 
+      - name: Run No New In-Function TypeAdapter Guard
+        if: inputs.run-python-style
+        env:
+          GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
+        run: uv run --project api python scripts/check_no_new_in_function_type_adapter.py --base-rev "$GUARD_BASE_REV"
+
       - name: Run No New Test Doubles Guard
         if: inputs.run-python-style || inputs.run-dify-agent-style
         # A PR event can retain an older base SHA after its target branch advances.
@@ -159,7 +197,7 @@ jobs:
 
   web-build:
     name: Web Build and Bundle Analysis
-    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style }}
+    if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style && inputs.run-web-build }}
     permissions:
       contents: read
       pull-requests: write
@@ -226,9 +264,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: vp run lint:tss
 
-      - name: Web dead code check
+      - name: Web and packages dead code check
         working-directory: .
         run: vp run knip
+
+      - name: Web and packages circular dependency check
+        working-directory: .
+        run: vp run knip:cycles
 
       - name: Web dead code check production
         working-directory: .
@@ -248,10 +290,15 @@ jobs:
     steps:
       - name: Verify web checks
         env:
+          BUILD_REQUIRED: ${{ inputs.run-web-build }}
           BUILD_RESULT: ${{ needs.web-build.result }}
           STYLE_RESULT: ${{ needs.web-style-checks.result }}
         run: |
-          if [[ "$BUILD_RESULT" != 'success' || "$STYLE_RESULT" != 'success' ]]; then
+          expected_build='skipped'
+          if [[ "$BUILD_REQUIRED" == 'true' ]]; then
+            expected_build='success'
+          fi
+          if [[ "$BUILD_RESULT" != "$expected_build" || "$STYLE_RESULT" != 'success' ]]; then
             echo "Web checks failed: build=$BUILD_RESULT, static checks=$STYLE_RESULT" >&2
             exit 1
           fi
@@ -275,6 +322,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
@@ -296,6 +344,16 @@ jobs:
 
       - name: Tooling rule tests
         run: vp run @dify/tooling#test run
+
+      - name: Audit newly added inline suppressions
+        if: github.event_name == 'pull_request' && inputs.base-rev != ''
+        env:
+          BASE_REV: ${{ inputs.base-rev }}
+        run: |
+          if ! git merge-base "$BASE_REV" HEAD >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin "$BASE_REV" || true
+          fi
+          node ./packages/tooling/scripts/audit-inline-suppressions.ts --base "$BASE_REV"
 
       - name: Save static check task cache
         if: success() && github.event_name != 'merge_group'

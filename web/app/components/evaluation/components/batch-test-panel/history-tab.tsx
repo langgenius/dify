@@ -2,14 +2,24 @@ import type { EvaluationRunResponse } from '@dify/contracts/api/console/evaluate
 import type { EvaluationResourceProps } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { Pagination } from '@langgenius/dify-ui/pagination'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadUrl } from '@/utils/download'
 import { getEvaluationFile, useEvaluationActions, useEvaluationLogsQuery } from '../../queries'
 import { useEvaluationResource, useEvaluationStore } from '../../store'
@@ -28,11 +38,14 @@ const STATUS_ICON_CLASS_NAMES: Record<string, string> = {
   completed: 'i-ri-checkbox-circle-fill text-util-colors-green-green-600',
   partiallyFailed: 'i-ri-error-warning-fill text-text-warning-secondary',
   failed: 'i-ri-close-circle-fill text-text-destructive',
+  notCompleted: 'i-ri-alert-fill text-text-destructive',
   cancelled: 'i-ri-forbid-2-line text-text-tertiary',
 }
 
-// A finished run can still have failed rows; surface that instead of a plain success state.
+// A run the backend marks failed stopped before finishing, which differs from a finished run
+// whose rows all failed. A finished run can still have failed rows; surface that too.
 const getDisplayStatus = (record: EvaluationRunResponse) => {
+  if (record.status === 'failed') return 'notCompleted'
   if (record.status !== 'completed' || record.failed_items <= 0) return record.status
   if (record.total_items > 0 && record.failed_items >= record.total_items) return 'failed'
   return 'partiallyFailed'
@@ -46,6 +59,7 @@ const formatCreatedAt = (createdAt: number | null | undefined, formatTime: Forma
 
 const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
   const { t } = useTranslation(['evaluation'])
+  const describeRequestError = useRequestErrorDescriber()
   const { formatTime } = useTimestamp()
   const { data: membersData } = useQuery(
     consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
@@ -63,11 +77,18 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
   )
   const evaluationActions = useEvaluationActions({ resourceType, resourceId })
   const fileDownloadMutation = useMutation({
+    meta: { errorToast: false },
     mutationFn: async (fileId: string) => {
       const fileInfo = await getEvaluationFile({ resourceType, resourceId }, fileId)
       downloadUrl({ url: fileInfo.download_url, fileName: fileInfo.name })
     },
-    onError: () => toast.error(t(($) => $['history.actions.downloadFailed'])),
+    onError: (error) =>
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['history.actions.downloadFailed']),
+        ),
+      ),
   })
   const records = useMemo(() => logsQuery.data?.data ?? [], [logsQuery.data?.data])
   const memberNameById = useMemo(() => {
@@ -79,6 +100,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
     completed: t(($) => $['history.status.completed']),
     partiallyFailed: t(($) => $['history.status.partiallyFailed']),
     failed: t(($) => $['history.status.failed']),
+    notCompleted: t(($) => $['history.status.notCompleted']),
     cancelled: t(($) => $['history.status.cancelled']),
   }
   const getStatusDescription = (record: EvaluationRunResponse) => {
@@ -116,8 +138,13 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
     try {
       await evaluationActions.cancelRun(record.id)
       toast.success(t(($) => $['history.cancelSuccess']))
-    } catch {
-      toast.error(t(($) => $['history.cancelFailed']))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['history.cancelFailed']),
+        ),
+      )
     }
   }
 
@@ -126,8 +153,13 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
       await evaluationActions.retryRun(record.id)
       setSelectedRunId(resourceType, resourceId, record.id)
       toast.success(t(($) => $['history.retrySuccess']))
-    } catch {
-      toast.error(t(($) => $['history.retryFailed']))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['history.retryFailed']),
+        ),
+      )
     }
   }
 
@@ -135,22 +167,25 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
     <div className="flex min-h-full flex-col">
       {/* Pull the table out by its cell padding so column text lines up with the panel title. */}
       <div className="-mx-3 min-h-0 flex-1 overflow-hidden">
-        <table className="w-full table-fixed border-collapse overflow-hidden rounded-md">
+        <table
+          className="w-full table-fixed border-collapse overflow-hidden rounded-md"
+          aria-busy={isInitialLoading || undefined}
+        >
           <colgroup>
-            <col className="w-[140px]" />
-            <col className="w-[100px]" />
+            <col className="w-35" />
+            <col className="w-25" />
             <col className="w-[67px]" />
-            <col className="w-[40px]" />
+            <col className="w-10" />
           </colgroup>
           <thead>
             <tr className="border-b border-divider-regular">
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 <span className="inline-flex items-center gap-0.5">
                   {t(($) => $['history.columns.time'])}
                   <span aria-hidden="true" className="i-ri-arrow-down-line h-3.5 w-3.5" />
                 </span>
               </th>
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['history.columns.creator'])}
               </th>
               <th className="h-7 px-3 text-center system-xs-medium-uppercase text-text-tertiary">
@@ -166,9 +201,18 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
             {isInitialLoading &&
               LOADING_ROW_IDS.map((rowId) => (
                 <tr key={rowId} className="border-b border-divider-subtle">
-                  <td colSpan={4} className="h-10 px-3">
-                    <div className="h-4 animate-pulse rounded bg-background-section" />
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-24 system-sm-regular" />
                   </td>
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-14 system-sm-regular" />
+                  </td>
+                  <td className="h-10 px-3">
+                    <div className="flex h-10 items-center justify-center">
+                      <Skeleton className="size-4 rounded-full" />
+                    </div>
+                  </td>
+                  <td />
                 </tr>
               ))}
             {!isInitialLoading &&
@@ -188,7 +232,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                       <button
                         type="button"
                         aria-label={`${t(($) => $['results.title'])} ${formatCreatedAt(record.created_at, formatTime)}`}
-                        className="max-w-full truncate rounded-sm text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-accent"
+                        className="max-w-full truncate rounded-sm text-start outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                         onClick={(event) => {
                           event.stopPropagation()
                           handleSelectRun(record.id, event.currentTarget)
@@ -213,7 +257,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                             <button
                               type="button"
                               aria-label={getStatusDescription(record)}
-                              className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-accent"
+                              className="inline-flex rounded-sm outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                               onClick={(event) => event.stopPropagation()}
                             >
                               <span
@@ -227,7 +271,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                             </button>
                           }
                         />
-                        <TooltipContent className="max-w-[280px]">
+                        <TooltipContent className="max-w-70">
                           <span className="wrap-anywhere">{getStatusDescription(record)}</span>
                         </TooltipContent>
                       </Tooltip>
@@ -247,7 +291,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                           </button>
                         }
                       />
-                      <MenuContent className="w-[180px] rounded-lg border-[0.5px] border-components-panel-border py-1 shadow-lg">
+                      <MenuContent className="w-45 rounded-lg border-[0.5px] border-components-panel-border py-1 shadow-lg">
                         {(record.status === 'pending' || record.status === 'running') && (
                           <MenuItem
                             className="gap-2"
@@ -317,7 +361,16 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           page={page + 1}
           totalPages={Math.ceil(total / PAGE_SIZE)}
           onPageChange={(nextPage) => setPage(nextPage - 1)}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
       {hasResultsPreview && (
         <PipelineResultsDialog

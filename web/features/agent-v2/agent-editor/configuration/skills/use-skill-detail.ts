@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigSkillFileResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkillDetail, AgentSkillDetailDownloadAction } from './detail-dialog'
@@ -28,6 +26,7 @@ const resolveSkillFileContentUrl = (url: string) => {
 }
 
 const fetchSkillFileContent = async (url: string) => {
+  // oxlint-disable-next-line no-restricted-properties -- Download authenticated skill file bytes from the server-supplied download URL; agent/app content contracts omit the path query.
   const response = await globalThis.fetch(resolveSkillFileContentUrl(url), {
     credentials: 'include',
     headers: {
@@ -174,13 +173,11 @@ export function useAgentSkillDetail({
   apiContext,
   canDownload,
   description,
-  isOpen,
   skill,
 }: {
   apiContext: AgentConfigApiContext
   canDownload: boolean
   description: string
-  isOpen: boolean
   skill: AgentSkill
 }): AgentSkillDetail {
   const { t: tCommon } = useTranslation(['common'])
@@ -201,23 +198,21 @@ export function useAgentSkillDetail({
         },
       },
     }),
-    enabled: isOpen && !apiContext.workflow && !apiContext.trialAppId,
+    enabled: !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowSkillInspectQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.skills.byName.inspect.get.queryOptions({
-      input: {
-        params: {
-          app_id: apiContext.workflow?.appId ?? '',
-          name: skill.name,
-        },
-        query: {
-          node_id: apiContext.workflow?.nodeId,
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input: apiContext.workflow
+        ? {
+            params: { app_id: apiContext.workflow.appId, name: skill.name },
+            query: {
+              node_id: apiContext.workflow.nodeId,
+              draft_type: apiContext.draftType,
+              version_id: apiContext.versionId,
+            },
+          }
+        : skipToken,
     }),
-    enabled: isOpen && !!apiContext.workflow,
   })
   const trialSkillInspectQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.skills.byName.inspect.get.queryOptions({
@@ -227,7 +222,6 @@ export function useAgentSkillDetail({
             query: { version_id: apiContext.versionId },
           }
         : skipToken,
-      enabled: !!apiContext.trialAppId && isOpen,
     }),
   )
   const inspectQuery = apiContext.trialAppId
@@ -252,50 +246,51 @@ export function useAgentSkillDetail({
     ? undefined
     : (selectedFile?.configName ?? selectedFile?.id)
   const isFileDataPreview = hasFileDataPreview(selectedFile?.icon)
-  const shouldLoadTextPreview = isOpen && !!selectedPreviewPath && !isFileDataPreview
-  const shouldLoadFileData = isOpen && !!selectedPreviewPath && isFileDataPreview
+  const shouldLoadTextPreview = !!selectedPreviewPath && !isFileDataPreview
+  const shouldLoadFileData = !!selectedPreviewPath && isFileDataPreview
   const agentPreviewQuery = useQuery({
     ...consoleQuery.agent.byAgentId.config.skills.byName.files.preview.get.queryOptions({
-      input: {
-        params: {
-          agent_id: apiContext.agentId,
-          name: skill.name,
-        },
-        query: {
-          path: selectedPreviewPath ?? '',
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadTextPreview &&
+        !apiContext.workflow &&
+        !apiContext.trialAppId &&
+        selectedPreviewPath
+          ? {
+              params: { agent_id: apiContext.agentId, name: skill.name },
+              query: {
+                path: selectedPreviewPath,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    enabled: shouldLoadTextPreview && !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowPreviewQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.skills.byName.files.preview.get.queryOptions({
-      input: {
-        params: {
-          app_id: apiContext.workflow?.appId ?? '',
-          name: skill.name,
-        },
-        query: {
-          node_id: apiContext.workflow?.nodeId,
-          path: selectedPreviewPath ?? '',
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadTextPreview && apiContext.workflow && selectedPreviewPath
+          ? {
+              params: { app_id: apiContext.workflow.appId, name: skill.name },
+              query: {
+                node_id: apiContext.workflow.nodeId,
+                path: selectedPreviewPath,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    enabled: shouldLoadTextPreview && !!apiContext.workflow,
   })
   const trialPreviewQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.skills.byName.files.preview.get.queryOptions({
-      input: apiContext.trialAppId
-        ? {
-            params: { app_id: apiContext.trialAppId, name: skill.name },
-            query: { path: selectedPreviewPath ?? '', version_id: apiContext.versionId },
-          }
-        : skipToken,
-      enabled: !!apiContext.trialAppId && shouldLoadTextPreview,
+      input:
+        shouldLoadTextPreview && apiContext.trialAppId && selectedPreviewPath
+          ? {
+              params: { app_id: apiContext.trialAppId, name: skill.name },
+              query: { path: selectedPreviewPath, version_id: apiContext.versionId },
+            }
+          : skipToken,
     }),
   )
   const previewQuery = apiContext.trialAppId
@@ -305,51 +300,46 @@ export function useAgentSkillDetail({
       : agentPreviewQuery
   const agentDownloadQuery = useQuery({
     ...consoleQuery.agent.byAgentId.config.skills.byName.files.download.get.queryOptions({
-      input: {
-        params: {
-          agent_id: apiContext.agentId,
-          name: skill.name,
-        },
-        query: {
-          path: selectedPreviewPath ?? '',
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadFileData && !apiContext.workflow && !apiContext.trialAppId && selectedPreviewPath
+          ? {
+              params: { agent_id: apiContext.agentId, name: skill.name },
+              query: {
+                path: selectedPreviewPath,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
-    enabled: shouldLoadFileData && !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowDownloadQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.skills.byName.files.download.get.queryOptions({
-      input: {
-        params: {
-          app_id: apiContext.workflow?.appId ?? '',
-          name: skill.name,
-        },
-        query: {
-          node_id: apiContext.workflow?.nodeId,
-          path: selectedPreviewPath ?? '',
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadFileData && apiContext.workflow && selectedPreviewPath
+          ? {
+              params: { app_id: apiContext.workflow.appId, name: skill.name },
+              query: {
+                node_id: apiContext.workflow.nodeId,
+                path: selectedPreviewPath,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
-    enabled: shouldLoadFileData && !!apiContext.workflow,
   })
   const trialDownloadQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.skills.byName.files.download.get.queryOptions({
-      input: apiContext.trialAppId
-        ? {
-            params: { app_id: apiContext.trialAppId, name: skill.name },
-            query: { path: selectedPreviewPath ?? '', version_id: apiContext.versionId },
-          }
-        : skipToken,
-      enabled: !!apiContext.trialAppId && shouldLoadFileData,
-      staleTime: 0,
+      input:
+        shouldLoadFileData && apiContext.trialAppId && selectedPreviewPath
+          ? {
+              params: { app_id: apiContext.trialAppId, name: skill.name },
+              query: { path: selectedPreviewPath, version_id: apiContext.versionId },
+            }
+          : skipToken,
       refetchOnWindowFocus: false,
     }),
   )
@@ -370,21 +360,18 @@ export function useAgentSkillDetail({
           queryFn: skipToken,
         },
   )
+  const skillMd = inspectQuery.data?.skill_md
   const handleDownloadFile = useCallback(
     async (action: AgentSkillDetailDownloadAction) => {
       if (!selectedFile) return
 
       const file = selectedFile
       const path = file.configName ?? file.id
-      const isSkillMdFile = path === inspectQuery.data?.skill_md.path || file.name === 'SKILL.md'
+      const isSkillMdFile = path === skillMd?.path || file.name === 'SKILL.md'
 
-      if (
-        isSkillMdFile &&
-        !inspectQuery.data?.skill_md.truncated &&
-        inspectQuery.data?.skill_md.text !== undefined
-      ) {
+      if (isSkillMdFile && !skillMd?.truncated && skillMd?.text !== undefined) {
         downloadBlob({
-          data: new Blob([inspectQuery.data.skill_md.text], {
+          data: new Blob([skillMd.text], {
             type: 'text/markdown;charset=utf-8',
           }),
           fileName: file.name,
@@ -403,14 +390,13 @@ export function useAgentSkillDetail({
           const result = await queryClient.query({
             ...consoleQuery.trialApps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
               {
-                context: { silent: true },
+                meta: { errorToast: false },
                 input: {
                   params: { app_id: apiContext.trialAppId, name: skill.name },
                   query: { path, version_id: apiContext.versionId },
                 },
               },
             ),
-            staleTime: 0,
           })
           const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
           downloadBlob({ data, fileName: file.name })
@@ -420,7 +406,7 @@ export function useAgentSkillDetail({
           const result = await queryClient.query({
             ...consoleQuery.apps.byAppId.agent.config.skills.byName.files.download.get.queryOptions(
               {
-                context: { silent: true },
+                meta: { errorToast: false },
                 input: {
                   params: {
                     app_id: apiContext.workflow.appId,
@@ -435,7 +421,6 @@ export function useAgentSkillDetail({
                 },
               },
             ),
-            staleTime: 0,
           })
           const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
           downloadBlob({ data, fileName: file.name })
@@ -444,7 +429,7 @@ export function useAgentSkillDetail({
 
         const result = await queryClient.query({
           ...consoleQuery.agent.byAgentId.config.skills.byName.files.download.get.queryOptions({
-            context: { silent: true },
+            meta: { errorToast: false },
             input: {
               params: {
                 agent_id: apiContext.agentId,
@@ -457,7 +442,6 @@ export function useAgentSkillDetail({
               },
             },
           }),
-          staleTime: 0,
         })
         const data = await queryClient.query(getSkillFileContentQueryOptions(result.url))
         downloadBlob({ data, fileName: file.name })
@@ -469,9 +453,7 @@ export function useAgentSkillDetail({
     },
     [
       apiContext,
-      inspectQuery.data?.skill_md.path,
-      inspectQuery.data?.skill_md.text,
-      inspectQuery.data?.skill_md.truncated,
+      skillMd,
       fileContentQuery.data,
       fileContentQuery.isFetching,
       fileContentQuery.isSuccess,

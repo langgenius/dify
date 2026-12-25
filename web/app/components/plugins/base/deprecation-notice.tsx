@@ -1,11 +1,9 @@
-import type { FC } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { camelCase } from 'es-toolkit/string'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Trans } from 'react-i18next'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 
 type DeprecationNoticeProps = {
   status: 'deleted' | 'active'
@@ -28,13 +26,13 @@ function isValidReasonKey(key: string): key is DeprecatedReasonKey {
   return (validReasonKeys as string[]).includes(key)
 }
 
-const DeprecationNotice: FC<DeprecationNoticeProps> = ({
+const DeprecationNotice = ({
   status,
   deprecatedReason,
   alternativePluginId,
   alternativePluginURL,
   className,
-}) => {
+}: DeprecationNoticeProps) => {
   const { t } = useTranslation(['plugin'])
 
   const deprecatedReasonKey = useMemo(() => {
@@ -60,7 +58,7 @@ const DeprecationNotice: FC<DeprecationNoticeProps> = ({
             components={{
               CustomLink: (
                 <Link
-                  href={alternativePluginURL}
+                  to={alternativePluginURL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline"
@@ -93,4 +91,4 @@ const DeprecationNotice: FC<DeprecationNoticeProps> = ({
   )
 }
 
-export default React.memo(DeprecationNotice)
+export default memo(DeprecationNotice)

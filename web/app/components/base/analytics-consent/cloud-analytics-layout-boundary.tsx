@@ -1,34 +1,47 @@
-'use client'
-
-import { useSelectedLayoutSegments } from '@/next/navigation'
-import Script from '@/next/script'
-import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../ga'
+import { useLocation, useMatches } from 'react-router'
+import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
+import { Script } from '@/app/components/base/script'
+import { getMatchedRouteGroup } from '@/app/routes/handle'
+import { AnalyticsDisabled } from './analytics-disabled'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
 
-const SHARE_LAYOUT_SEGMENT = '(shareLayout)'
+const PUBLISHED_WEB_APP_ROUTES = ['agent', 'chat', 'completion', 'workflow']
 
 type CloudAnalyticsLayoutBoundaryProps = {
   cookieYesSiteKey: string
   nonce?: string
+  webAppOnly?: boolean
+  isEmbedded?: boolean
 }
 
 export function CloudAnalyticsLayoutBoundary({
   cookieYesSiteKey,
   nonce,
+  webAppOnly = false,
+  isEmbedded = false,
 }: CloudAnalyticsLayoutBoundaryProps) {
-  const layoutSegments = useSelectedLayoutSegments()
+  const routeGroup = getMatchedRouteGroup(useMatches())
+  const [route, childRoute] = useLocation().pathname.split('/').filter(Boolean)
+  const isWebApp = routeGroup === 'webapp'
+  const isConsumer = isWebApp || routeGroup === 'end-user'
+  const isTrackedWebApp =
+    PUBLISHED_WEB_APP_ROUTES.some((publishedRoute) => publishedRoute === route) ||
+    (route === 'environment' && (childRoute === 'chat' || childRoute === 'workflow'))
+
+  if (isConsumer && (isEmbedded || (isWebApp && !isTrackedWebApp))) return <AnalyticsDisabled />
+  if (!isConsumer && webAppOnly) return <AnalyticsDisabled />
+
   const cookieYesScript = (
     <Script
       id="cookieyes"
-      strategy="beforeInteractive"
       type="text/javascript"
       src={`https://cdn-cookieyes.com/client_data/${cookieYesSiteKey}/script.js`}
       nonce={nonce}
     />
   )
 
-  if (layoutSegments.includes(SHARE_LAYOUT_SEGMENT)) {
+  if (isConsumer) {
     return (
       <>
         {cookieYesScript}

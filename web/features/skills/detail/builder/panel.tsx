@@ -1,4 +1,3 @@
-'use client'
 import type {
   ProviderWithModelsResponse,
   SkillDetailResponse,
@@ -11,9 +10,11 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import {
@@ -25,6 +26,7 @@ import ModelParameterModal from '@/app/components/header/account-setting/model-p
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { sendSkillAssistMessage, uploadSkillFile } from '../../client'
 import { isSkillErrorRecord } from '../../error'
 import { setSkillDetailCache } from '../cache'
@@ -38,7 +40,7 @@ import {
   skillBuilderMaxAttachments,
   skillBuilderMaxImageAttachmentBytes,
 } from './attachments'
-import { SkillBuilderGridTexture } from './grid-texture'
+import { SkillBuilderPanelFrame } from './panel-frame'
 
 type SkillBuilderModel = DefaultModel & {
   model_settings?: FormValue
@@ -87,6 +89,20 @@ function SkillBuilderProgressStageLabel({ stage }: { stage: SkillBuilderProgress
   return <>{t(($) => $['skillManagement.detail.builder.progress.updatingEditor'])}</>
 }
 
+export function BuilderModelSelectorSkeleton() {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 px-1">
+        <Skeleton className="size-5 rounded-md" />
+        <SkeletonText className="w-24 system-sm-regular" />
+      </span>
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        <Skeleton className="size-4" />
+      </span>
+    </>
+  )
+}
+
 function BuilderModelSelector({
   isLoading,
   modelList,
@@ -98,68 +114,74 @@ function BuilderModelSelector({
   selectedModel: SkillBuilderModel | undefined
   onSelect: (model: SkillBuilderModel) => void
 }) {
-  const { t } = useTranslation(['modelProvider'])
+  const { t } = useTranslation(['modelProvider', 'common'])
+
+  if (isLoading) {
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className="flex w-fit max-w-full min-w-0 items-center gap-px"
+      >
+        <BuilderModelSelectorSkeleton />
+      </div>
+    )
+  }
 
   return (
     <div className="flex w-fit max-w-full min-w-0 items-center gap-px">
-      {isLoading ? (
-        <div className="h-6 w-20 rounded-md bg-state-base-hover" />
-      ) : (
-        <ModelSelector
-          value={
-            selectedModel
-              ? { provider: selectedModel.provider, model: selectedModel.model }
-              : undefined
-          }
-          models={modelList}
-          popupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
-          showModelMeta={false}
-          className="h-8! w-fit! max-w-full bg-transparent! p-1! hover:bg-state-base-hover! [&>div:first-child]:hidden [&>div:nth-child(2)]:px-0"
-          onValueChange={({ model, provider }) => {
-            onSelect({
-              ...selectedModel,
-              provider,
-              model,
-            })
-          }}
-        />
-      )}
-      {!isLoading && (
-        <ModelParameterModal
-          isAdvancedMode
-          hideDebugWithMultipleModel
-          modelId={selectedModel?.model ?? ''}
-          provider={selectedModel?.provider ?? ''}
-          completionParams={(selectedModel?.model_settings ?? { temperature: 0.7 }) as FormValue}
-          modelList={modelList}
-          modelSelectorPopupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
-          showModelMeta={false}
-          align="start"
-          trigger={
-            <button
-              type="button"
-              aria-label={t(($) => $['modelProvider.modelSettings'], { ns: 'modelProvider' })}
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
-            >
-              <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-            </button>
-          }
-          setModel={({ modelId, provider }) => {
-            onSelect({
-              ...selectedModel,
-              provider,
-              model: modelId,
-            })
-          }}
-          onCompletionParamsChange={(modelSettings) => {
-            if (!selectedModel) return
-            onSelect({
-              ...selectedModel,
-              model_settings: modelSettings,
-            })
-          }}
-        />
-      )}
+      <ModelSelector
+        value={
+          selectedModel
+            ? { provider: selectedModel.provider, model: selectedModel.model }
+            : undefined
+        }
+        models={modelList}
+        popupClassName="h-120! max-h-120! w-80! max-w-80!"
+        showModelMeta={false}
+        className="h-8! w-fit! max-w-full bg-transparent! p-1! hover:bg-state-base-hover! [&>div:first-child]:hidden [&>div:nth-child(2)]:px-0"
+        onValueChange={({ model, provider }) => {
+          onSelect({
+            ...selectedModel,
+            provider,
+            model,
+          })
+        }}
+      />
+      <ModelParameterModal
+        isAdvancedMode
+        hideDebugWithMultipleModel
+        modelId={selectedModel?.model ?? ''}
+        provider={selectedModel?.provider ?? ''}
+        completionParams={selectedModel?.model_settings ?? { temperature: 0.7 }}
+        modelList={modelList}
+        modelSelectorPopupClassName="h-120! max-h-120! w-80! max-w-80!"
+        showModelMeta={false}
+        align="start"
+        trigger={
+          <button
+            type="button"
+            aria-label={t(($) => $['modelProvider.modelSettings'], { ns: 'modelProvider' })}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
+          >
+            <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+          </button>
+        }
+        setModel={({ modelId, provider }) => {
+          onSelect({
+            ...selectedModel,
+            provider,
+            model: modelId,
+          })
+        }}
+        onCompletionParamsChange={(modelSettings) => {
+          if (!selectedModel) return
+          onSelect({
+            ...selectedModel,
+            model_settings: modelSettings,
+          })
+        }}
+      />
     </div>
   )
 }
@@ -197,7 +219,7 @@ function SkillBuilderThinkingMessage({
       <button
         type="button"
         aria-expanded={open}
-        className="flex h-6 cursor-pointer items-center gap-1 system-xs-medium outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="flex h-6 items-center gap-1 system-xs-medium outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => setOpen((current) => !current)}
       >
         {content}
@@ -305,34 +327,48 @@ function SkillBuilderEmptyIcon() {
   )
 }
 
-export function SkillBuilderPanel({
-  detail,
-  onDraftDetailChange,
-  onClose,
-  selectedFile,
-  skillId,
-}: {
+function findFallbackModel(
+  textGenerationModelList: ProviderWithModelsResponse[],
+): SkillBuilderModel | undefined {
+  for (const provider of textGenerationModelList) {
+    if (provider.status !== ModelStatusEnum.active) continue
+
+    const model = provider.models.find((model) => model.status === ModelStatusEnum.active)
+    if (model) {
+      return {
+        provider: provider.provider,
+        model: model.model,
+        model_settings: { temperature: 0.7 },
+      }
+    }
+  }
+
+  return undefined
+}
+
+type SkillBuilderPanelProps = {
   detail: SkillDetailResponse
   onDraftDetailChange: (detail: SkillDetailResponse) => void
   onClose: () => void
   selectedFile: SkillFileResponse | undefined
   skillId: string
-}) {
+}
+
+export function SkillBuilderPanel(props: SkillBuilderPanelProps) {
+  return <SkillBuilderSession key={props.skillId} {...props} />
+}
+
+function SkillBuilderSession({
+  detail,
+  onDraftDetailChange,
+  onClose,
+  selectedFile,
+  skillId,
+}: SkillBuilderPanelProps) {
   const { t } = useTranslation(['skill'])
   const queryClient = useQueryClient()
-  const titleId = useId()
   const [prompt, setPrompt] = useState('')
-  const initialBuilderModeRef = useRef({
-    isEditMode: !isDefaultSkillBuilderDraft(detail),
-    skillId,
-  })
-  if (initialBuilderModeRef.current.skillId !== skillId) {
-    initialBuilderModeRef.current = {
-      isEditMode: !isDefaultSkillBuilderDraft(detail),
-      skillId,
-    }
-  }
-  const isEditMode = initialBuilderModeRef.current.isEditMode
+  const [isEditMode] = useState(() => !isDefaultSkillBuilderDraft(detail))
   const initialMessages = useMemo<BuilderChatMessage[]>(
     () =>
       isEditMode
@@ -358,7 +394,7 @@ export function SkillBuilderPanel({
   const thinkingElapsedSecondsRef = useRef(0)
   const isSendingRef = useRef(false)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<number | undefined>(undefined)
+  const compositionEndTimeout = useTimeout()
   const detailRef = useRef(detail)
   const selectedFileRef = useRef(selectedFile)
   const assistAbortControllerRef = useRef<AbortController | null>(null)
@@ -370,22 +406,10 @@ export function SkillBuilderPanel({
         select: (response) => response.data,
       }),
     )
-  const fallbackModel = useMemo<SkillBuilderModel | undefined>(() => {
-    for (const provider of textGenerationModelList) {
-      if (provider.status !== ModelStatusEnum.active) continue
-
-      const model = provider.models.find((model) => model.status === ModelStatusEnum.active)
-      if (model) {
-        return {
-          provider: provider.provider,
-          model: model.model,
-          model_settings: { temperature: 0.7 },
-        }
-      }
-    }
-
-    return undefined
-  }, [textGenerationModelList])
+  const fallbackModel = useMemo(
+    () => findFallbackModel(textGenerationModelList),
+    [textGenerationModelList],
+  )
   const defaultBuilderModel = defaultTextGenerationModel
     ? {
         provider: defaultTextGenerationModel.provider.provider,
@@ -451,18 +475,11 @@ export function SkillBuilderPanel({
   }, [selectedFile])
 
   useEffect(() => {
-    messagesRef.current = initialMessages
-    rawAssistantMessagesRef.current.clear()
-    setMessages(initialMessages)
-  }, [initialMessages, rawAssistantMessagesRef])
-
-  useEffect(() => {
     messagesRef.current = messages
   }, [messages])
 
   useEffect(() => {
     return () => {
-      window.clearTimeout(compositionEndTimerRef.current)
       assistAbortControllerRef.current?.abort()
       attachmentUploadGenerationRef.current += 1
     }
@@ -511,16 +528,15 @@ export function SkillBuilderPanel({
   }
 
   const handleCompositionStart = () => {
-    window.clearTimeout(compositionEndTimerRef.current)
+    compositionEndTimeout.clear()
     isComposingRef.current = true
   }
 
   const handleCompositionEnd = () => {
     // Safari can fire compositionend before the Enter keydown that confirms the composition.
-    window.clearTimeout(compositionEndTimerRef.current)
-    compositionEndTimerRef.current = window.setTimeout(() => {
+    compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
-    }, 50)
+    })
   }
 
   const handleAttachmentChange = async (file: File | undefined) => {
@@ -572,9 +588,7 @@ export function SkillBuilderPanel({
       }
       if (previewUrl) URL.revokeObjectURL(previewUrl)
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['skillManagement.detail.builder.attachFailed']),
+        getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.attachFailed']),
       )
     } finally {
       if (uploadGeneration === attachmentUploadGenerationRef.current) {
@@ -814,9 +828,7 @@ export function SkillBuilderPanel({
       isSendingRef.current = false
       assistAbortControllerRef.current = null
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['skillManagement.detail.builder.sendFailed']),
+        getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.sendFailed']),
       )
     })
   }
@@ -841,31 +853,13 @@ export function SkillBuilderPanel({
   }
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="relative my-1 me-1 flex w-99 shrink-0 flex-col overflow-hidden rounded-lg inset-ring-[0.5px] inset-ring-divider-subtle"
-    >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 z-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2"
-      />
-      <SkillBuilderGridTexture
-        aria-hidden
-        className="pointer-events-none absolute inset-s-0 top-0 z-2"
-      />
-      <SkillBuilderGridTexture
-        aria-hidden
-        className="pointer-events-none absolute inset-s-0 bottom-0 z-1 origin-center scale-y-[-1]"
-      />
-      <div className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-3">
-        <h2 id={titleId} className="system-xs-semibold-uppercase text-text-secondary">
-          {t(($) => $['skillManagement.detail.builder.title'])}
-        </h2>
+    <SkillBuilderPanelFrame
+      actions={
         <div className="flex h-8 items-center gap-1">
           <button
             type="button"
             aria-label={t(($) => $['skillManagement.detail.builder.restart'])}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={handleRestart}
           >
             <span aria-hidden className="i-ri-restart-line size-4" />
@@ -876,16 +870,17 @@ export function SkillBuilderPanel({
           <button
             type="button"
             aria-label={t(($) => $['skillManagement.detail.builder.close'])}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={handleClose}
           >
             <span aria-hidden className="i-ri-close-line size-4" />
           </button>
         </div>
-      </div>
+      }
+    >
       <div
         className={cn(
-          'relative z-10 flex min-h-0 flex-1 flex-col',
+          'relative flex min-h-0 flex-1 flex-col',
           messages.length === 0 && 'justify-center',
         )}
       >
@@ -944,7 +939,7 @@ export function SkillBuilderPanel({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.builder.readAloud'])}
-                            className="flex size-7 cursor-pointer items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-7 items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                             onClick={() => handleReadMessage(message.content)}
                           >
                             <span aria-hidden className="i-ri-volume-up-line size-4" />
@@ -952,7 +947,7 @@ export function SkillBuilderPanel({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.builder.copyResponse'])}
-                            className="flex size-7 cursor-pointer items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-7 items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                             onClick={() => void handleCopyMessage(message.content)}
                           >
                             <span aria-hidden className="i-ri-clipboard-line size-4" />
@@ -960,7 +955,7 @@ export function SkillBuilderPanel({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.builder.retryResponse'])}
-                            className="flex size-7 cursor-pointer items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-30"
+                            className="flex size-7 items-center justify-center rounded-md outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-30"
                             disabled={
                               isSending ||
                               !messages
@@ -978,7 +973,7 @@ export function SkillBuilderPanel({
                               <button
                                 key={suggestion}
                                 type="button"
-                                className="max-w-full cursor-pointer rounded-md border-[0.5px] border-divider-subtle bg-background-default px-2 py-1 text-end system-xs-medium text-text-secondary shadow-xs outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+                                className="max-w-full rounded-md border-[0.5px] border-divider-subtle bg-background-default px-2 py-1 text-end system-xs-medium text-text-secondary shadow-xs outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
                                 disabled={
                                   isSending || isUploadingAttachment || !canSendBuilderMessage
                                 }
@@ -1026,7 +1021,7 @@ export function SkillBuilderPanel({
                     <button
                       key={suggestion}
                       type="button"
-                      className="inline-flex min-h-6 max-w-full cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 py-1 text-start shadow-xs outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex min-h-6 max-w-full items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 py-1 text-start shadow-xs outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={isSending || isUploadingAttachment || !canSendBuilderMessage}
                       onClick={() => handleSend(suggestion)}
                     >
@@ -1075,7 +1070,7 @@ export function SkillBuilderPanel({
                         aria-label={t(($) => $['skillManagement.detail.builder.removeAttachment'], {
                           name: attachment.name,
                         })}
-                        className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                        className="flex size-4 shrink-0 items-center justify-center rounded text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                         disabled={isSending}
                         onClick={() => removeAttachment(attachment.id)}
                       >
@@ -1117,7 +1112,7 @@ export function SkillBuilderPanel({
                     <button
                       type="button"
                       aria-label={t(($) => $['skillManagement.detail.builder.attach'])}
-                      className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+                      className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={isSending || isUploadingAttachment}
                       onClick={() => attachmentInputRef.current?.click()}
                     >
@@ -1136,7 +1131,7 @@ export function SkillBuilderPanel({
                     aria-label={t(($) => $['skillManagement.detail.builder.send'])}
                     variant="primary"
                     size="lg"
-                    className="focus-visible:ring-inset"
+                    className="focus-visible:-outline-offset-2"
                     disabled={
                       !canSendBuilderMessage ||
                       (!prompt.trim() && attachments.length === 0) ||
@@ -1161,6 +1156,6 @@ export function SkillBuilderPanel({
           </div>
         </div>
       </div>
-    </section>
+    </SkillBuilderPanelFrame>
   )
 }

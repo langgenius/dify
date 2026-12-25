@@ -1,4 +1,4 @@
-import type { FC, ReactNode, Ref } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
@@ -18,6 +18,7 @@ import { ChatContextProvider } from './context-provider'
 import Question from './question'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
+import { useStableCallback } from './use-stable-callback'
 
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition
@@ -68,6 +69,8 @@ export type ChatProps = {
   onFeatureBarClick?: (state: boolean) => void
   noSpacing?: boolean
   inputDisabled?: boolean
+  disabledInputAction?: ReactNode
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   inputPlaceholder?: string
   inputPlaceholderBotName?: string
   sendButtonLabel?: string
@@ -80,17 +83,19 @@ export type ChatProps = {
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
     content?: string
     showThoughts?: boolean
   }) => ReactNode
+  humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
   getHumanInputNodeData?: (nodeID: string) => Node<HumanInputNodeType> | undefined
 }
 
-const Chat: FC<ChatProps> = ({
+const Chat = ({
   answerActionPosition,
   isTryApp,
   readonly = false,
@@ -132,6 +137,8 @@ const Chat: FC<ChatProps> = ({
   onFeatureBarClick,
   noSpacing,
   inputDisabled,
+  disabledInputAction,
+  inputRef,
   inputPlaceholder,
   inputPlaceholderBotName,
   sendButtonLabel,
@@ -144,10 +151,12 @@ const Chat: FC<ChatProps> = ({
   speechToTextTarget,
   onBeforeSpeechToText,
   renderAgentContent,
+  renderLogAnswer,
   renderMessageFooter,
+  humanInputFormDisabled,
   onHumanInputFormSubmit,
   getHumanInputNodeData,
-}) => {
+}: ChatProps) => {
   const { t } = useTranslation(['agentV2', 'appDebug'])
   const responseStatusRef = useRef<HTMLDivElement>(null)
   const wasRespondingRef = useRef(false)
@@ -163,7 +172,7 @@ const Chat: FC<ChatProps> = ({
     }
 
     const announcement = isResponding
-      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
@@ -176,10 +185,16 @@ const Chat: FC<ChatProps> = ({
       sidebarCollapseState,
     })
 
+  const stableOnSend = useStableCallback(onSend)
+  const stableSwitchSibling = useStableCallback(switchSibling)
+  const stableOnHumanInputFormSubmit = useStableCallback(onHumanInputFormSubmit)
+
   useImperativeHandle(externalChatContainerRef, () => chatContainerRef.current!, [chatContainerRef])
 
   const hasTryToAsk =
-    config?.suggested_questions_after_answer?.enabled && !!suggestedQuestions?.length && onSend
+    config?.suggested_questions_after_answer?.enabled &&
+    !!suggestedQuestions?.length &&
+    stableOnSend
 
   return (
     <ChatContextProvider
@@ -191,7 +206,7 @@ const Chat: FC<ChatProps> = ({
       canOpenLog={canOpenLog}
       questionIcon={questionIcon}
       answerIcon={answerIcon}
-      onSend={onSend}
+      onSend={stableOnSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
       onAnnotationAdded={onAnnotationAdded}
@@ -241,11 +256,13 @@ const Chat: FC<ChatProps> = ({
                     chatAnswerContainerInner={chatAnswerContainerInner}
                     hideProcessDetail={hideProcessDetail}
                     noChatInput={noChatInput}
-                    switchSibling={switchSibling}
+                    switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
-                    footer={renderMessageFooter?.(item)}
-                    onHumanInputFormSubmit={onHumanInputFormSubmit}
+                    renderLogAnswer={renderLogAnswer}
+                    renderMessageFooter={renderMessageFooter}
+                    humanInputFormDisabled={humanInputFormDisabled}
+                    onHumanInputFormSubmit={stableOnHumanInputFormSubmit}
                   />
                 )
               }
@@ -256,7 +273,7 @@ const Chat: FC<ChatProps> = ({
                   questionIcon={questionIcon}
                   theme={theme}
                   enableEdit={config?.questionEditEnable}
-                  switchSibling={switchSibling}
+                  switchSibling={stableSwitchSibling}
                   hideAvatar={hideAvatar}
                 />
               )
@@ -292,12 +309,16 @@ const Chat: FC<ChatProps> = ({
                 </Button>
               </div>
             )}
-            {hasTryToAsk && <TryToAsk suggestedQuestions={suggestedQuestions} onSend={onSend} />}
+            {hasTryToAsk && (
+              <TryToAsk suggestedQuestions={suggestedQuestions} onSend={stableOnSend} />
+            )}
             {!noChatInput && (
               <ChatInputArea
                 botName={inputPlaceholderBotName || appData?.site?.title || 'Bot'}
                 customPlaceholder={inputPlaceholder ?? appData?.site?.input_placeholder}
                 disabled={inputDisabled}
+                disabledInputAction={disabledInputAction}
+                inputRef={inputRef}
                 showFeatureBar={showFeatureBar}
                 showFileUpload={showFileUpload}
                 featureBarReadonly={featureBarReadonly}
@@ -307,7 +328,7 @@ const Chat: FC<ChatProps> = ({
                 speechToTextConfig={config?.speech_to_text}
                 speechToTextTarget={speechToTextTarget}
                 onBeforeSpeechToText={onBeforeSpeechToText}
-                onSend={onSend}
+                onSend={stableOnSend}
                 inputs={inputs}
                 inputsForm={inputsForm}
                 theme={theme}

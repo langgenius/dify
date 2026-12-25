@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../../types'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,7 +24,7 @@ const ConditionsSection = ({ resourceType, resourceId }: EvaluationResourceProps
     : t(($) => $['conditions.emptyDescription'])
 
   return (
-    <section className="py-4 xl:max-w-[700px]">
+    <section className="py-4 xl:max-w-175">
       <InlineSectionHeader
         title={t(($) => $['conditions.title'])}
         tooltip={t(($) => $['conditions.description'])}

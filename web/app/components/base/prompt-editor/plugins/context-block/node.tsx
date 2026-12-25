@@ -1,5 +1,5 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { Dataset } from './index'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { Dataset } from '../../types'
 import { DecoratorNode } from 'lexical'
 import ContextBlockComponent from './component'
 
@@ -113,10 +113,4 @@ export function $createContextBlockNode(
   canNotAddContext?: boolean,
 ): ContextBlockNode {
   return new ContextBlockNode(datasets, onAddContext, undefined, canNotAddContext)
-}
-
-export function $isContextBlockNode(
-  node: ContextBlockNode | LexicalNode | null | undefined,
-): boolean {
-  return node instanceof ContextBlockNode
 }

@@ -3,23 +3,21 @@ import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialo
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
+import RenameDatasetModal from '@/app/components/datasets/rename-modal'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { DeleteDatasetConfirmation } from '../../datasets/delete-dataset-confirmation'
-import RenameDatasetModal from '../../datasets/rename-modal'
 
 type DropDownProps = {
   expand: boolean
@@ -28,38 +26,22 @@ type DropDownProps = {
 
 const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const { t } = useTranslation(['app', 'common', 'dataset', 'datasetPipeline', 'navigation'])
-  const { push, replace } = useRouter()
+  const navigate = useNavigate()
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deletion = useMutation(
-    consoleQuery.datasets.byDatasetId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.datasets.byDatasetId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
   const dataset = useDatasetDetailContextWithSelector(
     (state) => state.dataset,
   ) as DatasetDetailWithPartialMembersResponse
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const datasetACLCapabilities = React.useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      dataset?.maintainer,
-      dataset?.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const datasetACLCapabilities = useMemo(
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
   const canShowOperations =
     datasetACLCapabilities.canEdit ||
@@ -68,25 +50,18 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     datasetACLCapabilities.canDelete
 
   const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
-  const invalidDatasetDetail = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.get.queryKey({
+  const refreshDataset = useCallback(() => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.get.key(),
+      consoleQuery.datasets.byDatasetId.get.queryKey({
         input: { params: { dataset_id: dataset.id } },
       }),
-    })
-  }, [queryClient, dataset.id])
-
-  const refreshDataset = useCallback(() => {
-    invalidDatasetList()
-    invalidDatasetDetail()
-  }, [invalidDatasetDetail, invalidDatasetList])
+    ])
+  }, [dataset.id, queryClient])
 
   const { mutateAsync: exportPipelineConfig } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
@@ -109,8 +84,8 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 
   const openAccessConfig = useCallback(() => {
-    push(`/datasets/${dataset.id}/access-config`)
-  }, [dataset.id, push])
+    void navigate(`/datasets/${dataset.id}/access-config`)
+  }, [dataset.id, navigate])
 
   if (!canShowOperations) return null
 
@@ -183,7 +158,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
           <DeleteDatasetConfirmation
             datasetId={dataset.id}
             isPending={deletion.isPending}
-            error={deletion.isError ? t(($) => $['api.actionFailed'], { ns: 'common' }) : undefined}
+            error={deletion.error}
             onConfirm={() => {
               if (deletion.isPending) return
               deletion.mutate(
@@ -191,7 +166,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
                 {
                   onSuccess: () => {
                     setDeleteOpen(false)
-                    replace('/datasets')
+                    void navigate('/datasets', { replace: true })
                   },
                 },
               )
@@ -203,4 +178,4 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 }
 
-export default React.memo(DropDown)
+export default memo(DropDown)

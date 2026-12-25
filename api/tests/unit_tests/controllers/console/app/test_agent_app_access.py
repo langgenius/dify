@@ -13,9 +13,9 @@ from controllers.console.app import advanced_prompt_template, agent_app_access, 
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
+from services.agent.agent_app_contracts import AgentAppNotFoundError, AgentReferencingWorkflow
 from services.agent.errors import AgentNotFoundError
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
-from services.app.agent_app_contracts import AgentAppNotFoundError, AgentReferencingWorkflow
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
@@ -36,6 +36,10 @@ class FeatureService:
 class AccessService:
     calls: list[tuple[RequestContext, str]] = field(default_factory=list)
     missing: bool = False
+
+    def list_calling_apps(self, context: RequestContext, agent_id: str) -> list[dict[str, str]]:
+        assert (context, agent_id) == self.calls[-1]
+        return [{"agent_id": "parent", "app_id": "agent-app", "app_name": "Parent"}]
 
     def list_referencing_workflows(self, context: RequestContext, agent_id: str) -> list[AgentReferencingWorkflow]:
         self.calls.append((context, agent_id))
@@ -125,6 +129,7 @@ def test_agent_endpoints_keep_rbac_scenes() -> None:
 def test_access_serializes_workflow_metadata(services: Services) -> None:
     result = unwrap(agent_app_access.AgentAppReferencingWorkflowsResource.get)(object(), CONTEXT, AGENT_ID)
     assert services.agent_apps.access.calls == [(CONTEXT, str(AGENT_ID))]
+    assert result["agent_app_references"][0]["agent_id"] == "parent"
     assert result["data"][0]["node_ids"] == ["node"]
     assert result["data"][0]["app_updated_at"] == 123
     services.agent_apps.access.missing = True

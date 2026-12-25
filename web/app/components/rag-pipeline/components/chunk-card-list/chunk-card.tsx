@@ -1,7 +1,6 @@
 import type { GeneralChunk, ParentChildChunk, QAChunk } from './types'
 import type { ParentMode } from '@/models/datasets'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Dot from '@/app/components/datasets/documents/detail/completed/common/dot'
 import SegmentIndexTag from '@/app/components/datasets/documents/detail/completed/common/segment-index-tag'
@@ -42,7 +41,7 @@ const ChunkCard = (props: ChunkCardProps) => {
             label={`C-${indexForLabel}`}
             text={child}
             tooltip={`Child-chunk-${indexForLabel} · ${child.length} Characters`}
-            labelInnerClassName="text-[10px] font-semibold align-bottom leading-7"
+            labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
             dividerClassName="leading-7"
           />
         )
@@ -89,4 +88,4 @@ const ChunkCard = (props: ChunkCardProps) => {
   )
 }
 
-export default React.memo(ChunkCard)
+export default memo(ChunkCard)

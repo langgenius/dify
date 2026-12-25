@@ -2,11 +2,11 @@ import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/
 import type { KnowledgeUpgrade } from '../knowledge-upgrade-context-value'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
 import { upgradeDataset, upgradeJob } from '@/test/new-rag-upgrade'
+import { render } from '@/test/render-with-router'
 import { KnowledgeUpgradeCard } from '../knowledge-upgrade-card'
 import { KnowledgeUpgradeProvider } from '../knowledge-upgrade-context'
 import { useKnowledgeUpgrade } from '../knowledge-upgrade-context-value'
@@ -32,6 +32,7 @@ const upgrade: KnowledgeUpgrade = {
     app_count: 2,
     description: 'Support articles',
     document_count: 52,
+    tags: [{ id: 'tag-1', name: 'Support', type: 'knowledge' }],
   },
   job,
 }
@@ -84,6 +85,8 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
+// spec: knowledge-upgrade/card-of-a-running-upgrade
+// spec: knowledge-upgrade/upgrade-completes-while-the-list-is-open
 it('replaces live progress with the completed total and a usable knowledge link after polling settles', async () => {
   const response = createDeferred<KnowledgeFsUpgradeJobResponse>()
   fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get.mockReturnValue(
@@ -110,7 +113,21 @@ it('replaces live progress with the completed total and a usable knowledge link 
   const link = page.getByRole('link', { name: 'Support knowledge', exact: true })
   await expect.element(link).toBeVisible()
   await expect.element(link).toHaveAttribute('href', '/datasets/new/space-1')
-  await expect.element(link.getByLabelText('knowledgeSpace.documents: 52')).toBeVisible()
+  await expect.element(link).toHaveAccessibleDescription('Support articles')
+  const completedTotal = page.getByLabelText('knowledgeSpace.documents: 52')
+  await expect.element(completedTotal).toBeVisible()
+  const totalRect = completedTotal.element().getBoundingClientRect()
+  const totalTarget = document.elementFromPoint(
+    totalRect.left + totalRect.width / 2,
+    totalRect.top + totalRect.height / 2,
+  )
+  expect(link.element().contains(totalTarget)).toBe(true)
+  const tagRect = page.getByText('Support', { exact: true }).element().getBoundingClientRect()
+  const tagTarget = document.elementFromPoint(
+    tagRect.left + tagRect.width / 2,
+    tagRect.top + tagRect.height / 2,
+  )
+  expect(link.element().contains(tagTarget)).toBe(true)
   await expect
     .element(page.getByText('knowledgeUpgrade.upgrade.statusUpgrading', { exact: true }))
     .not.toBeInTheDocument()
@@ -138,6 +155,7 @@ it.each(['failed', 'succeeded'] as const)(
   },
 )
 
+// spec: knowledge-upgrade/upgrade-fails-while-the-list-is-open
 it('shows the backend failure and exposes retry only when discovery permits it', async () => {
   const failedUpgrade: KnowledgeUpgrade = {
     ...upgrade,

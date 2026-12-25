@@ -10,6 +10,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../../context'
 
@@ -21,7 +23,6 @@ type UseChildSegmentDataOptions = {
   currChunkId: string
   isFullDocMode: boolean
   onCloseChildSegmentDetail: () => void
-  refreshChunkListDataWithDetailChanged: () => void
   updateSegmentInCache: (
     segmentId: string,
     updater: (seg: SegmentResponse) => SegmentResponse,
@@ -30,6 +31,7 @@ type UseChildSegmentDataOptions = {
 type UseChildSegmentDataReturn = {
   childSegments: ChildChunkResponse[]
   isLoadingChildSegmentList: boolean
+  isPlaceholderChildSegmentList: boolean
   childChunkListData: ChildChunkListResponse | undefined
   childSegmentListRef: React.RefObject<HTMLDivElement | null>
   needScrollToBottom: React.RefObject<boolean>
@@ -55,7 +57,6 @@ export const useChildSegmentData = (
     currChunkId,
     isFullDocMode,
     onCloseChildSegmentDetail,
-    refreshChunkListDataWithDetailChanged,
     updateSegmentInCache,
   } = options
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -84,21 +85,33 @@ export const useChildSegmentData = (
           query: queryParams,
         },
         enabled: isFullDocMode && segments.length > 0,
+        placeholderData: keepPreviousDataForKey(
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+            {
+              input: {
+                params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
+              },
+              type: 'query',
+            },
+          ),
+        ),
       },
     )
   // Query key for optimistic updates
   const currentQueryKey = childSegmentListQuery.queryKey
-  const { isLoading: isLoadingChildSegmentList, data: childChunkListData } =
-    useQuery(childSegmentListQuery)
+  const {
+    isLoading: isLoadingChildSegmentList,
+    isPlaceholderData: isPlaceholderChildSegmentList,
+    data: childChunkListData,
+  } = useQuery(childSegmentListQuery)
   // Derive child segments from query data
   const childSegments = useMemo(() => childChunkListData?.data || [], [childChunkListData])
   const invalidChildSegmentList = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey:
-        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-          { input: { params: { dataset_id: datasetId, document_id: documentId } } },
-        ),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+        { input: { params: { dataset_id: datasetId, document_id: documentId } } },
+      ),
+    ])
   }, [queryClient, datasetId, documentId])
   // Scroll to bottom when child segments change
   useEffect(() => {
@@ -116,7 +129,7 @@ export const useChildSegmentData = (
   // Optimistic update helper for child segments
   const updateChildSegmentInCache = useCallback(
     (childChunkId: string, updater: (chunk: ChildChunkResponse) => ChildChunkResponse) => {
-      queryClient.setQueryData<ChildChunkListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,
@@ -129,7 +142,7 @@ export const useChildSegmentData = (
   // Mutations
   const { mutateAsync: deleteChildSegment } = useMutation(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.byChildChunkId.delete.mutationOptions(
-      { context: { silent: true } },
+      { meta: { errorToast: false } },
     ),
   )
   const { mutateAsync: updateChildSegment } = useMutation(
@@ -149,14 +162,13 @@ export const useChildSegmentData = (
         {
           onSuccess: () => {
             toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+            // The full-document child list refreshes with the invalidation fallback.
             if (parentMode === 'paragraph') {
               // Update parent segment's child_chunks in cache
               updateSegmentInCache(segmentIdParam, (seg) => ({
                 ...seg,
                 child_chunks: seg.child_chunks?.filter((chunk) => chunk.id !== childChunkId),
               }))
-            } else {
-              resetChildList()
             }
           },
           onError: (error) => {
@@ -168,15 +180,7 @@ export const useChildSegmentData = (
         },
       )
     },
-    [
-      datasetId,
-      documentId,
-      parentMode,
-      deleteChildSegment,
-      updateSegmentInCache,
-      resetChildList,
-      t,
-    ],
+    [datasetId, documentId, parentMode, deleteChildSegment, updateSegmentInCache, t],
   )
   const handleUpdateChildChunk = useCallback(
     async (segmentIdParam: string, childChunkId: string, content: string) => {
@@ -216,7 +220,6 @@ export const useChildSegmentData = (
                     : childSeg,
                 ),
               }))
-              refreshChunkListDataWithDetailChanged()
             } else {
               updateChildSegmentInCache(childChunkId, (chunk) => ({
                 ...chunk,
@@ -242,30 +245,21 @@ export const useChildSegmentData = (
       onCloseChildSegmentDetail,
       updateSegmentInCache,
       updateChildSegmentInCache,
-      refreshChunkListDataWithDetailChanged,
       t,
     ],
   )
+  // The segment lists, including the full-document child list, refresh with the invalidation
+  // fallback.
   const onSaveNewChildChunk = useCallback(
     (newChildChunk?: ChildChunkResponse) => {
-      if (parentMode === 'paragraph') {
-        // Update parent segment's child_chunks in cache
-        updateSegmentInCache(currChunkId, (seg) => ({
-          ...seg,
-          child_chunks: [...(seg.child_chunks || []), newChildChunk!],
-        }))
-        refreshChunkListDataWithDetailChanged()
-      } else {
-        resetChildList()
-      }
+      if (parentMode !== 'paragraph') return
+      // Update parent segment's child_chunks in cache
+      updateSegmentInCache(currChunkId, (seg) => ({
+        ...seg,
+        child_chunks: [...(seg.child_chunks || []), newChildChunk!],
+      }))
     },
-    [
-      parentMode,
-      currChunkId,
-      updateSegmentInCache,
-      refreshChunkListDataWithDetailChanged,
-      resetChildList,
-    ],
+    [parentMode, currChunkId, updateSegmentInCache],
   )
   const viewNewlyAddedChildChunk = useCallback(() => {
     const totalPages = childChunkListData?.total_pages || 0
@@ -278,6 +272,7 @@ export const useChildSegmentData = (
   return {
     childSegments,
     isLoadingChildSegmentList,
+    isPlaceholderChildSegmentList,
     childChunkListData,
     childSegmentListRef,
     needScrollToBottom,

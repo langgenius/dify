@@ -79,7 +79,7 @@ export function CommentInput({
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape bubbling from the marker after it handles its own keys. */}
       <div
-        className="absolute z-40 data-disabled:pointer-events-none data-disabled:opacity-80"
+        className="absolute z-3 data-disabled:pointer-events-none data-disabled:opacity-80"
         style={{ left: canvasPosition.x, top: canvasPosition.y }}
         data-comment-input
         data-disabled={disabled || undefined}
@@ -137,6 +137,7 @@ export function CommentInput({
       </div>
       {/* Open while the draft lasts: it ends from Escape inside it, or from the canvas
             (see `CommentManager`), never from a press or key elsewhere on the page. */}
+      {/* oxlint-disable-next-line dify/no-always-open-overlay -- Canvas comment draft stays open while mounted and dismisses only via Escape or canvas actions. */}
       <Popover open onOpenChange={(_open, eventDetails) => eventDetails.cancel()}>
         <PopoverPortal>
           <PopoverPositioner anchor={markerRef} {...commentDraftPlacement} {...popupBounds}>
@@ -157,7 +158,7 @@ export function CommentInput({
                   onSubmit={onSubmit}
                   placeholder={addLabel}
                   // Focused as it mounts, so typing right after placing it is kept.
-                  autoFocus={!disabled}
+                  focusOnMount={!disabled}
                   disabled={disabled}
                   loading={submitting}
                 />

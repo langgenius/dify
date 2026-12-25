@@ -1,620 +1,377 @@
-from __future__ import annotations
-
 import abc
+import itertools
+import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any, cast, override
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
-from libs.broadcast_channel import channel as broadcast_channel
+from libs.broadcast_channel.channel import Subscriber, Subscription, SupportsPreparedSubscription
 from libs.broadcast_channel.exc import SubscriptionClosedError
-from libs.broadcast_channel.redis.streams_channel import (
-    StreamsBroadcastChannel,
-    StreamsTopic,
-    _StreamsSubscription,
-)
+from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel, StreamsTopic, _StreamsSubscription
 from libs.broadcast_channel.signals import SIG_CLOSE
+from tests.helpers.unit.libs.broadcast_channel_redis_fakes import (
+    GUARD_SECONDS,
+    FakeStreamsRedis,
+    SignallingQueue,
+    StreamRead,
+    TimesOutOnceQueue,
+    find_thread,
+    run_in_thread,
+)
+
+KEY = "stream:orders"
+LISTENER_NAME = f"redis-streams-sub-{KEY}"
+CLOSED_MESSAGE = "^The Redis streams subscription is closed$"
 
 
-def _channel(redis_client: FakeStreamsRedis, retention_seconds: int = 600) -> StreamsBroadcastChannel:
-    # The in-memory doubles implement only the Redis commands the channel uses.
-    return StreamsBroadcastChannel(redis_client, retention_seconds=retention_seconds)  # pyrefly: ignore[bad-argument-type]
+def _topic(redis: FakeStreamsRedis) -> StreamsTopic:
+    # The fake implements only the Redis commands the channel uses.
+    return StreamsBroadcastChannel(redis).topic("orders")  # pyrefly: ignore[bad-argument-type]
 
 
-def _subscription(client: object, key: str, *, start_id: str = "$") -> _StreamsSubscription:
-    return _StreamsSubscription(client, key, start_id=start_id)  # pyrefly: ignore[bad-argument-type]
+def _prepare(topic: StreamsTopic) -> Subscription:
+    subscriber = topic.as_subscriber()
+    # Callers use this check to decide whether they can fix the boundary first.
+    assert isinstance(subscriber, SupportsPreparedSubscription)
+    return subscriber.prepare_subscription()
 
 
-class FakeStreamsRedis:
-    """Minimal in-memory Redis Streams stub for unit tests.
-
-    - Stores entries per key as [(id, {b"data": bytes}), ...]
-    - xadd appends entries and returns an auto-increment id like "1-0"
-    - xread returns entries strictly greater than last_id
-    - expire is recorded but has no effect on behavior
-    """
-
-    def __init__(self) -> None:
-        self._store: dict[str, list[tuple[str, dict[object, object]]]] = {}
-        self._next_id: dict[str, int] = {}
-        self._expire_calls: dict[str, int] = {}
-        self._dollar_snapshots: dict[str, int] = {}
-        self._xread_calls = 0
-        self._xrevrange_calls = 0
-
-    # Publisher API
-    def xadd(self, key: str, fields: dict[object, object], *, maxlen: int | None = None) -> str:
-        """Append entry to stream; accept optional maxlen for API compatibility.
-
-        The test double ignores maxlen trimming semantics; only records the entry.
-        """
-        n = self._next_id.get(key, 0) + 1
-        self._next_id[key] = n
-        entry_id = f"{n}-0"
-        self._store.setdefault(key, []).append((entry_id, fields))
-        return entry_id
-
-    def expire(self, key: str, seconds: int) -> None:
-        self._expire_calls[key] = self._expire_calls.get(key, 0) + 1
-
-    def xrevrange(self, key: str, count: int | None = None) -> list[tuple[str, dict[object, object]]]:
-        self._xrevrange_calls += 1
-        entries = list(reversed(self._store.get(key, [])))
-        if count is not None:
-            entries = entries[:count]
-        return entries
-
-    # Consumer API
-    def xread(
-        self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-    ) -> list[tuple[str, list[tuple[str, dict[object, object]]]]]:
-        self._xread_calls += 1
-        # Expect a single key
-        assert len(streams) == 1
-        key, last_id = next(iter(streams.items()))
-        entries = self._store.get(key, [])
-
-        # Find position strictly greater than last_id
-        start_idx = 0
-        if last_id == "$":
-            start_idx = self._dollar_snapshots.setdefault(key, len(entries))
-        elif last_id != "0-0":
-            for i, (eid, _f) in enumerate(entries):
-                if eid == last_id:
-                    start_idx = i + 1
-                    break
-        if start_idx >= len(entries):
-            # Simulate blocking wait (bounded) if requested
-            if block and block > 0:
-                time.sleep(min(0.01, block / 1000.0))
-            return []
-
-        end_idx = len(entries) if count is None else min(len(entries), start_idx + count)
-        batch = entries[start_idx:end_idx]
-        return [(key, batch)]
+def _watch_queue(subscription: Subscription, monkeypatch: pytest.MonkeyPatch) -> SignallingQueue[object]:
+    assert isinstance(subscription, _StreamsSubscription)
+    messages = SignallingQueue[object]()
+    monkeypatch.setattr(subscription, "_queue", messages)
+    return messages
 
 
-class FailExpireRedis(FakeStreamsRedis):
-    @override
-    def expire(self, key: str, seconds: int) -> None:
-        raise RuntimeError("expire failed")
+def _receive(subscription: Subscription) -> bytes | None:
+    return subscription.receive(timeout=None)
 
 
-class FailXrevrangeRedis(FakeStreamsRedis):
-    @override
-    def xrevrange(self, key: str, count: int | None = None) -> list[tuple[str, dict[object, object]]]:
-        raise RuntimeError("xrevrange failed")
-
-
-class BlockingRedis:
-    """A Redis mock whose xread blocks until a control event is xadd-ed."""
-
-    def __init__(self) -> None:
-        self._release = threading.Event()
-        self._store: dict[str, list[tuple[str, dict[object, object]]]] = {}
-        self._next_id: dict[str, int] = {}
-
-    def xadd(self, key: str, fields: dict[object, object], *, maxlen: int | None = None) -> str:
-        n = self._next_id.get(key, 0) + 1
-        self._next_id[key] = n
-        entry_id = f"{n}-0"
-        self._store.setdefault(key, []).append((entry_id, fields))
-        self._release.set()  # Wake up any blocked xread
-        return entry_id
-
-    def xread(
-        self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-    ) -> list[tuple[str, list[tuple[str, dict[object, object]]]]]:
-        self._release.wait(timeout=block / 1000.0 if block else None)
-        key = next(iter(streams))
-        entries = self._store.get(key, [])
-        if entries:
-            self._store[key] = []  # Consume entries
-            return [(key, entries)]
-        return []
-
-    def xrevrange(self, key: str, count: int | None = None) -> list[tuple[str, dict[object, object]]]:
-        entries = list(reversed(self._store.get(key, [])))
-        if count is not None:
-            entries = entries[:count]
-        return entries
-
-    def release(self) -> None:
-        self._release.set()
-
-
-@dataclass(frozen=True)
-class ListenPayloadCase:
-    name: str
-    fields: object
-    expected_messages: list[bytes]
-
-
-def build_listen_payload_cases() -> list[ListenPayloadCase]:
-    return [
-        ListenPayloadCase(
-            name="string_payload_is_encoded",
-            fields={b"data": "hello"},
-            expected_messages=[b"hello"],
-        ),
-        ListenPayloadCase(
-            name="bytearray_payload_is_converted",
-            fields={b"data": bytearray(b"world")},
-            expected_messages=[b"world"],
-        ),
-        ListenPayloadCase(
-            name="non_dict_fields_are_ignored",
-            fields=[("data", b"ignored")],
-            expected_messages=[],
-        ),
-        ListenPayloadCase(
-            name="missing_payload_is_ignored",
-            fields={b"other": b"ignored"},
-            expected_messages=[],
-        ),
-    ]
+def _iterate(subscription: Subscription) -> bytes | None:
+    return next(iter(subscription))
 
 
 @pytest.fixture
-def fake_redis() -> FakeStreamsRedis:
+def redis() -> FakeStreamsRedis:
     return FakeStreamsRedis()
 
 
 @pytest.fixture
-def streams_channel(fake_redis: FakeStreamsRedis) -> StreamsBroadcastChannel:
-    return _channel(fake_redis, 60)
+def topic(redis: FakeStreamsRedis) -> StreamsTopic:
+    return _topic(redis)
 
 
-def test_prepared_subscription_capability_is_an_abstract_base_class() -> None:
-    capability = broadcast_channel.SupportsPreparedSubscription
-
-    assert issubclass(capability, abc.ABC)
-    assert broadcast_channel.Subscriber in capability.__mro__
-    assert capability.__abstractmethods__ == {"prepare_subscription", "subscribe"}
+def test_prepared_subscription_capability_requires_implementation() -> None:
+    assert issubclass(SupportsPreparedSubscription, abc.ABC)
+    assert Subscriber in SupportsPreparedSubscription.__mro__
+    assert SupportsPreparedSubscription.__abstractmethods__ == {"prepare_subscription", "subscribe"}
 
 
-class TestStreamsBroadcastChannel:
-    def test_topic_creation(self, streams_channel: StreamsBroadcastChannel, fake_redis: FakeStreamsRedis) -> None:
-        topic = streams_channel.topic("alpha")
-        assert isinstance(topic, StreamsTopic)
-        assert topic._client is fake_redis
-        assert topic._topic == "alpha"
-        assert topic._key == "stream:alpha"
+def test_only_the_subscriber_view_supports_preparation(topic: StreamsTopic) -> None:
+    subscriber = topic.as_subscriber()
 
-    def test_publish_calls_xadd_and_expire(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-        fake_redis: FakeStreamsRedis,
-    ) -> None:
-        topic = streams_channel.topic("beta")
-        payload = b"hello"
-        topic.publish(payload)
-        # One entry stored under stream key (bytes key for payload field)
-        assert fake_redis._store["stream:beta"][0][1] == {b"data": payload}
-        # Expire called after publish
-        assert fake_redis._expire_calls.get("stream:beta", 0) >= 1
+    assert subscriber is not topic
+    assert isinstance(subscriber, SupportsPreparedSubscription)
+    assert not isinstance(topic, SupportsPreparedSubscription)
 
-    def test_topic_uses_prefixed_stream_key(
-        self, fake_redis: FakeStreamsRedis, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(REDIS_KEY_PREFIX="enterprise-a")
-        topic = _channel(fake_redis, 60).topic("alpha")
 
-        assert topic._topic == "alpha"
-        assert topic._key == "enterprise-a:stream:alpha"
-
-    def test_publish_uses_prefixed_stream_key(
-        self, fake_redis: FakeStreamsRedis, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(REDIS_KEY_PREFIX="enterprise-a")
-        topic = _channel(fake_redis, 60).topic("beta")
-        topic.publish(b"hello")
-
-        assert fake_redis._store["enterprise-a:stream:beta"][0][1] == {b"data": b"hello"}
-        assert fake_redis._expire_calls.get("enterprise-a:stream:beta", 0) >= 1
-
-    def test_topic_exposes_producer_and_subscriber_views(self, streams_channel: StreamsBroadcastChannel) -> None:
-        topic = streams_channel.topic("producer-subscriber")
-        subscriber = topic.as_subscriber()
-
+class TestPublish:
+    def test_appends_to_bounded_stream_and_renews_retention(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
         assert topic.as_producer() is topic
-        assert subscriber is not topic
-        assert not isinstance(topic, broadcast_channel.SupportsPreparedSubscription)
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
+        topic.publish(b"first")
+        topic.publish(b"second")
 
-    def test_topic_explicitly_supports_prepared_subscriptions(self, streams_channel: StreamsBroadcastChannel) -> None:
-        topic = streams_channel.topic("prepared-capability")
-
-        assert isinstance(topic.as_subscriber(), broadcast_channel.SupportsPreparedSubscription)
-
-    def test_publish_logs_warning_when_expire_fails(self, caplog: pytest.LogCaptureFixture) -> None:
-        channel = _channel(FailExpireRedis(), 60)
-        topic = channel.topic("expire-warning")
-
-        topic.publish(b"payload")
-
-        assert "Failed to set expire for stream key" in caplog.text
-
-
-class TestStreamsSubscription:
-    def test_subscribe_only_receives_messages_published_after_subscription_starts(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-    ) -> None:
-        topic = streams_channel.topic("gamma")
-        topic.publish(b"before-subscribe")
-
-        sub = topic.subscribe()
-        assert isinstance(sub, _StreamsSubscription)
-
-        received: list[bytes] = []
-        with sub:
-            assert sub.receive(timeout=0.05) is None
-            topic.publish(b"after-subscribe-1")
-            topic.publish(b"after-subscribe-2")
-            # Drain using receive() to avoid indefinite iteration in tests
-            for _ in range(5):
-                msg = sub.receive(timeout=0.1)
-                if msg is None:
-                    break
-                received.append(msg)
-
-        assert received == [b"after-subscribe-1", b"after-subscribe-2"]
-
-    def test_subscribe_starts_xread_at_latest_id_without_resolving_boundary(self) -> None:
-        start_ids: list[Any] = []
-
-        class OneReadRedis:
-            def xread(
-                self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-            ) -> list[tuple[str, list[tuple[str, dict[object, object]]]]]:
-                start_ids.extend(streams.values())
-                subscription._closed = True
-                return []
-
-        subscription = _subscription(OneReadRedis(), "stream:latest-boundary")
-        subscription._listen()
-
-        assert start_ids == ["$"]
-
-    def test_prepare_subscription_fixes_boundary_without_starting_listener(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-        fake_redis: FakeStreamsRedis,
-    ) -> None:
-        topic = streams_channel.topic("prepared-boundary")
-        topic.publish(b"before-prepare")
-        subscriber = topic.as_subscriber()
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
-
-        sub = subscriber.prepare_subscription()
-
-        assert isinstance(sub, _StreamsSubscription)
-        assert sub._start_id == "1-0"
-        assert sub._listener is None
-        assert fake_redis._xrevrange_calls == 1
-        assert fake_redis._xread_calls == 0
-
-    def test_prepared_subscription_includes_messages_published_before_entry_in_order(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-        fake_redis: FakeStreamsRedis,
-    ) -> None:
-        topic = streams_channel.topic("prepared-ordering")
-        topic.publish(b"before-prepare")
-        subscriber = topic.as_subscriber()
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
-        sub = subscriber.prepare_subscription()
-
-        topic.publish(b"after-prepare-1")
-        topic.publish(b"after-prepare-2")
-
-        received: list[bytes] = []
-        with sub:
-            for _ in range(2):
-                message = sub.receive(timeout=0.1)
-                assert message is not None
-                received.append(message)
-
-        assert received == [b"after-prepare-1", b"after-prepare-2"]
-        assert fake_redis._xrevrange_calls == 1
-
-    def test_prepare_subscription_uses_beginning_boundary_for_empty_stream(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-        fake_redis: FakeStreamsRedis,
-    ) -> None:
-        topic = streams_channel.topic("prepared-empty")
-        subscriber = topic.as_subscriber()
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
-
-        sub = subscriber.prepare_subscription()
-        assert isinstance(sub, _StreamsSubscription)
-        assert sub._start_id == "0-0"
-
-        topic.publish(b"first-event")
-        with sub:
-            assert sub.receive(timeout=0.1) == b"first-event"
-
-        assert fake_redis._xrevrange_calls == 1
-
-    def test_prepare_subscription_propagates_boundary_resolution_error(self) -> None:
-        channel = _channel(FailXrevrangeRedis(), 60)
-        topic = channel.topic("broken-checkpoint")
-        subscriber = topic.as_subscriber()
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
-
-        with pytest.raises(RuntimeError, match="xrevrange failed"):
-            subscriber.prepare_subscription()
-
-    def test_prepared_subscription_receives_messages_published_right_after_entering(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-    ) -> None:
-        """Regression test for the `workflow_started`-drop race (dify#40948).
-
-        A prepared subscription fixes the delivery boundary before the background task can
-        publish, so listener-thread scheduling cannot cause the first event to be missed.
-        """
-        topic = streams_channel.topic("race-topic")
-        subscriber = topic.as_subscriber()
-        assert isinstance(subscriber, broadcast_channel.SupportsPreparedSubscription)
-
-        sub = subscriber.prepare_subscription()
-        received: list[bytes] = []
-        with sub:
-            topic.publish(b"workflow_started")
-            for _ in range(5):
-                msg = sub.receive(timeout=0.1)
-                if msg is None:
-                    break
-                received.append(msg)
-
-        assert received == [b"workflow_started"]
-
-    def test_subscribe_does_not_replay_messages_published_before_it_started(
-        self,
-        streams_channel: StreamsBroadcastChannel,
-    ) -> None:
-        """`subscribe` preserves the "no stale replay" fix from #34030/#34040."""
-        topic = streams_channel.topic("no-replay-topic")
-        topic.publish(b"stale-event")
-
-        sub = topic.subscribe()
-        received: list[bytes] = []
-        with sub:
-            assert sub.receive(timeout=0.05) is None
-            topic.publish(b"fresh-event")
-            for _ in range(5):
-                msg = sub.receive(timeout=0.1)
-                if msg is None:
-                    break
-                received.append(msg)
-
-        assert received == [b"fresh-event"]
-
-    def test_receive_timeout_returns_none(self, streams_channel: StreamsBroadcastChannel) -> None:
-        topic = streams_channel.topic("delta")
-        sub = topic.subscribe()
-        with sub:
-            # No messages yet
-            assert sub.receive(timeout=0.05) is None
-
-    def test_close_stops_listener(self, streams_channel: StreamsBroadcastChannel) -> None:
-        topic = streams_channel.topic("epsilon")
-        sub = topic.subscribe()
-        with sub:
-            # Listener running; now close and ensure no crash
-            sub.close()
-            # After close, receive should raise SubscriptionClosedError
-            with pytest.raises(SubscriptionClosedError):
-                sub.receive()
-
-    def test_no_expire_when_zero_retention(self, fake_redis: FakeStreamsRedis) -> None:
-        channel = _channel(fake_redis, 0)
-        topic = channel.topic("zeta")
-        topic.publish(b"payload")
-        # No expire recorded when retention is disabled
-        assert fake_redis._expire_calls.get("stream:zeta") is None
+        assert redis.added == [(KEY, {b"data": b"first"}, 5000), (KEY, {b"data": b"second"}, 5000)]
+        assert redis.expirations == [(KEY, 600), (KEY, 600)]
 
     @pytest.mark.parametrize(
-        ("case"),
-        build_listen_payload_cases(),
-        ids=lambda case: cast(ListenPayloadCase, case).name,
+        ("retention_seconds", "expirations"), [(1, [(KEY, 1)]), (0, []), (-5, [])], ids=["on", "off", "negative"]
     )
-    def test_listener_normalizes_supported_payloads_and_ignores_unsupported_shapes(
-        self, case: ListenPayloadCase
+    def test_configured_retention(
+        self, redis: FakeStreamsRedis, retention_seconds: int, expirations: list[tuple[str, int]]
     ) -> None:
-        class OneShotRedis:
-            def __init__(self, fields: object) -> None:
-                self._fields = fields
-                self._calls = 0
+        channel = StreamsBroadcastChannel(redis, retention_seconds=retention_seconds)  # pyrefly: ignore[bad-argument-type]
+        channel.topic("orders").publish(b"event")
 
-            def xread(
-                self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-            ) -> list[tuple[str, list[tuple[str, object]]]]:
-                self._calls += 1
-                if self._calls == 1:
-                    key = next(iter(streams))
-                    return [(key, [("1-0", self._fields)])]
-                subscription._closed = True
-                return []
+        assert redis.expirations == expirations
 
-        subscription = _subscription(OneShotRedis(case.fields), "stream:payload-shape")
-        subscription._start_id = "0-0"
-        subscription._listen()
-
-        received: list[bytes] = []
-        while not subscription._queue.empty():
-            item = subscription._queue.get_nowait()
-            if item is subscription._SENTINEL:
-                break
-            assert isinstance(item, bytes | bytearray)
-            received.append(bytes(item))
-
-        assert received == case.expected_messages
-
-    def test_listener_ignores_close_signal_from_another_subscription(self) -> None:
-        class OneShotRedis:
-            def __init__(self) -> None:
-                self._calls = 0
-
-            def xread(
-                self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-            ) -> list[tuple[str, list[tuple[str, dict[object, object]]]]]:
-                self._calls += 1
-                if self._calls == 1:
-                    key = next(iter(streams))
-                    return [
-                        (
-                            key,
-                            [
-                                ("1-0", {b"data": SIG_CLOSE}),
-                                ("2-0", {b"data": b"next-event"}),
-                            ],
-                        )
-                    ]
-                subscription._closed = True
-                return []
-
-        subscription = _subscription(OneShotRedis(), "stream:close-signal")
-        subscription._start_id = "0-0"
-        subscription._listen()
-
-        assert subscription._queue.get_nowait() == b"next-event"
-        assert subscription._queue.get_nowait() is subscription._SENTINEL
-        assert subscription._queue.empty()
-
-    def test_iterator_yields_messages_until_subscription_is_closed(
-        self, streams_channel: StreamsBroadcastChannel
+    def test_retention_error_does_not_fail_publish(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic, caplog: pytest.LogCaptureFixture
     ) -> None:
-        topic = streams_channel.topic("iter")
-        subscription = topic.subscribe()
-        iterator = iter(subscription)
+        redis.command_errors["expire"] = RuntimeError("expire failed")
 
-        def publish_later() -> None:
-            time.sleep(0.05)
-            topic.publish(b"iter-message")
+        topic.publish(b"event")
 
-        publisher = threading.Thread(target=publish_later, daemon=True)
-        publisher.start()
+        assert [fields for _, fields in redis.entries[KEY]] == [{b"data": b"event"}]
+        assert caplog.messages == [f"Failed to set expire for stream key {KEY}: expire failed"]
 
-        assert next(iterator) == b"iter-message"
-
-        subscription.close()
-        publisher.join(timeout=1)
-        with pytest.raises(StopIteration):
-            next(iterator)
-
-    def test_receive_with_none_timeout_blocks_until_message_arrives(
-        self, streams_channel: StreamsBroadcastChannel
+    def test_key_prefix_applies_to_every_command(
+        self, redis: FakeStreamsRedis, config_overrides: Callable[..., None]
     ) -> None:
-        topic = streams_channel.topic("blocking")
-        subscription = topic.subscribe()
+        config_overrides(REDIS_KEY_PREFIX="enterprise-a")
+        topic = _topic(redis)
 
-        def publish_later() -> None:
-            time.sleep(0.05)
-            topic.publish(b"blocking-message")
+        with _prepare(topic) as subscription:
+            topic.publish(b"event")
+            assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
 
-        publisher = threading.Thread(target=publish_later, daemon=True)
-        publisher.start()
+        key = f"enterprise-a:{KEY}"
+        assert list(redis.entries) == [key]
+        assert {expired for expired, _ in redis.expirations} == {key}
+        assert redis.boundary_reads == [(key, 1)]
+        assert {read.key for read in redis.reads} == {key}
 
+
+class TestDeliveryBoundary:
+    def test_subscription_only_receives_later_messages(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        """Replaying old events made clients reconnect in a loop (#34030)."""
+        topic.publish(b"before")
+        with topic.subscribe() as subscription:
+            redis.wait_until_idle()
+            assert redis.reads == [StreamRead(KEY, "$", block=1000, count=100)]
+            assert redis.boundary_reads == []
+
+            topic.publish(b"first")
+            topic.publish(b"second")
+            assert [subscription.receive(timeout=GUARD_SECONDS) for _ in range(2)] == [b"first", b"second"]
+            assert subscription.receive(timeout=0.01) is None
+
+    @pytest.mark.parametrize("earlier", [[], [b"older", b"old"]], ids=["empty-stream", "existing-entries"])
+    def test_prepared_subscription_receives_everything_after_preparation(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic, earlier: list[bytes]
+    ) -> None:
+        """Events published before the listener ran used to be lost (#40964)."""
+        for payload in earlier:
+            topic.publish(payload)
+
+        subscription = _prepare(topic)
+        assert redis.boundary_reads == [(KEY, 1)]
+        assert redis.reads == []
+        assert LISTENER_NAME not in [thread.name for thread in threading.enumerate()]
+        topic.publish(b"before entering")
+        with subscription:
+            topic.publish(b"after entering")
+            received = run_in_thread(lambda: list(itertools.islice(subscription, 2)))
+            assert received.result(GUARD_SECONDS) == [b"before entering", b"after entering"]
+            assert subscription.receive(timeout=0.01) is None
+        assert redis.boundary_reads == [(KEY, 1)]
+
+    def test_boundary_error_reaches_caller(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        redis.command_errors["xrevrange"] = RedisConnectionError("xrevrange failed")
+
+        with pytest.raises(RedisConnectionError, match="^xrevrange failed$"):
+            _prepare(topic)
+
+
+class TestDelivery:
+    def test_repeated_use_starts_one_listener(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        with topic.subscribe() as subscription:
+            redis.wait_until_idle()
+            with subscription:
+                assert subscription.receive(timeout=0.01) is None
+                assert find_thread(LISTENER_NAME).daemon
+                assert len(redis.reads) == 1
+
+    @pytest.mark.parametrize("read", [_receive, _iterate], ids=["receive", "iterate"])
+    def test_reading_starts_subscription_that_was_not_entered(
+        self, topic: StreamsTopic, read: Callable[[Subscription], bytes | None]
+    ) -> None:
+        """The Dify Builder progress stream reads a prepared subscription without entering it."""
+        subscription = _prepare(topic)
+        topic.publish(b"event")
         try:
-            assert subscription.receive(timeout=None) == b"blocking-message"
+            assert run_in_thread(lambda: read(subscription)).result(GUARD_SECONDS) == b"event"
         finally:
             subscription.close()
-            publisher.join(timeout=1)
 
-    def test_receive_raises_when_queue_contains_close_sentinel(self) -> None:
-        subscription = _subscription(FakeStreamsRedis(), "stream:sentinel")
-        subscription._listener = threading.current_thread()
-        subscription._queue.put_nowait(subscription._SENTINEL)
+    def test_close_signal_does_not_hide_next_event_of_same_read(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic
+    ) -> None:
+        subscription = _prepare(topic)
+        redis.xadd(KEY, {b"data": SIG_CLOSE})
+        topic.publish(b"event")
+        with subscription:
+            assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
+            assert subscription.receive(timeout=0.01) is None
 
-        with pytest.raises(SubscriptionClosedError):
-            subscription.receive(timeout=0.01)
+    def test_unusable_entries_are_skipped(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        with _prepare(topic) as subscription:
+            redis.xadd(KEY, {b"data": "text"})
+            redis.xadd(KEY, {b"data": bytearray(b"bytearray")})
+            redis.xadd(KEY, [(b"data", b"not a dict")])
+            redis.xadd(KEY, {b"other": b"no payload"})
+            redis.xadd(KEY, {b"data": 1})
+            redis.xadd(KEY, {b"data": b""})
+            assert [subscription.receive(timeout=GUARD_SECONDS) for _ in range(3)] == [b"text", b"bytearray", b""]
 
-    def test_close_before_listener_starts_is_a_noop(self) -> None:
-        subscription = _subscription(FakeStreamsRedis(), "stream:not-started")
+            last_id = redis.xadd(KEY, {b"other": b"no payload"})
+            redis.wait_until_idle()
+            assert subscription.receive(timeout=0) is None
+            # The skipped entry was consumed; reading it again would spin forever.
+            assert redis.reads[-1].last_id == last_id
 
+    def test_listener_survives_poll_timeouts(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        with _prepare(topic) as subscription:
+            redis.wait_until_idle()
+            redis.time_out_read()
+            # A waiting entry would be returned before the empty read, so let that one finish first.
+            redis.wait_until_idle()
+            assert len(redis.reads) == 2
+            topic.publish(b"event")
+            assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
+
+    def test_iteration_continues_when_no_message_arrives_in_time(
+        self, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        subscription = _prepare(topic)
+        messages = TimesOutOnceQueue[object]()
+        monkeypatch.setattr(subscription, "_queue", messages)
+        with subscription:
+            topic.publish(b"event")
+            assert run_in_thread(lambda: next(iter(subscription))).result(GUARD_SECONDS) == b"event"
+            assert messages.timed_out
+
+    def test_receive_without_timeout_waits_for_message(
+        self, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        subscription = _prepare(topic)
+        messages = _watch_queue(subscription, monkeypatch)
+        with subscription:
+            received = run_in_thread(lambda: subscription.receive(timeout=None))
+            assert messages.consumer_waiting.wait(GUARD_SECONDS)
+            assert not received.done()
+
+            topic.publish(b"event")
+            assert received.result(GUARD_SECONDS) == b"event"
+
+    def test_closing_one_subscription_does_not_affect_another(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic
+    ) -> None:
+        with _prepare(topic) as staying:
+            with _prepare(topic) as closing:
+                redis.wait_until_idle(readers=2)
+                topic.publish(b"for both")
+                assert closing.receive(timeout=GUARD_SECONDS) == b"for both"
+
+            assert redis.entries[KEY][-1][1] == {b"data": SIG_CLOSE}
+            topic.publish(b"after the other closed")
+            received = run_in_thread(lambda: list(itertools.islice(staying, 2)))
+            assert received.result(GUARD_SECONDS) == [b"for both", b"after the other closed"]
+
+
+class TestClose:
+    def test_close_wakes_listener_once(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        with topic.subscribe() as subscription:
+            redis.wait_until_idle()
+            listener = find_thread(LISTENER_NAME)
+
+            started = time.monotonic()
+            subscription.close()
+            elapsed = time.monotonic() - started
+
+            # The close signal wakes the listener, so closing does not wait for its poll window.
+            assert elapsed < 0.5
+            assert not listener.is_alive()
+            subscription.close()
+        assert [fields for _, fields in redis.entries[KEY]] == [{b"data": SIG_CLOSE}]
+
+    def test_concurrent_close_signals_once(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        subscription = topic.subscribe()
+        subscription.__enter__()
+        redis.wait_until_idle()
+        listener = find_thread(LISTENER_NAME)
+        barrier = threading.Barrier(4)
+
+        def close() -> None:
+            barrier.wait(GUARD_SECONDS)
+            subscription.close()
+
+        for closed in [run_in_thread(close) for _ in range(barrier.parties)]:
+            closed.result(GUARD_SECONDS)
+
+        assert not listener.is_alive()
+        assert [fields for _, fields in redis.entries[KEY]] == [{b"data": SIG_CLOSE}]
+
+    def test_close_wakes_blocked_receive(self, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch) -> None:
+        subscription = _prepare(topic)
+        messages = _watch_queue(subscription, monkeypatch)
+        with subscription:
+            received = run_in_thread(lambda: subscription.receive(timeout=None))
+            assert messages.consumer_waiting.wait(GUARD_SECONDS)
+            subscription.close()
+
+            with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
+                received.result(GUARD_SECONDS)
+
+    def test_close_ends_blocked_iteration(self, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch) -> None:
+        subscription = _prepare(topic)
+        messages = _watch_queue(subscription, monkeypatch)
+        with subscription:
+            received = run_in_thread(lambda: list(subscription))
+            assert messages.consumer_waiting.wait(GUARD_SECONDS)
+            subscription.close()
+
+            assert received.result(GUARD_SECONDS) == []
+
+    def test_close_discards_unread_messages(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        with _prepare(topic) as subscription:
+            messages = iter(subscription)
+            topic.publish(b"read")
+            topic.publish(b"unread")
+            assert run_in_thread(lambda: next(messages)).result(GUARD_SECONDS) == b"read"
+            redis.wait_until_idle()
+            subscription.close()
+
+            assert run_in_thread(lambda: list(messages)).result(GUARD_SECONDS) == []
+
+    def test_unused_subscription_closes_without_signal(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
+        subscription = topic.subscribe()
+        assert isinstance(subscription, _StreamsSubscription)
         subscription.close()
 
+        with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
+            subscription.receive()
+        assert run_in_thread(lambda: list(subscription)).result(GUARD_SECONDS) == []
         assert subscription._listener is None
-        with pytest.raises(SubscriptionClosedError):
-            subscription.receive(timeout=0.01)
+        assert redis.added == []
+        assert redis.reads == []
 
-    def test_start_if_needed_returns_immediately_for_closed_subscription(self) -> None:
-        subscription = _subscription(FakeStreamsRedis(), "stream:already-closed")
-        subscription._closed = True
+    def test_close_signal_error_is_logged(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with topic.subscribe():
+            redis.wait_until_idle()
+            listener = find_thread(LISTENER_NAME)
+            redis.command_errors["xadd"] = RedisConnectionError("xadd failed")
 
-        subscription._start_if_needed()
+        assert not listener.is_alive()
+        assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+            (logging.ERROR, "failed to publish close event")
+        ]
 
-        assert subscription._listener is None
+    def test_read_error_closes_subscription(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        unhandled: list[tuple[threading.Thread | None, BaseException | None]] = []
+        monkeypatch.setattr(threading, "excepthook", lambda args: unhandled.append((args.thread, args.exc_value)))
+        error = RedisConnectionError("connection lost")
+        subscription = _prepare(topic)
+        messages = _watch_queue(subscription, monkeypatch)
+        with subscription:
+            listener = find_thread(LISTENER_NAME)
+            received = run_in_thread(lambda: subscription.receive(timeout=None))
+            assert messages.consumer_waiting.wait(GUARD_SECONDS)
+            redis.fail_read(error)
 
-    def test_iterator_skips_none_results_and_keeps_polling(self) -> None:
-        subscription = _subscription(FakeStreamsRedis(), "stream:iterator-none")
-        items = iter([None, b"event"])
+            with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
+                received.result(GUARD_SECONDS)
+            listener.join(GUARD_SECONDS)
+            with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
+                subscription.receive()
 
-        subscription._start_if_needed = lambda: None  # type: ignore[method-assign]
-
-        def fake_receive(timeout: float | None = 0.1) -> bytes | None:
-            value = next(items)
-            if value is not None:
-                subscription._closed = True
-            return value
-
-        subscription.receive = fake_receive  # type: ignore[method-assign]
-
-        assert next(iter(subscription)) == b"event"
-
-    def test_control_event_unblocks_listener_for_prompt_close(self) -> None:
-        """close() returns promptly because the control event (xadd) unblocks
-        the listener from its blocking xread call.
-        """
-        blocking_redis = BlockingRedis()
-        subscription = _subscription(blocking_redis, "stream:prompt-close")
-
-        # Drive listener startup so the thread is blocked in xread.
-        subscription._start_if_needed()
-        listener = subscription._listener
-        assert listener is not None
-        assert listener.is_alive()
-
-        started = time.monotonic()
-        subscription.close()
-        elapsed = time.monotonic() - started
-
-        # The control event (xadd) wakes up xread immediately, so close()
-        # should return well under 1s (the xread BLOCK timeout).
-        assert elapsed < 0.5, f"close() took {elapsed:.3f}s; expected prompt return via control event"
-
-    def test_control_event_not_sent_when_listener_not_started(self) -> None:
-        """close() should not fail when the listener was never started."""
-        subscription = _subscription(FakeStreamsRedis(), "stream:no-listener")
-        subscription.close()
-
-        assert subscription._listener is None
-        with pytest.raises(SubscriptionClosedError):
-            subscription.receive(timeout=0.01)
+        assert unhandled == [(listener, error)]
+        # The listener is already gone, so closing must not add a signal to the stream.
+        assert redis.added == []

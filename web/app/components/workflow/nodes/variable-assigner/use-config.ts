@@ -1,6 +1,6 @@
 import type { ValueSelector } from '../../types'
 import type { VarGroupItem, VariableAssignerNodeType } from './types'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useRef, useState } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
@@ -107,13 +107,17 @@ const useConfig = (id: string, payload: VariableAssignerNodeType) => {
   // record the first old name value
   const oldNameRef = useRef<Record<string, string>>({})
 
-  const { run: renameInspectNameWithDebounce } = useDebounceFn(
-    (id: string, newName: string) => {
-      const oldName = oldNameRef.current[id]
-      renameInspectVarName(id, oldName!, newName)
-      delete oldNameRef.current[id]
+  const renameTimeout = useTimeout()
+
+  const renameInspectNameWithDebounce = useCallback(
+    (nodeId: string, newName: string) => {
+      renameTimeout.start(500, () => {
+        const oldName = oldNameRef.current[nodeId]
+        renameInspectVarName(nodeId, oldName!, newName)
+        delete oldNameRef.current[nodeId]
+      })
     },
-    { wait: 500 },
+    [renameInspectVarName, renameTimeout],
   )
 
   const handleVarGroupNameChange = useCallback(

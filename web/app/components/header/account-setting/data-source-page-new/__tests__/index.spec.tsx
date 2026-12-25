@@ -1,10 +1,12 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { PluginsFromMarketplaceResponse } from '@dify/contracts/marketplace'
-import type { ComponentProps } from 'react'
 import type { consoleClient } from '@/service/console'
 import type { marketplaceClient } from '@/service/marketplace'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { zPluginCategoryInstalledPluginResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import {
+  zGetWorkspacesCurrentPluginMarketplacePkgResponse,
+  zPluginCategoryInstalledPluginResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -23,44 +25,40 @@ import DataSourcePage from '../index'
 const api = vi.hoisted(() => ({
   sources: vi.fn<typeof consoleClient.auth.plugin.datasource.list.get>(),
   installed: vi.fn<typeof consoleClient.workspaces.current.plugin.byCategory.list.get>(),
+  installedIds: vi.fn<typeof consoleClient.workspaces.current.plugin.installedIds.get>(),
+  install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   uninstall: vi.fn<typeof consoleClient.workspaces.current.plugin.uninstall.post>(),
   readme: vi.fn<typeof consoleClient.workspaces.current.plugin.readme.get>(),
   collection: vi.fn<typeof marketplaceClient.collectionPlugins>(),
-  search:
-    vi.fn<
-      (
-        _url: string,
-        options: { body?: unknown },
-      ) => Promise<{ data: PluginsFromMarketplaceResponse }>
-    >(),
+  search: vi.fn<(input: { body?: unknown }) => Promise<{ data: PluginsFromMarketplaceResponse }>>(),
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: api.search,
-}))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/marketplace')>()
-  return {
-    ...actual,
-    marketplaceClient: { ...actual.marketplaceClient, collectionPlugins: api.collection },
-  }
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    collectionPlugins: api.collection,
+    searchAdvanced: api.search,
+  })
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.uninstall.post': api.uninstall,
+      'workspaces.current.plugin.install.marketplace.post': api.install,
+      'workspaces.current.plugin.marketplace.pkg.get': async () =>
+        zGetWorkspacesCurrentPluginMarketplacePkgResponse.parse({
+          manifest: createPluginEntity().declaration,
+        }),
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'auth.plugin.datasource.list.get': api.sources,
       'workspaces.current.plugin.readme.get': api.readme,
       'workspaces.current.plugin.byCategory.list.get': api.installed,
+      'workspaces.current.plugin.installedIds.get': api.installedIds,
       'workspaces.current.plugin.list.latestVersions.post': async () => ({ versions: {} }),
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
@@ -114,6 +112,8 @@ const collectionResult = { data: { plugins: [recommendation] } }
 beforeEach(() => {
   api.sources.mockReset().mockResolvedValue({ result: providers })
   api.installed.mockReset().mockResolvedValue({ plugins: [], has_more: false, builtin_tools: [] })
+  api.installedIds.mockReset().mockResolvedValue({ plugin_ids: ['plugin-1', 'plugin-2'] })
+  api.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
   api.uninstall.mockReset().mockResolvedValue({ success: true })
   api.readme.mockReset().mockResolvedValue({ readme: '# Datasource setup guide' })
   api.collection.mockReset().mockResolvedValue(collectionResult)
@@ -121,16 +121,20 @@ beforeEach(() => {
 })
 afterEach(() => act(() => toast.dismiss()))
 
-function setup(
-  options: ConsoleQueryTestOptions = {},
-  props: ComponentProps<typeof DataSourcePage> = {},
-) {
+function setup(options: ConsoleQueryTestOptions = {}) {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   renderWithConsoleQuery(
     <ThemeProvider defaultPreference="light">
       <NuqsTestingAdapter>
-        <DataSourcePage {...props} />
+        <DataSourcePage
+          layout={({ body, toolbar }) => (
+            <>
+              {toolbar}
+              {body}
+            </>
+          )}
+        />
         <ReadmePanel />
         <AppToaster />
       </NuqsTestingAdapter>
@@ -152,34 +156,41 @@ function setup(
 const marketplaceToggle = () =>
   screen.getByRole('button', { name: 'modelProvider.modelProvider.installDataSource' })
 
-it.each([false, true])(
-  'shows the empty-state guidance with marketplace enabled=%s',
-  async (enableMarketplace) => {
-    api.sources.mockResolvedValue({ result: [] })
-    const { user } = setup(
-      { systemFeatures: { enable_marketplace: enableMarketplace } },
-      { stickyToolbar: true },
-    )
-    expect(await screen.findByText('common.dataSourcePage.installFirst')).toBeInTheDocument()
-    expect(screen.getByRole('searchbox')).toBeInTheDocument()
-    if (enableMarketplace) {
-      expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
-      const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
-      const url = new URL(link.getAttribute('href')!, window.location.href)
-      expect(url.pathname).toBe('/plugins/datasource')
-      expect(url.searchParams.get('theme')).toBe('light')
-    } else {
-      expect(
-        screen.queryByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
-      ).not.toBeInTheDocument()
-      expect(api.search).not.toHaveBeenCalled()
-    }
-    await user.click(screen.getByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }))
-    expect(
-      await screen.findByRole('dialog', { name: 'plugin.autoUpdate.autoUpdateSettings' }),
-    ).toBeInTheDocument()
-  },
-)
+async function renderEmptyDataSourcePage(enableMarketplace: boolean) {
+  api.sources.mockResolvedValue({ result: [] })
+  const { user } = setup({ systemFeatures: { enable_marketplace: enableMarketplace } })
+  expect(await screen.findByText('common.dataSourcePage.installFirst')).toBeInTheDocument()
+  expect(screen.getByRole('searchbox')).toBeInTheDocument()
+  return user
+}
+
+async function expectAutoUpdateDialogOpens(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }))
+  expect(
+    await screen.findByRole('dialog', { name: 'plugin.autoUpdate.autoUpdateSettings' }),
+  ).toBeInTheDocument()
+}
+
+it('shows empty-state guidance without marketplace recommendations when disabled', async () => {
+  const user = await renderEmptyDataSourcePage(false)
+  expect(
+    screen.queryByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
+  ).not.toBeInTheDocument()
+  expect(api.search).not.toHaveBeenCalled()
+  await expectAutoUpdateDialogOpens(user)
+})
+
+it('shows empty-state guidance and marketplace recommendations when enabled', async () => {
+  const user = await renderEmptyDataSourcePage(true)
+  expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
+  const link = screen.getByRole('link', {
+    name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+  })
+  const url = new URL(link.getAttribute('href')!, window.location.href)
+  expect(url.pathname).toBe('/plugins/datasource')
+  expect(link).toHaveAttribute('target', '_blank')
+  await expectAutoUpdateDialogOpens(user)
+})
 
 it('replaces the initial loading state with actual datasource cards', async () => {
   const response = createDeferred<Awaited<ReturnType<typeof api.sources>>>()
@@ -190,6 +201,74 @@ it('replaces the initial loading state with actual datasource cards', async () =
   await act(async () => response.resolve({ result: providers }))
   expect(await screen.findByRole('heading', { name: 'Dify Source' })).toBeInTheDocument()
   expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+})
+
+it('offers a retry instead of the not set up state when the data sources fail', async () => {
+  api.sources.mockRejectedValueOnce(new Error('Unavailable'))
+  const { user } = setup()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText('common.dataSourcePage.installFirst')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+  expect(await screen.findByRole('heading', { name: 'Dify Source' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('shows the marketplace once the data sources have settled, so that they do not push it down', async () => {
+  const sources = createDeferred<Awaited<ReturnType<typeof api.sources>>>()
+  api.sources.mockReturnValueOnce(sources.promise)
+  setup({ systemFeatures: { enable_marketplace: true } })
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
+  ).not.toBeInTheDocument()
+
+  await act(async () => sources.resolve({ result: [] }))
+
+  expect(
+    await screen.findByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
+  ).toBeInTheDocument()
+})
+
+it('requests the catalog without waiting for the installed plugins and offers nothing until they are known', async () => {
+  const installedIds = createDeferred<Awaited<ReturnType<typeof api.installedIds>>>()
+  api.installedIds.mockReturnValueOnce(installedIds.promise)
+  api.collection.mockResolvedValue({
+    data: {
+      plugins: [
+        createMarketplacePluginFixture({
+          plugin_id: 'plugin-1',
+          label: { 'en-US': 'Already Installed' },
+        }),
+      ],
+    },
+  })
+  setup({ systemFeatures: { enable_marketplace: true } })
+  await waitFor(() => expect(api.search).toHaveBeenCalledOnce())
+  await act(async () => {})
+  expect(screen.queryByText('Recommended Source')).not.toBeInTheDocument()
+
+  await act(async () => installedIds.resolve({ plugin_ids: ['plugin-1'] }))
+
+  expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
+  expect(screen.queryByText('Already Installed')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['the installed plugins', api.installedIds],
+  ['the catalog', api.search],
+])('offers a retry instead of recommendations when %s fail to load', async (_name, request) => {
+  api.collection.mockResolvedValue({ data: { plugins: [] } })
+  request.mockRejectedValueOnce(new Error('Unavailable'))
+  const { user } = setup({ systemFeatures: { enable_marketplace: true } })
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText('Recommended Source')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+  expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('filters installed sources, announces result counts, and restores them when search clears', async () => {
@@ -245,21 +324,20 @@ it('combines recommendations without installed plugins or duplicates and sends d
   expect(screen.queryByText('Plugin Bundle')).not.toBeInTheDocument()
   await waitFor(() =>
     expect(api.search).toHaveBeenCalledWith(
-      '/plugins/search/advanced',
       expect.objectContaining({
         body: expect.objectContaining({
           query: '',
           category: 'datasource',
-          exclude: ['plugin-1', 'plugin-2'],
           page_size: 1000,
         }),
       }),
+      expect.anything(),
     ),
   )
+  expect(api.search.mock.calls[0]![0].body).toMatchObject({ exclude: undefined })
   await user.type(screen.getByRole('searchbox'), 'partner')
   await waitFor(() =>
     expect(api.search).toHaveBeenLastCalledWith(
-      '/plugins/search/advanced',
       expect.objectContaining({
         body: expect.objectContaining({
           query: 'partner',
@@ -267,6 +345,7 @@ it('combines recommendations without installed plugins or duplicates and sends d
           exclude: ['plugin-1', 'plugin-2'],
         }),
       }),
+      expect.anything(),
     ),
   )
   expect(
@@ -285,6 +364,32 @@ it('combines recommendations without installed plugins or duplicates and sends d
   expect(screen.getByText('Recommended Source')).toBeInTheDocument()
 })
 
+it('keeps reporting an installation when the search that follows it fails', async () => {
+  const { user } = setup({ systemFeatures: { enable_marketplace: true, rbac_enabled: true } })
+  await screen.findByRole('article', { name: 'Recommended Source' })
+  await user.type(screen.getByRole('searchbox'), 'recommended')
+  await waitFor(() =>
+    expect(api.search).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ query: 'recommended' }) }),
+      expect.anything(),
+    ),
+  )
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'plugin.detailPanel.operation.install Recommended Source',
+    }),
+  )
+  api.installedIds.mockResolvedValue({ plugin_ids: ['recommendation'] })
+  api.search.mockRejectedValue(new Error('Unavailable'))
+  const installer = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+  await user.click(within(installer).getByRole('button', { name: 'plugin.installModal.install' }))
+
+  expect(await screen.findByText('common.errorBoundary.title')).toBeInTheDocument()
+  expect(
+    screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+  ).toBeVisible()
+})
+
 it.each(['collection', 'search'] as const)(
   'keeps recommendations loading until the %s request completes and hides loading when collapsed',
   async (boundary) => {
@@ -295,26 +400,14 @@ it.each(['collection', 'search'] as const)(
     else api.search.mockReturnValueOnce(response.promise)
     const { user } = setup({ systemFeatures: { enable_marketplace: true } })
     await screen.findByRole('heading', { name: 'Dify Source' })
-    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     await user.click(marketplaceToggle())
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
     await act(async () => response.resolve({ data: { plugins: [recommendation], total: 1 } }))
     await user.click(marketplaceToggle())
     expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
   },
 )
-
-it('opens the embedded marketplace through the supplied action', async () => {
-  const onOpenMarketplace = vi.fn()
-  const { user } = setup({ systemFeatures: { enable_marketplace: true } }, { onOpenMarketplace })
-  await user.click(
-    await screen.findByRole('button', { name: 'plugin.marketplace.difyMarketplace' }),
-  )
-  expect(onOpenMarketplace).toHaveBeenCalledOnce()
-  expect(
-    screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
-  ).not.toBeInTheDocument()
-})
 
 it('refreshes installed sources and the pipeline catalog after removing a plugin from its real menu', async () => {
   api.installed.mockResolvedValue({

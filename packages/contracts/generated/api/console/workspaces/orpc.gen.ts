@@ -3,7 +3,10 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zAccountNotFoundError,
   zAccountNotLinkTenantError,
+  zAgentNotFoundError,
+  zAppNotFoundError,
   zBillingOperationFailedError,
   zBillingUnavailableError,
   zCannotOperateSelfError,
@@ -20,6 +23,8 @@ import {
   zInvalidRequestError,
   zInvalidRoleError,
   zLimitExceededError,
+  zLogExportLimitReachedError,
+  zLogExportResultNotFoundError,
   zMemberNotFoundError,
   zMemberNotInTenantError,
   zNetworkAccessForbiddenError,
@@ -31,6 +36,7 @@ import {
   zNetworkAccessRoleDeniedError,
   zNetworkAccessVersionConflictError,
   zNoFileUploadedError,
+  zNotAllowedCreateWorkspaceError,
   zNotOwnerError,
   zOwnerTransferLimitError,
   zOwnerTransferRateLimitExceededError,
@@ -65,7 +71,11 @@ import {
   zDeleteWorkspacesCurrentHumanInputV2ContactsByContactIdImBindingsResponse,
   zDeleteWorkspacesCurrentHumanInputV2ContactsByContactIdImOverridePath,
   zDeleteWorkspacesCurrentHumanInputV2ContactsByContactIdImOverrideResponse,
+  zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath,
+  zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery,
+  zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse,
   zDeleteWorkspacesCurrentMembersByMemberIdPath,
+  zDeleteWorkspacesCurrentMembersByMemberIdQuery,
   zDeleteWorkspacesCurrentMembersByMemberIdResponse,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsBody,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsPath,
@@ -153,9 +163,12 @@ import {
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResponse,
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery,
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse,
+  zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse,
   zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesQuery,
   zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse,
   zGetWorkspacesCurrentHumanInputV2TestChannelsResponse,
+  zGetWorkspacesCurrentLogExportsResultsQuery,
+  zGetWorkspacesCurrentLogExportsResultsResponse,
   zGetWorkspacesCurrentMembersQuery,
   zGetWorkspacesCurrentMembersResponse,
   zGetWorkspacesCurrentModelProvidersByProviderCheckoutUrlPath,
@@ -390,6 +403,8 @@ import {
   zPatchWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdBody,
   zPatchWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdPath,
   zPatchWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdResponse,
+  zPostWorkspacesActivateBody,
+  zPostWorkspacesActivateResponse,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeBody,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokePath,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponse,
@@ -441,6 +456,9 @@ import {
   zPostWorkspacesCurrentHumanInputV2ImSyncRunsResponse,
   zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody,
   zPostWorkspacesCurrentHumanInputV2NodeDataMigrationResponse,
+  zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath,
+  zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery,
+  zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse,
   zPostWorkspacesCurrentMembersByMemberIdOwnerTransferBody,
   zPostWorkspacesCurrentMembersByMemberIdOwnerTransferPath,
   zPostWorkspacesCurrentMembersByMemberIdOwnerTransferResponse,
@@ -511,6 +529,7 @@ import {
   zPostWorkspacesCurrentPluginUpgradeGithubResponse,
   zPostWorkspacesCurrentPluginUpgradeMarketplaceBody,
   zPostWorkspacesCurrentPluginUpgradeMarketplaceResponse,
+  zPostWorkspacesCurrentPluginUploadBundleBody,
   zPostWorkspacesCurrentPluginUploadBundleResponse,
   zPostWorkspacesCurrentPluginUploadGithubBody,
   zPostWorkspacesCurrentPluginUploadGithubResponse,
@@ -518,6 +537,7 @@ import {
   zPostWorkspacesCurrentPluginUploadPkgResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesBody,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+  zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesResponse,
   zPostWorkspacesCurrentRbacRolesBody,
@@ -688,6 +708,26 @@ import {
   zPutWorkspacesCurrentToolProviderMcpResponse,
 } from './zod.gen.ts'
 
+export const post = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesActivate',
+    path: '/workspaces/activate',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostWorkspacesActivateBody }))
+  .output(zPostWorkspacesActivateResponse)
+  .errors({
+    account_not_found: { status: 400, data: zAccountNotFoundError },
+    limit_exceeded: { status: 400, data: zLimitExceededError },
+    not_allowed_create_workspace: { status: 400, data: zNotAllowedCreateWorkspaceError },
+  })
+
+export const activate = {
+  post,
+}
+
 /**
  * Get specific agent provider details
  */
@@ -799,7 +839,7 @@ export const availableEvaluationWorkflows = {
  *
  * Confirm a pending snippet import
  */
-export const post = oc
+export const post2 = oc
   .route({
     description: 'Confirm a pending snippet import',
     inputStructure: 'detailed',
@@ -813,7 +853,7 @@ export const post = oc
   .output(zPostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponse)
 
 export const confirm = {
-  post,
+  post: post2,
 }
 
 export const byImportId = {
@@ -825,7 +865,7 @@ export const byImportId = {
  *
  * Import snippet from DSL
  */
-export const post2 = oc
+export const post3 = oc
   .route({
     description: 'Import snippet from DSL',
     inputStructure: 'detailed',
@@ -839,7 +879,7 @@ export const post2 = oc
   .output(zPostWorkspacesCurrentCustomizedSnippetsImportsResponse)
 
 export const imports = {
-  post: post2,
+  post: post3,
   byImportId,
 }
 
@@ -899,7 +939,7 @@ export const export_ = {
  *
  * Increment snippet use count by 1
  */
-export const post3 = oc
+export const post4 = oc
   .route({
     description: 'Increment snippet use count by 1',
     inputStructure: 'detailed',
@@ -915,7 +955,7 @@ export const post3 = oc
   .output(zPostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponse)
 
 export const increment = {
-  post: post3,
+  post: post4,
 }
 
 export const useCount = {
@@ -1000,7 +1040,7 @@ export const get8 = oc
 /**
  * Create a new customized snippet
  */
-export const post4 = oc
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1015,7 +1055,7 @@ export const post4 = oc
 
 export const customizedSnippets = {
   get: get8,
-  post: post4,
+  post: post5,
   imports,
   bySnippetId,
 }
@@ -1045,7 +1085,7 @@ export const get10 = oc
   .input(z.object({ query: zGetWorkspacesCurrentDefaultModelQuery }))
   .output(zGetWorkspacesCurrentDefaultModelResponse)
 
-export const post5 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1058,7 +1098,7 @@ export const post5 = oc
 
 export const defaultModel = {
   get: get10,
-  post: post5,
+  post: post6,
 }
 
 /**
@@ -1066,7 +1106,7 @@ export const defaultModel = {
  *
  * @deprecated
  */
-export const post6 = oc
+export const post7 = oc
   .route({
     deprecated: true,
     description:
@@ -1081,7 +1121,7 @@ export const post6 = oc
   .output(zPostWorkspacesCurrentEndpointsCreateResponse)
 
 export const create = {
-  post: post6,
+  post: post7,
 }
 
 /**
@@ -1089,7 +1129,7 @@ export const create = {
  *
  * @deprecated
  */
-export const post7 = oc
+export const post8 = oc
   .route({
     deprecated: true,
     description:
@@ -1104,13 +1144,13 @@ export const post7 = oc
   .output(zPostWorkspacesCurrentEndpointsDeleteResponse)
 
 export const delete2 = {
-  post: post7,
+  post: post8,
 }
 
 /**
  * Disable a plugin endpoint
  */
-export const post8 = oc
+export const post9 = oc
   .route({
     description: 'Disable a plugin endpoint',
     inputStructure: 'detailed',
@@ -1123,13 +1163,13 @@ export const post8 = oc
   .output(zPostWorkspacesCurrentEndpointsDisableResponse)
 
 export const disable = {
-  post: post8,
+  post: post9,
 }
 
 /**
  * Enable a plugin endpoint
  */
-export const post9 = oc
+export const post10 = oc
   .route({
     description: 'Enable a plugin endpoint',
     inputStructure: 'detailed',
@@ -1142,7 +1182,7 @@ export const post9 = oc
   .output(zPostWorkspacesCurrentEndpointsEnableResponse)
 
 export const enable = {
-  post: post9,
+  post: post10,
 }
 
 /**
@@ -1199,7 +1239,7 @@ export const list = {
  *
  * @deprecated
  */
-export const post10 = oc
+export const post11 = oc
   .route({
     deprecated: true,
     description:
@@ -1214,7 +1254,7 @@ export const post10 = oc
   .output(zPostWorkspacesCurrentEndpointsUpdateResponse)
 
 export const update = {
-  post: post10,
+  post: post11,
 }
 
 /**
@@ -1260,7 +1300,7 @@ export const byId = {
 /**
  * Create a new plugin endpoint
  */
-export const post11 = oc
+export const post12 = oc
   .route({
     description: 'Create a new plugin endpoint',
     inputStructure: 'detailed',
@@ -1273,7 +1313,7 @@ export const post11 = oc
   .output(zPostWorkspacesCurrentEndpointsResponse)
 
 export const endpoints = {
-  post: post11,
+  post: post12,
   create,
   delete: delete2,
   disable,
@@ -1328,7 +1368,7 @@ export const channelProviders = {
   get: get14,
 }
 
-export const post12 = oc
+export const post13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1340,10 +1380,10 @@ export const post12 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsEmailTestResponse)
 
 export const test = {
-  post: post12,
+  post: post13,
 }
 
-export const post13 = oc
+export const post14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1360,7 +1400,7 @@ export const post13 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdTestResponse)
 
 export const test2 = {
-  post: post13,
+  post: post14,
 }
 
 export const delete4 = oc
@@ -1413,7 +1453,7 @@ export const byChannelId = {
   test: test2,
 }
 
-export const post14 = oc
+export const post15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1425,12 +1465,12 @@ export const post14 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsEmailResponse)
 
 export const email = {
-  post: post14,
+  post: post15,
   test,
   byChannelId,
 }
 
-export const post15 = oc
+export const post16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1442,10 +1482,10 @@ export const post15 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsImTestResponse)
 
 export const test3 = {
-  post: post15,
+  post: post16,
 }
 
-export const post16 = oc
+export const post17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1462,10 +1502,10 @@ export const post16 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdReplacementResponse)
 
 export const replacement = {
-  post: post16,
+  post: post17,
 }
 
-export const post17 = oc
+export const post18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1482,7 +1522,7 @@ export const post17 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdTestResponse)
 
 export const test4 = {
-  post: post17,
+  post: post18,
 }
 
 export const delete5 = oc
@@ -1536,7 +1576,7 @@ export const byChannelId2 = {
   test: test4,
 }
 
-export const post18 = oc
+export const post19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1548,7 +1588,7 @@ export const post18 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ChannelsImResponse)
 
 export const im = {
-  post: post18,
+  post: post19,
   test: test3,
   byChannelId: byChannelId2,
 }
@@ -1657,7 +1697,7 @@ export const byContactId = {
   patch: patch3,
 }
 
-export const post19 = oc
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1669,11 +1709,11 @@ export const post19 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ContactsExternalResponse)
 
 export const external = {
-  post: post19,
+  post: post20,
   byContactId,
 }
 
-export const post20 = oc
+export const post21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1685,10 +1725,10 @@ export const post20 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ContactsPlatformResponse)
 
 export const platform = {
-  post: post20,
+  post: post21,
 }
 
-export const post21 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1700,7 +1740,7 @@ export const post21 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ContactsRemoveResponse)
 
 export const remove = {
-  post: post21,
+  post: post22,
 }
 
 /**
@@ -1888,7 +1928,7 @@ export const latest = {
 /**
  * Start or reuse a workspace run using the authenticated Account ID
  */
-export const post22 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1900,14 +1940,39 @@ export const post22 = oc
   .output(zPostWorkspacesCurrentHumanInputV2ImSyncRunsResponse)
 
 export const imSyncRuns = {
-  post: post22,
+  post: post23,
   latest,
+}
+
+/**
+ * Return the current workspace's member Contact count to an admitted Console account
+ *
+ * Count the current workspace's available member Contacts for a signed-in member.
+ */
+export const get26 = oc
+  .route({
+    description: "Count the current workspace's available member Contacts for a signed-in member.",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesCurrentHumanInputV2MemberContactsCount',
+    path: '/workspaces/current/human-input/v2/member-contacts/count',
+    summary: "Return the current workspace's member Contact count to an admitted Console account",
+    tags: ['console'],
+  })
+  .output(zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse)
+
+export const count = {
+  get: get26,
+}
+
+export const memberContacts = {
+  count,
 }
 
 /**
  * Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1"; any other explicit version is rejected. Legacy members become Contact recipients; external Email recipients become onetime_email, while whole_workspace becomes all_workspace_contacts. This side-effect-free endpoint only returns migrated node data; the caller owns applying it to the Draft workflow.
  */
-export const post23 = oc
+export const post24 = oc
   .route({
     description:
       'Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1"; any other explicit version is rejected. Legacy members become Contact recipients; external Email recipients become onetime_email, while whole_workspace becomes all_workspace_contacts. This side-effect-free endpoint only returns migrated node data; the caller owns applying it to the Draft workflow.',
@@ -1921,15 +1986,22 @@ export const post23 = oc
   .output(zPostWorkspacesCurrentHumanInputV2NodeDataMigrationResponse)
 
 export const nodeDataMigration = {
-  post: post23,
+  post: post24,
 }
 
-export const get26 = oc
+/**
+ * Return a candidate page for an authorized EE workspace request with valid pagination
+ *
+ * Omitted and blank keywords return an empty page without searching the directory.
+ */
+export const get27 = oc
   .route({
+    description: 'Omitted and blank keywords return an empty page without searching the directory.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesCurrentHumanInputV2OrganizationCandidates',
     path: '/workspaces/current/human-input/v2/organization-candidates',
+    summary: 'Return a candidate page for an authorized EE workspace request with valid pagination',
     tags: ['console'],
   })
   .input(
@@ -1940,16 +2012,16 @@ export const get26 = oc
   .output(zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse)
 
 export const organizationCandidates = {
-  get: get26,
+  get: get27,
 }
 
 /**
- * List test identifiers for an authenticated workspace member in every edition
+ * List test identifiers for a workspace orchestrator in every edition
  *
  * Discovery grants no channel-management or app-execution permissions and
  * performs no writes or provider I/O. Storage failures propagate normally.
  */
-export const get27 = oc
+export const get28 = oc
   .route({
     description:
       'Discovery grants no channel-management or app-execution permissions and\nperforms no writes or provider I/O. Storage failures propagate normally.',
@@ -1957,13 +2029,13 @@ export const get27 = oc
     method: 'GET',
     operationId: 'getWorkspacesCurrentHumanInputV2TestChannels',
     path: '/workspaces/current/human-input/v2/test-channels',
-    summary: 'List test identifiers for an authenticated workspace member in every edition',
+    summary: 'List test identifiers for a workspace orchestrator in every edition',
     tags: ['console'],
   })
   .output(zGetWorkspacesCurrentHumanInputV2TestChannelsResponse)
 
 export const testChannels = {
-  get: get27,
+  get: get28,
 }
 
 export const v2 = {
@@ -1973,6 +2045,7 @@ export const v2 = {
   contacts,
   imIdentities,
   imSyncRuns,
+  memberContacts,
   nodeDataMigration,
   organizationCandidates,
   testChannels,
@@ -1982,7 +2055,102 @@ export const humanInput = {
   v2,
 }
 
-export const post24 = oc
+/**
+ * Consume the caller's terminal result, without deleting the export
+ */
+export const delete8 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskId',
+    path: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}',
+    successStatus: 204,
+    summary: "Consume the caller's terminal result, without deleting the export",
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath,
+      query: zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery,
+    }),
+  )
+  .output(zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse)
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    app_not_found: { status: 404, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+/**
+ * Start a new attempt for the exact failed task, retaining its normalized filters
+ */
+export const post25 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskId',
+    path: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}',
+    successStatus: 202,
+    summary: 'Start a new attempt for the exact failed task, retaining its normalized filters',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath,
+      query: zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery,
+    }),
+  )
+  .output(zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse)
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    app_not_found: { status: 404, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    log_export_limit_reached: { status: 429, data: zLogExportLimitReachedError },
+    log_export_result_not_found: { status: 404, data: zLogExportResultNotFoundError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const byTaskId = {
+  delete: delete8,
+  post: post25,
+}
+
+export const byTargetId = {
+  byTaskId,
+}
+
+export const byExportKind = {
+  byTargetId,
+}
+
+/**
+ * Recover the current account's active exports and undismissed results in its active workspace
+ */
+export const get29 = oc
+  .route({
+    description:
+      "Recover the current account's active exports and undismissed results in its active workspace",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesCurrentLogExportsResults',
+    path: '/workspaces/current/log-exports/results',
+    tags: ['console'],
+  })
+  .input(z.object({ query: zGetWorkspacesCurrentLogExportsResultsQuery }))
+  .output(zGetWorkspacesCurrentLogExportsResultsResponse)
+  .errors({ forbidden: { status: 403, data: zForbiddenError } })
+
+export const results2 = {
+  get: get29,
+  byExportKind,
+}
+
+export const logExports = {
+  results: results2,
+}
+
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1999,10 +2167,10 @@ export const post24 = oc
   })
 
 export const inviteEmail = {
-  post: post24,
+  post: post26,
 }
 
-export const post25 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2021,10 +2189,10 @@ export const post25 = oc
   })
 
 export const ownerTransferCheck = {
-  post: post25,
+  post: post27,
 }
 
-export const post26 = oc
+export const post28 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2041,10 +2209,10 @@ export const post26 = oc
   })
 
 export const sendOwnerTransferConfirmEmail = {
-  post: post26,
+  post: post28,
 }
 
-export const post27 = oc
+export const post29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2068,7 +2236,7 @@ export const post27 = oc
   })
 
 export const ownerTransfer = {
-  post: post27,
+  post: post29,
 }
 
 export const put6 = oc
@@ -2091,6 +2259,7 @@ export const put6 = oc
     forbidden: { status: 403, data: zForbiddenError },
     invalid_role: { status: 400, data: zInvalidRoleError },
     member_not_found: { status: 404, data: zMemberNotFoundError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
     role_already_assigned: { status: 400, data: zRoleAlreadyAssignedError },
   })
 
@@ -2098,15 +2267,24 @@ export const updateRole = {
   put: put6,
 }
 
-export const delete8 = oc
+/**
+ * Remove a managed member and apply the requested Contact retention on success
+ */
+export const delete9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteWorkspacesCurrentMembersByMemberId',
     path: '/workspaces/current/members/{member_id}',
+    summary: 'Remove a managed member and apply the requested Contact retention on success',
     tags: ['console'],
   })
-  .input(z.object({ params: zDeleteWorkspacesCurrentMembersByMemberIdPath }))
+  .input(
+    z.object({
+      params: zDeleteWorkspacesCurrentMembersByMemberIdPath,
+      query: zDeleteWorkspacesCurrentMembersByMemberIdQuery.optional(),
+    }),
+  )
   .output(zDeleteWorkspacesCurrentMembersByMemberIdResponse)
   .errors({
     cannot_operate_self: { status: 400, data: zCannotOperateSelfError },
@@ -2115,31 +2293,36 @@ export const delete8 = oc
   })
 
 export const byMemberId = {
-  delete: delete8,
+  delete: delete9,
   ownerTransfer,
   updateRole,
 }
 
-export const get28 = oc
+/**
+ * Return the legacy roster or, when pagination/search is requested, a bounded page with its total
+ */
+export const get30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesCurrentMembers',
     path: '/workspaces/current/members',
+    summary:
+      'Return the legacy roster or, when pagination/search is requested, a bounded page with its total',
     tags: ['console'],
   })
   .input(z.object({ query: zGetWorkspacesCurrentMembersQuery.optional() }).optional())
   .output(zGetWorkspacesCurrentMembersResponse)
 
 export const members = {
-  get: get28,
+  get: get30,
   inviteEmail,
   ownerTransferCheck,
   sendOwnerTransferConfirmEmail,
   byMemberId,
 }
 
-export const get29 = oc
+export const get31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2150,10 +2333,10 @@ export const get29 = oc
   .output(zGetWorkspacesCurrentModelProvidersCreditsResponse)
 
 export const credits = {
-  get: get29,
+  get: get31,
 }
 
-export const get30 = oc
+export const get32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2164,13 +2347,13 @@ export const get30 = oc
   .output(zGetWorkspacesCurrentModelProvidersSummaryResponse)
 
 export const summary = {
-  get: get30,
+  get: get32,
 }
 
 /**
  * @deprecated
  */
-export const get31 = oc
+export const get33 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -2183,10 +2366,10 @@ export const get31 = oc
   .output(zGetWorkspacesCurrentModelProvidersByProviderCheckoutUrlResponse)
 
 export const checkoutUrl = {
-  get: get31,
+  get: get33,
 }
 
-export const post28 = oc
+export const post30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2203,10 +2386,10 @@ export const post28 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderCredentialsSwitchResponse)
 
 export const switch_ = {
-  post: post28,
+  post: post30,
 }
 
-export const post29 = oc
+export const post31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2223,10 +2406,10 @@ export const post29 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderCredentialsValidateResponse)
 
 export const validate = {
-  post: post29,
+  post: post31,
 }
 
-export const delete9 = oc
+export const delete10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -2243,7 +2426,7 @@ export const delete9 = oc
   )
   .output(zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsResponse)
 
-export const get32 = oc
+export const get34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2259,7 +2442,7 @@ export const get32 = oc
   )
   .output(zGetWorkspacesCurrentModelProvidersByProviderCredentialsResponse)
 
-export const post30 = oc
+export const post32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2293,15 +2476,15 @@ export const put7 = oc
   .output(zPutWorkspacesCurrentModelProvidersByProviderCredentialsResponse)
 
 export const credentials = {
-  delete: delete9,
-  get: get32,
-  post: post30,
+  delete: delete10,
+  get: get34,
+  post: post32,
   put: put7,
   switch: switch_,
   validate,
 }
 
-export const post31 = oc
+export const post33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2318,10 +2501,10 @@ export const post31 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderModelsCredentialsSwitchResponse)
 
 export const switch2 = {
-  post: post31,
+  post: post33,
 }
 
-export const post32 = oc
+export const post34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2338,10 +2521,10 @@ export const post32 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderModelsCredentialsValidateResponse)
 
 export const validate2 = {
-  post: post32,
+  post: post34,
 }
 
-export const delete10 = oc
+export const delete11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -2358,7 +2541,7 @@ export const delete10 = oc
   )
   .output(zDeleteWorkspacesCurrentModelProvidersByProviderModelsCredentialsResponse)
 
-export const get33 = oc
+export const get35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2374,7 +2557,7 @@ export const get33 = oc
   )
   .output(zGetWorkspacesCurrentModelProvidersByProviderModelsCredentialsResponse)
 
-export const post33 = oc
+export const post35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2408,9 +2591,9 @@ export const put8 = oc
   .output(zPutWorkspacesCurrentModelProvidersByProviderModelsCredentialsResponse)
 
 export const credentials2 = {
-  delete: delete10,
-  get: get33,
-  post: post33,
+  delete: delete11,
+  get: get35,
+  post: post35,
   put: put8,
   switch: switch2,
   validate: validate2,
@@ -2456,7 +2639,7 @@ export const enable2 = {
   patch: patch5,
 }
 
-export const post34 = oc
+export const post36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2477,10 +2660,10 @@ export const post34 = oc
   )
 
 export const credentialsValidate = {
-  post: post34,
+  post: post36,
 }
 
-export const post35 = oc
+export const post37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2501,7 +2684,7 @@ export const post35 = oc
   )
 
 export const credentialsValidate2 = {
-  post: post35,
+  post: post37,
 }
 
 export const byConfigId = {
@@ -2513,7 +2696,7 @@ export const loadBalancingConfigs = {
   byConfigId,
 }
 
-export const get34 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2530,10 +2713,10 @@ export const get34 = oc
   .output(zGetWorkspacesCurrentModelProvidersByProviderModelsParameterRulesResponse)
 
 export const parameterRules = {
-  get: get34,
+  get: get36,
 }
 
-export const delete11 = oc
+export const delete12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -2550,7 +2733,7 @@ export const delete11 = oc
   )
   .output(zDeleteWorkspacesCurrentModelProvidersByProviderModelsResponse)
 
-export const get35 = oc
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2561,7 +2744,7 @@ export const get35 = oc
   .input(z.object({ params: zGetWorkspacesCurrentModelProvidersByProviderModelsPath }))
   .output(zGetWorkspacesCurrentModelProvidersByProviderModelsResponse)
 
-export const post36 = oc
+export const post38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2578,9 +2761,9 @@ export const post36 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderModelsResponse)
 
 export const models = {
-  delete: delete11,
-  get: get35,
-  post: post36,
+  delete: delete12,
+  get: get37,
+  post: post38,
   credentials: credentials2,
   disable: disable2,
   enable: enable2,
@@ -2588,7 +2771,7 @@ export const models = {
   parameterRules,
 }
 
-export const post37 = oc
+export const post39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2605,7 +2788,7 @@ export const post37 = oc
   .output(zPostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponse)
 
 export const preferredProviderType = {
-  post: post37,
+  post: post39,
 }
 
 export const byProvider = {
@@ -2615,7 +2798,7 @@ export const byProvider = {
   preferredProviderType,
 }
 
-export const get36 = oc
+export const get38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2627,13 +2810,13 @@ export const get36 = oc
   .output(zGetWorkspacesCurrentModelProvidersResponse)
 
 export const modelProviders = {
-  get: get36,
+  get: get38,
   credits,
   summary,
   byProvider,
 }
 
-export const get37 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2645,7 +2828,7 @@ export const get37 = oc
   .output(zGetWorkspacesCurrentModelsModelTypesByModelTypeResponse)
 
 export const byModelType = {
-  get: get37,
+  get: get39,
 }
 
 export const modelTypes = {
@@ -2656,7 +2839,7 @@ export const models2 = {
   modelTypes,
 }
 
-export const get38 = oc
+export const get40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2668,10 +2851,10 @@ export const get38 = oc
   .errors({ network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError } })
 
 export const currentIp = {
-  get: get38,
+  get: get40,
 }
 
-export const get39 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2691,10 +2874,10 @@ export const get39 = oc
   })
 
 export const checkCurrentIp = {
-  get: get39,
+  get: get41,
 }
 
-export const delete12 = oc
+export const delete13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -2721,7 +2904,7 @@ export const delete12 = oc
     paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
   })
 
-export const get40 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2769,13 +2952,13 @@ export const put9 = oc
   })
 
 export const byGroupId = {
-  delete: delete12,
-  get: get40,
+  delete: delete13,
+  get: get42,
   put: put9,
   checkCurrentIp,
 }
 
-export const get41 = oc
+export const get43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2792,7 +2975,7 @@ export const get41 = oc
     network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
   })
 
-export const post38 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2815,13 +2998,13 @@ export const post38 = oc
   })
 
 export const networkAccessGroups = {
-  get: get41,
-  post: post38,
+  get: get43,
+  post: post40,
   currentIp,
   byGroupId,
 }
 
-export const get42 = oc
+export const get44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2832,10 +3015,10 @@ export const get42 = oc
   .output(zGetWorkspacesCurrentPermissionResponse)
 
 export const permission = {
-  get: get42,
+  get: get44,
 }
 
-export const get43 = oc
+export const get45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2848,10 +3031,10 @@ export const get43 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const asset = {
-  get: get43,
+  get: get45,
 }
 
-export const post39 = oc
+export const post41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2863,10 +3046,10 @@ export const post39 = oc
   .output(zPostWorkspacesCurrentPluginAutoUpgradeChangeResponse)
 
 export const change = {
-  post: post39,
+  post: post41,
 }
 
-export const post40 = oc
+export const post42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2878,10 +3061,10 @@ export const post40 = oc
   .output(zPostWorkspacesCurrentPluginAutoUpgradeExcludeResponse)
 
 export const exclude = {
-  post: post40,
+  post: post42,
 }
 
-export const get44 = oc
+export const get46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2893,7 +3076,7 @@ export const get44 = oc
   .output(zGetWorkspacesCurrentPluginAutoUpgradeFetchResponse)
 
 export const fetch_ = {
-  get: get44,
+  get: get46,
 }
 
 export const autoUpgrade = {
@@ -2902,7 +3085,7 @@ export const autoUpgrade = {
   fetch: fetch_,
 }
 
-export const get45 = oc
+export const get47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2911,13 +3094,16 @@ export const get45 = oc
     tags: ['console'],
   })
   .output(zGetWorkspacesCurrentPluginDebuggingKeyResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const debuggingKey = {
-  get: get45,
+  get: get47,
 }
 
-export const get46 = oc
+export const get48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2930,10 +3116,10 @@ export const get46 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const fetchManifest = {
-  get: get46,
+  get: get48,
 }
 
-export const get47 = oc
+export const get49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2946,10 +3132,10 @@ export const get47 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const icon = {
-  get: get47,
+  get: get49,
 }
 
-export const post41 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2959,13 +3145,16 @@ export const post41 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginInstallGithubBody }))
   .output(zPostWorkspacesCurrentPluginInstallGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github = {
-  post: post41,
+  post: post43,
 }
 
-export const post42 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2978,10 +3167,10 @@ export const post42 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const marketplace = {
-  post: post42,
+  post: post44,
 }
 
-export const post43 = oc
+export const post45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2991,10 +3180,13 @@ export const post43 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginInstallPkgBody }))
   .output(zPostWorkspacesCurrentPluginInstallPkgResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const pkg = {
-  post: post43,
+  post: post45,
 }
 
 export const install = {
@@ -3003,7 +3195,7 @@ export const install = {
   pkg,
 }
 
-export const get48 = oc
+export const get50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3016,10 +3208,10 @@ export const get48 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const installedIds = {
-  get: get48,
+  get: get50,
 }
 
-export const post44 = oc
+export const post46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3032,14 +3224,14 @@ export const post44 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const ids = {
-  post: post44,
+  post: post46,
 }
 
 export const installations = {
   ids,
 }
 
-export const post45 = oc
+export const post47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3052,10 +3244,10 @@ export const post45 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const latestVersions = {
-  post: post45,
+  post: post47,
 }
 
-export const get49 = oc
+export const get51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3068,12 +3260,12 @@ export const get49 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const list2 = {
-  get: get49,
+  get: get51,
   installations,
   latestVersions,
 }
 
-export const get50 = oc
+export const get52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3086,14 +3278,14 @@ export const get50 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const pkg2 = {
-  get: get50,
+  get: get52,
 }
 
 export const marketplace2 = {
   pkg: pkg2,
 }
 
-export const get51 = oc
+export const get53 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3106,13 +3298,13 @@ export const get51 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const dynamicOptions = {
-  get: get51,
+  get: get53,
 }
 
 /**
  * Fetch dynamic options using credentials directly (for edit mode)
  */
-export const post46 = oc
+export const post48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3128,7 +3320,7 @@ export const post46 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const dynamicOptionsWithCredentials = {
-  post: post46,
+  post: post48,
 }
 
 export const parameters = {
@@ -3136,7 +3328,7 @@ export const parameters = {
   dynamicOptionsWithCredentials,
 }
 
-export const post47 = oc
+export const post49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3148,10 +3340,10 @@ export const post47 = oc
   .output(zPostWorkspacesCurrentPluginPermissionChangeResponse)
 
 export const change2 = {
-  post: post47,
+  post: post49,
 }
 
-export const get52 = oc
+export const get54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3162,7 +3354,7 @@ export const get52 = oc
   .output(zGetWorkspacesCurrentPluginPermissionFetchResponse)
 
 export const fetch2 = {
-  get: get52,
+  get: get54,
 }
 
 export const permission2 = {
@@ -3170,7 +3362,7 @@ export const permission2 = {
   fetch: fetch2,
 }
 
-export const get53 = oc
+export const get55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3182,10 +3374,10 @@ export const get53 = oc
   .output(zGetWorkspacesCurrentPluginReadmeResponse)
 
 export const readme = {
-  get: get53,
+  get: get55,
 }
 
-export const post48 = oc
+export const post50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3197,10 +3389,10 @@ export const post48 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const deleteAll = {
-  post: post48,
+  post: post50,
 }
 
-export const post49 = oc
+export const post51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3213,10 +3405,10 @@ export const post49 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const byIdentifier = {
-  post: post49,
+  post: post51,
 }
 
-export const post50 = oc
+export const post52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3228,12 +3420,12 @@ export const post50 = oc
   .output(zPostWorkspacesCurrentPluginTasksByTaskIdDeleteResponse)
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
-export const delete13 = {
-  post: post50,
+export const delete14 = {
+  post: post52,
   byIdentifier,
 }
 
-export const get54 = oc
+export const get56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3245,12 +3437,12 @@ export const get54 = oc
   .output(zGetWorkspacesCurrentPluginTasksByTaskIdResponse)
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
-export const byTaskId = {
-  get: get54,
-  delete: delete13,
+export const byTaskId2 = {
+  get: get56,
+  delete: delete14,
 }
 
-export const get55 = oc
+export const get57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3263,12 +3455,12 @@ export const get55 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const tasks = {
-  get: get55,
+  get: get57,
   deleteAll,
-  byTaskId,
+  byTaskId: byTaskId2,
 }
 
-export const post51 = oc
+export const post53 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3281,10 +3473,10 @@ export const post51 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const uninstall = {
-  post: post51,
+  post: post53,
 }
 
-export const post52 = oc
+export const post54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3294,13 +3486,16 @@ export const post52 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUpgradeGithubBody }))
   .output(zPostWorkspacesCurrentPluginUpgradeGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github2 = {
-  post: post52,
+  post: post54,
 }
 
-export const post53 = oc
+export const post55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3313,7 +3508,7 @@ export const post53 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const marketplace3 = {
-  post: post53,
+  post: post55,
 }
 
 export const upgrade = {
@@ -3321,7 +3516,7 @@ export const upgrade = {
   marketplace: marketplace3,
 }
 
-export const post54 = oc
+export const post56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3329,13 +3524,15 @@ export const post54 = oc
     path: '/workspaces/current/plugin/upload/bundle',
     tags: ['console'],
   })
+  .input(z.object({ body: zPostWorkspacesCurrentPluginUploadBundleBody }))
   .output(zPostWorkspacesCurrentPluginUploadBundleResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bundle = {
-  post: post54,
+  post: post56,
 }
 
-export const post55 = oc
+export const post57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3345,13 +3542,16 @@ export const post55 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUploadGithubBody }))
   .output(zPostWorkspacesCurrentPluginUploadGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github3 = {
-  post: post55,
+  post: post57,
 }
 
-export const post56 = oc
+export const post58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3361,10 +3561,13 @@ export const post56 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUploadPkgBody }))
   .output(zPostWorkspacesCurrentPluginUploadPkgResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const pkg3 = {
-  post: post56,
+  post: post58,
 }
 
 export const upload = {
@@ -3373,7 +3576,7 @@ export const upload = {
   pkg: pkg3,
 }
 
-export const get56 = oc
+export const get58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3391,7 +3594,7 @@ export const get56 = oc
   .errors({ plugin_error: { status: 400, data: zPluginError } })
 
 export const list3 = {
-  get: get56,
+  get: get58,
 }
 
 export const byCategory = {
@@ -3418,23 +3621,37 @@ export const plugin2 = {
   byCategory,
 }
 
-export const post57 = oc
+/**
+ * Copy a permission set
+ *
+ * A built-in's name and description are saved in `language`, or English if omitted.
+ */
+export const post59 = oc
   .route({
+    description:
+      "A built-in's name and description are saved in `language`, or English if omitted.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopy',
     path: '/workspaces/current/rbac/access-policies/{policy_id}/copy',
     successStatus: 201,
+    summary: 'Copy a permission set',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath }))
+  .input(
+    z.object({
+      params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+      query: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery.optional(),
+    }),
+  )
   .output(zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy = {
-  post: post57,
+  post: post59,
 }
 
-export const delete14 = oc
+export const delete15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -3444,8 +3661,9 @@ export const delete14 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdPath }))
   .output(zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
-export const get57 = oc
+export const get59 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3471,15 +3689,16 @@ export const put10 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byPolicyId = {
-  delete: delete14,
-  get: get57,
+  delete: delete15,
+  get: get59,
   put: put10,
   copy,
 }
 
-export const get58 = oc
+export const get60 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3489,7 +3708,7 @@ export const get58 = oc
   })
   .output(zGetWorkspacesCurrentRbacAccessPoliciesResponse)
 
-export const post58 = oc
+export const post60 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3500,10 +3719,11 @@ export const post58 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentRbacAccessPoliciesBody }))
   .output(zPostWorkspacesCurrentRbacAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies = {
-  get: get58,
-  post: post58,
+  get: get60,
+  post: post60,
   byPolicyId,
 }
 
@@ -3517,6 +3737,7 @@ export const put11 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const lock = {
   put: put11,
@@ -3532,6 +3753,7 @@ export const put12 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const unlock = {
   put: put12,
@@ -3546,7 +3768,7 @@ export const accessPolicyBindings = {
   byBindingId,
 }
 
-export const delete15 = oc
+export const delete16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -3561,8 +3783,9 @@ export const delete15 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
-export const get59 = oc
+export const get61 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3578,11 +3801,11 @@ export const get59 = oc
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsResponse)
 
 export const memberBindings = {
-  delete: delete15,
-  get: get59,
+  delete: delete16,
+  get: get61,
 }
 
-export const get60 = oc
+export const get62 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3598,7 +3821,7 @@ export const get60 = oc
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings = {
-  get: get60,
+  get: get62,
 }
 
 export const byPolicyId2 = {
@@ -3610,7 +3833,7 @@ export const accessPolicies2 = {
   byPolicyId: byPolicyId2,
 }
 
-export const get61 = oc
+export const get63 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3627,10 +3850,10 @@ export const get61 = oc
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdAccessPolicyResponse)
 
 export const accessPolicy = {
-  get: get61,
+  get: get63,
 }
 
-export const get62 = oc
+export const get64 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3647,7 +3870,7 @@ export const get62 = oc
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdUserAccessPoliciesResponse)
 
 export const userAccessPolicies = {
-  get: get62,
+  get: get64,
 }
 
 export const put13 = oc
@@ -3665,6 +3888,7 @@ export const put13 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies3 = {
   put: put13,
@@ -3678,7 +3902,7 @@ export const users = {
   byTargetAccountId,
 }
 
-export const get63 = oc
+export const get65 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3704,13 +3928,14 @@ export const put14 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist = {
-  get: get63,
+  get: get65,
   put: put14,
 }
 
-export const get64 = oc
+export const get66 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3722,7 +3947,7 @@ export const get64 = oc
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdWhitelistConfigResponse)
 
 export const whitelistConfig = {
-  get: get64,
+  get: get66,
 }
 
 export const byAgentId2 = {
@@ -3738,7 +3963,7 @@ export const agents2 = {
   byAgentId: byAgentId2,
 }
 
-export const delete16 = oc
+export const delete17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -3753,8 +3978,9 @@ export const delete16 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
-export const get65 = oc
+export const get67 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3770,11 +3996,11 @@ export const get65 = oc
   .output(zGetWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsResponse)
 
 export const memberBindings2 = {
-  delete: delete16,
-  get: get65,
+  delete: delete17,
+  get: get67,
 }
 
-export const get66 = oc
+export const get68 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3790,7 +4016,7 @@ export const get66 = oc
   .output(zGetWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings2 = {
-  get: get66,
+  get: get68,
 }
 
 export const byPolicyId3 = {
@@ -3802,7 +4028,7 @@ export const accessPolicies4 = {
   byPolicyId: byPolicyId3,
 }
 
-export const get67 = oc
+export const get69 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3819,10 +4045,10 @@ export const get67 = oc
   .output(zGetWorkspacesCurrentRbacAppsByAppIdAccessPolicyResponse)
 
 export const accessPolicy2 = {
-  get: get67,
+  get: get69,
 }
 
-export const get68 = oc
+export const get70 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3839,7 +4065,7 @@ export const get68 = oc
   .output(zGetWorkspacesCurrentRbacAppsByAppIdUserAccessPoliciesResponse)
 
 export const userAccessPolicies2 = {
-  get: get68,
+  get: get70,
 }
 
 export const put15 = oc
@@ -3857,6 +4083,7 @@ export const put15 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies5 = {
   put: put15,
@@ -3870,7 +4097,7 @@ export const users2 = {
   byTargetAccountId: byTargetAccountId2,
 }
 
-export const get69 = oc
+export const get71 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3896,13 +4123,14 @@ export const put16 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist2 = {
-  get: get69,
+  get: get71,
   put: put16,
 }
 
-export const get70 = oc
+export const get72 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3914,7 +4142,7 @@ export const get70 = oc
   .output(zGetWorkspacesCurrentRbacAppsByAppIdWhitelistConfigResponse)
 
 export const whitelistConfig2 = {
-  get: get70,
+  get: get72,
 }
 
 export const byAppId = {
@@ -3930,7 +4158,7 @@ export const apps = {
   byAppId,
 }
 
-export const delete17 = oc
+export const delete18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -3949,8 +4177,9 @@ export const delete17 = oc
   .output(
     zDeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   )
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
-export const get71 = oc
+export const get73 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3970,11 +4199,11 @@ export const get71 = oc
   )
 
 export const memberBindings3 = {
-  delete: delete17,
-  get: get71,
+  delete: delete18,
+  get: get73,
 }
 
-export const get72 = oc
+export const get74 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3990,7 +4219,7 @@ export const get72 = oc
   .output(zGetWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings3 = {
-  get: get72,
+  get: get74,
 }
 
 export const byPolicyId4 = {
@@ -4002,7 +4231,7 @@ export const accessPolicies6 = {
   byPolicyId: byPolicyId4,
 }
 
-export const get73 = oc
+export const get75 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4019,10 +4248,10 @@ export const get73 = oc
   .output(zGetWorkspacesCurrentRbacDatasetsByDatasetIdAccessPolicyResponse)
 
 export const accessPolicy3 = {
-  get: get73,
+  get: get75,
 }
 
-export const get74 = oc
+export const get76 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4039,7 +4268,7 @@ export const get74 = oc
   .output(zGetWorkspacesCurrentRbacDatasetsByDatasetIdUserAccessPoliciesResponse)
 
 export const userAccessPolicies3 = {
-  get: get74,
+  get: get76,
 }
 
 export const put17 = oc
@@ -4057,6 +4286,7 @@ export const put17 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies7 = {
   put: put17,
@@ -4070,7 +4300,7 @@ export const users3 = {
   byTargetAccountId: byTargetAccountId3,
 }
 
-export const get75 = oc
+export const get77 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4096,13 +4326,14 @@ export const put18 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist3 = {
-  get: get75,
+  get: get77,
   put: put18,
 }
 
-export const get76 = oc
+export const get78 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4114,7 +4345,7 @@ export const get76 = oc
   .output(zGetWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistConfigResponse)
 
 export const whitelistConfig3 = {
-  get: get76,
+  get: get78,
 }
 
 export const byDatasetId = {
@@ -4130,7 +4361,7 @@ export const datasets = {
   byDatasetId,
 }
 
-export const get77 = oc
+export const get79 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4161,9 +4392,10 @@ export const put19 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacMembersByMemberIdRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const rbacRoles = {
-  get: get77,
+  get: get79,
   put: put19,
 }
 
@@ -4175,7 +4407,7 @@ export const members2 = {
   byMemberId: byMemberId2,
 }
 
-export const get78 = oc
+export const get80 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4186,10 +4418,10 @@ export const get78 = oc
   .output(zGetWorkspacesCurrentRbacMyPermissionsResponse)
 
 export const myPermissions = {
-  get: get78,
+  get: get80,
 }
 
-export const get79 = oc
+export const get81 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4200,10 +4432,10 @@ export const get79 = oc
   .output(zGetWorkspacesCurrentRbacRolePermissionsCatalogAgentResponse)
 
 export const agent = {
-  get: get79,
+  get: get81,
 }
 
-export const get80 = oc
+export const get82 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4214,10 +4446,10 @@ export const get80 = oc
   .output(zGetWorkspacesCurrentRbacRolePermissionsCatalogAppResponse)
 
 export const app = {
-  get: get80,
+  get: get82,
 }
 
-export const get81 = oc
+export const get83 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4228,10 +4460,10 @@ export const get81 = oc
   .output(zGetWorkspacesCurrentRbacRolePermissionsCatalogDatasetResponse)
 
 export const dataset = {
-  get: get81,
+  get: get83,
 }
 
-export const get82 = oc
+export const get84 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4242,7 +4474,7 @@ export const get82 = oc
   .output(zGetWorkspacesCurrentRbacRolePermissionsCatalogResponse)
 
 export const catalog = {
-  get: get82,
+  get: get84,
   agent,
   app,
   dataset,
@@ -4252,7 +4484,7 @@ export const rolePermissions = {
   catalog,
 }
 
-export const post59 = oc
+export const post61 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4269,12 +4501,13 @@ export const post59 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesByRoleIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy2 = {
-  post: post59,
+  post: post61,
 }
 
-export const get83 = oc
+export const get85 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4291,10 +4524,10 @@ export const get83 = oc
   .output(zGetWorkspacesCurrentRbacRolesByRoleIdMembersResponse)
 
 export const members3 = {
-  get: get83,
+  get: get85,
 }
 
-export const delete18 = oc
+export const delete19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -4304,8 +4537,9 @@ export const delete18 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacRolesByRoleIdPath }))
   .output(zDeleteWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
-export const get84 = oc
+export const get86 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4337,16 +4571,17 @@ export const put20 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byRoleId = {
-  delete: delete18,
-  get: get84,
+  delete: delete19,
+  get: get86,
   put: put20,
   copy: copy2,
   members: members3,
 }
 
-export const get85 = oc
+export const get87 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4357,7 +4592,7 @@ export const get85 = oc
   .input(z.object({ query: zGetWorkspacesCurrentRbacRolesQuery.optional() }).optional())
   .output(zGetWorkspacesCurrentRbacRolesResponse)
 
-export const post60 = oc
+export const post62 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4373,10 +4608,11 @@ export const post60 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const roles = {
-  get: get85,
-  post: post60,
+  get: get87,
+  post: post62,
   byRoleId,
 }
 
@@ -4395,12 +4631,13 @@ export const put21 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings = {
   put: put21,
 }
 
-export const get86 = oc
+export const get88 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4416,10 +4653,10 @@ export const get86 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdMemberBindingsResponse)
 
 export const memberBindings4 = {
-  get: get86,
+  get: get88,
 }
 
-export const get87 = oc
+export const get89 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4435,7 +4672,7 @@ export const get87 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings4 = {
-  get: get87,
+  get: get89,
 }
 
 export const byPolicyId5 = {
@@ -4448,7 +4685,7 @@ export const accessPolicies8 = {
   byPolicyId: byPolicyId5,
 }
 
-export const get88 = oc
+export const get90 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4464,7 +4701,7 @@ export const get88 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAgentsAccessPolicyResponse)
 
 export const accessPolicy4 = {
-  get: get88,
+  get: get90,
 }
 
 export const agents3 = {
@@ -4487,12 +4724,13 @@ export const put22 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings2 = {
   put: put22,
 }
 
-export const get89 = oc
+export const get91 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4508,10 +4746,10 @@ export const get89 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdMemberBindingsResponse)
 
 export const memberBindings5 = {
-  get: get89,
+  get: get91,
 }
 
-export const get90 = oc
+export const get92 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4527,7 +4765,7 @@ export const get90 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings5 = {
-  get: get90,
+  get: get92,
 }
 
 export const byPolicyId6 = {
@@ -4540,7 +4778,7 @@ export const accessPolicies9 = {
   byPolicyId: byPolicyId6,
 }
 
-export const get91 = oc
+export const get93 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4556,7 +4794,7 @@ export const get91 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceAppsAccessPolicyResponse)
 
 export const accessPolicy5 = {
-  get: get91,
+  get: get93,
 }
 
 export const apps2 = {
@@ -4579,12 +4817,13 @@ export const put23 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings3 = {
   put: put23,
 }
 
-export const get92 = oc
+export const get94 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4600,10 +4839,10 @@ export const get92 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdMemberBindingsResponse)
 
 export const memberBindings6 = {
-  get: get92,
+  get: get94,
 }
 
-export const get93 = oc
+export const get95 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4619,7 +4858,7 @@ export const get93 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdRoleBindingsResponse)
 
 export const roleBindings6 = {
-  get: get93,
+  get: get95,
 }
 
 export const byPolicyId7 = {
@@ -4632,7 +4871,7 @@ export const accessPolicies10 = {
   byPolicyId: byPolicyId7,
 }
 
-export const get94 = oc
+export const get96 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4648,7 +4887,7 @@ export const get94 = oc
   .output(zGetWorkspacesCurrentRbacWorkspaceDatasetsAccessPolicyResponse)
 
 export const accessPolicy6 = {
-  get: get94,
+  get: get96,
 }
 
 export const datasets2 = {
@@ -4675,7 +4914,7 @@ export const rbac = {
   workspace,
 }
 
-export const post61 = oc
+export const post63 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4692,7 +4931,7 @@ export const post61 = oc
   })
 
 export const upload2 = {
-  post: post61,
+  post: post63,
 }
 
 export const files = {
@@ -4702,7 +4941,7 @@ export const files = {
 /**
  * Import a Skill zip package from multipart form field `file`.
  */
-export const post62 = oc
+export const post64 = oc
   .route({
     description: 'Import a Skill zip package from multipart form field `file`.',
     inputStructure: 'detailed',
@@ -4717,10 +4956,10 @@ export const post62 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const import_ = {
-  post: post62,
+  post: post64,
 }
 
-export const get95 = oc
+export const get97 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4731,10 +4970,10 @@ export const get95 = oc
   .output(zGetWorkspacesCurrentSkillsTagsResponse)
 
 export const tags = {
-  get: get95,
+  get: get97,
 }
 
-export const post63 = oc
+export const post65 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4752,14 +4991,14 @@ export const post63 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const messages = {
-  post: post63,
+  post: post65,
 }
 
 export const assist = {
   messages,
 }
 
-export const post64 = oc
+export const post66 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4772,10 +5011,10 @@ export const post64 = oc
   .output(zPostWorkspacesCurrentSkillsBySkillIdDuplicateResponse)
 
 export const duplicate = {
-  post: post64,
+  post: post66,
 }
 
-export const get96 = oc
+export const get98 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4787,10 +5026,10 @@ export const get96 = oc
   .output(zGetWorkspacesCurrentSkillsBySkillIdExportResponse)
 
 export const export2 = {
-  get: get96,
+  get: get98,
 }
 
-export const post65 = oc
+export const post67 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4808,10 +5047,10 @@ export const post65 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const check = {
-  post: post65,
+  post: post67,
 }
 
-export const get97 = oc
+export const get99 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4829,10 +5068,10 @@ export const get97 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const content = {
-  get: get97,
+  get: get99,
 }
 
-export const get98 = oc
+export const get100 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4850,7 +5089,7 @@ export const get98 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const preview = {
-  get: get98,
+  get: get100,
 }
 
 export const patch6 = oc
@@ -4895,7 +5134,7 @@ export const files2 = {
   preview,
 }
 
-export const post66 = oc
+export const post68 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4913,10 +5152,10 @@ export const post66 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const publish = {
-  post: post66,
+  post: post68,
 }
 
-export const get99 = oc
+export const get101 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4928,10 +5167,10 @@ export const get99 = oc
   .output(zGetWorkspacesCurrentSkillsBySkillIdReferencesResponse)
 
 export const references = {
-  get: get99,
+  get: get101,
 }
 
-export const post67 = oc
+export const post69 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4949,10 +5188,10 @@ export const post67 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const restore = {
-  post: post67,
+  post: post69,
 }
 
-export const delete19 = oc
+export const delete20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -4963,7 +5202,7 @@ export const delete19 = oc
   .input(z.object({ params: zDeleteWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdPath }))
   .output(zDeleteWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdResponse)
 
-export const get100 = oc
+export const get102 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4992,12 +5231,12 @@ export const patch7 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const byVersionId = {
-  delete: delete19,
-  get: get100,
+  delete: delete20,
+  get: get102,
   patch: patch7,
 }
 
-export const get101 = oc
+export const get103 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5009,11 +5248,11 @@ export const get101 = oc
   .output(zGetWorkspacesCurrentSkillsBySkillIdVersionsResponse)
 
 export const versions = {
-  get: get101,
+  get: get103,
   byVersionId,
 }
 
-export const delete20 = oc
+export const delete21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -5030,7 +5269,7 @@ export const delete20 = oc
   .output(zDeleteWorkspacesCurrentSkillsBySkillIdResponse)
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
-export const get102 = oc
+export const get104 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5059,8 +5298,8 @@ export const patch8 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const bySkillId = {
-  delete: delete20,
-  get: get102,
+  delete: delete21,
+  get: get104,
   patch: patch8,
   assist,
   duplicate,
@@ -5072,7 +5311,7 @@ export const bySkillId = {
   versions,
 }
 
-export const get103 = oc
+export const get105 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5083,7 +5322,7 @@ export const get103 = oc
   .input(z.object({ query: zGetWorkspacesCurrentSkillsQuery.optional() }).optional())
   .output(zGetWorkspacesCurrentSkillsResponse)
 
-export const post68 = oc
+export const post70 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5097,15 +5336,15 @@ export const post68 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const skills2 = {
-  get: get103,
-  post: post68,
+  get: get105,
+  post: post70,
   files,
   import: import_,
   tags,
   bySkillId,
 }
 
-export const get104 = oc
+export const get106 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5117,10 +5356,10 @@ export const get104 = oc
   .errors({ current_workspace_archived: { status: 409, data: zCurrentWorkspaceArchivedError } })
 
 export const summary2 = {
-  get: get104,
+  get: get106,
 }
 
-export const get105 = oc
+export const get107 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5131,10 +5370,10 @@ export const get105 = oc
   .output(zGetWorkspacesCurrentToolLabelsResponse)
 
 export const toolLabels = {
-  get: get105,
+  get: get107,
 }
 
-export const post69 = oc
+export const post71 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5146,10 +5385,10 @@ export const post69 = oc
   .output(zPostWorkspacesCurrentToolProviderApiAddResponse)
 
 export const add = {
-  post: post69,
+  post: post71,
 }
 
-export const post70 = oc
+export const post72 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5160,11 +5399,11 @@ export const post70 = oc
   .input(z.object({ body: zPostWorkspacesCurrentToolProviderApiDeleteBody }))
   .output(zPostWorkspacesCurrentToolProviderApiDeleteResponse)
 
-export const delete21 = {
-  post: post70,
+export const delete22 = {
+  post: post72,
 }
 
-export const get106 = oc
+export const get108 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5175,11 +5414,11 @@ export const get106 = oc
   .input(z.object({ query: zGetWorkspacesCurrentToolProviderApiGetQuery }))
   .output(zGetWorkspacesCurrentToolProviderApiGetResponse)
 
-export const get107 = {
-  get: get106,
+export const get109 = {
+  get: get108,
 }
 
-export const get108 = oc
+export const get110 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5191,10 +5430,10 @@ export const get108 = oc
   .output(zGetWorkspacesCurrentToolProviderApiRemoteResponse)
 
 export const remote = {
-  get: get108,
+  get: get110,
 }
 
-export const post71 = oc
+export const post73 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5206,10 +5445,10 @@ export const post71 = oc
   .output(zPostWorkspacesCurrentToolProviderApiSchemaResponse)
 
 export const schema = {
-  post: post71,
+  post: post73,
 }
 
-export const post72 = oc
+export const post74 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5221,14 +5460,14 @@ export const post72 = oc
   .output(zPostWorkspacesCurrentToolProviderApiTestPreResponse)
 
 export const pre = {
-  post: post72,
+  post: post74,
 }
 
 export const test5 = {
   pre,
 }
 
-export const get109 = oc
+export const get111 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5240,10 +5479,10 @@ export const get109 = oc
   .output(zGetWorkspacesCurrentToolProviderApiToolsResponse)
 
 export const tools = {
-  get: get109,
+  get: get111,
 }
 
-export const post73 = oc
+export const post75 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5255,13 +5494,13 @@ export const post73 = oc
   .output(zPostWorkspacesCurrentToolProviderApiUpdateResponse)
 
 export const update2 = {
-  post: post73,
+  post: post75,
 }
 
 export const api = {
   add,
-  delete: delete21,
-  get: get107,
+  delete: delete22,
+  get: get109,
   remote,
   schema,
   test: test5,
@@ -5269,12 +5508,22 @@ export const api = {
   update: update2,
 }
 
-export const post74 = oc
+/**
+ * Create a credential for the admitted member and return its persisted ID
+ *
+ * Requires validated credentials and Workspace creation permission. Success
+ * preserves the result field and exposes the created credential as a Connection;
+ * creation failures propagate without returning an ID or credential secrets.
+ */
+export const post76 = oc
   .route({
+    description:
+      'Requires validated credentials and Workspace creation permission. Success\npreserves the result field and exposes the created credential as a Connection;\ncreation failures propagate without returning an ID or credential secrets.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkspacesCurrentToolProviderBuiltinByProviderAdd',
     path: '/workspaces/current/tool-provider/builtin/{provider}/add',
+    summary: 'Create a credential for the admitted member and return its persisted ID',
     tags: ['console'],
   })
   .input(
@@ -5286,10 +5535,10 @@ export const post74 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse)
 
 export const add2 = {
-  post: post74,
+  post: post76,
 }
 
-export const get110 = oc
+export const get112 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5306,10 +5555,10 @@ export const get110 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderCredentialInfoResponse)
 
 export const info = {
-  get: get110,
+  get: get112,
 }
 
-export const get111 = oc
+export const get113 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5329,7 +5578,7 @@ export const get111 = oc
   )
 
 export const byCredentialType = {
-  get: get111,
+  get: get113,
 }
 
 export const schema2 = {
@@ -5341,7 +5590,7 @@ export const credential = {
   schema: schema2,
 }
 
-export const get112 = oc
+export const get114 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5358,10 +5607,10 @@ export const get112 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderCredentialsResponse)
 
 export const credentials3 = {
-  get: get112,
+  get: get114,
 }
 
-export const post75 = oc
+export const post77 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5378,10 +5627,10 @@ export const post75 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderDefaultCredentialResponse)
 
 export const defaultCredential = {
-  post: post75,
+  post: post77,
 }
 
-export const post76 = oc
+export const post78 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5397,11 +5646,11 @@ export const post76 = oc
   )
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderDeleteResponse)
 
-export const delete22 = {
-  post: post76,
+export const delete23 = {
+  post: post78,
 }
 
-export const get113 = oc
+export const get115 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5413,10 +5662,10 @@ export const get113 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderIconResponse)
 
 export const icon2 = {
-  get: get113,
+  get: get115,
 }
 
-export const get114 = oc
+export const get116 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5428,10 +5677,10 @@ export const get114 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderInfoResponse)
 
 export const info2 = {
-  get: get114,
+  get: get116,
 }
 
-export const get115 = oc
+export const get117 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5445,10 +5694,10 @@ export const get115 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderOauthClientSchemaResponse)
 
 export const clientSchema = {
-  get: get115,
+  get: get117,
 }
 
-export const delete23 = oc
+export const delete24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -5463,7 +5712,7 @@ export const delete23 = oc
   )
   .output(zDeleteWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse)
 
-export const get116 = oc
+export const get118 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5476,7 +5725,7 @@ export const get116 = oc
   )
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse)
 
-export const post77 = oc
+export const post79 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5493,9 +5742,9 @@ export const post77 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse)
 
 export const customClient = {
-  delete: delete23,
-  get: get116,
-  post: post77,
+  delete: delete24,
+  get: get118,
+  post: post79,
 }
 
 export const oauth = {
@@ -5503,7 +5752,7 @@ export const oauth = {
   customClient,
 }
 
-export const get117 = oc
+export const get119 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5515,10 +5764,10 @@ export const get117 = oc
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderToolsResponse)
 
 export const tools2 = {
-  get: get117,
+  get: get119,
 }
 
-export const post78 = oc
+export const post80 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5535,7 +5784,7 @@ export const post78 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponse)
 
 export const update3 = {
-  post: post78,
+  post: post80,
 }
 
 export const byProvider2 = {
@@ -5543,7 +5792,7 @@ export const byProvider2 = {
   credential,
   credentials: credentials3,
   defaultCredential,
-  delete: delete22,
+  delete: delete23,
   icon: icon2,
   info: info2,
   oauth,
@@ -5555,7 +5804,7 @@ export const builtin = {
   byProvider: byProvider2,
 }
 
-export const post79 = oc
+export const post81 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5567,10 +5816,10 @@ export const post79 = oc
   .output(zPostWorkspacesCurrentToolProviderMcpAuthResponse)
 
 export const auth = {
-  post: post79,
+  post: post81,
 }
 
-export const get118 = oc
+export const get120 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5582,14 +5831,14 @@ export const get118 = oc
   .output(zGetWorkspacesCurrentToolProviderMcpToolsByProviderIdResponse)
 
 export const byProviderId = {
-  get: get118,
+  get: get120,
 }
 
 export const tools3 = {
   byProviderId,
 }
 
-export const get119 = oc
+export const get121 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5601,14 +5850,14 @@ export const get119 = oc
   .output(zGetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponse)
 
 export const byProviderId2 = {
-  get: get119,
+  get: get121,
 }
 
 export const update4 = {
   byProviderId: byProviderId2,
 }
 
-export const delete24 = oc
+export const delete25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -5619,7 +5868,7 @@ export const delete24 = oc
   .input(z.object({ body: zDeleteWorkspacesCurrentToolProviderMcpBody }))
   .output(zDeleteWorkspacesCurrentToolProviderMcpResponse)
 
-export const post80 = oc
+export const post82 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5642,15 +5891,15 @@ export const put25 = oc
   .output(zPutWorkspacesCurrentToolProviderMcpResponse)
 
 export const mcp = {
-  delete: delete24,
-  post: post80,
+  delete: delete25,
+  post: post82,
   put: put25,
   auth,
   tools: tools3,
   update: update4,
 }
 
-export const post81 = oc
+export const post83 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5662,10 +5911,10 @@ export const post81 = oc
   .output(zPostWorkspacesCurrentToolProviderWorkflowCreateResponse)
 
 export const create2 = {
-  post: post81,
+  post: post83,
 }
 
-export const post82 = oc
+export const post84 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5676,11 +5925,11 @@ export const post82 = oc
   .input(z.object({ body: zPostWorkspacesCurrentToolProviderWorkflowDeleteBody }))
   .output(zPostWorkspacesCurrentToolProviderWorkflowDeleteResponse)
 
-export const delete25 = {
-  post: post82,
+export const delete26 = {
+  post: post84,
 }
 
-export const get120 = oc
+export const get122 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5693,11 +5942,11 @@ export const get120 = oc
   )
   .output(zGetWorkspacesCurrentToolProviderWorkflowGetResponse)
 
-export const get121 = {
-  get: get120,
+export const get123 = {
+  get: get122,
 }
 
-export const get122 = oc
+export const get124 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5709,10 +5958,10 @@ export const get122 = oc
   .output(zGetWorkspacesCurrentToolProviderWorkflowToolsResponse)
 
 export const tools4 = {
-  get: get122,
+  get: get124,
 }
 
-export const post83 = oc
+export const post85 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5724,13 +5973,13 @@ export const post83 = oc
   .output(zPostWorkspacesCurrentToolProviderWorkflowUpdateResponse)
 
 export const update5 = {
-  post: post83,
+  post: post85,
 }
 
 export const workflow = {
   create: create2,
-  delete: delete25,
-  get: get121,
+  delete: delete26,
+  get: get123,
   tools: tools4,
   update: update5,
 }
@@ -5742,7 +5991,7 @@ export const toolProvider = {
   workflow,
 }
 
-export const get123 = oc
+export const get125 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5754,10 +6003,10 @@ export const get123 = oc
   .output(zGetWorkspacesCurrentToolProvidersResponse)
 
 export const toolProviders = {
-  get: get123,
+  get: get125,
 }
 
-export const get124 = oc
+export const get126 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5768,10 +6017,10 @@ export const get124 = oc
   .output(zGetWorkspacesCurrentToolsApiResponse)
 
 export const api2 = {
-  get: get124,
+  get: get126,
 }
 
-export const get125 = oc
+export const get127 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5782,10 +6031,10 @@ export const get125 = oc
   .output(zGetWorkspacesCurrentToolsBuiltinResponse)
 
 export const builtin2 = {
-  get: get125,
+  get: get127,
 }
 
-export const get126 = oc
+export const get128 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5796,10 +6045,10 @@ export const get126 = oc
   .output(zGetWorkspacesCurrentToolsMcpResponse)
 
 export const mcp2 = {
-  get: get126,
+  get: get128,
 }
 
-export const get127 = oc
+export const get129 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5810,7 +6059,7 @@ export const get127 = oc
   .output(zGetWorkspacesCurrentToolsWorkflowResponse)
 
 export const workflow2 = {
-  get: get127,
+  get: get129,
 }
 
 export const tools5 = {
@@ -5820,7 +6069,7 @@ export const tools5 = {
   workflow: workflow2,
 }
 
-export const get128 = oc
+export const get130 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5832,13 +6081,13 @@ export const get128 = oc
   .output(zGetWorkspacesCurrentTriggerProviderByProviderIconResponse)
 
 export const icon3 = {
-  get: get128,
+  get: get130,
 }
 
 /**
  * Get info for a trigger provider
  */
-export const get129 = oc
+export const get131 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5851,13 +6100,13 @@ export const get129 = oc
   .output(zGetWorkspacesCurrentTriggerProviderByProviderInfoResponse)
 
 export const info3 = {
-  get: get129,
+  get: get131,
 }
 
 /**
  * Remove the workspace's custom OAuth client configuration
  */
-export const delete26 = oc
+export const delete27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -5872,7 +6121,7 @@ export const delete26 = oc
 /**
  * Get the masked OAuth client configuration for a provider
  */
-export const get130 = oc
+export const get132 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5893,7 +6142,7 @@ export const get130 = oc
 /**
  * Configure the workspace's custom OAuth client for a provider
  */
-export const post84 = oc
+export const post86 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5918,9 +6167,9 @@ export const post84 = oc
   })
 
 export const client = {
-  delete: delete26,
-  get: get130,
-  post: post84,
+  delete: delete27,
+  get: get132,
+  post: post86,
 }
 
 export const oauth2 = {
@@ -5928,16 +6177,17 @@ export const oauth2 = {
 }
 
 /**
- * Build a subscription instance for a trigger provider
+ * Build the admitted workspace draft; keep provider rejection details out of the response
  */
-export const post85 = oc
+export const post87 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId:
       'postWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderBuildBySubscriptionBuilderId',
     path: '/workspaces/current/trigger-provider/{provider}/subscriptions/builder/build/{subscription_builder_id}',
-    summary: 'Build a subscription instance for a trigger provider',
+    summary:
+      'Build the admitted workspace draft; keep provider rejection details out of the response',
     tags: ['console'],
   })
   .input(
@@ -5963,7 +6213,7 @@ export const post85 = oc
   })
 
 export const bySubscriptionBuilderId = {
-  post: post85,
+  post: post87,
 }
 
 export const build = {
@@ -5973,7 +6223,7 @@ export const build = {
 /**
  * Add a new subscription instance for a trigger provider
  */
-export const post86 = oc
+export const post88 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5991,13 +6241,13 @@ export const post86 = oc
   .output(zPostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderCreateResponse)
 
 export const create3 = {
-  post: post86,
+  post: post88,
 }
 
 /**
  * Get the request logs for a subscription instance for a trigger provider
  */
-export const get131 = oc
+export const get133 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6018,7 +6268,7 @@ export const get131 = oc
   )
 
 export const bySubscriptionBuilderId2 = {
-  get: get131,
+  get: get133,
 }
 
 export const logs = {
@@ -6028,7 +6278,7 @@ export const logs = {
 /**
  * Update a subscription instance for a trigger provider
  */
-export const post87 = oc
+export const post89 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6050,7 +6300,7 @@ export const post87 = oc
   )
 
 export const bySubscriptionBuilderId3 = {
-  post: post87,
+  post: post89,
 }
 
 export const update6 = {
@@ -6060,7 +6310,7 @@ export const update6 = {
 /**
  * Verify and update a subscription instance for a trigger provider
  */
-export const post88 = oc
+export const post90 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6082,7 +6332,7 @@ export const post88 = oc
   )
 
 export const bySubscriptionBuilderId4 = {
-  post: post88,
+  post: post90,
 }
 
 export const verifyAndUpdate = {
@@ -6092,7 +6342,7 @@ export const verifyAndUpdate = {
 /**
  * Get a subscription instance for a trigger provider
  */
-export const get132 = oc
+export const get134 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6113,7 +6363,7 @@ export const get132 = oc
   )
 
 export const bySubscriptionBuilderId5 = {
-  get: get132,
+  get: get134,
 }
 
 export const builder = {
@@ -6128,7 +6378,7 @@ export const builder = {
 /**
  * List all trigger subscriptions for the current tenant's provider
  */
-export const get133 = oc
+export const get135 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6141,13 +6391,13 @@ export const get133 = oc
   .output(zGetWorkspacesCurrentTriggerProviderByProviderSubscriptionsListResponse)
 
 export const list4 = {
-  get: get133,
+  get: get135,
 }
 
 /**
  * Initiate OAuth authorization flow for a trigger provider
  */
-export const get134 = oc
+export const get136 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6171,7 +6421,7 @@ export const get134 = oc
   })
 
 export const authorize = {
-  get: get134,
+  get: get136,
 }
 
 export const oauth3 = {
@@ -6181,7 +6431,7 @@ export const oauth3 = {
 /**
  * Verify credentials against the subscription's own provider without updating it
  */
-export const post89 = oc
+export const post91 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6208,7 +6458,7 @@ export const post89 = oc
   })
 
 export const bySubscriptionId = {
-  post: post89,
+  post: post91,
 }
 
 export const verify = {
@@ -6232,7 +6482,7 @@ export const byProvider3 = {
 /**
  * Delete the subscription and its workflow trigger bindings
  */
-export const post90 = oc
+export const post92 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6253,14 +6503,14 @@ export const post90 = oc
     trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
   })
 
-export const delete27 = {
-  post: post90,
+export const delete28 = {
+  post: post92,
 }
 
 /**
  * Rename a subscription or rebuild its provider configuration
  */
-export const post91 = oc
+export const post93 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6287,11 +6537,11 @@ export const post91 = oc
   })
 
 export const update7 = {
-  post: post91,
+  post: post93,
 }
 
 export const subscriptions2 = {
-  delete: delete27,
+  delete: delete28,
   update: update7,
 }
 
@@ -6307,7 +6557,7 @@ export const triggerProvider = {
 /**
  * List all trigger providers for the current tenant
  */
-export const get135 = oc
+export const get137 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6319,7 +6569,7 @@ export const get135 = oc
   .output(zGetWorkspacesCurrentTriggersResponse)
 
 export const triggers = {
-  get: get135,
+  get: get137,
 }
 
 export const current = {
@@ -6333,6 +6583,7 @@ export const current = {
   endpoints,
   evaluationWorkflows,
   humanInput,
+  logExports,
   members,
   modelProviders,
   models: models2,
@@ -6350,7 +6601,7 @@ export const current = {
   triggers,
 }
 
-export const post92 = oc
+export const post94 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6370,14 +6621,14 @@ export const post92 = oc
   })
 
 export const upload3 = {
-  post: post92,
+  post: post94,
 }
 
 export const webappLogo = {
   upload: upload3,
 }
 
-export const get136 = oc
+export const get138 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6387,7 +6638,7 @@ export const get136 = oc
   })
   .output(zGetWorkspacesCustomConfigResponse)
 
-export const post93 = oc
+export const post95 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6399,12 +6650,12 @@ export const post93 = oc
   .output(zPostWorkspacesCustomConfigResponse)
 
 export const customConfig = {
-  get: get136,
-  post: post93,
+  get: get138,
+  post: post95,
   webappLogo,
 }
 
-export const post94 = oc
+export const post96 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6416,10 +6667,10 @@ export const post94 = oc
   .output(zPostWorkspacesInfoResponse)
 
 export const info4 = {
-  post: post94,
+  post: post96,
 }
 
-export const post95 = oc
+export const post97 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6432,7 +6683,7 @@ export const post95 = oc
   .errors({ account_not_link_tenant: { status: 403, data: zAccountNotLinkTenantError } })
 
 export const switch3 = {
-  post: post95,
+  post: post97,
 }
 
 /**
@@ -6440,7 +6691,7 @@ export const switch3 = {
  *
  * Invalid path arguments fail before provider discovery or asset access.
  */
-export const get137 = oc
+export const get139 = oc
   .route({
     description: 'Invalid path arguments fail before provider discovery or asset access.',
     inputStructure: 'detailed',
@@ -6454,7 +6705,7 @@ export const get137 = oc
   .output(zGetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangResponse)
 
 export const byLang = {
-  get: get137,
+  get: get139,
 }
 
 export const byIconType = {
@@ -6476,7 +6727,7 @@ export const byTenantId = {
 /**
  * Revoke an email's invitation: links stop working, a pending member is removed, the seat is freed
  */
-export const post96 = oc
+export const post98 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6499,13 +6750,13 @@ export const post96 = oc
   })
 
 export const revoke = {
-  post: post96,
+  post: post98,
 }
 
 /**
  * List pending invitations for the active workspace
  */
-export const get138 = oc
+export const get140 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6519,7 +6770,7 @@ export const get138 = oc
   .errors({ forbidden: { status: 403, data: zForbiddenError } })
 
 export const pendingInvitations = {
-  get: get138,
+  get: get140,
   revoke,
 }
 
@@ -6531,7 +6782,7 @@ export const byWorkspaceId = {
   members: members4,
 }
 
-export const get139 = oc
+export const get141 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6542,7 +6793,8 @@ export const get139 = oc
   .output(zGetWorkspacesResponse)
 
 export const workspaces = {
-  get: get139,
+  get: get141,
+  activate,
   current,
   customConfig,
   info: info4,

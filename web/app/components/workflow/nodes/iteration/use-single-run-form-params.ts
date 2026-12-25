@@ -7,13 +7,13 @@ import { useTranslation } from 'react-i18next'
 import formatTracing from '@/app/components/workflow/run/utils/format-log'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { VALUE_SELECTOR_DELIMITER as DELIMITER } from '@/config'
-import { useIsNodeInIteration, useWorkflow } from '../../hooks/use-workflow'
+import { useIsNodeInIteration, useWorkflowGraph } from '../../hooks/use-workflow'
 import {
   getNodeInfoById,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-  isSystemVar,
 } from '../_base/components/variable/utils'
+import { isSystemVar } from '../_base/components/variable/var-prefix'
 
 const i18nPrefix = 'nodes.iteration'
 
@@ -38,7 +38,7 @@ const useSingleRunFormParams = ({
   const { t } = useTranslation(['workflow'])
   const { isNodeInIteration } = useIsNodeInIteration(id)
 
-  const { getIterationNodeChildren, getBeforeNodesInSameBranch } = useWorkflow()
+  const { getIterationNodeChildren, getBeforeNodesInSameBranch } = useWorkflowGraph()
   const iterationChildrenNodes = getIterationNodeChildren(id)
   const beforeNodes = getBeforeNodesInSameBranch(id)
   const canChooseVarNodes = [...beforeNodes, ...iterationChildrenNodes]
@@ -135,7 +135,7 @@ const useSingleRunFormParams = ({
         onChange: setInputVarValues,
       },
       {
-        label: t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' })!,
+        label: t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' }),
         inputs: [
           {
             label: '',

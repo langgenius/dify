@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeRetrievalNodeType } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
@@ -8,7 +6,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { registerRagPipelineNodeSearch } from '@/app/components/rag-pipeline/goto-anything-search'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useNodesInteractions } from '@/app/components/workflow/hooks/use-nodes-interactions'
-import { useGetToolIcon } from '@/app/components/workflow/hooks/use-tool-icon'
+import { useGetToolIconSources } from '@/app/components/workflow/hooks/use-tool-icon'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { setupNodeSelectionListener } from '@/app/components/workflow/utils/node-navigation'
@@ -19,7 +17,7 @@ import { setupNodeSelectionListener } from '@/app/components/workflow/utils/node
 export const useRagPipelineSearch = () => {
   const nodes = useNodes()
   const { handleNodeSelect } = useNodesInteractions()
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
 
   // Process nodes to create searchable data structure
   const searchableNodes = useMemo(() => {
@@ -54,7 +52,7 @@ export const useRagPipelineSearch = () => {
         type: nodeData.type,
         blockType: nodeData.type,
         nodeData,
-        toolIcon: getToolIcon(nodeData),
+        toolIcons: getToolIconSources(nodeData),
         modelInfo:
           nodeData.type === BlockEnum.LLM
             ? {
@@ -69,7 +67,7 @@ export const useRagPipelineSearch = () => {
               },
       }
     })
-  }, [nodes, getToolIcon])
+  }, [nodes, getToolIconSources])
 
   // Calculate relevance score for search results
   const calculateScore = useCallback(
@@ -129,7 +127,7 @@ export const useRagPipelineSearch = () => {
                     type={node.blockType}
                     className="shrink-0"
                     size="sm"
-                    toolIcon={node.toolIcon}
+                    {...node.toolIcons}
                   />
                 ),
                 metadata: {

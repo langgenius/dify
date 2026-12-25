@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ import pytest
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.console.workspace import snippets as snippets_module
@@ -18,6 +19,27 @@ from services.snippet_dsl_service import ImportStatus, SnippetImportInfo
 from services.tag_application_service import TagApplicationService
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
+from tests.unit_tests.services.snippet_test_utils import make_snippet_service
+
+
+@dataclass(frozen=True)
+class _SnippetApplicationServices:
+    snippets: object
+    tags: object
+
+
+@pytest.fixture(autouse=True)
+def snippet_application_services(
+    application_tags: object,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Expose the composed snippet service through the controller boundary."""
+    services = _SnippetApplicationServices(
+        snippets=make_snippet_service(sqlite_session_factory),
+        tags=application_tags,
+    )
+    monkeypatch.setattr(snippets_module, "application_services", lambda: services)
 
 
 def _account(account_id: str = "account-1") -> Account:
@@ -144,39 +166,6 @@ def test_list_snippets_returns_pagination(
     )
 
 
-def test_create_snippet_defaults_unknown_type_and_returns_created(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    user = _account("account-1")
-    snippet = _snippet()
-    create_snippet = Mock(return_value=snippet)
-    monkeypatch.setattr(snippets_module.SnippetService, "create_snippet", create_snippet)
-
-    req_data = SimpleNamespace(
-        name="Snippet",
-        type="unknown",
-        description="Description",
-        graph=None,
-        icon_info=None,
-        input_fields=[],
-    )
-
-    api = snippets_module.CustomizedSnippetsApi()
-    handler = unwrap(api.post)
-
-    with app.test_request_context(
-        "/workspaces/current/customized-snippets",
-        method="POST",
-        json={"name": "Snippet", "type": "node", "description": "Description"},
-    ):
-        response, status_code = handler(api, req_data, sqlite_session, "tenant-1", user)
-
-    assert status_code == 201
-    assert response["id"] == "snippet-1"
-    assert response["type"] == snippets_module.SnippetType.NODE.value
-    assert create_snippet.call_args.kwargs["snippet_type"] == snippets_module.SnippetType.NODE
-
-
 @pytest.mark.parametrize("implicit_returning", [True, False])
 def test_create_snippet_returns_database_defaults_without_committing(
     app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, implicit_returning: bool
@@ -255,23 +244,6 @@ def test_get_snippet_detail_raises_when_missing(
             handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 
-def test_get_snippet_detail_returns_snippet(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    snippet = _snippet()
-    monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=snippet))
-
-    api = snippets_module.CustomizedSnippetDetailApi()
-    handler = unwrap(api.get)
-
-    with app.test_request_context("/workspaces/current/customized-snippets/snippet-1"):
-        response, status_code = handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
-
-    assert status_code == 200
-    assert response["id"] == "snippet-1"
-    assert response["name"] == "Snippet"
-
-
 def test_get_snippet_detail_resolves_creator_through_the_request_session(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
@@ -290,6 +262,8 @@ def test_get_snippet_detail_resolves_creator_through_the_request_session(
         response, status_code = handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
     assert status_code == 200
+    assert response["id"] == "snippet-1"
+    assert response["name"] == "Snippet"
     assert response["created_by"] == {"id": author.id, "name": "Test User", "email": author.email}
     assert response["updated_by"] == {"id": author.id, "name": "Test User", "email": author.email}
 

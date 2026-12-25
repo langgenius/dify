@@ -6,17 +6,21 @@ import type {
 import type userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { detectPlatform } from '@tanstack/react-hotkeys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render as renderWithoutRouter, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { SkillDetailPage } from '../detail/page'
+
+export const detailNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, detailNavigation)
 
 export const primaryModifier = detectPlatform() === 'mac' ? { metaKey: true } : { ctrlKey: true }
 
@@ -32,8 +36,6 @@ const mocks = vi.hoisted(() => ({
   checkDraftFilesMutationFn: vi.fn(),
   publishSkillMutationFn: vi.fn(),
   publishSkillMutationOptions: vi.fn(),
-  routerPush: vi.fn(),
-  routeSkillId: 'skill-1',
   supportPlan: 'sandbox' as 'sandbox' | 'team',
   saveDraftFileMutationFn: vi.fn(),
   sendSkillAssistMessage: vi.fn(),
@@ -160,29 +162,16 @@ vi.mock('@/hooks/use-timestamp', () => ({
   }),
 }))
 
-vi.mock('@/features/tag-management/tag-management-dialog', () => ({
-  TagManagementDialog: ({ show }: { show: boolean }) =>
-    show ? <div role="dialog">common.tag.manageTags</div> : null,
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href, ...props }: { children: ReactNode; href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('@/features/tag-management/tag-management-dialog', async () => {
+  const { DialogContent } = await import('@langgenius/dify-ui/dialog')
+  return {
+    TagManagementDialogContent: () => <DialogContent>common.tag.manageTags</DialogContent>,
+  }
+})
 
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: mocks.request,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ skillId: mocks.routeSkillId }),
-  useRouter: () => ({
-    push: mocks.routerPush,
-  }),
 }))
 
 vi.mock('@/utils/download', () => ({
@@ -263,7 +252,12 @@ vi.mock('@/service/console', async (importOriginal) => {
                 queryOptions: query.workspaces.current.skills.bySkillId.get.queryOptions,
               },
               patch: {
-                mutationOptions: () => ({ mutationFn: mocks.skillMetadataMutationFn }),
+                // Keep the real cache policy: it writes the returned detail.
+                mutationOptions: (options?: object) =>
+                  actual.consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
+                    ...options,
+                    mutationFn: mocks.skillMetadataMutationFn,
+                  }),
               },
               publish: {
                 post: {
@@ -727,7 +721,7 @@ export function resetDetailPageFixture() {
     if (url.endsWith('/system-features')) return Response.json(createSystemFeaturesFixture())
     if (url.endsWith('/features'))
       return Response.json(
-        zGetFeaturesResponse.parse({
+        createFeaturesFixture({
           billing: { subscription: { plan: mocks.supportPlan } },
         }),
       )
@@ -736,7 +730,7 @@ export function resetDetailPageFixture() {
     return Response.json({ data: [] })
   })
   vi.stubGlobal('fetch', mocks.modelParameterRulesFetch)
-  mocks.routeSkillId = 'skill-1'
+  detailNavigation.navigate('/skills/skill-1', { params: { skillId: 'skill-1' } })
   mocks.supportPlan = 'sandbox'
   mocks.defaultTextGenerationModel = {
     provider: {
@@ -837,7 +831,9 @@ export function resetDetailPageFixture() {
         ...nextDetail,
         files: mocks.skillDetail?.files ?? nextDetail.files,
       }
-      return nextDetail
+      // Like the API, a metadata write returns the skill without its files.
+      const { files: _files, ...skill } = nextDetail
+      return skill
     },
   )
   mocks.publishSkillMutationFn.mockImplementation(async () => {

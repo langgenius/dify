@@ -102,7 +102,7 @@ function renderIteration(data = createData(), readOnly = false, candidate = fals
 }
 
 const savedConfiguration = () =>
-  JSON.parse(screen.getByRole('status', { name: 'Saved parallel configuration' }).textContent!)
+  JSON.parse(screen.getByRole('status', { name: 'Saved parallel configuration' }).textContent)
 
 describe('iteration path', () => {
   it('renders a candidate iteration and shows its parallel warning once', () => {

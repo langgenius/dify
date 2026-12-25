@@ -1,4 +1,5 @@
 import type { CommonNodeType } from '../../types'
+import type { PermissionType } from '@/app/components/plugins/types'
 import { zTriggerProviderApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, waitFor } from '@testing-library/react'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
@@ -15,11 +16,14 @@ const mockWorkflowTools = vi.fn()
 const mockMcpTools = vi.fn()
 const mockTriggerPlugins = vi.fn()
 let mockWorkspacePermissionKeys = ['plugin.install']
+let mockInstallPolicy: PermissionType = 'everyone'
 
 const renderWorkflowHook: typeof renderHookBase = (callback, options) => {
   const { queryClient } = createConsoleQueryWrapper({
     queryClient: options?.queryClient,
     workspacePermissionKeys: mockWorkspacePermissionKeys,
+    currentWorkspace: { role: 'editor' },
+    pluginPolicy: { install_permission: mockInstallPolicy, debug_permission: 'everyone' },
   })
   return renderHookBase(callback, { ...options, queryClient })
 }
@@ -95,6 +99,7 @@ const matchedDataSource = createDatasourceProvider({
 describe('useNodePluginInstallation', () => {
   beforeEach(() => {
     mockWorkspacePermissionKeys = ['plugin.install']
+    mockInstallPolicy = 'everyone'
     mockBuiltInTools.mockReturnValue(new Promise(() => {}))
     mockCustomTools.mockReturnValue(new Promise(() => {}))
     mockWorkflowTools.mockReturnValue(new Promise(() => {}))
@@ -108,7 +113,7 @@ describe('useNodePluginInstallation', () => {
         type: BlockEnum.LLM,
         title: 'LLM',
         desc: '',
-      } as CommonNodeType),
+      }),
     )
 
     expect(result.current).toMatchObject({
@@ -188,6 +193,16 @@ describe('useNodePluginInstallation', () => {
 
     await waitFor(() => expect(result.current.isMissing).toBe(true))
     expect(result.current.uniqueIdentifier).toBe('plugin-search@1.0.0')
+    expect(result.current.canInstall).toBe(false)
+  })
+
+  it('should not allow installing missing tool plugins when the workspace policy excludes the member', async () => {
+    mockInstallPolicy = 'admins'
+    mockBuiltInTools.mockResolvedValue([])
+
+    const { result } = renderWorkflowHook(() => useNodePluginInstallation(makeToolNode()))
+
+    await waitFor(() => expect(result.current.isMissing).toBe(true))
     expect(result.current.canInstall).toBe(false)
   })
 
@@ -282,14 +297,11 @@ describe('useNodePluginInstallation', () => {
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.triggers.get': (input) => mockTriggerPlugins(input),
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggers.get': (input) => mockTriggerPlugins(input),
       'workspaces.current.tools.builtin.get': (input) => mockBuiltInTools(input),
       'workspaces.current.tools.api.get': (input) => mockCustomTools(input),
       'workspaces.current.tools.workflow.get': (input) => mockWorkflowTools(input),

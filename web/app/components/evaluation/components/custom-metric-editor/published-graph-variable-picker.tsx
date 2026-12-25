@@ -1,5 +1,3 @@
-'use client'
-
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
 import type {
@@ -11,11 +9,10 @@ import type {
 } from '@/app/components/workflow/types'
 import { useMemo } from 'react'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { variableTransformer } from '@/app/components/workflow/utils/variable'
 
@@ -45,13 +42,16 @@ const createPickerNode = (): Node<EndNodeType> => ({
   },
 })
 
+const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
+const EMPTY_CONVERSATION_VARIABLES: ConversationVariable[] = []
+
 const PublishedGraphVariablePicker = ({
   className,
   resource,
   nodes,
   edges,
-  environmentVariables = [],
-  conversationVariables = [],
+  environmentVariables = EMPTY_ENVIRONMENT_VARIABLES,
+  conversationVariables = EMPTY_CONVERSATION_VARIABLES,
   placeholder,
   value,
   onChange,

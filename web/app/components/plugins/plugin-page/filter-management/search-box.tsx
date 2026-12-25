@@ -1,5 +1,3 @@
-'use client'
-
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { useTranslation } from 'react-i18next'
 
@@ -8,7 +6,7 @@ type SearchBoxProps = {
   onChange: (query: string) => void
 }
 
-const SearchBox: React.FC<SearchBoxProps> = ({ searchQuery, onChange }) => {
+const SearchBox = ({ searchQuery, onChange }: SearchBoxProps) => {
   const { t } = useTranslation(['plugin'])
   const searchLabel = t(($) => $.search, { ns: 'plugin' })
 
@@ -23,7 +21,7 @@ const SearchBox: React.FC<SearchBoxProps> = ({ searchQuery, onChange }) => {
         value={searchQuery}
         onValueChange={onChange}
       />
-      <InputGroupAddon className="ps-2 pe-0.5">
+      <InputGroupAddon>
         <span
           aria-hidden="true"
           className="i-ri-search-line size-4 text-components-input-text-placeholder"

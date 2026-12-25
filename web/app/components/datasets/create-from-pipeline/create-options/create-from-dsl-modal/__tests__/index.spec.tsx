@@ -1,24 +1,32 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DSLConfirmModal from '../dsl-confirm-modal'
-import CreateFromDSLModal, { CreateFromDSLModalTab } from '../index'
+import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
+import CreateFromDSLModal from '../index'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': () => ({ graph: { nodes: [], edges: [] } }),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipelines.imports.post': (input) => mockImportDSL(input),
       'rag.pipelines.imports.byImportId.confirm.post': (input) => mockImportDSLConfirm(input),
@@ -94,7 +102,7 @@ describe('CreateFromDSLModal', () => {
     vi.clearAllMocks()
     mockImportDSL.mockReset()
     mockImportDSLConfirm.mockReset()
-    mockPush.mockReset()
+    navigation.router.push.mockReset()
     toastMocks.record.mockReset()
     mockHandleCheckPluginDependencies.mockReset()
   })
@@ -132,7 +140,7 @@ describe('CreateFromDSLModal', () => {
       const input = screen.getByRole('textbox', { name: 'DSL URL' })
       await user.tab()
 
-      expect(input)!.toHaveFocus()
+      expect(input).toHaveFocus()
     })
 
     it('should have disabled import button when no file is selected in file tab', () => {
@@ -146,7 +154,7 @@ describe('CreateFromDSLModal', () => {
       )
 
       const importButton = screen.getByText('app.newApp.import').closest('button')
-      expect(importButton)!.toBeDisabled()
+      expect(importButton).toBeDisabled()
     })
 
     it('should have disabled import button when no URL is entered in URL tab', () => {
@@ -160,7 +168,7 @@ describe('CreateFromDSLModal', () => {
       )
 
       const importButton = screen.getByText('app.newApp.import').closest('button')
-      expect(importButton)!.toBeDisabled()
+      expect(importButton).toBeDisabled()
     })
   })
 
@@ -204,7 +212,7 @@ describe('CreateFromDSLModal', () => {
             type: 'success',
           }),
         )
-        expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
       })
     })
 
@@ -454,7 +462,7 @@ describe('CreateFromDSLModal', () => {
 
       // Wait for file to be displayed
       await waitFor(() => {
-        expect(screen.getByText('test.pipeline'))!.toBeInTheDocument()
+        expect(screen.getByText('test.pipeline')).toBeInTheDocument()
       })
 
       await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
@@ -517,7 +525,7 @@ describe('CreateFromDSLModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.Confirm'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.Confirm')).toBeInTheDocument()
       })
 
       expect(screen.getByText('0.9.0')).toBeInTheDocument()
@@ -529,13 +537,15 @@ describe('CreateFromDSLModal', () => {
         expect(mockImportDSLConfirm).toHaveBeenCalledWith({ params: { import_id: 'import-123' } })
       })
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'),
+      )
       expect(screen.queryByText('app.newApp.Confirm')).not.toBeInTheDocument()
       expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('pipeline-456', true)
 
       vi.useRealTimers()
       expect(onSuccess).toHaveBeenCalledOnce()
-      expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
     })
 
     it('should handle DSL confirm with FAILED status', async () => {
@@ -574,7 +584,7 @@ describe('CreateFromDSLModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.Confirm'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.Confirm')).toBeInTheDocument()
       })
 
       await user.click(screen.getByText('app.newApp.Confirm'))
@@ -620,7 +630,7 @@ describe('CreateFromDSLModal', () => {
 
       // Error modal should be visible
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.appCreateDSLErrorTitle'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.appCreateDSLErrorTitle')).toBeInTheDocument()
       })
 
       // There are two Cancel buttons now (one in main modal footer, one in error modal)
@@ -630,7 +640,7 @@ describe('CreateFromDSLModal', () => {
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       vi.useRealTimers()
     })
   })
@@ -646,7 +656,7 @@ describe('DSLConfirmModal', () => {
       render(<DSLConfirmModal onCancel={vi.fn()} onConfirm={vi.fn()} confirmDisabled={true} />)
 
       const confirmButton = screen.getByText('app.newApp.Confirm').closest('button')
-      expect(confirmButton)!.toBeDisabled()
+      expect(confirmButton).toBeDisabled()
     })
   })
 })

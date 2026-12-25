@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { HttpNodeType } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -77,7 +75,7 @@ export function CurlImportDialog({ readOnly, onImport }: CurlImportDialogProps) 
 
   return (
     <Dialog actionsRef={actionsRef} disablePointerDismissal>
-      <DialogTrigger className="flex h-6 cursor-pointer items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
+      <DialogTrigger className="flex h-6 items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
         <span
           aria-hidden
           className="i-custom-vender-line-files-file-arrow-01 size-3 text-text-tertiary"

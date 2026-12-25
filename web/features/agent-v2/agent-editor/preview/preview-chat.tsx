@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentChatRuntimeEmptyStateProps, AgentChatRuntimeProps } from './chat-runtime'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -27,7 +25,9 @@ function AgentPreviewChatEmptyState({
 
   return (
     <>
-      <AppIcon size="xxl" className="bg-background-default" shape="circle" icon={agent} />
+      <span className="flex size-fit rounded-full bg-background-default">
+        <AppIcon size="xxl" shape="circle" icon={agent} />
+      </span>
       <div className="mt-3 max-w-full truncate system-md-medium text-text-secondary">
         {agent?.name || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])}
       </div>

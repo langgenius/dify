@@ -1,8 +1,5 @@
-'use client'
 import type { CustomFile as File } from '@/models/datasets'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
@@ -17,7 +14,7 @@ type FilePreviewProps = {
 
 const FilePreview = ({ file, hidePreview }: FilePreviewProps) => {
   const { t } = useTranslation(['datasetPipeline'])
-  const { data: fileData, isFetching } = useQuery(
+  const { data: fileData, isLoading } = useQuery(
     consoleQuery.files.byFileId.preview.get.queryOptions({
       input: file.id ? { params: { file_id: file.id } } : skipToken,
     }),
@@ -59,15 +56,11 @@ const FilePreview = ({ file, hidePreview }: FilePreviewProps) => {
           className="flex size-8 shrink-0 items-center justify-center"
           onClick={hidePreview}
         >
-          <RiCloseLine className="size-4.5" />
+          <span aria-hidden="true" className="i-ri-close-line size-4.5" />
         </button>
       </div>
-      {isFetching && (
-        <div className="grow">
-          <Loading />
-        </div>
-      )}
-      {!isFetching && fileData && (
+      {isLoading && <Loading />}
+      {fileData && (
         <div className="grow overflow-hidden px-6 py-5 body-md-regular text-text-secondary">
           {fileData.content}
         </div>
