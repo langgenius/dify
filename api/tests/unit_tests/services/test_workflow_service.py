@@ -4622,9 +4622,55 @@ class TestWorkflowServiceCases:
                 service.validate_features_structure(app, {})
 
         def test_validate_human_input_node_data_error(self, service: WorkflowService) -> None:
-            with patch("services.workflow_service.HumanInputNodeData.model_validate", side_effect=Exception("error")):
-                with pytest.raises(ValueError, match="Invalid HumanInput node data"):
-                    service._validate_human_input_node_data({})
+            data = {"type": "human-input", "title": "Review", "user_actions": [{"title": "Approve"}]}
+            with pytest.raises(ValueError, match="user_actions") as exc_info:
+                service.validate_graph_structure({"nodes": [{"id": "review", "data": data}]})
+            assert str(exc_info.value) == "Node 'Review' (review) is missing the required field user_actions[0].id."
+
+        def test_validate_graph_structure_rejects_invalid_human_input_delivery_id(
+            self, service: WorkflowService
+        ) -> None:
+            data = {
+                "type": "human-input",
+                "title": "Review",
+                "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
+            }
+            with pytest.raises(ValueError, match="UUID") as exc_info:
+                service.validate_graph_structure({"nodes": [{"id": "n0", "data": data}]})
+            assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
+
+        def test_validate_graph_structure_accepts_valid_and_unfinished_human_input_drafts(
+            self, service: WorkflowService
+        ) -> None:
+            service.validate_graph_structure(
+                {
+                    "nodes": [
+                        {"id": "note", "type": "custom-note", "data": {"type": "human-input", "delivery_methods": "x"}},
+                        {
+                            "id": "v1",
+                            "data": {
+                                "type": "human-input",
+                                "title": "Review",
+                                "delivery_methods": [
+                                    {"type": "webapp"},
+                                    {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
+                                ],
+                            },
+                        },
+                        {
+                            "id": "v2",
+                            "data": {
+                                "type": "human-input",
+                                "version": "2",
+                                "title": "Review v2",
+                                "recipients_spec": [],
+                                "message_template": {"subject": "", "body": ""},
+                                "debug_mode": {"enabled": False, "channels": []},
+                            },
+                        },
+                    ]
+                }
+            )
 
         def test_rebuild_single_file_unreachable(self) -> None:
             # Test line 1523 (unreachable)

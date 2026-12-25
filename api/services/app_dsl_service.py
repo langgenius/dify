@@ -120,9 +120,10 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
+from services.workflow.graph_check import GRAPH_MODES
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
-from services.workflow_service import WorkflowService
+from services.workflow_service import WorkflowService, validate_graph_structure
 
 logger = logging.getLogger(__name__)
 
@@ -790,6 +791,8 @@ class AppDslService:
             self._preflight_external_references(raw_graph, tenant_id=target_tenant, account_id=account.id)
         # Check the draft before any write so a refused import leaves the app and its cached dependencies alone.
         locked_draft = self._lock_draft_matching(app=app, draft_hash=draft_hash) if draft_hash is not None else None
+        if app_mode in GRAPH_MODES and isinstance(raw_graph, Mapping):
+            validate_graph_structure(raw_graph)
         site_data = SiteDsl.model_validate(data["site"]) if data.get("site") is not None else None
         if app_mode == AppMode.AGENT:
             self._ensure_agent_import_permission(account, app=app)

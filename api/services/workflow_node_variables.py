@@ -3,11 +3,16 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from pydantic import ValidationError
+
 from core.workflow.human_input_adapter import (
     EmailDeliveryMethod,
+    adapt_human_input_node_data_for_graph,
     adapt_node_config_for_graph,
     parse_human_input_delivery_methods,
 )
+from core.workflow.node_validation_error import format_node_validation_error
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
@@ -69,9 +74,23 @@ def _input_mappings(config: NodeConfigDict) -> Mapping[str, Sequence[str]]:
                 for selector in VariableTemplateParser(template=template).extract_variable_selectors()
             )
         case BuiltinNodeTypes.HUMAN_INPUT:
-            human_input = HumanInputNodeData.model_validate(data.model_dump())
+            raw_data = data.model_dump(mode="python")
+            try:
+                human_input = HumanInputNodeData.model_validate(raw_data)
+            except (ValidationError, HumanInputInvalidConfigError) as exc:
+                raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
             mapping = dict(get_human_input_form_variable_mapping(node_id, human_input))
-            for method in parse_human_input_delivery_methods(data):
+            try:
+                methods = parse_human_input_delivery_methods(data)
+            except ValidationError as exc:
+                raise format_node_validation_error(
+                    node_id=node_id,
+                    raw_data=raw_data,
+                    adapted_data=adapt_human_input_node_data_for_graph(raw_data),
+                    error=exc,
+                    loc_prefix=("delivery_methods",),
+                ) from exc
+            for method in methods:
                 if method.enabled and isinstance(method, EmailDeliveryMethod):
                     mapping.update(
                         {
