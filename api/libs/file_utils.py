@@ -1,4 +1,13 @@
+import os
 from pathlib import Path
+
+
+def normalize_basename(name: str | None) -> str | None:
+    """Reduce a filename to a safe basename, returning `None` for empty or dot segments."""
+    basename = os.path.basename((name or "").replace("\\", "/")).strip()
+    if basename in {"", ".", ".."}:
+        return None
+    return basename
 
 
 def search_file_upwards(

@@ -29,18 +29,39 @@ from core.app.entities.task_entities import (
     StreamEvent,
     WorkflowTaskState,
 )
+from core.app.task_pipeline.message_file_utils import (
+    extract_tool_file_uuid,
+    normalize_non_negative_size,
+    normalize_tool_file_metadata,
+    resolve_tool_file_url,
+)
 from core.db.session_factory import session_factory
 from core.llm_generator.llm_generator import LLMGenerator
-from core.tools.signature import sign_tool_file
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from graphon.file import FileTransferMethod
+from libs.file_utils import normalize_basename
+from libs.uuid_utils import canonical_uuid_or_none
 from models.enums import MessageFileBelongsTo
-from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
+from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile, UploadFile
+from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from repositories.entities.web_execution import EndUserBusyError
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
+
+
+def _load_tenant_file[ModelT: (ToolFile, UploadFile)](
+    session: Session,
+    model: type[ModelT],
+    *,
+    record_id: str | None,
+    tenant_id: str,
+) -> ModelT | None:
+    if record_id is None:
+        return None
+    return session.scalar(select(model).where(model.id == record_id, model.tenant_id == tenant_id))
 
 
 class MessageCycleManager:
@@ -244,6 +265,51 @@ class MessageCycleManager:
 
             self._task_state.metadata.retriever_resources = merged_resources
 
+    def _resolve_stream_file_metadata(
+        self,
+        session: Session,
+        message_file: MessageFile,
+        *,
+        extension: str,
+    ) -> tuple[str | None, str | None, int | None, str | None]:
+        """Resolve filename, MIME type, size, and backing file ID for a streamed attachment.
+
+        Enforces fail-closed tenant scoping: metadata lookups run only when `app_config.tenant_id`
+        is a non-empty string and the candidate identifier parses as a valid UUID, always filtering
+        by `tenant_id`. Returned filenames are normalized to safe basenames, and `size` is emitted
+        only when it is a non-negative integer.
+        """
+        raw_tenant_id = self._application_generate_entity.app_config.tenant_id
+        if not isinstance(raw_tenant_id, str) or not raw_tenant_id:
+            return None, None, None, message_file.upload_file_id
+
+        if message_file.transfer_method == FileTransferMethod.TOOL_FILE:
+            tool_file = _load_tenant_file(
+                session,
+                ToolFile,
+                record_id=extract_tool_file_uuid(message_file),
+                tenant_id=raw_tenant_id,
+            )
+            if tool_file is None:
+                return None, None, None, message_file.upload_file_id
+            filename, size = normalize_tool_file_metadata(tool_file, extension=extension)
+            return filename, tool_file.mimetype or None, size, tool_file.id
+
+        upload_file = _load_tenant_file(
+            session,
+            UploadFile,
+            record_id=canonical_uuid_or_none(message_file.upload_file_id),
+            tenant_id=raw_tenant_id,
+        )
+        if upload_file is None:
+            return None, None, None, message_file.upload_file_id
+        return (
+            normalize_basename(upload_file.name),
+            upload_file.mime_type or None,
+            normalize_non_negative_size(upload_file.size),
+            upload_file.id,
+        )
+
     def message_file_to_stream_response(self, event: QueueMessageFileEvent) -> MessageFileStreamResponse | None:
         """
         Message file to stream response.
@@ -252,37 +318,29 @@ class MessageCycleManager:
         """
         with Session(db.engine, expire_on_commit=False) as session:
             message_file = session.scalar(select(MessageFile).where(MessageFile.id == event.message_file_id))
+            if not message_file or message_file.url is None:
+                return None
 
-        if message_file and message_file.url is not None:
             self._message_has_file.add(message_file.message_id)
-
-            # get tool file id
-            tool_file_id = message_file.url.split("/")[-1]
-            # trim extension
-            tool_file_id = tool_file_id.split(".")[0]
-
-            # get extension
-            if "." in message_file.url:
-                extension = f".{message_file.url.split('.')[-1]}"
-                if len(extension) > 10:
-                    extension = ".bin"
-            else:
-                extension = ".bin"
-            # add sign url to local file
-            if message_file.url.startswith("http"):
-                url = message_file.url
-            else:
-                url = sign_tool_file(tool_file_id=tool_file_id, extension=extension)
-
-            return MessageFileStreamResponse(
-                task_id=self._application_generate_entity.task_id,
-                id=message_file.id,
-                type=message_file.type,
-                belongs_to=message_file.belongs_to or MessageFileBelongsTo.USER,
-                url=url,
+            resolved_url = resolve_tool_file_url(message_file.url)
+            filename, mime_type, size, upload_file_id = self._resolve_stream_file_metadata(
+                session,
+                message_file,
+                extension=resolved_url.extension,
             )
 
-        return None
+        return MessageFileStreamResponse(
+            task_id=self._application_generate_entity.task_id,
+            id=message_file.id,
+            type=message_file.type,
+            belongs_to=message_file.belongs_to or MessageFileBelongsTo.USER,
+            url=resolved_url.url,
+            filename=filename,
+            mime_type=mime_type,
+            size=size,
+            transfer_method=message_file.transfer_method,
+            upload_file_id=upload_file_id,
+        )
 
     def message_to_stream_response(
         self,

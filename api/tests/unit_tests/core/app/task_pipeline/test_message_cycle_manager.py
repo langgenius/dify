@@ -4,7 +4,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from threading import Timer
 from unittest.mock import MagicMock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import pytest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
@@ -42,14 +43,16 @@ from core.app.task_pipeline import message_cycle_manager as message_cycle_manage
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance
+from core.tools.signature import verify_tool_file_signature
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import FileTransferMethod, FileType
 from models.account import Account
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
 from models.model import AppMode, Conversation, MessageAnnotation, MessageFile
+from models.tools import ToolFile
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from tests.helpers.unit.core.model_fixtures import make_model_config
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_upload_file
 
 
 @dataclass(frozen=True)
@@ -102,18 +105,26 @@ def _manager(entity: ChatAppGenerateEntity | CompletionAppGenerateEntity | None 
 
 
 def _message_file(
-    *, url: str | None = "https://example.com/image.png", belongs_to: MessageFileBelongsTo | None = None
+    *,
+    file_id: str = "file-1",
+    message_id: str = "message-1",
+    url: str | None = "https://example.com/image.png",
+    belongs_to: MessageFileBelongsTo | None = None,
+    file_type: FileType = FileType.IMAGE,
+    transfer_method: FileTransferMethod = FileTransferMethod.TOOL_FILE,
+    upload_file_id: str | None = None,
 ) -> MessageFile:
     message_file = MessageFile(
-        message_id="message-1",
-        type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.TOOL_FILE,
+        message_id=message_id,
+        type=file_type,
+        transfer_method=transfer_method,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
         belongs_to=belongs_to,
         url=url,
+        upload_file_id=upload_file_id,
     )
-    message_file.id = "file-1"
+    message_file.id = file_id
     return message_file
 
 
@@ -641,6 +652,7 @@ class TestMessageFileResponse:
             type="image",
             belongs_to="assistant",
             url=url,
+            transfer_method=FileTransferMethod.TOOL_FILE,
         )
         # The message is now known to have a file, so its event type needs no lookup.
         statements.clear()
@@ -678,3 +690,333 @@ class TestMessageFileResponse:
         assert (
             _manager().message_file_to_stream_response(QueueMessageFileEvent(message_file_id=message_file_id)) is None
         )
+
+    def test_tool_file_metadata_is_scoped_to_tenant_and_signed_with_canonical_uuid(
+        self, sqlite_session: Session
+    ) -> None:
+        """Include ToolFile metadata when the attachment belongs to the app tenant and canonicalize signed UUIDs."""
+        report_tool = ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=None,
+            file_key="generated/report",
+            name="../dir/report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        unnamed_tool = ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=None,
+            file_key="generated/unnamed",
+            name="..",
+            mimetype="application/pdf",
+            size=-1,
+        )
+        uppercase_tool = ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=None,
+            file_key="generated/uppercase",
+            name="uppercase-live.pdf",
+            mimetype="application/pdf",
+            size=1536,
+        )
+        foreign_tool = ToolFile(
+            tenant_id="tenant-2",
+            user_id="account-1",
+            conversation_id=None,
+            file_key="generated/secret",
+            name="secret.pdf",
+            mimetype="application/pdf",
+            size=1024,
+        )
+        sqlite_session.add_all([report_tool, unnamed_tool, uppercase_tool, foreign_tool])
+        sqlite_session.flush()
+
+        sqlite_session.add_all(
+            [
+                _message_file(
+                    file_id="file-report",
+                    message_id="msg-meta",
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{report_tool.id}.pdf",
+                    file_type=FileType.DOCUMENT,
+                    upload_file_id=report_tool.id,
+                ),
+                _message_file(
+                    file_id="file-unnamed",
+                    message_id="msg-meta",
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{unnamed_tool.id}.pdf",
+                    file_type=FileType.DOCUMENT,
+                    upload_file_id=unnamed_tool.id,
+                ),
+                _message_file(
+                    file_id="file-uppercase",
+                    message_id="msg-meta",
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{uppercase_tool.id.upper()}.pdf",
+                    file_type=FileType.DOCUMENT,
+                ),
+                _message_file(
+                    file_id="file-foreign",
+                    message_id="msg-meta",
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{foreign_tool.id}.pdf",
+                    file_type=FileType.DOCUMENT,
+                    upload_file_id=foreign_tool.id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        manager = _manager()
+        report_resp = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-report"))
+        unnamed_resp = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-unnamed"))
+        uppercase_resp = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-uppercase")
+        )
+        foreign_resp = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-foreign"))
+
+        assert report_resp is not None
+        assert (
+            report_resp.filename,
+            report_resp.mime_type,
+            report_resp.size,
+            report_resp.transfer_method,
+            report_resp.upload_file_id,
+        ) == ("report.pdf", "application/pdf", 4096, FileTransferMethod.TOOL_FILE, report_tool.id)
+
+        assert unnamed_resp is not None
+        assert (
+            unnamed_resp.filename,
+            unnamed_resp.mime_type,
+            unnamed_resp.size,
+            unnamed_resp.transfer_method,
+            unnamed_resp.upload_file_id,
+        ) == (f"{unnamed_tool.id}.pdf", "application/pdf", None, FileTransferMethod.TOOL_FILE, unnamed_tool.id)
+
+        assert uppercase_resp is not None
+        assert (
+            uppercase_resp.filename,
+            uppercase_resp.mime_type,
+            uppercase_resp.size,
+            uppercase_resp.transfer_method,
+            uppercase_resp.upload_file_id,
+        ) == ("uppercase-live.pdf", "application/pdf", 1536, FileTransferMethod.TOOL_FILE, uppercase_tool.id)
+
+        assert foreign_resp is not None
+        assert (
+            foreign_resp.filename,
+            foreign_resp.mime_type,
+            foreign_resp.size,
+            foreign_resp.transfer_method,
+            foreign_resp.upload_file_id,
+        ) == (None, None, None, FileTransferMethod.TOOL_FILE, foreign_tool.id)
+
+        for resp, expected_id in (
+            (report_resp, report_tool.id),
+            (uppercase_resp, uppercase_tool.id),
+        ):
+            parsed = urlsplit(resp.url)
+            assert parsed.path.endswith(f"/files/tools/{expected_id}.pdf")
+            path_stem = parsed.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            assert path_stem == expected_id
+            params = parse_qs(parsed.query)
+            assert verify_tool_file_signature(
+                str(UUID(path_stem)),
+                params["timestamp"][0],
+                params["nonce"][0],
+                params["sign"][0],
+            )
+
+    def test_upload_file_metadata_is_scoped_to_tenant(self, sqlite_session: Session) -> None:
+        """Include UploadFile metadata only when the upload belongs to the app tenant."""
+        upload = make_upload_file(
+            tenant_id="tenant-1", name="brief.pdf", mime_type="application/pdf", size=2048, extension="pdf"
+        )
+        foreign_upload = make_upload_file(
+            tenant_id="tenant-2", name="secret.pdf", mime_type="application/pdf", size=999, extension="pdf"
+        )
+        sqlite_session.add_all([upload, foreign_upload])
+        sqlite_session.flush()
+        sqlite_session.add_all(
+            [
+                _message_file(
+                    file_id="file-local",
+                    message_id="msg-upload",
+                    file_type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    belongs_to=MessageFileBelongsTo.USER,
+                    url=f"http://example.com/files/{upload.id}/file-preview",
+                    upload_file_id=upload.id,
+                ),
+                _message_file(
+                    file_id="file-foreign-local",
+                    message_id="msg-upload",
+                    file_type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    belongs_to=MessageFileBelongsTo.USER,
+                    url=f"http://example.com/files/{foreign_upload.id}/file-preview",
+                    upload_file_id=foreign_upload.id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        manager = _manager()
+        response = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-local"))
+        foreign_response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-foreign-local")
+        )
+
+        assert response is not None
+        assert (
+            response.filename,
+            response.mime_type,
+            response.size,
+            response.transfer_method,
+            response.upload_file_id,
+        ) == ("brief.pdf", "application/pdf", 2048, FileTransferMethod.LOCAL_FILE, upload.id)
+
+        assert foreign_response is not None
+        assert (
+            foreign_response.filename,
+            foreign_response.mime_type,
+            foreign_response.size,
+            foreign_response.transfer_method,
+            foreign_response.upload_file_id,
+        ) == (None, None, None, FileTransferMethod.LOCAL_FILE, foreign_upload.id)
+
+    @pytest.mark.parametrize("missing_tenant_id", [None, ""])
+    def test_metadata_lookup_fails_closed_without_tenant_id(
+        self,
+        sqlite_session: Session,
+        statements: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        missing_tenant_id: str | None,
+    ) -> None:
+        """Skip ToolFile and UploadFile SQL metadata lookups when tenant_id is missing or empty."""
+        tool_file = ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=None,
+            file_key="generated/report",
+            name="report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        upload = make_upload_file(
+            tenant_id="tenant-1", name="brief.pdf", mime_type="application/pdf", size=2048, extension="pdf"
+        )
+        sqlite_session.add_all([tool_file, upload])
+        sqlite_session.flush()
+        sqlite_session.add_all(
+            [
+                _message_file(
+                    file_id="file-tool-no-tenant",
+                    message_id="msg-no-tenant",
+                    file_type=FileType.DOCUMENT,
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{tool_file.id}.pdf",
+                    upload_file_id=tool_file.id,
+                ),
+                _message_file(
+                    file_id="file-upload-no-tenant",
+                    message_id="msg-no-tenant",
+                    file_type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    belongs_to=MessageFileBelongsTo.USER,
+                    url=f"http://example.com/files/{upload.id}/file-preview",
+                    upload_file_id=upload.id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        entity = _entity()
+        monkeypatch.setattr(entity.app_config, "tenant_id", missing_tenant_id)
+        manager = _manager(entity)
+
+        tool_response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-tool-no-tenant")
+        )
+        upload_response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-upload-no-tenant")
+        )
+
+        assert len(statements) == 2
+        assert all(
+            "message_files" in stmt and "tool_files" not in stmt and "upload_files" not in stmt for stmt in statements
+        )
+        assert tool_response is not None
+        assert (tool_response.filename, tool_response.mime_type, tool_response.size, tool_response.upload_file_id) == (
+            None,
+            None,
+            None,
+            tool_file.id,
+        )
+        assert upload_response is not None
+        assert (
+            upload_response.filename,
+            upload_response.mime_type,
+            upload_response.size,
+            upload_response.upload_file_id,
+        ) == (None, None, None, upload.id)
+
+    def test_non_uuid_identifiers_skip_tool_and_upload_sql_lookups(
+        self, sqlite_session: Session, statements: list[str]
+    ) -> None:
+        """Skip ToolFile and UploadFile SQL queries before execution when identifiers are not valid UUIDs."""
+        sqlite_session.add_all(
+            [
+                _message_file(
+                    file_id="file-tool-bad-uuid",
+                    message_id="msg-bad-uuid",
+                    file_type=FileType.DOCUMENT,
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url="/files/tools/not-a-uuid.pdf",
+                    upload_file_id=None,
+                ),
+                _message_file(
+                    file_id="file-upload-bad-uuid",
+                    message_id="msg-bad-uuid",
+                    file_type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    belongs_to=MessageFileBelongsTo.USER,
+                    url="http://example.com/files/not-a-uuid/file-preview",
+                    upload_file_id="not-a-uuid",
+                ),
+            ]
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        manager = _manager()
+        tool_response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-tool-bad-uuid")
+        )
+        upload_response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-upload-bad-uuid")
+        )
+
+        assert len(statements) == 2
+        assert all(
+            "message_files" in stmt and "tool_files" not in stmt and "upload_files" not in stmt for stmt in statements
+        )
+        assert tool_response is not None
+        assert (tool_response.filename, tool_response.mime_type, tool_response.size, tool_response.upload_file_id) == (
+            None,
+            None,
+            None,
+            None,
+        )
+        assert upload_response is not None
+        assert (
+            upload_response.filename,
+            upload_response.mime_type,
+            upload_response.size,
+            upload_response.upload_file_id,
+        ) == (None, None, None, "not-a-uuid")

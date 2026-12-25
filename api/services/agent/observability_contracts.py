@@ -10,7 +10,7 @@ from uuid import UUID
 
 from machinery.context import RequestContext
 from services.entities.log_identity import ConsoleLogIdentity
-from services.entities.message_entities import MessageAgentThoughtRecord
+from services.entities.message_entities import MessageAgentThoughtRecord, MessageFileRecord
 
 AGENT_LOG_DEBUGGER_SOURCE = "debugger"
 
@@ -66,7 +66,8 @@ class AgentLogMessage:
     """A detached WebApp message or a Workflow execution identified by its execution ID.
 
     The two optional actor IDs identify the caller when recorded. Successful
-    messages have no error. Only WebApp messages support feedback and thoughts.
+    messages have no error. Only WebApp messages support feedback, thoughts,
+    and message files.
     """
 
     message_id: str
@@ -88,6 +89,7 @@ class AgentLogMessage:
     feedback_enabled: bool
     feedbacks: tuple[AgentLogFeedback, ...]
     agent_thoughts: tuple[MessageAgentThoughtRecord, ...]
+    message_files: tuple[MessageFileRecord, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -216,7 +218,7 @@ class AgentObservability(Protocol):
         """Return the admitted Agent's detached message page without recording a read.
 
         Order by whole seconds and ID, counting each matching ID once. Read
-        feedback and tool activity only for the WebApp messages on this page.
+        feedback, message files, and tool activity only for the WebApp messages on this page.
         Raise AgentObservabilityNotFoundError for an unavailable Agent or runtime App.
         """
         ...

@@ -15,6 +15,7 @@ from decimal import Decimal
 from threading import Timer
 from typing import Protocol, override
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import pytest
 from blinker import Signal
@@ -82,6 +83,7 @@ from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.tools.signature import verify_tool_file_signature
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_code_based_extension import code_based_extension
 from fields.conversation_fields import AgentThought
@@ -99,6 +101,7 @@ from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelTy
 from models.account import Account
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
 from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
+from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError
 from repositories.file.upload_file_repository import UploadFileReferenceNotFoundError
 from repositories.message_projection import snapshot_agent_thought
@@ -501,7 +504,12 @@ class TestStreamEvents:
             _message("Hel"),
             PingStreamResponse(task_id="task"),
             MessageFileStreamResponse(
-                task_id="task", id="file", type="image", belongs_to="assistant", url="https://example.com/image.png"
+                task_id="task",
+                id="file",
+                type="image",
+                belongs_to="assistant",
+                url="https://example.com/image.png",
+                transfer_method=FileTransferMethod.TOOL_FILE,
             ),
             _message("lo"),
             AgentMessageStreamResponse(task_id="task", id="msg", answer="thinking"),
@@ -1669,3 +1677,189 @@ class TestMessageEndFiles:
         sqlite_session.commit()
 
         assert _make_pipeline()._message_end_to_stream_response().files == []
+
+    def test_tool_file_backfills_metadata_for_same_tenant(self, sqlite_session: Session, statements: list[str]) -> None:
+        """Same-tenant ToolFile rows backfill filename, MIME type, size, and upload_file_id in one batch."""
+        report_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/report",
+            name="../nested/report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        uppercase_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/uppercase",
+            name="uppercase-report.pdf",
+            mimetype="application/pdf",
+            size=1234,
+        )
+        sqlite_session.add_all([report_tool, uppercase_tool])
+        sqlite_session.flush()
+
+        sqlite_session.add_all(
+            [
+                self._file(
+                    "report-mf",
+                    FileTransferMethod.TOOL_FILE,
+                    file_type=FileType.DOCUMENT,
+                    url=f"/files/tools/{report_tool.id}.pdf",
+                    upload_file_id=report_tool.id,
+                ),
+                self._file(
+                    "uppercase-mf",
+                    FileTransferMethod.TOOL_FILE,
+                    file_type=FileType.DOCUMENT,
+                    url=f"/files/tools/{uppercase_tool.id.upper()}.pdf",
+                    upload_file_id=None,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        result = _make_pipeline()._message_end_to_stream_response()
+
+        assert len(statements) == 2
+        by_related_id = {file_dict["related_id"]: file_dict for file_dict in result.files}
+        report_dict = by_related_id["report-mf"]
+        uppercase_dict = by_related_id["uppercase-mf"]
+
+        assert (
+            report_dict["filename"],
+            report_dict["mime_type"],
+            report_dict["size"],
+            report_dict["extension"],
+            report_dict["upload_file_id"],
+            report_dict["transfer_method"],
+        ) == ("report.pdf", "application/pdf", 4096, ".pdf", report_tool.id, FileTransferMethod.TOOL_FILE.value)
+
+        assert (
+            uppercase_dict["filename"],
+            uppercase_dict["mime_type"],
+            uppercase_dict["size"],
+            uppercase_dict["extension"],
+            uppercase_dict["upload_file_id"],
+        ) == ("uppercase-report.pdf", "application/pdf", 1234, ".pdf", uppercase_tool.id)
+
+        for file_dict, expected_id in (
+            (report_dict, report_tool.id),
+            (uppercase_dict, uppercase_tool.id),
+        ):
+            parsed = urlsplit(str(file_dict["url"]))
+            assert parsed.path.endswith(f"/files/tools/{expected_id}.pdf")
+            path_stem = parsed.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            assert path_stem == expected_id
+            params = parse_qs(parsed.query)
+            assert verify_tool_file_signature(
+                str(UUID(path_stem)),
+                params["timestamp"][0],
+                params["nonce"][0],
+                params["sign"][0],
+            )
+
+    @pytest.mark.parametrize("missing_tenant_id", [None, ""])
+    def test_tool_file_lookup_fails_closed_without_tenant_id(
+        self,
+        sqlite_session: Session,
+        statements: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        missing_tenant_id: str | None,
+    ) -> None:
+        """Skip ToolFile SQL lookups and emit fallback metadata when app_config.tenant_id is missing or empty."""
+        tool_file = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/report",
+            name="report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        sqlite_session.add(tool_file)
+        sqlite_session.flush()
+        sqlite_session.add(
+            self._file(
+                "missing-tenant-mf",
+                FileTransferMethod.TOOL_FILE,
+                file_type=FileType.DOCUMENT,
+                url=f"/files/tools/{tool_file.id}.pdf",
+                upload_file_id=tool_file.id,
+            )
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
+        monkeypatch.setattr(entity.app_config, "tenant_id", missing_tenant_id)
+
+        result = _make_pipeline(entity)._message_end_to_stream_response()
+
+        assert len(statements) == 1
+        assert "message_files" in statements[0]
+        assert "tool_files" not in statements[0]
+        assert len(result.files) == 1
+        file_dict = result.files[0]
+        assert (
+            file_dict["related_id"],
+            file_dict["filename"],
+            file_dict["mime_type"],
+            file_dict["size"],
+            file_dict["extension"],
+            file_dict["transfer_method"],
+        ) == (
+            "missing-tenant-mf",
+            f"{tool_file.id}.pdf",
+            "application/octet-stream",
+            0,
+            ".pdf",
+            FileTransferMethod.TOOL_FILE.value,
+        )
+
+    def test_tool_file_isolates_cross_tenant_metadata(self, sqlite_session: Session) -> None:
+        """ToolFile rows belonging to another tenant do not leak metadata into message_end."""
+        foreign_tool = ToolFile(
+            tenant_id="other-tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/secret",
+            name="secret.pdf",
+            mimetype="application/pdf",
+            size=2048,
+        )
+        sqlite_session.add(foreign_tool)
+        sqlite_session.flush()
+        sqlite_session.add(
+            self._file(
+                "foreign-mf",
+                FileTransferMethod.TOOL_FILE,
+                file_type=FileType.DOCUMENT,
+                url=f"/files/tools/{foreign_tool.id}.pdf",
+                upload_file_id=foreign_tool.id,
+            )
+        )
+        sqlite_session.commit()
+
+        result = _make_pipeline()._message_end_to_stream_response()
+
+        assert len(result.files) == 1
+        file_dict = result.files[0]
+        assert (
+            file_dict["related_id"],
+            file_dict["filename"],
+            file_dict["mime_type"],
+            file_dict["size"],
+            file_dict["extension"],
+            file_dict["transfer_method"],
+        ) == (
+            "foreign-mf",
+            f"{foreign_tool.id}.pdf",
+            "application/octet-stream",
+            0,
+            ".pdf",
+            FileTransferMethod.TOOL_FILE.value,
+        )

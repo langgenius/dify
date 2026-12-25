@@ -11,8 +11,10 @@ import { useTranslation } from 'react-i18next'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
+import { partitionMessageFiles } from '@/app/components/base/chat/message-files'
 import CopyIcon from '@/app/components/base/copy-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { ExternalTraceRow } from '@/app/components/workflow/run/external-trace-row'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -176,18 +178,27 @@ function formatAgentLogMessages({
   messages.forEach((message) => {
     const userFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'user')
     const adminFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'admin')
+    const { allFiles, questionFiles, answerFiles } = partitionMessageFiles(message.message_files, {
+      includeUnassignedInQuestion: true,
+    })
     chatList.push({
       id: `question-${message.id}`,
       content: message.query,
       isAnswer: false,
+      message_files: questionFiles,
       parentMessageId: undefined,
     })
     chatList.push({
       id: message.id,
       content: message.answer || message.error || '',
       conversationId,
-      agent_thoughts: message.agent_thoughts?.map((thought) =>
-        toAgentThoughtItem(thought, conversationId),
+      agent_thoughts: addFileInfos(
+        sortAgentSorts(
+          (message.agent_thoughts ?? []).map((thought) =>
+            toAgentThoughtItem(thought, conversationId),
+          ),
+        ),
+        allFiles,
       ),
       feedback: userFeedback,
       adminFeedback,
@@ -199,6 +210,7 @@ function formatAgentLogMessages({
         query: message.query,
       },
       isAnswer: true,
+      message_files: answerFiles,
       log: [
         { role: 'user', text: message.query },
         { role: 'assistant', text: message.answer || message.error || '' },

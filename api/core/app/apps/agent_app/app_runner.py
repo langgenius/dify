@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from decimal import Decimal
 from typing import Any, Literal
 
+from dify_agent.protocol import PLUGIN_BLOB_FILES_METADATA_KEY
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
     AgentToolActivity,
@@ -58,13 +59,17 @@ from core.app.entities.queue_entities import (
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
+    QueueMessageFileEvent,
     QueueRetrieverResourcesEvent,
 )
+from core.db.session_factory import session_factory
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.tool_file_manager import resolve_extension
+from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks
-from graphon.file import File
+from graphon.file import File, FileTransferMethod, standardize_file_type
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
@@ -80,9 +85,12 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
+from libs.uuid_utils import canonical_uuid_strings
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
-from models.model import Message, MessageAgentThought
+from models.enums import MessageFileBelongsTo
+from models.model import Message, MessageAgentThought, MessageFile
+from models.tools import ToolFile
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 
 logger = logging.getLogger(__name__)
@@ -284,6 +292,11 @@ class _AgentProcessRecorder:
     before queue notification, including after the user stops consuming SSE.
     Prepared tool labels are copied for this run and frozen on the persisted
     thought; reconstructing a recorder never relabels an existing invocation.
+
+    Plugin blob attachments are accepted only after database ownership checks.
+    Their metadata and URLs come from ToolFile rows, never from backend payloads.
+    Each ToolFile is attached at most once during this recorder's turn and its
+    sequential replays, and commits atomically with its owning thought row.
     """
 
     def __init__(
@@ -292,10 +305,12 @@ class _AgentProcessRecorder:
         dify_context: DifyRunContext,
         message_id: str,
         queue_manager: AppQueueManager,
+        conversation_id: str | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
     ) -> None:
         self._dify_context = dify_context
         self._message_id = message_id
+        self._conversation_id: str | None = conversation_id
         self._queue_manager = queue_manager
         self._tool_labels = {name: label.copy() for name, label in (tool_labels or {}).items()}
         self._next_position = 1
@@ -305,34 +320,49 @@ class _AgentProcessRecorder:
         self._tool_by_call_id: dict[str, str] = {}
         self._open_tool_by_name: dict[str, set[str]] = {}
         self._knowledge_receipts: set[str] = set()
+        self._persisted_tool_file_ids: set[str] = set()
         self._run_id: str | None = None
         self._activities: dict[str, AgentToolActivity] = {}
         self._finished_tools: set[str] = set()
         self._restore_tool_identities()
 
     def _restore_tool_identities(self) -> None:
-        """Restore identities for this committed message and its owning App.
+        """Restore identities and delivered blob file IDs for this committed message and its owning App.
 
         The runner supplies a validated message/App context. Old rows without
         the typed sidecar retain their display position but assert no native
-        identity or quota. Sequential stream replays reuse persisted rows.
+        identity or quota. Sequential stream replays reuse persisted rows and
+        never create duplicate assistant tool-file attachments.
         """
-        rows = db.session.scalars(
-            select(MessageAgentThought)
-            .join(Message, Message.id == MessageAgentThought.message_id)
-            .where(Message.id == self._message_id, Message.app_id == self._dify_context.app_id)
-            .order_by(MessageAgentThought.position, MessageAgentThought.id)
-        ).all()
-        self._next_position = max((row.position for row in rows), default=0) + 1
-        for row in rows:
-            activity = agent_tool_activity_from_metadata(row.tool_meta)
-            if activity is not None:
-                self._activities[row.id] = activity
-                self._tool_by_call_id[activity.id] = row.id
-                if activity.status in {"started", "running"}:
-                    self._open_tool_by_name.setdefault(activity.tool_name, set()).add(row.id)
-                else:
-                    self._finished_tools.add(row.id)
+        with session_factory.create_session() as session:
+            rows = session.scalars(
+                select(MessageAgentThought)
+                .join(Message, Message.id == MessageAgentThought.message_id)
+                .where(Message.id == self._message_id, Message.app_id == self._dify_context.app_id)
+                .order_by(MessageAgentThought.position, MessageAgentThought.id)
+            ).all()
+            self._next_position = max((row.position for row in rows), default=0) + 1
+            for row in rows:
+                activity = agent_tool_activity_from_metadata(row.tool_meta)
+                if activity is not None:
+                    self._activities[row.id] = activity
+                    self._tool_by_call_id[activity.id] = row.id
+                    if activity.status in {"started", "running"}:
+                        self._open_tool_by_name.setdefault(activity.tool_name, set()).add(row.id)
+                    else:
+                        self._finished_tools.add(row.id)
+            persisted_file_ids = session.scalars(
+                select(MessageFile.upload_file_id)
+                .join(Message, Message.id == MessageFile.message_id)
+                .where(
+                    Message.id == self._message_id,
+                    Message.app_id == self._dify_context.app_id,
+                    MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
+                    MessageFile.transfer_method == FileTransferMethod.TOOL_FILE,
+                    MessageFile.upload_file_id.is_not(None),
+                )
+            ).all()
+            self._persisted_tool_file_ids.update(file_id for file_id in persisted_file_ids if isinstance(file_id, str))
 
     def _bind_run(self, run_id: str) -> None:
         """Bind one recorder to exactly one native run before applying events."""
@@ -432,6 +462,16 @@ class _AgentProcessRecorder:
             with suppress(GenerateTaskStoppedError):
                 self._queue_manager.publish(
                     QueueAgentThoughtEvent(agent_thought_id=thought_id), PublishFrom.APPLICATION_MANAGER
+                )
+
+    def _publish_message_files(self, message_files: Sequence[MessageFile]) -> None:
+        """Notify persisted attachments only after commit; tolerate concurrent Stop."""
+        for message_file in message_files:
+            if self._queue_manager.is_stopped():
+                return
+            with suppress(GenerateTaskStoppedError):
+                self._queue_manager.publish(
+                    QueueMessageFileEvent(message_file_id=message_file.id), PublishFrom.APPLICATION_MANAGER
                 )
 
     def handle_stream_event(self, event: AgentBackendStreamInternalEvent) -> None:
@@ -608,7 +648,12 @@ class _AgentProcessRecorder:
         self._remember_tool_thought(index=index, tool_call_id=tool_call_id, tool_name=tool_name, thought_id=thought_id)
 
     def _record_tool_return_part(self, part: dict[str, JsonValue]) -> None:
-        """Persist native observations and validated status/quota as separate values."""
+        """Persist native observations, validated status/quota, and owned blob attachments.
+
+        Accepts untrusted serialized tool parts. Observation, tool activity, and
+        owned files are committed together before thought/file events; invalid
+        files are skipped.
+        """
         self._close_thinking_segments()
         sources = []
         for source in knowledge_sources_from_tool_part(part):
@@ -630,6 +675,7 @@ class _AgentProcessRecorder:
             tool_name=tool_name,
             observation=content,
             activity=self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status="succeeded", part=part),
+            tool_file_ids=_plugin_blob_tool_file_ids_from_tool_part(part),
         )
 
     def _record_tool_observation(
@@ -639,20 +685,83 @@ class _AgentProcessRecorder:
         tool_name: str | None,
         observation: Any,
         activity: AgentToolActivity | None = None,
+        tool_file_ids: Sequence[str] = (),
     ) -> None:
-        """Complete one known call once, keeping its identity for sequential replay."""
+        """Complete one known call once, committing observation, activity, and owned blob files atomically.
+
+        File IDs must be normalized UUIDs. Commit failures propagate without
+        marking the call finished or files delivered; events are published only
+        after persistence.
+        """
         self._close_thinking_segments()
         thought_id = self._lookup_observation_thought(tool_call_id=tool_call_id, tool_name=tool_name)
         if thought_id in self._finished_tools:
             return
+        message_files = self._plugin_blob_message_files(tool_file_ids)
         if thought_id is None:
             thought_id = self._create_thought(
-                tool=tool_name, observation=_json_or_text(observation), tool_activity=activity
+                tool=tool_name,
+                observation=_json_or_text(observation),
+                tool_activity=activity,
+                message_files=message_files,
             )
             self._remember_tool_thought(index=-1, tool_call_id=tool_call_id, tool_name=tool_name, thought_id=thought_id)
         else:
-            self._update_thought(thought_id, observation=_json_or_text(observation), tool_activity=activity)
+            self._update_thought(
+                thought_id,
+                observation=_json_or_text(observation),
+                tool_activity=activity,
+                message_files=message_files,
+            )
         self._mark_tool_observed(thought_id)
+
+    def _plugin_blob_message_files(self, tool_file_ids: Sequence[str]) -> list[MessageFile]:
+        """Batch-resolve new UUIDs to transient attachments using authoritative file data.
+
+        Filters out already-persisted or duplicate IDs in stream order, queries all
+        remaining ToolFile rows in one short-lived session, and requires each file's
+        tenant, user, and optional conversation to match this run. Missing or foreign
+        files are warned and skipped without writing rows.
+        """
+        candidate_ids = list(
+            dict.fromkeys(
+                tool_file_id for tool_file_id in tool_file_ids if tool_file_id not in self._persisted_tool_file_ids
+            )
+        )
+        if not candidate_ids:
+            return []
+        with session_factory.create_session() as session:
+            tool_files_by_id = {
+                tool_file.id: tool_file
+                for tool_file in session.scalars(select(ToolFile).where(ToolFile.id.in_(candidate_ids))).all()
+            }
+            message_files: list[MessageFile] = []
+            for tool_file_id in candidate_ids:
+                tool_file = tool_files_by_id.get(tool_file_id)
+                if (
+                    tool_file is None
+                    or tool_file.tenant_id != self._dify_context.tenant_id
+                    or tool_file.user_id != self._dify_context.user_id
+                    or (tool_file.conversation_id is not None and tool_file.conversation_id != self._conversation_id)
+                ):
+                    logger.warning("Skipping missing or unowned Agent plugin blob file: tool_file_id=%s", tool_file_id)
+                else:
+                    extension = resolve_extension(filename=tool_file.name, mimetype=tool_file.mimetype)
+                    message_files.append(
+                        MessageFile(
+                            message_id=self._message_id,
+                            type=standardize_file_type(extension=extension, mime_type=tool_file.mimetype),
+                            transfer_method=FileTransferMethod.TOOL_FILE,
+                            belongs_to=MessageFileBelongsTo.ASSISTANT,
+                            url=ToolFileMessageTransformer.get_tool_file_url(
+                                tool_file_id=tool_file.id, extension=extension
+                            ),
+                            upload_file_id=tool_file.id,
+                            created_by_role=self._created_by_role(),
+                            created_by=self._dify_context.user_id,
+                        )
+                    )
+            return message_files
 
     def _lookup_tool_thought(self, *, index: int, tool_call_id: str | None) -> str | None:
         """Prefer stable ids; a reused model part index cannot alias another native call."""
@@ -709,8 +818,9 @@ class _AgentProcessRecorder:
         tool_input: str | None = None,
         observation: str | None = None,
         tool_activity: AgentToolActivity | None = None,
+        message_files: Sequence[MessageFile] = (),
     ) -> str:
-        """Commit a process row and its allowlisted metadata before publishing it."""
+        """Commit a process row, its allowlisted metadata, and any verified attachments before publishing."""
         row = MessageAgentThought(
             message_id=self._message_id,
             message_chain_id=None,
@@ -728,7 +838,7 @@ class _AgentProcessRecorder:
             message_token=0,
             message_unit_price=Decimal(0),
             message_price_unit=Decimal("0.001"),
-            message_files="",
+            message_files=json.dumps([message_file.id for message_file in message_files]) if message_files else "",
             answer=answer or "",
             answer_token=0,
             answer_unit_price=Decimal(0),
@@ -742,13 +852,12 @@ class _AgentProcessRecorder:
             created_by=self._dify_context.user_id,
         )
         self._next_position += 1
-        db.session.add(row)
-        db.session.commit()
-        thought_id = str(row.id)
-        if tool_activity is not None:
-            self._activities[thought_id] = tool_activity
-        self._publish_thought(thought_id)
-        return thought_id
+        db.session.add_all((*message_files, row))
+        return self._commit_and_publish_thought(
+            row,
+            tool_activity=tool_activity,
+            message_files=message_files,
+        )
 
     def _update_thought(
         self,
@@ -761,8 +870,14 @@ class _AgentProcessRecorder:
         observation: str | None = None,
         answer_delta: str | None = None,
         tool_activity: AgentToolActivity | None = None,
+        message_files: Sequence[MessageFile] = (),
     ) -> None:
-        """Commit an actual row change; identical replay emits no additional update."""
+        """Commit an actual row change and any verified attachments before publishing.
+
+        Identical replay emits no additional update. Optional transient
+        attachments must already be ownership-verified; failed commits leave the
+        recorder's delivered-file set and activity cache unchanged and propagate.
+        """
         row = db.session.get(MessageAgentThought, thought_id)
         if row is None:
             return
@@ -794,13 +909,40 @@ class _AgentProcessRecorder:
             metadata[AGENT_TOOL_ACTIVITY_META_KEY] = tool_activity.model_dump(mode="json")
             row.tool_meta_str = json.dumps(metadata, ensure_ascii=False)
             changed = True
+        if message_files:
+            db.session.add_all(message_files)
+            row.message_files = json.dumps([*row.files, *(message_file.id for message_file in message_files)])
+            changed = True
         if not changed:
             return
 
+        self._commit_and_publish_thought(
+            row,
+            thought_id=thought_id,
+            tool_activity=tool_activity,
+            message_files=message_files,
+        )
+
+    def _commit_and_publish_thought(
+        self,
+        row: MessageAgentThought,
+        *,
+        thought_id: str | None = None,
+        tool_activity: AgentToolActivity | None = None,
+        message_files: Sequence[MessageFile] = (),
+    ) -> str:
+        """Commit thought/attachment changes, update in-memory caches, and publish events."""
         db.session.commit()
+        resolved_thought_id = thought_id if thought_id is not None else str(row.id)
         if tool_activity is not None:
-            self._activities[thought_id] = tool_activity
-        self._publish_thought(thought_id)
+            self._activities[resolved_thought_id] = tool_activity
+        if message_files:
+            self._persisted_tool_file_ids.update(
+                message_file.upload_file_id for message_file in message_files if message_file.upload_file_id is not None
+            )
+        self._publish_thought(resolved_thought_id)
+        self._publish_message_files(message_files)
+        return resolved_thought_id
 
     def _created_by_role(self) -> CreatorUserRole:
         if self._dify_context.invoke_from.runs_as_account():
@@ -865,8 +1007,21 @@ def _suffix_prefix_overlap_length(text: str, prefix_source: str) -> int:
     return 0
 
 
+def _plugin_blob_tool_file_ids_from_tool_part(part: Mapping[str, Any]) -> list[str]:
+    """Extract ordered unique UUIDs from untrusted blob return metadata.
+
+    Non-list metadata and malformed entries yield no IDs and never reach SQL.
+    """
+    metadata = part.get("metadata")
+    raw_ids = metadata.get(PLUGIN_BLOB_FILES_METADATA_KEY) if isinstance(metadata, Mapping) else None
+    if not isinstance(raw_ids, list):
+        return []
+    return canonical_uuid_strings(value for value in raw_ids if isinstance(value, str))
+
+
 def _is_empty_answer_only_thought(row: MessageAgentThought) -> bool:
-    return not any((row.thought, row.answer, row.tool, row.tool_input, row.observation))
+    """A thought is disposable only when it has neither content nor attachments."""
+    return not any((row.thought, row.answer, row.tool, row.tool_input, row.observation, row.files))
 
 
 class AgentAppRunner:
@@ -1107,6 +1262,7 @@ class AgentAppRunner:
         process_recorder = _AgentProcessRecorder(
             dify_context=dify_context,
             message_id=message_id,
+            conversation_id=session_scope.conversation_id,
             queue_manager=queue_manager,
             tool_labels=tool_labels,
         )
@@ -1272,7 +1428,10 @@ class AgentAppRunner:
                     | AgentBackendRunCancelledInternalEvent,
                 ):
                     recorder = process_recorder or _AgentProcessRecorder(
-                        dify_context=dify_context, message_id=message_id, queue_manager=queue_manager
+                        dify_context=dify_context,
+                        message_id=message_id,
+                        conversation_id=session_scope.conversation_id,
+                        queue_manager=queue_manager,
                     )
                     recorder.finish(internal_event)
                     self._finish_stopped_terminal(

@@ -3,32 +3,15 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { MessageRating } from '@/models/log'
-import type { TransferMethod } from '@/types/app'
-import type { FileResponse } from '@/types/workflow'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
+import { partitionMessageFiles } from '@/app/components/base/chat/message-files'
 import { buildChatItemTree } from '@/app/components/base/chat/utils'
-import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
-
-const toFileResponse = (
-  file: NonNullable<MessageDetailResponse['message_files']>[number],
-): FileResponse => ({
-  related_id: file.id ?? file.upload_file_id,
-  extension: '',
-  filename: file.filename,
-  size: file.size ?? 0,
-  mime_type: file.mime_type ?? '',
-  transfer_method: file.transfer_method as TransferMethod,
-  type: file.type,
-  url: file.url ?? '',
-  upload_file_id: file.upload_file_id ?? '',
-  remote_url: file.url ?? '',
-})
 
 const toLogMessages = (
   message: MessageDetailResponse['message'],
   answer: string,
-  files: MessageDetailResponse['message_files'],
+  answerFiles: FileEntity[],
 ) => {
   if (!Array.isArray(message)) return []
 
@@ -40,9 +23,7 @@ const toLogMessages = (
     {
       role: 'assistant',
       text: answer,
-      files: getProcessedFilesFromResponse(
-        (files?.filter((file) => file.belongs_to === 'assistant') || []).map(toFileResponse),
-      ),
+      files: answerFiles,
     },
   ]
 }
@@ -68,8 +49,7 @@ export function getFormattedAgentDebugChatTree(
 
   messages.forEach((item) => {
     const answer = item.answer ?? ''
-    const questionFiles = item.message_files?.filter((file) => file.belongs_to === 'user') || []
-    const answerFiles = item.message_files?.filter((file) => file.belongs_to === 'assistant') || []
+    const { allFiles, questionFiles, answerFiles } = partitionMessageFiles(item.message_files)
     const answerTokens = item.answer_tokens ?? 0
     const messageTokens = item.message_tokens ?? 0
     const latency = item.provider_response_latency ?? 0
@@ -78,7 +58,7 @@ export function getFormattedAgentDebugChatTree(
       id: `question-${item.id}`,
       content: item.query,
       isAnswer: false,
-      message_files: getProcessedFilesFromResponse(questionFiles.map(toFileResponse)),
+      message_files: questionFiles,
       parentMessageId: item.parent_message_id || undefined,
     })
     chatList.push({
@@ -109,12 +89,12 @@ export function getFormattedAgentDebugChatTree(
             toAgentThoughtItem(thought, item.conversation_id),
           ),
         ),
-        item.message_files as unknown as FileEntity[],
+        allFiles,
       ),
       feedback: toFeedback(item.feedbacks?.find((feedback) => feedback.from_source === 'user')),
       isAnswer: true,
-      log: toLogMessages(item.message, answer, item.message_files),
-      message_files: getProcessedFilesFromResponse(answerFiles.map(toFileResponse)),
+      log: toLogMessages(item.message, answer, answerFiles),
+      message_files: answerFiles,
       parentMessageId: `question-${item.id}`,
       workflow_run_id: item.workflow_run_id ?? undefined,
       conversationId: item.conversation_id,
