@@ -3676,7 +3676,20 @@ class TestWorkflowServiceCases:
                                 "delivery_methods": [
                                     {"type": "webapp"},
                                     {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
+                                    {
+                                        "id": "d3e67c3d-1779-478a-af2e-17d6da044175",
+                                        "type": "email",
+                                        "enabled": False,
+                                    },
                                 ],
+                            },
+                        },
+                        {
+                            "id": "v1-null-methods",
+                            "data": {
+                                "type": "human-input",
+                                "title": "Review null methods",
+                                "delivery_methods": None,
                             },
                         },
                         {
@@ -3693,6 +3706,61 @@ class TestWorkflowServiceCases:
                     ]
                 }
             )
+
+        @pytest.mark.parametrize(
+            "malformed_graph",
+            [
+                {"nodes": [None]},
+                {"nodes": None},
+                {"nodes": "invalid"},
+                {"nodes": [{"id": "n1", "data": None}]},
+                {"nodes": [{"id": "n1", "data": {"type": []}}]},
+            ],
+        )
+        def test_validate_graph_structure_rejects_malformed_graph(
+            self, service: WorkflowService, malformed_graph: dict[str, Any]
+        ) -> None:
+            with pytest.raises(ValueError, match="Invalid workflow graph"):
+                service.validate_graph_structure(malformed_graph)
+
+        def test_sync_draft_workflow_preserves_existing_draft_on_malformed_graph(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            app_model = _app()
+            account = _account()
+            original_graph = {
+                "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
+                "edges": [],
+            }
+            with workflow_service_module.app_draft_workflow_was_synced.muted():
+                draft = service.sync_draft_workflow(
+                    app_model=app_model,
+                    graph=original_graph,
+                    features={},
+                    unique_hash=None,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    sync_agent_bindings=False,
+                )
+            with pytest.raises(ValueError, match="Invalid workflow graph"):
+                service.sync_draft_workflow(
+                    app_model=app_model,
+                    graph={"nodes": [None], "edges": []},
+                    features={},
+                    unique_hash=draft.unique_hash,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    sync_agent_bindings=False,
+                )
+
+            sqlite_session.expire_all()
+            reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
+            assert reloaded is not None
+            assert reloaded.graph_dict == original_graph
 
 
 """Tests for human-input delivery with a persisted draft workflow."""

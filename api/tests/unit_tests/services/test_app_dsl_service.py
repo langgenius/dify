@@ -1030,9 +1030,14 @@ def test_import_overwrite_failure_leaves_existing_app_unchanged(
 def test_import_accepts_valid_human_input_and_unfinished_draft_nodes_without_rewriting(
     workflow_importer: AppDslService, sqlite_session: Session
 ) -> None:
-    methods = [{"type": "webapp"}, {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"}]
+    methods = [
+        {"type": "webapp"},
+        {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
+        {"type": "email", "id": "d3e67c3d-1779-478a-af2e-17d6da044175", "enabled": False},
+    ]
     content = _workflow_dsl(
         {"type": "human-input", "title": "Review", "delivery_methods": methods},
+        {"type": "human-input", "title": "Review null", "delivery_methods": None},
         {
             "type": "human-input",
             "version": "2",
@@ -1051,6 +1056,25 @@ def test_import_accepts_valid_human_input_and_unfinished_draft_nodes_without_rew
     draft = sqlite_session.scalar(select(Workflow).where(Workflow.app_id == result.app_id))
     assert draft is not None
     assert draft.graph_dict == yaml.safe_load(content)["workflow"]["graph"]
+
+
+def test_import_rejects_malformed_graph_nodes_without_creating_app(
+    workflow_importer: AppDslService, sqlite_session: Session
+) -> None:
+    content = yaml.safe_dump(
+        {
+            "version": CURRENT_APP_DSL_VERSION,
+            "app": {"mode": "workflow", "name": "Malformed"},
+            "workflow": {"graph": {"nodes": [None], "edges": []}},
+        }
+    )
+    result = workflow_importer.import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
+    )
+    assert result.status == ImportStatus.FAILED
+    assert result.error == "Invalid workflow graph: nodes[0] must be an object."
+    assert sqlite_session.scalar(select(App)) is None
+    assert sqlite_session.scalar(select(Workflow)) is None
 
 
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:

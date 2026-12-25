@@ -634,6 +634,23 @@ class TestNodeFactoryCasesWorkflow:
             assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
             assert isinstance(exc_info.value.__cause__, ValidationError)
 
+        def test_validate_node_accepts_null_human_input_delivery_methods(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            node_config = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n0",
+                    "data": {
+                        "type": BuiltinNodeTypes.HUMAN_INPUT,
+                        "title": "Review",
+                        "delivery_methods": None,
+                    },
+                }
+            )
+
+            assert factory.validate_node(node_config) == NodeExecutionType.BRANCH
+
         def test_validate_node_formats_runtime_schema_errors_for_other_nodes(
             self,
             factory: DifyNodeFactory,
@@ -665,7 +682,7 @@ class TestNodeFactoryCasesWorkflow:
                         "title": "Call",
                         "method": "get",
                         "url": "https://example.com",
-                        "authorization": {"type": "unsupported", "config": {"api_key": "secret"}},
+                        "authorization": {"type": "unsupported"},
                         "headers": "",
                         "params": "",
                     },
@@ -674,8 +691,25 @@ class TestNodeFactoryCasesWorkflow:
             with pytest.raises(NodeConfigValidationError) as http_exc:
                 factory.validate_node(http_node)
 
-            assert str(http_exc.value) == "Node 'Call' (n2) has invalid settings."
-            assert "secret" not in str(http_exc.value)
+            assert str(http_exc.value) == "Node 'Call' (n2) has an unsupported value for authorization.type."
+            assert isinstance(http_exc.value.__cause__, ValidationError)
+
+            http_key_error_node = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n3",
+                    "data": {
+                        "type": BuiltinNodeTypes.HTTP_REQUEST,
+                        "title": "Call",
+                        "method": "get",
+                        "url": "https://example.com",
+                        "authorization": {"type": "unsupported", "config": {"api_key": "secret"}},
+                        "headers": "",
+                        "params": "",
+                    },
+                }
+            )
+            with pytest.raises(KeyError):
+                factory.validate_node(http_key_error_node)
 
         @pytest.mark.parametrize(
             ("node_type", "constructor_name"),

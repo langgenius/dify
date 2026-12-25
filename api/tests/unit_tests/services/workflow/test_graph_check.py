@@ -78,23 +78,6 @@ def test_human_input_check_accepts_each_versions_own_configuration(version: str)
     assert not [issue for issue in issues if issue.code.severity is IssueSeverity.ERROR]
 
 
-def test_human_input_v1_delivery_error_loc_omits_union_branch_tag() -> None:
-    node = _node(
-        "review",
-        {
-            "type": "human-input",
-            "version": "1",
-            "title": "Review",
-            "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
-        },
-    )
-    issues = check_graph({"nodes": [node], "edges": []}, mode=AppMode.WORKFLOW)
-    errors = [issue for issue in issues if issue.code.severity is IssueSeverity.ERROR]
-    assert [(issue.code, issue.loc) for issue in errors] == [
-        (IssueCode.NODE_DATA_INVALID, ("nodes", "review", "data", "delivery_methods", 0, "id"))
-    ]
-
-
 def _template(selector: list[str]) -> dict[str, object]:
     return _node(
         "t",

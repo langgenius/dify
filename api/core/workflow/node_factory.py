@@ -24,7 +24,11 @@ from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
-from core.workflow.human_input_adapter import adapt_node_config_for_graph, adapt_node_data_for_graph
+from core.workflow.human_input_adapter import (
+    adapt_node_config_for_graph,
+    adapt_node_data_for_graph,
+    parse_human_input_delivery_methods,
+)
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -56,12 +60,7 @@ from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapt
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.entities import (
-    HumanInputNodeData as DifyHumanInputNodeData,
-)
-from core.workflow.nodes.human_input.entities import (
-    HumanInputNodeDataFull,
-)
+from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
@@ -752,9 +751,19 @@ class DifyNodeFactory(NodeFactory):
             adapted_candidate = adapted_node_config.get("data")
             adapted_data = adapted_candidate if isinstance(adapted_candidate, Mapping) else None
             if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT and node_class is not HumanInputV2Node:
-                HumanInputNodeDataFull.model_validate(adapted_node_config["data"])
+                dify_human_input = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
+                try:
+                    parse_human_input_delivery_methods(dify_human_input)
+                except ValidationError as exc:
+                    raise format_node_validation_error(
+                        node_id=raw_node_id,
+                        raw_data=raw_data,
+                        adapted_data=adapted_data,
+                        error=exc,
+                        loc_prefix=("delivery_methods",),
+                    ) from exc
             return adapted_node_config, typed_node_config, node_class, resolved_node_data
-        except (ValidationError, HumanInputInvalidConfigError, KeyError) as exc:
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
             if adapted_data is None and raw_data:
                 try:
                     adapted_data = adapt_node_data_for_graph(raw_data)

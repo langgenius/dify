@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
 from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
-from core.workflow.node_validation_error import resolve_dsl_loc
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
@@ -148,22 +147,7 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
     except ValidationError as error:
         problems = error.errors(include_url=False, include_input=False, include_context=False)
         issues = tuple(
-            GraphIssue(
-                IssueCode.NODE_DATA_INVALID,
-                p["msg"],
-                node_id,
-                _data_loc(
-                    node_id,
-                    *resolve_dsl_loc(
-                        raw_data,
-                        p["loc"],
-                        adapted_data=config["data"],
-                        missing=p["type"] == "missing",
-                        error_type=p["type"],
-                    ),
-                ),
-            )
-            for p in problems
+            GraphIssue(IssueCode.NODE_DATA_INVALID, p["msg"], node_id, _data_loc(node_id, *p["loc"])) for p in problems
         )
         return _Node(node_id, data, issues)
     return _Node(node_id, complete_sub_models(model, data), references=_references(node_class, config))
