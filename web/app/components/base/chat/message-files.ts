@@ -39,18 +39,13 @@ export const processMessageFile = (file: MessageFileInput): FileEntity => {
   return processed
 }
 
-/** Convert API message-file items into display-ready `FileEntity` objects in a single pass. */
-export const processMessageFiles = (
-  files: readonly MessageFileInput[] | null | undefined,
-): FileEntity[] => getProcessedFilesFromResponse((files ?? []).map(toFileResponse))
-
 /** Convert raw message files once and partition them into question and assistant buckets. */
 export const partitionMessageFiles = (
   files: readonly MessageFileInput[] | null | undefined,
   { includeUnassignedInQuestion = false }: { includeUnassignedInQuestion?: boolean } = {},
 ): PartitionedMessageFiles => {
   const rawFiles = files ?? []
-  const allFiles = processMessageFiles(rawFiles)
+  const allFiles = getProcessedFilesFromResponse(rawFiles.map(toFileResponse))
   const questionFiles: FileEntity[] = []
   const answerFiles: FileEntity[] = []
 
