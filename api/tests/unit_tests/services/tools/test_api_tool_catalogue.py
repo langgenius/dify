@@ -18,7 +18,6 @@ from sqlalchemy.engine import Engine
 from core.tools.utils.parser import ApiBasedToolSchemaParser
 from core.workflow.generator.tool_catalogue import (
     ToolCapabilityQuery,
-    ToolCatalogueEntry,
     build_tool_catalogue,
     find_tool_entry,
     format_tool_catalogue,
@@ -28,9 +27,7 @@ from core.workflow.generator.tool_catalogue import (
 from core.workflow.generator.types import GraphDict
 from models.tools import ApiToolProvider
 from tests.helpers.installed_tool_inventory import (
-    ACCOUNT_A,
     ACCOUNT_B,
-    OTHER_TENANT_ID,
     TENANT_ID,
     FakeToolDaemon,
     forbid_secret_and_business_calls,
@@ -206,8 +203,6 @@ def test_real_openapi_parser_bundle_includes_capability_description_once(public_
     assert forbidden == []
 
 
-
-
 def test_api_provider_label_routes_to_uuid_and_formatter_preserves_native_type(
     public_inventory: PublicInventory,
 ) -> None:
@@ -270,10 +265,6 @@ def test_api_inventory_remains_complete_beyond_prompt_cap(public_inventory: Publ
     assert (PROVIDER_ID, "news_099") in installed_tool_keys(entries)
     assert len([entry for entry in entries if entry["provider_type"] == "api"]) == 100
     assert len(format_tool_catalogue(entries).splitlines()) == 80
-
-
-
-
 
 
 def test_native_api_catalogue_hydration_preserves_runtime_keyword_and_fixed_parameters(

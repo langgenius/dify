@@ -142,7 +142,7 @@ export default function Composer({
             className={cn(
               'flex items-end gap-1.5 rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur py-1.5 ps-2.5 pe-1.5 shadow-xs outline-text-accent transition-colors focus-within:border-components-input-border-active focus-within:outline-2 focus-within:-outline-offset-1',
               error &&
-              'border-components-input-border-destructive outline-text-destructive focus-within:border-components-input-border-destructive',
+                'border-components-input-border-destructive outline-text-destructive focus-within:border-components-input-border-destructive',
             )}
           >
             {dictating ? (
@@ -162,8 +162,8 @@ export default function Composer({
                   followingUp
                     ? replyLabel
                     : t(($) => $['workflowGenerator.instructionPlaceholder'], {
-                      ns: 'workflowGenerator',
-                    })
+                        ns: 'workflowGenerator',
+                      })
                 }
                 onKeyDown={(event) => {
                   if (

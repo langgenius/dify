@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
-from typing import Any, ClassVar, TypedDict, cast
+from typing import Any, ClassVar, cast
 
 from jinja2 import TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
@@ -157,11 +157,7 @@ _DEFAULT_FILE_UPLOAD_METHODS = ("local_file", "remote_url")
 # includes model reasoning as well as its JSON answer for some providers.
 # Leave headroom for both while bounding a runaway response. The injected
 # default is limited by the model's public schema; explicit caller budgets
-# and the independent Builder budget are preserved.
-class _OwnerDefaultsKwargs(TypedDict, total=False):
-    owner_defaults: dict[str, Any]
-
-
+# are preserved.
 _PLANNER_DEFAULT_MAX_TOKENS = 16384
 _TOOL_ROUTER_MAX_TOKENS = 256
 _MAX_OMITTED_TOOL_PREVIEW = 20
@@ -1104,7 +1100,6 @@ class WorkflowGenerator:
         prompt_messages,
         model_parameters: dict[str, Any],
         stage: str,
-        owner_defaults: dict[str, Any] | None = None,
     ) -> LLMResult:
         """
         Invoke the LLM, retrying transient provider errors with bounded backoff.
@@ -1151,7 +1146,6 @@ class WorkflowGenerator:
         model_parameters: dict[str, Any],
         stage: str,
         validate: Callable[[dict[str, Any]], None] | None = None,
-        owner_defaults: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Parse an object and optionally validate it within one correction budget.
@@ -1191,7 +1185,6 @@ class WorkflowGenerator:
                 prompt_messages=attempt_messages,
                 model_parameters=model_parameters,
                 stage=stage,
-                **({"owner_defaults": owner_defaults} if owner_defaults is not None else {}),
             )
             text = response.message.get_text_content() or ""
             requested_max_tokens = model_parameters.get("max_tokens")
@@ -1270,13 +1263,11 @@ class WorkflowGenerator:
             model_parameters,
             model_instance=model_instance,
         )
-        owner_kwargs: _OwnerDefaultsKwargs = {}
         parsed = cls._invoke_and_parse_json(
             model_instance=model_instance,
             messages=messages,
             model_parameters=clamped_parameters,
             stage="Planner",
-            **owner_kwargs,
         )
         try:
             return cls._validate_planner_schema(parsed)
@@ -1287,7 +1278,6 @@ class WorkflowGenerator:
             messages=[*messages, UserPromptMessage(content=_PLANNER_SCHEMA_RETRY_HINT)],
             model_parameters=clamped_parameters,
             stage="Planner",
-            **owner_kwargs,
         )
         return cls._validate_planner_schema(parsed)
 

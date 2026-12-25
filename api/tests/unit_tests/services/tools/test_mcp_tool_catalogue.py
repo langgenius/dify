@@ -8,7 +8,6 @@ import json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import NoReturn, NotRequired, TypedDict
-from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -27,7 +26,6 @@ from core.workflow.generator.types import GraphDict
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.tools import MCPToolProvider
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.helpers.installed_tool_inventory import (
     ACCOUNT_A,
     ACCOUNT_B,
@@ -38,6 +36,7 @@ from tests.helpers.installed_tool_inventory import (
     install_fake_daemon,
     record_sql,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 SERVER = "owned-microsoft-docs"
 ACTION = "microsoft_docs_search"
@@ -141,10 +140,6 @@ def test_cached_mcp_discovery_reads_only_public_columns_and_exact_native_identit
     assert "encrypted-" not in repr(entry)
 
 
-
-
-
-
 def bound_graph(entries: list[ToolCatalogueEntry]) -> GraphDict:
     from services.workflow_generation.runner import WorkflowGenerator
 
@@ -204,10 +199,6 @@ def bound_graph(entries: list[ToolCatalogueEntry]) -> GraphDict:
     return graph
 
 
-
-
-
-
 @pytest.mark.parametrize(
     "bad_tools", [None, [], [{"name": "bad", "inputSchema": {"type": "object", "properties": []}}]]
 )
@@ -217,8 +208,6 @@ def test_empty_or_malformed_mcp_cache_never_fabricates_tools(inventory: Engine, 
     with inventory.begin() as connection:
         connection.execute(update(MCPToolProvider).values(tools=add_tools))
     assert all(entry["provider_type"] != "mcp" for entry in build_tool_catalogue(TENANT_ID))
-
-
 
 
 @pytest.mark.parametrize("mutation", ["foreign", "deleted", "revoked"])
@@ -266,8 +255,6 @@ def test_native_mcp_adapter_rechecks_current_owned_provider_before_dispatch(
         runtime.get_runtime(node_id="search", node_data=node_data, variable_pool=VariablePool())
 
 
-
-
 def test_malformed_mcp_action_does_not_hide_other_cached_actions(inventory: Engine) -> None:
     add_provider(inventory, tools=[{"name": "bad", "inputSchema": {"type": "impossible"}}, definition()])
     entries = [entry for entry in build_tool_catalogue(TENANT_ID) if entry["provider_type"] == "mcp"]
@@ -279,8 +266,6 @@ def native_inventory(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> 
     bind_database(monkeypatch, sqlite_engine)
     install_fake_daemon(monkeypatch, FakeToolDaemon())
     return sqlite_engine
-
-
 
 
 def test_colliding_untyped_lookup_refuses_and_routed_catalogue_retains_native_types(native_inventory: Engine) -> None:
@@ -304,8 +289,6 @@ def test_colliding_untyped_lookup_refuses_and_routed_catalogue_retains_native_ty
         for entry in selected.entries
         if entry["provider_name"] == "time" and entry["tool_name"] == "current_time"
     } == {"builtin", "mcp"}
-
-
 
 
 def test_collision_namespaced_pinning_and_explicit_type_remain_authoritative(native_inventory: Engine) -> None:

@@ -646,7 +646,6 @@ export const Workflow = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
-            onMoveStart={undefined}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}

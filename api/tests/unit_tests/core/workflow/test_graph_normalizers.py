@@ -12,9 +12,6 @@ from typing import NoReturn, get_args
 
 import pytest
 
-from typing import Any
-
-Graph = dict[str, Any]
 from graphon.nodes.list_operator.entities import FilterOperator
 from graphon.utils.condition.entities import SupportedComparisonOperator
 from services.workflow_generation.graph_normalizers import (
@@ -23,6 +20,7 @@ from services.workflow_generation.graph_normalizers import (
     normalize_conditions,
     normalize_filter_condition_value,
 )
+from tests.helpers.typed_fixtures import Graph
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 

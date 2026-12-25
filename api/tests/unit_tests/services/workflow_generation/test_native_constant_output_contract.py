@@ -7,8 +7,6 @@ from copy import deepcopy
 
 import pytest
 
-Graph = dict[str, object]
-
 
 def _render(
     nodes: Sequence[object], edges: Sequence[object] = (), current: Sequence[object] = (), target: str = "consumer"
@@ -18,7 +16,7 @@ def _render(
     return owner.format_native_constant_output_context(context, target)
 
 
-def _payload(user: str) -> Graph:
+def _payload(user: str) -> dict[str, list[dict[str, object]]]:
     return json.loads(user.split("\n\n")[1])
 
 
