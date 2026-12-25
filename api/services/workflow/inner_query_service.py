@@ -50,6 +50,7 @@ class InnerWorkflowSearchParams:
     version_neq: str | None = None
     version_gt: str | None = None
     graph_contains: str | None = None
+    graph_contains_any: tuple[str, ...] | None = None
     include_graph: bool = False
     include_environment_variables: bool = False
     sort_by: WorkflowSortField = WorkflowSortField.CREATED_AT
@@ -100,7 +101,10 @@ class InnerWorkflowRunRecord:
 class InnerWorkflowRunSearchParams:
     tenant_id_in: tuple[str, ...] | None = None
     app_id_in: tuple[str, ...] | None = None
+    app_name_icontains: str | None = None
     type_in: tuple[str, ...] | None = None
+    triggered_from_in: tuple[str, ...] | None = None
+    invocation_source_in: tuple[str, ...] | None = None
     status_in: tuple[str, ...] | None = None
     created_by_in: tuple[str, ...] | None = None
     created_at_gte: datetime | None = None

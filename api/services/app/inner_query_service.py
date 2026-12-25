@@ -168,14 +168,20 @@ class InnerMessageRecord:
 @dataclass(frozen=True, slots=True)
 class InnerMessageSearchParams:
     app_id_in: tuple[str, ...] | None = None
+    tenant_id_in: tuple[str, ...] | None = None
+    app_name_icontains: str | None = None
+    exclude_deleted_apps: bool = False
     workflow_run_id_in: tuple[str, ...] | None = None
     workflow_run_id_is_null: bool | None = None
     app_mode_in: tuple[str, ...] | None = None
     invoke_from_in: tuple[str, ...] | None = None
     status: str | None = None
+    status_in: tuple[str, ...] | None = None
     has_error: bool | None = None
+    effective_error: bool | None = None
     from_account_id: str | None = None
     from_end_user_id: str | None = None
+    actor_id_in: tuple[str, ...] | None = None
     created_at_gte: datetime | None = None
     created_at_lt: datetime | None = None
     cursor_created_at: datetime | None = None

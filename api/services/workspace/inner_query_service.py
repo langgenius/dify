@@ -36,6 +36,7 @@ class InnerWorkspaceRecord:
     plan: str
     status: str
     custom_config: str | None
+    encrypt_public_key: str | None
     created_at: datetime
     updated_at: datetime
 

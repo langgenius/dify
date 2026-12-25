@@ -129,8 +129,8 @@ class WorkspaceResourceTransferRepository:
 
             # 1. Direct tenant_id-scoped tables
             tenant_specs: tuple[tuple[type[Any], tuple[Any, ...], ColumnElement[bool] | None], ...] = (
-                (App, (App.created_by, App.updated_by), None),
-                (Dataset, (Dataset.created_by, Dataset.updated_by), None),
+                (App, (App.created_by, App.updated_by, App.maintainer), None),
+                (Dataset, (Dataset.created_by, Dataset.updated_by, Dataset.maintainer), None),
                 (Document, (Document.created_by, Document.paused_by, Document.disabled_by, Document.archived_by), None),
                 (Workflow, (Workflow.created_by, Workflow.updated_by), None),
                 (Pipeline, (Pipeline.created_by, Pipeline.updated_by), None),

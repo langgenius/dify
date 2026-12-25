@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
@@ -74,8 +74,8 @@ class InnerBatchGetByIdsPayload(BaseModel):
 class InnerAccountSearchPayload(BaseModel):
     """Request payload for searching accounts via ``POST /inner/api/v1/accounts:search``."""
 
-    id_in: list[UUID] | None = Field(default=None, max_length=5000, description="Include only these account UUIDs")
-    id_not_in: list[UUID] | None = Field(default=None, max_length=5000, description="Exclude these account UUIDs")
+    id_in: list[UUID] | None = Field(default=None, max_length=50000, description="Include only these account UUIDs")
+    id_not_in: list[UUID] | None = Field(default=None, max_length=50000, description="Exclude these account UUIDs")
     email: str | None = Field(default=None, max_length=255, description="Exact email match")
     email_match: str | None = Field(
         default=None,
@@ -152,7 +152,7 @@ class InnerAccountListResponse(ResponseModel):
 class InnerWorkspaceSearchPayload(BaseModel):
     """Request payload for searching workspaces via ``POST /inner/api/v1/workspaces:search``."""
 
-    id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
     name: str | None = Field(default=None, max_length=255)
     name_ieq: str | None = Field(default=None, max_length=255, description="Case-insensitive exact name match")
     name_icontains: str | None = Field(default=None, max_length=255, description="Case-insensitive name substring")
@@ -173,6 +173,7 @@ class InnerWorkspaceResponse(ResponseModel):
     plan: str
     status: str
     custom_config: str | None
+    encrypt_public_key: str | None = None
     created_at: int
     updated_at: int
 
@@ -184,6 +185,7 @@ class InnerWorkspaceResponse(ResponseModel):
             plan=record.plan,
             status=record.status,
             custom_config=record.custom_config,
+            encrypt_public_key=record.encrypt_public_key,
             created_at=to_timestamp(record.created_at),
             updated_at=to_timestamp(record.updated_at),
         )
@@ -207,8 +209,8 @@ class InnerWorkspaceListResponse(ResponseModel):
 class InnerWorkspaceMemberSearchPayload(BaseModel):
     """Request payload for searching workspace memberships."""
 
-    workspace_id_in: list[UUID] | None = Field(default=None, max_length=5000)
-    account_id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    workspace_id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    account_id_in: list[UUID] | None = Field(default=None, max_length=50000)
     role: str | None = Field(default=None, max_length=32)
     invited_by: UUID | None = Field(default=None)
     current: bool | None = Field(default=None)
@@ -257,9 +259,9 @@ class InnerWorkspaceMemberSearchResponse(ResponseModel):
 class InnerAppSearchPayload(BaseModel):
     """Request payload for searching apps via ``POST /inner/api/v1/apps:search``."""
 
-    id_in: list[UUID] | None = Field(default=None, max_length=5000)
-    id_not_in: list[UUID] | None = Field(default=None, max_length=5000)
-    tenant_id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    id_not_in: list[UUID] | None = Field(default=None, max_length=50000)
+    tenant_id_in: list[UUID] | None = Field(default=None, max_length=50000)
     status: str | None = Field(default=None, max_length=32)
     mode_in: list[str] | None = Field(default=None, max_length=32)
     name_icontains: str | None = Field(default=None, max_length=255)
@@ -571,6 +573,12 @@ class InnerAccountCreatePayload(BaseModel):
     interface_theme: str = Field(default="light", max_length=255)
     timezone: str = Field(default="UTC", max_length=255)
 
+    @model_validator(mode="after")
+    def _validate_password_pair(self) -> InnerAccountCreatePayload:
+        if (self.password is None) != (self.password_salt is None):
+            raise ValueError("password and password_salt must be provided together")
+        return self
+
 
 class InnerAccountUpdatePayload(BaseModel):
     """Request payload for partially updating an account via ``PATCH /inner/api/v1/accounts/{id}``."""
@@ -582,6 +590,12 @@ class InnerAccountUpdatePayload(BaseModel):
     password_salt: str | None = Field(default=None, max_length=255, repr=False)
     interface_language: str | None = Field(default=None, max_length=255)
     timezone: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _validate_password_pair(self) -> InnerAccountUpdatePayload:
+        if (self.password is None) != (self.password_salt is None):
+            raise ValueError("password and password_salt must be provided together")
+        return self
 
 
 class InnerWorkspaceUpdatePayload(BaseModel):

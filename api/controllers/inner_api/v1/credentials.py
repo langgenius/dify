@@ -32,10 +32,13 @@ from controllers.inner_api.v1.credentials_schemas import (
     InnerProviderCredentialSearchResponse,
     InnerProviderCredentialUpdatePayload,
     InnerProviderModelCreatePayload,
+    InnerProviderModelCredentialBatchCreatePayload,
     InnerProviderModelCredentialCreatePayload,
+    InnerProviderModelCredentialListResponse,
     InnerProviderModelCredentialResponse,
     InnerProviderModelCredentialSearchPayload,
     InnerProviderModelCredentialSearchResponse,
+    InnerProviderModelCredentialUpdatePayload,
     InnerProviderModelResponse,
     InnerProviderModelSearchPayload,
     InnerProviderModelSearchResponse,
@@ -53,6 +56,7 @@ from services.credentials.inner_service import (
     InnerBuiltinToolProviderCreateInput,
     InnerBuiltinToolProviderSearchParams,
     InnerBuiltinToolProviderUpdateInput,
+    InnerCredentialConflictError,
     InnerCredentialNotFoundError,
     InnerCredentialValidationError,
     InnerLoadBalancingUpdateByCredentialInput,
@@ -86,6 +90,8 @@ register_schema_models(
     InnerScopedBatchDeletePayload,
     InnerProviderModelCredentialSearchPayload,
     InnerProviderModelCredentialCreatePayload,
+    InnerProviderModelCredentialBatchCreatePayload,
+    InnerProviderModelCredentialUpdatePayload,
     InnerLoadBalancingUpdateByCredentialPayload,
     InnerLoadBalancingBatchDeletePayload,
     InnerBuiltinToolProviderSearchPayload,
@@ -104,6 +110,7 @@ register_response_schema_models(
     InnerProviderCredentialListResponse,
     InnerProviderModelCredentialResponse,
     InnerProviderModelCredentialSearchResponse,
+    InnerProviderModelCredentialListResponse,
     InnerBuiltinToolProviderResponse,
     InnerBuiltinToolProviderSearchResponse,
     InnerBuiltinToolProviderListResponse,
@@ -158,17 +165,23 @@ class InnerV1ProviderCollection(Resource):
     @inner_api_ns.doc("inner_v1_create_provider")
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderCreatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting provider record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerProviderCreatePayload)
     def post(self, args: InnerProviderCreatePayload):
-        record = application_services().inner_credentials.create_provider(
-            InnerProviderCreateInput(
-                tenant_id=str(args.tenant_id),
-                provider_name=args.provider_name,
-                provider_type=args.provider_type.value,
-                is_valid=args.is_valid,
-                credential_id=str(args.credential_id) if args.credential_id is not None else None,
+        try:
+            record = application_services().inner_credentials.create_provider(
+                InnerProviderCreateInput(
+                    tenant_id=str(args.tenant_id),
+                    provider_name=args.provider_name,
+                    provider_type=args.provider_type.value,
+                    is_valid=args.is_valid,
+                    credential_id=str(args.credential_id) if args.credential_id is not None else None,
+                )
             )
-        )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
 
 
@@ -179,6 +192,9 @@ class InnerV1ProviderDetail(Resource):
     @inner_api_ns.doc("inner_v1_update_provider")
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderUpdatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerProviderResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting provider record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @inner_api_ns.response(
         HTTPStatus.NOT_FOUND, "Provider not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
@@ -196,6 +212,8 @@ class InnerV1ProviderDetail(Resource):
             )
         except InnerCredentialNotFoundError as exc:
             return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderResponse.from_record(record).model_dump(mode="json")
 
     @setup_required
@@ -279,18 +297,24 @@ class InnerV1ProviderModelCollection(Resource):
     @inner_api_ns.doc("inner_v1_create_provider_model")
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderModelCreatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderModelResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting provider model record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerProviderModelCreatePayload)
     def post(self, args: InnerProviderModelCreatePayload):
-        record = application_services().inner_credentials.create_provider_model(
-            InnerProviderModelCreateInput(
-                tenant_id=str(args.tenant_id),
-                provider_name=args.provider_name,
-                model_name=args.model_name,
-                model_type=args.model_type,
-                is_valid=args.is_valid,
-                credential_id=str(args.credential_id) if args.credential_id is not None else None,
+        try:
+            record = application_services().inner_credentials.create_provider_model(
+                InnerProviderModelCreateInput(
+                    tenant_id=str(args.tenant_id),
+                    provider_name=args.provider_name,
+                    model_name=args.model_name,
+                    model_type=args.model_type,
+                    is_valid=args.is_valid,
+                    credential_id=str(args.credential_id) if args.credential_id is not None else None,
+                )
             )
-        )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderModelResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
 
 
@@ -302,6 +326,9 @@ class InnerV1ProviderModelDetail(Resource):
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderModelUpdatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerProviderModelResponse.__name__])
     @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting provider model record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @inner_api_ns.response(
         HTTPStatus.NOT_FOUND, "Provider model not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
     @model_validate(InnerProviderModelUpdatePayload)
@@ -310,6 +337,9 @@ class InnerV1ProviderModelDetail(Resource):
             record = application_services().inner_credentials.update_provider_model(
                 str(provider_model_id),
                 InnerProviderModelUpdateInput(
+                    provider_name=args.provider_name,
+                    model_name=args.model_name,
+                    model_type=args.model_type,
                     is_valid=args.is_valid,
                     credential_id=str(args.credential_id) if args.credential_id is not None else None,
                     clear_credential_id=args.clear_credential_id,
@@ -317,6 +347,8 @@ class InnerV1ProviderModelDetail(Resource):
             )
         except InnerCredentialNotFoundError as exc:
             return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderModelResponse.from_record(record).model_dump(mode="json")
 
     @setup_required
@@ -377,6 +409,9 @@ class InnerV1ProviderCredentialSearch(Resource):
                 id_not_in=_uuid_tuple(args.id_not_in),
                 tenant_id_in=_uuid_tuple(args.tenant_id_in),
                 provider_name_in=tuple(args.provider_name_in) if args.provider_name_in is not None else None,
+                provider_name_not_in=(
+                    tuple(args.provider_name_not_in) if args.provider_name_not_in is not None else None
+                ),
                 provider_name_icontains=args.provider_name_icontains,
                 credential_name_in=tuple(args.credential_name_in) if args.credential_name_in is not None else None,
                 credential_name_icontains=args.credential_name_icontains,
@@ -400,17 +435,23 @@ class InnerV1ProviderCredentialCollection(Resource):
     @inner_api_ns.doc("inner_v1_create_provider_credential")
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderCredentialCreatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderCredentialResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerProviderCredentialCreatePayload)
     def post(self, args: InnerProviderCredentialCreatePayload):
-        record = application_services().inner_credentials.create_provider_credential(
-            InnerProviderCredentialCreateInput(
-                id=str(args.id) if args.id is not None else None,
-                tenant_id=str(args.tenant_id),
-                provider_name=args.provider_name,
-                credential_name=args.credential_name,
-                encrypted_config=args.encrypted_config,
+        try:
+            record = application_services().inner_credentials.create_provider_credential(
+                InnerProviderCredentialCreateInput(
+                    id=str(args.id) if args.id is not None else None,
+                    tenant_id=str(args.tenant_id),
+                    provider_name=args.provider_name,
+                    credential_name=args.credential_name,
+                    encrypted_config=args.encrypted_config,
+                )
             )
-        )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderCredentialResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
 
 
@@ -423,20 +464,26 @@ class InnerV1ProviderCredentialBatchCreate(Resource):
     @inner_api_ns.response(
         HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderCredentialListResponse.__name__]
     )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerProviderCredentialBatchCreatePayload)
     def post(self, args: InnerProviderCredentialBatchCreatePayload):
-        records = application_services().inner_credentials.batch_create_provider_credentials(
-            [
-                InnerProviderCredentialCreateInput(
-                    id=str(item.id) if item.id is not None else None,
-                    tenant_id=str(item.tenant_id),
-                    provider_name=item.provider_name,
-                    credential_name=item.credential_name,
-                    encrypted_config=item.encrypted_config,
-                )
-                for item in args.items
-            ]
-        )
+        try:
+            records = application_services().inner_credentials.batch_create_provider_credentials(
+                [
+                    InnerProviderCredentialCreateInput(
+                        id=str(item.id) if item.id is not None else None,
+                        tenant_id=str(item.tenant_id),
+                        provider_name=item.provider_name,
+                        credential_name=item.credential_name,
+                        encrypted_config=item.encrypted_config,
+                    )
+                    for item in args.items
+                ]
+            )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return (
             InnerProviderCredentialListResponse(
                 items=[InnerProviderCredentialResponse.from_record(item) for item in records],
@@ -468,6 +515,9 @@ class InnerV1ProviderCredentialDetail(Resource):
     @inner_api_ns.expect(inner_api_ns.models[InnerProviderCredentialUpdatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerProviderCredentialResponse.__name__])
     @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @inner_api_ns.response(
         HTTPStatus.NOT_FOUND, "Credential not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
     @model_validate(InnerProviderCredentialUpdatePayload)
@@ -483,6 +533,8 @@ class InnerV1ProviderCredentialDetail(Resource):
             )
         except InnerCredentialNotFoundError as exc:
             return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderCredentialResponse.from_record(record).model_dump(mode="json")
 
     @setup_required
@@ -542,6 +594,9 @@ class InnerV1ProviderModelCredentialSearch(Resource):
                 id_not_in=_uuid_tuple(args.id_not_in),
                 tenant_id_in=_uuid_tuple(args.tenant_id_in),
                 provider_name_in=tuple(args.provider_name_in) if args.provider_name_in is not None else None,
+                provider_name_not_in=(
+                    tuple(args.provider_name_not_in) if args.provider_name_not_in is not None else None
+                ),
                 model_name_in=tuple(args.model_name_in) if args.model_name_in is not None else None,
                 model_type_in=tuple(args.model_type_in) if args.model_type_in is not None else None,
                 credential_name_icontains=args.credential_name_icontains,
@@ -567,20 +622,65 @@ class InnerV1ProviderModelCredentialCollection(Resource):
     @inner_api_ns.response(
         HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderModelCredentialResponse.__name__]
     )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerProviderModelCredentialCreatePayload)
     def post(self, args: InnerProviderModelCredentialCreatePayload):
-        record = application_services().inner_credentials.create_provider_model_credential(
-            InnerProviderModelCredentialCreateInput(
-                id=str(args.id) if args.id is not None else None,
-                tenant_id=str(args.tenant_id),
-                provider_name=args.provider_name,
-                model_name=args.model_name,
-                model_type=args.model_type,
-                credential_name=args.credential_name,
-                encrypted_config=args.encrypted_config,
+        try:
+            record = application_services().inner_credentials.create_provider_model_credential(
+                InnerProviderModelCredentialCreateInput(
+                    id=str(args.id) if args.id is not None else None,
+                    tenant_id=str(args.tenant_id),
+                    provider_name=args.provider_name,
+                    model_name=args.model_name,
+                    model_type=args.model_type,
+                    credential_name=args.credential_name,
+                    encrypted_config=args.encrypted_config,
+                )
             )
-        )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderModelCredentialResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
+
+
+@inner_api_ns.route("/v1/provider-model-credentials:batchCreate")
+class InnerV1ProviderModelCredentialBatchCreate(Resource):
+    @setup_required
+    @inner_api_only
+    @inner_api_ns.doc("inner_v1_batch_create_provider_model_credentials")
+    @inner_api_ns.expect(inner_api_ns.models[InnerProviderModelCredentialBatchCreatePayload.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerProviderModelCredentialListResponse.__name__]
+    )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @model_validate(InnerProviderModelCredentialBatchCreatePayload)
+    def post(self, args: InnerProviderModelCredentialBatchCreatePayload):
+        try:
+            records = application_services().inner_credentials.batch_create_provider_model_credentials(
+                [
+                    InnerProviderModelCredentialCreateInput(
+                        id=str(item.id) if item.id is not None else None,
+                        tenant_id=str(item.tenant_id),
+                        provider_name=item.provider_name,
+                        model_name=item.model_name,
+                        model_type=item.model_type,
+                        credential_name=item.credential_name,
+                        encrypted_config=item.encrypted_config,
+                    )
+                    for item in args.items
+                ]
+            )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
+        return (
+            InnerProviderModelCredentialListResponse(
+                items=[InnerProviderModelCredentialResponse.from_record(item) for item in records],
+            ).model_dump(mode="json"),
+            HTTPStatus.CREATED,
+        )
 
 
 @inner_api_ns.route("/v1/provider-model-credentials/<uuid:credential_id>")
@@ -603,17 +703,23 @@ class InnerV1ProviderModelCredentialDetail(Resource):
     @setup_required
     @inner_api_only
     @inner_api_ns.doc("inner_v1_update_provider_model_credential")
-    @inner_api_ns.expect(inner_api_ns.models[InnerProviderCredentialUpdatePayload.__name__])
+    @inner_api_ns.expect(inner_api_ns.models[InnerProviderModelCredentialUpdatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerProviderModelCredentialResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting credential record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @inner_api_ns.response(
         HTTPStatus.NOT_FOUND, "Credential not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
-    @model_validate(InnerProviderCredentialUpdatePayload)
-    def patch(self, args: InnerProviderCredentialUpdatePayload, credential_id: UUID):
+    @model_validate(InnerProviderModelCredentialUpdatePayload)
+    def patch(self, args: InnerProviderModelCredentialUpdatePayload, credential_id: UUID):
         try:
             record = application_services().inner_credentials.update_provider_model_credential(
                 str(credential_id),
                 InnerProviderModelCredentialUpdateInput(
+                    provider_name=args.provider_name,
+                    model_name=args.model_name,
+                    model_type=args.model_type,
                     credential_name=args.credential_name,
                     encrypted_config=args.encrypted_config,
                     expected_tenant_id=str(args.expected_tenant_id) if args.expected_tenant_id is not None else None,
@@ -621,6 +727,8 @@ class InnerV1ProviderModelCredentialDetail(Resource):
             )
         except InnerCredentialNotFoundError as exc:
             return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerProviderModelCredentialResponse.from_record(record).model_dump(mode="json")
 
     @setup_required
@@ -720,6 +828,7 @@ class InnerV1ToolProviderSearch(Resource):
                 tenant_id_in=_uuid_tuple(args.tenant_id_in),
                 user_id_in=_uuid_tuple(args.user_id_in),
                 provider_in=tuple(args.provider_in) if args.provider_in is not None else None,
+                provider_not_in=tuple(args.provider_not_in) if args.provider_not_in is not None else None,
                 credential_type_in=(
                     tuple(item.value for item in args.credential_type_in)
                     if args.credential_type_in is not None
@@ -751,21 +860,27 @@ class InnerV1ToolProviderCollection(Resource):
     @inner_api_ns.response(
         HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerBuiltinToolProviderResponse.__name__]
     )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting tool provider record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerBuiltinToolProviderCreatePayload)
     def post(self, args: InnerBuiltinToolProviderCreatePayload):
-        record = application_services().inner_credentials.create_tool_provider(
-            InnerBuiltinToolProviderCreateInput(
-                id=str(args.id) if args.id is not None else None,
-                name=args.name,
-                tenant_id=str(args.tenant_id),
-                user_id=str(args.user_id),
-                provider=args.provider,
-                encrypted_credentials=args.encrypted_credentials,
-                is_default=args.is_default,
-                credential_type=args.credential_type.value,
-                expires_at=args.expires_at,
+        try:
+            record = application_services().inner_credentials.create_tool_provider(
+                InnerBuiltinToolProviderCreateInput(
+                    id=str(args.id) if args.id is not None else None,
+                    name=args.name,
+                    tenant_id=str(args.tenant_id),
+                    user_id=str(args.user_id),
+                    provider=args.provider,
+                    encrypted_credentials=args.encrypted_credentials,
+                    is_default=args.is_default,
+                    credential_type=args.credential_type.value,
+                    expires_at=args.expires_at,
+                )
             )
-        )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerBuiltinToolProviderResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
 
 
@@ -778,24 +893,30 @@ class InnerV1ToolProviderBatchCreate(Resource):
     @inner_api_ns.response(
         HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerBuiltinToolProviderListResponse.__name__]
     )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting tool provider record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(InnerBuiltinToolProviderBatchCreatePayload)
     def post(self, args: InnerBuiltinToolProviderBatchCreatePayload):
-        records = application_services().inner_credentials.batch_create_tool_providers(
-            [
-                InnerBuiltinToolProviderCreateInput(
-                    id=str(item.id) if item.id is not None else None,
-                    name=item.name,
-                    tenant_id=str(item.tenant_id),
-                    user_id=str(item.user_id),
-                    provider=item.provider,
-                    encrypted_credentials=item.encrypted_credentials,
-                    is_default=item.is_default,
-                    credential_type=item.credential_type.value,
-                    expires_at=item.expires_at,
-                )
-                for item in args.items
-            ]
-        )
+        try:
+            records = application_services().inner_credentials.batch_create_tool_providers(
+                [
+                    InnerBuiltinToolProviderCreateInput(
+                        id=str(item.id) if item.id is not None else None,
+                        name=item.name,
+                        tenant_id=str(item.tenant_id),
+                        user_id=str(item.user_id),
+                        provider=item.provider,
+                        encrypted_credentials=item.encrypted_credentials,
+                        is_default=item.is_default,
+                        credential_type=item.credential_type.value,
+                        expires_at=item.expires_at,
+                    )
+                    for item in args.items
+                ]
+            )
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return (
             InnerBuiltinToolProviderListResponse(
                 items=[InnerBuiltinToolProviderResponse.from_record(item) for item in records],
@@ -827,6 +948,9 @@ class InnerV1ToolProviderDetail(Resource):
     @inner_api_ns.expect(inner_api_ns.models[InnerBuiltinToolProviderUpdatePayload.__name__])
     @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerBuiltinToolProviderResponse.__name__])
     @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Conflicting tool provider record", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @inner_api_ns.response(
         HTTPStatus.NOT_FOUND, "Tool provider not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
     @model_validate(InnerBuiltinToolProviderUpdatePayload)
@@ -844,6 +968,8 @@ class InnerV1ToolProviderDetail(Resource):
             )
         except InnerCredentialNotFoundError as exc:
             return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerCredentialConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
         return InnerBuiltinToolProviderResponse.from_record(record).model_dump(mode="json")
 
     @setup_required

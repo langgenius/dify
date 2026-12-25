@@ -897,6 +897,7 @@ class WorkspaceRepository(
             plan=row.plan,
             status=str(row.status),
             custom_config=row.custom_config,
+            encrypt_public_key=row.encrypt_public_key,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -1018,31 +1019,55 @@ class WorkspaceRepository(
 
     def add_member(self, data: InnerWorkspaceMemberAddInput) -> InnerWorkspaceMemberRecord:
         """Idempotently add an account to a workspace."""
-        with self._session_factory.begin() as session:
-            existing = session.scalar(
-                select(TenantAccountJoin).where(
-                    TenantAccountJoin.tenant_id == data.workspace_id,
-                    TenantAccountJoin.account_id == data.account_id,
+        try:
+            with self._session_factory.begin() as session:
+                existing = session.scalar(
+                    select(TenantAccountJoin).where(
+                        TenantAccountJoin.tenant_id == data.workspace_id,
+                        TenantAccountJoin.account_id == data.account_id,
+                    )
                 )
-            )
-            if existing is not None:
-                if data.current and not existing.current:
-                    existing.current = True
-                    session.flush()
-                    session.refresh(existing)
-                return self._to_inner_member_record(existing)
+                if existing is not None:
+                    if data.current and not existing.current:
+                        existing.current = True
+                        session.flush()
+                        session.refresh(existing)
+                    return self._to_inner_member_record(existing)
 
-            join = TenantAccountJoin(
-                tenant_id=data.workspace_id,
-                account_id=data.account_id,
-                role=TenantAccountRole(data.role),
-                current=data.current,
-                invited_by=data.invited_by,
-            )
-            session.add(join)
-            session.flush()
-            session.refresh(join)
-            return self._to_inner_member_record(join)
+                join = TenantAccountJoin(
+                    tenant_id=data.workspace_id,
+                    account_id=data.account_id,
+                    role=TenantAccountRole(data.role),
+                    current=data.current,
+                    invited_by=data.invited_by,
+                )
+                session.add(join)
+                session.flush()
+                from services.knowledge_fs.membership_changes import (
+                    KnowledgeFSWorkspaceMembershipChange,
+                    apply_workspace_membership_change,
+                )
+
+                apply_workspace_membership_change(
+                    session=session,
+                    tenant_id=data.workspace_id,
+                    actor_account_id=data.invited_by or data.account_id,
+                    account_ids=(data.account_id,),
+                    change=KnowledgeFSWorkspaceMembershipChange.MEMBER_ADDED,
+                )
+                session.refresh(join)
+                return self._to_inner_member_record(join)
+        except IntegrityError:
+            with self._session_factory() as session:
+                existing = session.scalar(
+                    select(TenantAccountJoin).where(
+                        TenantAccountJoin.tenant_id == data.workspace_id,
+                        TenantAccountJoin.account_id == data.account_id,
+                    )
+                )
+                if existing is not None:
+                    return self._to_inner_member_record(existing)
+            raise InnerWorkspaceMemberConflictError("workspace member already exists") from None
 
     def update_member(self, join_id: str, data: InnerWorkspaceMemberUpdateInput) -> InnerWorkspaceMemberRecord:
         """Update a workspace membership row with optional ``expected_role`` CAS guard."""
@@ -1052,21 +1077,54 @@ class WorkspaceRepository(
                 raise InnerWorkspaceMemberNotFoundError("workspace member not found")
             if data.expected_role is not None and str(join.role) != data.expected_role:
                 raise InnerWorkspaceMemberConflictError("workspace member role changed concurrently")
+            previous_role = join.role
             if data.role is not None:
                 join.role = TenantAccountRole(data.role)
             if data.current is not None:
                 join.current = data.current
             session.flush()
+            if data.role is not None and join.role != previous_role:
+                from services.knowledge_fs.membership_changes import (
+                    KnowledgeFSWorkspaceMembershipChange,
+                    apply_workspace_membership_change,
+                )
+
+                apply_workspace_membership_change(
+                    session=session,
+                    tenant_id=join.tenant_id,
+                    actor_account_id=join.account_id,
+                    account_ids=(join.account_id,),
+                    change=KnowledgeFSWorkspaceMembershipChange.ROLE_CHANGED,
+                )
             session.refresh(join)
             return self._to_inner_member_record(join)
 
     def delete_member(self, join_id: str) -> None:
         """Delete a single membership row by primary key."""
         with self._session_factory.begin() as session:
-            join = session.get(TenantAccountJoin, join_id)
+            join = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.id == join_id).with_for_update())
             if join is None:
                 raise InnerWorkspaceMemberNotFoundError("workspace member not found")
+            workspace_id = join.tenant_id
+            removed_account_id = join.account_id
             session.delete(join)
+            session.flush()
+            replacement_owner_id = session.scalar(self._owner_id_query(workspace_id))
+            if replacement_owner_id is not None and replacement_owner_id != removed_account_id:
+                from services.knowledge_fs.membership_changes import (
+                    KnowledgeFSWorkspaceMembershipChange,
+                    apply_workspace_membership_change,
+                )
+
+                apply_workspace_membership_change(
+                    session=session,
+                    tenant_id=workspace_id,
+                    actor_account_id=replacement_owner_id,
+                    account_ids=(removed_account_id,),
+                    change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
+                    removed_account_id=removed_account_id,
+                    replacement_owner_account_id=replacement_owner_id,
+                )
 
     def batch_delete_members(self, data: InnerWorkspaceMemberBatchDeleteInput) -> int:
         """Delete membership rows matching constrained scope predicates."""
@@ -1081,10 +1139,41 @@ class WorkspaceRepository(
             conditions.append(TenantAccountJoin.role != TenantAccountRole(data.role_neq))
 
         with self._session_factory.begin() as session:
-            result = session.execute(delete(TenantAccountJoin).where(*conditions))
-            if isinstance(result, CursorResult):
-                return max(int(result.rowcount or 0), 0)
-            return 0
+            targets = list(
+                session.execute(
+                    select(TenantAccountJoin.id, TenantAccountJoin.tenant_id, TenantAccountJoin.account_id).where(
+                        *conditions
+                    )
+                ).all()
+            )
+            if not targets:
+                return 0
+            target_ids = tuple(row.id for row in targets)
+            result = session.execute(delete(TenantAccountJoin).where(chunked_in(TenantAccountJoin.id, target_ids)))
+            deleted_count = max(int(result.rowcount or 0), 0) if isinstance(result, CursorResult) else 0
+            session.flush()
+
+            from services.knowledge_fs.membership_changes import (
+                KnowledgeFSWorkspaceMembershipChange,
+                apply_workspace_membership_change,
+            )
+
+            owners_by_tenant: dict[str, str | None] = {}
+            for row in targets:
+                if row.tenant_id not in owners_by_tenant:
+                    owners_by_tenant[row.tenant_id] = session.scalar(self._owner_id_query(row.tenant_id))
+                replacement_owner_id = owners_by_tenant[row.tenant_id]
+                if replacement_owner_id is not None and replacement_owner_id != row.account_id:
+                    apply_workspace_membership_change(
+                        session=session,
+                        tenant_id=row.tenant_id,
+                        actor_account_id=replacement_owner_id,
+                        account_ids=(row.account_id,),
+                        change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
+                        removed_account_id=row.account_id,
+                        replacement_owner_account_id=replacement_owner_id,
+                    )
+            return deleted_count
 
     def transfer_ownership(
         self, data: InnerWorkspaceOwnershipTransferInput
@@ -1112,6 +1201,18 @@ class WorkspaceRepository(
             former_owner.role = TenantAccountRole(data.from_new_role)
             new_owner.role = TenantAccountRole.OWNER
             session.flush()
+            from services.knowledge_fs.membership_changes import (
+                KnowledgeFSWorkspaceMembershipChange,
+                apply_workspace_membership_change,
+            )
+
+            apply_workspace_membership_change(
+                session=session,
+                tenant_id=data.workspace_id,
+                actor_account_id=data.from_account_id,
+                account_ids=(data.from_account_id, data.to_account_id),
+                change=KnowledgeFSWorkspaceMembershipChange.ROLE_CHANGED,
+            )
             session.refresh(former_owner)
             session.refresh(new_owner)
             return (self._to_inner_member_record(former_owner), self._to_inner_member_record(new_owner))

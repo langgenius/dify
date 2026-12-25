@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.model import App, Message
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowAppLog, WorkflowRun
 from repositories.inner_query_helpers import chunked_in, icontains, order_by
@@ -42,7 +43,11 @@ def _to_workflow(
         created_at=row.created_at,
         updated_at=row.updated_at,
         graph=row.graph if include_graph else None,
-        environment_variables=str(row._environment_variables) if include_environment_variables else None,
+        environment_variables=(
+            (None if row._environment_variables is None else str(row._environment_variables))
+            if include_environment_variables
+            else None
+        ),
     )
 
 
@@ -121,6 +126,8 @@ class SQLAlchemyInnerWorkflowQueryRepository:
             conditions.append(Workflow.version > params.version_gt)
         if params.graph_contains is not None:
             conditions.append(icontains(Workflow.graph, params.graph_contains))
+        if params.graph_contains_any:
+            conditions.append(or_(*(icontains(Workflow.graph, term) for term in params.graph_contains_any)))
 
         sort_columns: dict[WorkflowSortField, Any] = {
             WorkflowSortField.VERSION: Workflow.version,
@@ -198,8 +205,36 @@ class SQLAlchemyInnerWorkflowQueryRepository:
             base_conditions.append(chunked_in(WorkflowRun.tenant_id, params.tenant_id_in))
         if params.app_id_in is not None:
             base_conditions.append(chunked_in(WorkflowRun.app_id, params.app_id_in))
+        if params.app_name_icontains is not None:
+            base_conditions.append(
+                exists(
+                    select(App.id).where(
+                        App.id == WorkflowRun.app_id,
+                        icontains(App.name, params.app_name_icontains),
+                    )
+                )
+            )
         if params.type_in is not None:
             base_conditions.append(chunked_in(WorkflowRun.type, params.type_in))
+        if params.triggered_from_in is not None:
+            base_conditions.append(chunked_in(WorkflowRun.triggered_from, params.triggered_from_in))
+        if params.invocation_source_in is not None:
+            base_conditions.append(
+                or_(
+                    exists(
+                        select(WorkflowAppLog.id).where(
+                            WorkflowAppLog.workflow_run_id == WorkflowRun.id,
+                            chunked_in(WorkflowAppLog.created_from, params.invocation_source_in),
+                        )
+                    ),
+                    exists(
+                        select(Message.id).where(
+                            Message.workflow_run_id == WorkflowRun.id,
+                            chunked_in(Message.invoke_from, params.invocation_source_in),
+                        )
+                    ),
+                )
+            )
         if params.status_in is not None:
             base_conditions.append(chunked_in(WorkflowRun.status, params.status_in))
         if params.created_by_in is not None:

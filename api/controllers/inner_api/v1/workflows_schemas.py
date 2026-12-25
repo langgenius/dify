@@ -26,13 +26,14 @@ def _opt_ts(value: datetime | None) -> int | None:
 
 
 class InnerWorkflowSearchPayload(BaseModel):
-    id_in: list[UUID] | None = Field(default=None, max_length=1000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
     tenant_id: UUID | None = None
-    app_id_in: list[UUID] | None = Field(default=None, max_length=1000)
+    app_id_in: list[UUID] | None = Field(default=None, max_length=50000)
     version: str | None = Field(default=None, max_length=255)
     version_neq: str | None = Field(default=None, max_length=255)
     version_gt: str | None = Field(default=None, max_length=255)
     graph_contains: str | None = Field(default=None, max_length=255)
+    graph_contains_any: list[str] | None = Field(default=None, max_length=100)
     include_graph: bool = False
     include_environment_variables: bool = False
     sort_by: WorkflowSortField = WorkflowSortField.CREATED_AT
@@ -135,9 +136,12 @@ class InnerToolWorkflowProviderResponse(ResponseModel):
 
 
 class InnerWorkflowRunSearchPayload(BaseModel):
-    tenant_id_in: list[UUID] | None = Field(default=None, max_length=1000)
-    app_id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    tenant_id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    app_id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    app_name_icontains: str | None = Field(default=None, max_length=255)
     type_in: list[str] | None = Field(default=None, max_length=32)
+    triggered_from_in: list[str] | None = Field(default=None, max_length=32)
+    invocation_source_in: list[str] | None = Field(default=None, max_length=32)
     status_in: list[str] | None = Field(default=None, max_length=32)
     created_by_in: list[UUID] | None = Field(default=None, max_length=1000)
     created_at_gte: int | None = Field(default=None, ge=0)
@@ -292,15 +296,21 @@ class InnerAppModelConfigSearchResponse(ResponseModel):
 
 
 class InnerMessageSearchPayload(BaseModel):
-    app_id_in: list[UUID] | None = Field(default=None, max_length=5000)
-    workflow_run_id_in: list[UUID] | None = Field(default=None, max_length=1000)
+    app_id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    tenant_id_in: list[UUID] | None = Field(default=None, max_length=5000)
+    app_name_icontains: str | None = Field(default=None, max_length=255)
+    exclude_deleted_apps: bool = False
+    workflow_run_id_in: list[UUID] | None = Field(default=None, max_length=5000)
     workflow_run_id_is_null: bool | None = None
     app_mode_in: list[str] | None = Field(default=None, max_length=32)
     invoke_from_in: list[str] | None = Field(default=None, max_length=32)
     status: str | None = Field(default=None, max_length=32)
+    status_in: list[str] | None = Field(default=None, max_length=32)
     has_error: bool | None = None
+    effective_error: bool | None = None
     from_account_id: UUID | None = None
     from_end_user_id: UUID | None = None
+    actor_id_in: list[UUID] | None = Field(default=None, max_length=5000)
     created_at_gte: int | None = Field(default=None, ge=0)
     created_at_lt: int | None = Field(default=None, ge=0)
     cursor_created_at: datetime | None = Field(

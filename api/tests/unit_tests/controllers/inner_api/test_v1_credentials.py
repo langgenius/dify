@@ -163,6 +163,59 @@ def test_providers_models_credentials_and_load_balancing_crud(
     assert lb_del.status_code == 200
     assert lb_del.get_json() == {"deleted": 1}
 
+    # Provider model credentials: batchCreate, duplicate ID -> 409, rename model, provider_name_not_in.
+    mc_id = str(uuid4())
+    mc_batch = inner_v1_p2_client.post(
+        "/inner/api/v1/provider-model-credentials:batchCreate",
+        json={
+            "items": [
+                {
+                    "id": mc_id,
+                    "tenant_id": tenant_id,
+                    "provider_name": "openai",
+                    "model_name": "gpt-4o",
+                    "model_type": "llm",
+                    "credential_name": "mc-1",
+                    "encrypted_config": "enc-mc",
+                }
+            ]
+        },
+        headers=HEADERS,
+    )
+    assert mc_batch.status_code == 201
+    assert len(mc_batch.get_json()["items"]) == 1
+
+    mc_dup = inner_v1_p2_client.post(
+        "/inner/api/v1/provider-model-credentials",
+        json={
+            "id": mc_id,
+            "tenant_id": tenant_id,
+            "provider_name": "openai",
+            "model_name": "gpt-4o",
+            "model_type": "llm",
+            "credential_name": "mc-dup",
+            "encrypted_config": "enc-mc",
+        },
+        headers=HEADERS,
+    )
+    assert mc_dup.status_code == 409
+
+    mc_patch = inner_v1_p2_client.patch(
+        f"/inner/api/v1/provider-model-credentials/{mc_id}",
+        json={"model_name": "gpt-4.1", "expected_tenant_id": tenant_id},
+        headers=HEADERS,
+    )
+    assert mc_patch.status_code == 200
+    assert mc_patch.get_json()["model_name"] == "gpt-4.1"
+
+    mc_excluded = inner_v1_p2_client.post(
+        "/inner/api/v1/provider-model-credentials:search",
+        json={"tenant_id_in": [tenant_id], "provider_name_not_in": ["openai"]},
+        headers=HEADERS,
+    )
+    assert mc_excluded.status_code == 200
+    assert mc_excluded.get_json()["total"] == 0
+
 
 def test_tool_builtin_provider_batch_create_and_set_default(inner_v1_p2_client: FlaskClient) -> None:
     tenant_id = str(uuid4())

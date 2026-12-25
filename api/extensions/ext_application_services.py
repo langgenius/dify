@@ -428,6 +428,87 @@ def _batch_get_enterprise_webapp_user_permissions(*, user_id: str, app_ids: Sequ
     return {app_id: bool(allowed) for app_id, allowed in permissions.items()}
 
 
+class _RedisInnerCredentialCacheInvalidator:
+    """Best-effort Redis cache invalidator for inner provider and credential mutations."""
+
+    def __init__(self, *, redis: RedisClientWrapper) -> None:
+        self._redis = redis
+
+    def invalidate_provider_config(self, tenant_ids: Sequence[str]) -> None:
+        from core.provider_manager import ProviderManager
+
+        for tenant_id in dict.fromkeys(tenant_ids):
+            try:
+                ProviderManager.invalidate_configurations_cache(tenant_id)
+            except Exception:
+                logger.warning("Failed to invalidate provider configuration cache for tenant %s", tenant_id)
+
+    def invalidate_provider_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.PROVIDER,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate provider credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_model_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.MODEL,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate model credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_load_balancing_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate load-balancing credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_tool_credentials(self, entries: Sequence[tuple[str, str, str]]) -> None:
+        from core.helper.provider_cache import ToolProviderCredentialsCache
+
+        for tenant_id, provider, credential_id in dict.fromkeys(entries):
+            try:
+                ToolProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    provider=provider,
+                    credential_id=credential_id,
+                    redis=self._redis,
+                ).delete()
+                ToolProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    provider=provider,
+                    credential_id=credential_id,
+                    fingerprint="",
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning(
+                    "Failed to invalidate tool credential cache %s:%s:%s", tenant_id, provider, credential_id
+                )
+
+
 @dataclass(frozen=True, slots=True)
 class AppScopedEndUserServices:
     commands: AppScopedEndUserService[EndUser]
@@ -1041,7 +1122,10 @@ def build_application_services(
         apps=apps,
         credential_queries=credential_queries,
         inner_credentials=InnerCredentialService(
-            repository=SQLAlchemyInnerCredentialRepository(session_factory=database_client),
+            repository=SQLAlchemyInnerCredentialRepository(
+                session_factory=database_client,
+                cache_invalidator=_RedisInnerCredentialCacheInvalidator(redis=redis),
+            ),
         ),
         agent_file_requests=build_agent_file_request_service(
             database_client=database_client, workspaces=workspace_repository

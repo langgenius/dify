@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
@@ -273,6 +273,13 @@ class SQLAlchemyInnerAppQueryRepository:
         base_conditions: list[ColumnElement[bool]] = []
         if params.app_id_in is not None:
             base_conditions.append(chunked_in(Message.app_id, params.app_id_in))
+        if params.tenant_id_in is not None or params.app_name_icontains is not None or params.exclude_deleted_apps:
+            app_predicates: list[ColumnElement[bool]] = [App.id == Message.app_id]
+            if params.tenant_id_in is not None:
+                app_predicates.append(chunked_in(App.tenant_id, params.tenant_id_in))
+            if params.app_name_icontains is not None:
+                app_predicates.append(icontains(App.name, params.app_name_icontains))
+            base_conditions.append(exists(select(App.id).where(*app_predicates)))
         if params.workflow_run_id_in is not None:
             base_conditions.append(chunked_in(Message.workflow_run_id, params.workflow_run_id_in))
         if params.workflow_run_id_is_null is not None:
@@ -287,15 +294,39 @@ class SQLAlchemyInnerAppQueryRepository:
             base_conditions.append(chunked_in(Message.invoke_from, params.invoke_from_in))
         if params.status is not None:
             base_conditions.append(Message.status == params.status)
+        if params.status_in is not None:
+            base_conditions.append(chunked_in(Message.status, params.status_in))
         if params.has_error is not None:
             if params.has_error:
                 base_conditions.append(and_(Message.error.is_not(None), Message.error != ""))
             else:
                 base_conditions.append(or_(Message.error.is_(None), Message.error == ""))
+        if params.effective_error is not None:
+            if params.effective_error:
+                base_conditions.append(
+                    or_(
+                        Message.status == "error",
+                        and_(Message.error.is_not(None), Message.error != ""),
+                    )
+                )
+            else:
+                base_conditions.append(
+                    and_(
+                        Message.status != "error",
+                        or_(Message.error.is_(None), Message.error == ""),
+                    )
+                )
         if params.from_account_id is not None:
             base_conditions.append(Message.from_account_id == params.from_account_id)
         if params.from_end_user_id is not None:
             base_conditions.append(Message.from_end_user_id == params.from_end_user_id)
+        if params.actor_id_in is not None:
+            base_conditions.append(
+                or_(
+                    chunked_in(Message.from_account_id, params.actor_id_in),
+                    chunked_in(Message.from_end_user_id, params.actor_id_in),
+                )
+            )
         if params.created_at_gte is not None:
             base_conditions.append(Message.created_at >= params.created_at_gte)
         if params.created_at_lt is not None:

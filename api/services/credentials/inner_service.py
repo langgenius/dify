@@ -29,6 +29,24 @@ class InnerCredentialValidationError(InnerCredentialError):
     """Raised when a request violates safety or domain invariants."""
 
 
+class InnerCredentialConflictError(InnerCredentialError):
+    """Raised when a create or update violates a unique constraint."""
+
+
+class InnerCredentialCacheInvalidator(Protocol):
+    """Best-effort cache invalidation port invoked after provider/credential mutations commit."""
+
+    def invalidate_provider_config(self, tenant_ids: Sequence[str]) -> None: ...
+
+    def invalidate_provider_credentials(self, entries: Sequence[tuple[str, str]]) -> None: ...
+
+    def invalidate_model_credentials(self, entries: Sequence[tuple[str, str]]) -> None: ...
+
+    def invalidate_load_balancing_credentials(self, entries: Sequence[tuple[str, str]]) -> None: ...
+
+    def invalidate_tool_credentials(self, entries: Sequence[tuple[str, str, str]]) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class InnerProviderRecord:
     id: str
@@ -113,6 +131,9 @@ class InnerProviderModelCreateInput:
 
 @dataclass(frozen=True, slots=True)
 class InnerProviderModelUpdateInput:
+    provider_name: str | None = None
+    model_name: str | None = None
+    model_type: str | None = None
     is_valid: bool | None = None
     credential_id: str | None = None
     clear_credential_id: bool = False
@@ -135,6 +156,7 @@ class InnerProviderCredentialSearchParams:
     id_not_in: tuple[str, ...] | None = None
     tenant_id_in: tuple[str, ...] | None = None
     provider_name_in: tuple[str, ...] | None = None
+    provider_name_not_in: tuple[str, ...] | None = None
     provider_name_icontains: str | None = None
     credential_name_in: tuple[str, ...] | None = None
     credential_name_icontains: str | None = None
@@ -178,6 +200,7 @@ class InnerProviderModelCredentialSearchParams:
     id_not_in: tuple[str, ...] | None = None
     tenant_id_in: tuple[str, ...] | None = None
     provider_name_in: tuple[str, ...] | None = None
+    provider_name_not_in: tuple[str, ...] | None = None
     model_name_in: tuple[str, ...] | None = None
     model_type_in: tuple[str, ...] | None = None
     credential_name_icontains: str | None = None
@@ -199,6 +222,9 @@ class InnerProviderModelCredentialCreateInput:
 
 @dataclass(frozen=True, slots=True)
 class InnerProviderModelCredentialUpdateInput:
+    provider_name: str | None = None
+    model_name: str | None = None
+    model_type: str | None = None
     credential_name: str | None = None
     encrypted_config: str | None = None
     expected_tenant_id: str | None = None
@@ -234,6 +260,7 @@ class InnerBuiltinToolProviderSearchParams:
     tenant_id_in: tuple[str, ...] | None = None
     user_id_in: tuple[str, ...] | None = None
     provider_in: tuple[str, ...] | None = None
+    provider_not_in: tuple[str, ...] | None = None
     credential_type_in: tuple[str, ...] | None = None
     name_icontains: str | None = None
     is_default: bool | None = None
@@ -334,6 +361,10 @@ class InnerCredentialRepository(Protocol):
     def create_provider_model_credential(
         self, data: InnerProviderModelCredentialCreateInput
     ) -> InnerProviderModelCredentialRecord: ...
+
+    def batch_create_provider_model_credentials(
+        self, items: Sequence[InnerProviderModelCredentialCreateInput]
+    ) -> tuple[InnerProviderModelCredentialRecord, ...]: ...
 
     def update_provider_model_credential(
         self, credential_id: str, data: InnerProviderModelCredentialUpdateInput
@@ -473,6 +504,13 @@ class InnerCredentialService:
         self, data: InnerProviderModelCredentialCreateInput
     ) -> InnerProviderModelCredentialRecord:
         return self._repository.create_provider_model_credential(data)
+
+    def batch_create_provider_model_credentials(
+        self, items: Sequence[InnerProviderModelCredentialCreateInput]
+    ) -> tuple[InnerProviderModelCredentialRecord, ...]:
+        if not items:
+            return ()
+        return self._repository.batch_create_provider_model_credentials(items)
 
     def update_provider_model_credential(
         self, credential_id: str, data: InnerProviderModelCredentialUpdateInput

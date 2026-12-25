@@ -63,6 +63,14 @@ def test_account_create_update_delete_lifecycle(
     inner_v1_p1_client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
+    # Password without password_salt is rejected as 422.
+    bad_pw = inner_v1_p1_client.post(
+        "/inner/api/v1/accounts",
+        json={"name": "BadPw", "email": "badpw@example.com", "password": "hash-only"},
+        headers=HEADERS,
+    )
+    assert bad_pw.status_code == 422
+
     created = inner_v1_p1_client.post(
         "/inner/api/v1/accounts",
         json={"name": "Alice", "email": "Alice@Example.com", "password": "hash", "password_salt": "salt"},
@@ -72,6 +80,7 @@ def test_account_create_update_delete_lifecycle(
     body = created.get_json()
     account_id = body["id"]
     assert body["normalized_email"] == "alice@example.com"
+    assert body["initialized_at"] is not None
     assert "password" not in body
 
     with sqlite_session_factory() as session:

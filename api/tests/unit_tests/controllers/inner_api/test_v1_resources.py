@@ -248,7 +248,7 @@ def test_workspaces_and_members_endpoints(inner_v1_client: FlaskClient) -> None:
     ws_detail = inner_v1_client.get(f"/inner/api/v1/workspaces/{WORKSPACE_1}", headers=HEADERS)
     assert ws_detail.status_code == 200
     assert ws_detail.get_json()["name"] == "Engineering"
-    assert "encrypt_public_key" not in ws_detail.get_json()
+    assert "encrypt_public_key" in ws_detail.get_json()
 
     ws_search = inner_v1_client.post(
         "/inner/api/v1/workspaces:search",

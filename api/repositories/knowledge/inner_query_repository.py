@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import Dataset, Document, Pipeline
@@ -101,7 +101,7 @@ class SQLAlchemyInnerKnowledgeQueryRepository:
             return ()
 
         with self._session_factory() as session:
-            rows = session.scalars(select(Dataset).where(*conditions)).all()
+            rows = session.scalars(select(Dataset).where(or_(*conditions))).all()
             return tuple(_to_dataset_record(row) for row in rows)
 
     def get_dataset(self, dataset_id: str) -> InnerDatasetRecord | None:

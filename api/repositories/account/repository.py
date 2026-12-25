@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.file_access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
 from enums.account import TenantAccountRole
-from libs.datetime_utils import ensure_naive_utc
+from libs.datetime_utils import ensure_naive_utc, naive_utc_now, utc_now
 from models.account import (
     Account,
     AccountIntegrate,
@@ -22,8 +22,9 @@ from models.account import (
     TenantAccountJoin,
     TenantStatus,
 )
-from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
+from models.human_input_v2 import HumanInputContactIdentity
 from models.model import UploadFile
+from models.oauth import OAuthAccessToken
 from repositories.account.avatar import eligible_avatar_file_conditions, owned_avatar_file_conditions
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.inner_query_helpers import chunked_in, chunked_not_in, icontains, order_by
@@ -709,6 +710,12 @@ class SQLAlchemyAccountRepository(
             AccountSortField.EMAIL: Account.email,
         }
         order_exprs = order_by(sort_columns[params.sort_by], Account.id, params.sort_order)
+        if params.email_match is not None:
+            order_exprs = (
+                case((Account.email == params.email_match, 0), else_=1).asc(),
+                Account.created_at.asc(),
+                Account.id.asc(),
+            )
 
         with self._session_factory() as session:
             total: int | None = None
@@ -733,8 +740,9 @@ class SQLAlchemyAccountRepository(
             return None if row is None else self._to_inner_record(row)
 
     def create_account_record(self, data: InnerAccountCreateInput) -> InnerAccountRecord:
-        """Atomically insert ``Account`` and ``HumanInputContactIdentity`` in one transaction."""
+        """Atomically insert ``Account`` and its account-backed contact identity in one transaction."""
         normalized_email = normalize_email(data.email)
+        status = AccountStatus(data.status)
         with self._session_factory.begin() as session:
             if _email_conflict_exists(session, data.email):
                 raise InnerAccountEmailConflictError("account email already exists")
@@ -748,16 +756,12 @@ class SQLAlchemyAccountRepository(
                 interface_language=data.interface_language,
                 interface_theme=data.interface_theme,
                 timezone=data.timezone,
-                status=AccountStatus(data.status),
+                status=status,
+                initialized_at=naive_utc_now() if status == AccountStatus.ACTIVE else None,
             )
             session.add(account)
             session.flush()
-            session.add(
-                HumanInputContactIdentity(
-                    subject_type=ContactSubjectType.ACCOUNT,
-                    account_id=account.id,
-                )
-            )
+            SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(account.id))
             session.flush()
             session.refresh(account)
             return self._to_inner_record(account)
@@ -792,12 +796,22 @@ class SQLAlchemyAccountRepository(
             return self._to_inner_record(account)
 
     def delete_account_record(self, account_id: str) -> None:
-        """Delete ``Account`` plus its ``TenantAccountJoin`` and ``AccountIntegrate`` rows atomically."""
+        """Delete ``Account``, revoke its OAuth tokens, and remove dependent join/contact/integration rows."""
+        now = utc_now()
         with self._session_factory.begin() as session:
             account = session.get(Account, account_id)
             if account is None:
                 raise InnerAccountNotFoundError("account not found")
 
+            session.execute(
+                update(OAuthAccessToken)
+                .where(
+                    OAuthAccessToken.account_id == account_id,
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now, token_hash=None)
+            )
+            session.execute(delete(HumanInputContactIdentity).where(HumanInputContactIdentity.account_id == account_id))
             session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
             session.execute(delete(AccountIntegrate).where(AccountIntegrate.account_id == account_id))
             session.delete(account)

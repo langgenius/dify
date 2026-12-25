@@ -18,7 +18,13 @@ from enums.creator import CreatorUserRole
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from graphon.enums import WorkflowExecutionStatus
-from models.enums import InvokeFrom, MessageStatus, WorkflowRunTriggeredFrom
+from models.enums import (
+    ConversationFromSource,
+    ConversationStatus,
+    InvokeFrom,
+    MessageStatus,
+    WorkflowRunTriggeredFrom,
+)
 from models.model import AppMode, AppModelConfig, Conversation, Message
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
@@ -107,8 +113,8 @@ def test_workflows_tool_providers_runs_logs_configs_and_messages(
             app_id=app_id,
             mode=AppMode.CHAT,
             name="c1",
-            status="normal",
-            from_source="console",
+            status=ConversationStatus.NORMAL,
+            from_source=ConversationFromSource.CONSOLE,
             from_account_id=user_id,
         )
         session.add_all([wf_draft, wf_pub, wtp, amc, conv])
@@ -149,7 +155,7 @@ def test_workflows_tool_providers_runs_logs_configs_and_messages(
             query="hi",
             message={},
             answer="ok",
-            from_source="console",
+            from_source=ConversationFromSource.CONSOLE,
             from_account_id=user_id,
         )
         session.add_all([app_log, msg1])
@@ -229,12 +235,40 @@ def test_workflows_tool_providers_runs_logs_configs_and_messages(
     assert amc_resp.get_json()["items"][0]["configs"] is None
     assert amc_resp.get_json()["items"][0]["agent_mode"] is None
 
-    # Messages search.
+    # Messages search (including effective_error and actor_id_in).
     msgs = inner_v1_p3_client.post(
         "/inner/api/v1/messages:search",
-        json={"app_id_in": [app_id], "workflow_run_id_in": [run1_id], "has_error": False, "include_count": True},
+        json={
+            "app_id_in": [app_id],
+            "workflow_run_id_in": [run1_id],
+            "effective_error": False,
+            "actor_id_in": [user_id],
+            "include_count": True,
+        },
         headers=HEADERS,
     )
     assert msgs.status_code == 200
     assert msgs.get_json()["total"] == 1
     assert msgs.get_json()["items"][0]["id"] == msg1_id
+
+    # Workflow graph_contains_any + workflow-runs invocation_source_in pushdown.
+    wf_any = inner_v1_p3_client.post(
+        "/inner/api/v1/workflows:search",
+        json={"tenant_id": tenant_id, "version_neq": "draft", "graph_contains_any": ["missing", "cred-abc"]},
+        headers=HEADERS,
+    )
+    assert wf_any.status_code == 200
+    assert [i["id"] for i in wf_any.get_json()["items"]] == [wf_pub_id]
+
+    runs_inv = inner_v1_p3_client.post(
+        "/inner/api/v1/workflow-runs:search",
+        json={
+            "tenant_id_in": [tenant_id],
+            "triggered_from_in": ["app-run"],
+            "invocation_source_in": ["service-api"],
+            "include_count": True,
+        },
+        headers=HEADERS,
+    )
+    assert runs_inv.status_code == 200
+    assert runs_inv.get_json()["total"] == 1

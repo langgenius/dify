@@ -128,6 +128,9 @@ class InnerProviderModelCreatePayload(BaseModel):
 
 
 class InnerProviderModelUpdatePayload(BaseModel):
+    provider_name: str | None = Field(default=None, min_length=1, max_length=255)
+    model_name: str | None = Field(default=None, min_length=1, max_length=255)
+    model_type: str | None = Field(default=None, min_length=1, max_length=40)
     is_valid: bool | None = None
     credential_id: UUID | None = None
     clear_credential_id: bool = False
@@ -167,10 +170,11 @@ class InnerProviderModelSearchResponse(ResponseModel):
 
 
 class InnerProviderCredentialSearchPayload(BaseModel):
-    id_in: list[UUID] | None = Field(default=None, max_length=1000)
-    id_not_in: list[UUID] | None = Field(default=None, max_length=1000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    id_not_in: list[UUID] | None = Field(default=None, max_length=50000)
     tenant_id_in: list[UUID] | None = Field(default=None, max_length=1000)
     provider_name_in: list[str] | None = Field(default=None, max_length=500)
+    provider_name_not_in: list[str] | None = Field(default=None, max_length=500)
     provider_name_icontains: str | None = Field(default=None, max_length=255)
     credential_name_in: list[str] | None = Field(default=None, max_length=500)
     credential_name_icontains: str | None = Field(default=None, max_length=255)
@@ -236,10 +240,11 @@ class InnerProviderCredentialListResponse(ResponseModel):
 
 
 class InnerProviderModelCredentialSearchPayload(BaseModel):
-    id_in: list[UUID] | None = Field(default=None, max_length=1000)
-    id_not_in: list[UUID] | None = Field(default=None, max_length=1000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    id_not_in: list[UUID] | None = Field(default=None, max_length=50000)
     tenant_id_in: list[UUID] | None = Field(default=None, max_length=1000)
     provider_name_in: list[str] | None = Field(default=None, max_length=500)
+    provider_name_not_in: list[str] | None = Field(default=None, max_length=500)
     model_name_in: list[str] | None = Field(default=None, max_length=500)
     model_type_in: list[str] | None = Field(default=None, max_length=32)
     credential_name_icontains: str | None = Field(default=None, max_length=255)
@@ -256,6 +261,19 @@ class InnerProviderModelCredentialCreatePayload(BaseModel):
     model_type: str = Field(min_length=1, max_length=40)
     credential_name: str = Field(min_length=1, max_length=255)
     encrypted_config: str = Field(repr=False)
+
+
+class InnerProviderModelCredentialBatchCreatePayload(BaseModel):
+    items: list[InnerProviderModelCredentialCreatePayload] = Field(default_factory=list, max_length=500)
+
+
+class InnerProviderModelCredentialUpdatePayload(BaseModel):
+    provider_name: str | None = Field(default=None, min_length=1, max_length=255)
+    model_name: str | None = Field(default=None, min_length=1, max_length=255)
+    model_type: str | None = Field(default=None, min_length=1, max_length=40)
+    credential_name: str | None = Field(default=None, min_length=1, max_length=255)
+    encrypted_config: str | None = Field(default=None, repr=False)
+    expected_tenant_id: UUID | None = None
 
 
 class InnerProviderModelCredentialResponse(ResponseModel):
@@ -291,6 +309,10 @@ class InnerProviderModelCredentialSearchResponse(ResponseModel):
     limit: int
 
 
+class InnerProviderModelCredentialListResponse(ResponseModel):
+    items: list[InnerProviderModelCredentialResponse]
+
+
 class InnerLoadBalancingUpdateByCredentialPayload(BaseModel):
     credential_id: UUID
     credential_source_type: InnerCredentialSourceType
@@ -304,11 +326,12 @@ class InnerLoadBalancingBatchDeletePayload(BaseModel):
 
 
 class InnerBuiltinToolProviderSearchPayload(BaseModel):
-    id_in: list[UUID] | None = Field(default=None, max_length=1000)
-    id_not_in: list[UUID] | None = Field(default=None, max_length=1000)
+    id_in: list[UUID] | None = Field(default=None, max_length=50000)
+    id_not_in: list[UUID] | None = Field(default=None, max_length=50000)
     tenant_id_in: list[UUID] | None = Field(default=None, max_length=1000)
     user_id_in: list[UUID] | None = Field(default=None, max_length=1000)
     provider_in: list[str] | None = Field(default=None, max_length=500)
+    provider_not_in: list[str] | None = Field(default=None, max_length=500)
     credential_type_in: list[InnerToolCredentialType] | None = None
     name_icontains: str | None = Field(default=None, max_length=255)
     is_default: bool | None = None

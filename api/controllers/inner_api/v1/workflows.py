@@ -104,6 +104,7 @@ class InnerV1WorkflowSearch(Resource):
                 version_neq=args.version_neq,
                 version_gt=args.version_gt,
                 graph_contains=args.graph_contains,
+                graph_contains_any=tuple(args.graph_contains_any) if args.graph_contains_any is not None else None,
                 include_graph=args.include_graph,
                 include_environment_variables=args.include_environment_variables,
                 sort_by=args.sort_by,
@@ -212,7 +213,12 @@ class InnerV1WorkflowRunSearch(Resource):
             InnerWorkflowRunSearchParams(
                 tenant_id_in=_uuid_tuple(args.tenant_id_in),
                 app_id_in=_uuid_tuple(args.app_id_in),
+                app_name_icontains=args.app_name_icontains,
                 type_in=tuple(args.type_in) if args.type_in is not None else None,
+                triggered_from_in=tuple(args.triggered_from_in) if args.triggered_from_in is not None else None,
+                invocation_source_in=(
+                    tuple(args.invocation_source_in) if args.invocation_source_in is not None else None
+                ),
                 status_in=tuple(args.status_in) if args.status_in is not None else None,
                 created_by_in=_uuid_tuple(args.created_by_in),
                 created_at_gte=_opt_dt(args.created_at_gte),
@@ -301,14 +307,20 @@ class InnerV1MessageSearch(Resource):
         result = application_services().apps.inner_queries.search_messages(
             InnerMessageSearchParams(
                 app_id_in=_uuid_tuple(args.app_id_in),
+                tenant_id_in=_uuid_tuple(args.tenant_id_in),
+                app_name_icontains=args.app_name_icontains,
+                exclude_deleted_apps=args.exclude_deleted_apps,
                 workflow_run_id_in=_uuid_tuple(args.workflow_run_id_in),
                 workflow_run_id_is_null=args.workflow_run_id_is_null,
                 app_mode_in=tuple(args.app_mode_in) if args.app_mode_in is not None else None,
                 invoke_from_in=tuple(args.invoke_from_in) if args.invoke_from_in is not None else None,
                 status=args.status,
+                status_in=tuple(args.status_in) if args.status_in is not None else None,
                 has_error=args.has_error,
+                effective_error=args.effective_error,
                 from_account_id=str(args.from_account_id) if args.from_account_id is not None else None,
                 from_end_user_id=str(args.from_end_user_id) if args.from_end_user_id is not None else None,
+                actor_id_in=_uuid_tuple(args.actor_id_in),
                 created_at_gte=_opt_dt(args.created_at_gte),
                 created_at_lt=_opt_dt(args.created_at_lt),
                 cursor_created_at=ensure_naive_utc(args.cursor_created_at)

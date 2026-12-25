@@ -232,15 +232,21 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             return AccountSessionRevocation(owned=True, token_hash=token_hash)
 
     def lookup_by_hash(self, token_hash: str) -> InnerOAuthAccessTokenRecord | None:
-        """Find an unrevoked ``OAuthAccessToken`` by exact ``token_hash``."""
+        """Find an unrevoked ``OAuthAccessToken`` by exact ``token_hash``, verifying parent grant liveness."""
+        now = self._now()
         with self._sessions() as session:
-            row = session.scalar(
-                sa.select(OAuthAccessToken).where(
+            found = session.execute(
+                sa.select(OAuthAccessToken, OAuthGrant, live_grant(now).label("grant_live"))
+                .outerjoin(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+                .where(
                     OAuthAccessToken.token_hash == token_hash,
                     OAuthAccessToken.revoked_at.is_(None),
                 )
-            )
-            if row is None:
+            ).one_or_none()
+            if found is None:
+                return None
+            row, grant, grant_live = found._tuple()
+            if row.grant_id is not None and (grant is None or not grant_live):
                 return None
             return InnerOAuthAccessTokenRecord(
                 id=row.id,
@@ -256,13 +262,17 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             )
 
     def revoke_by_id(self, token_id: str) -> bool:
-        """Atomically mark an unrevoked ``OAuthAccessToken`` revoked and clear its ``token_hash``."""
+        """Atomically revoke an active ``OAuthAccessToken`` (and its parent ``OAuthGrant`` if any)."""
         now = self._now()
         token_hash: str | None = None
         revoked = False
         with self._sessions.begin() as session:
+            # Lock the grant before the bearer row, matching ``revoke`` and ``record_use``.
+            grant_id = session.scalar(sa.select(OAuthAccessToken.grant_id).where(OAuthAccessToken.id == token_id))
+            if grant_id is not None:
+                lock_grant(session, grant_id)
             row = session.execute(
-                sa.select(OAuthAccessToken.token_hash)
+                sa.select(OAuthAccessToken.token_hash, OAuthAccessToken.grant_id)
                 .where(
                     OAuthAccessToken.id == token_id,
                     OAuthAccessToken.revoked_at.is_(None),
@@ -272,6 +282,8 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             if row is None:
                 return False
             token_hash = row.token_hash
+            if row.grant_id is not None:
+                revoke_grant_rows(session, row.grant_id, revoked_at=now)
             result = session.execute(
                 sa.update(OAuthAccessToken)
                 .where(

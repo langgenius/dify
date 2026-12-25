@@ -288,7 +288,7 @@ def test_inner_v1_workspaces_and_members_endpoints(
     assert ws_detail.status_code == 200
     ws_body = ws_detail.get_json()
     assert ws_body["name"] == "Engineering"
-    assert "encrypt_public_key" not in ws_body
+    assert ws_body["encrypt_public_key"] == "pub-key-pem"
 
     assert test_client_with_containers.get(f"/inner/api/v1/workspaces/{missing_id}", headers=HEADERS).status_code == 404
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -11,15 +12,19 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
+from graphon.file.enums import FileTransferMethod, FileType
 from models.account import Account, AccountIntegrate, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset, DatasetPermission, Document
 from models.enums import (
     AppStatus,
+    ConversationFromSource,
+    ConversationStatus,
     CustomizeTokenStrategy,
     DataSourceType,
     DocumentCreatedFrom,
     IndexingStatus,
     MessageFileBelongsTo,
+    TagType,
 )
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from models.model import App, AppMode, Conversation, DifySetup, Message, MessageFile, Site, Tag
@@ -134,9 +139,17 @@ def test_inner_v1_workspace_members_ownership_and_resource_transfer_in_postgres(
         status=AppStatus.NORMAL,
         created_by=departing.id,
         updated_by=departing.id,
+        maintainer=departing.id,
     )
-    dataset = Dataset(tenant_id=ws.id, name="DS", provider="vendor", enable_api=True, created_by=departing.id)
-    tag = Tag(tenant_id=ws.id, type="app", name="v1", created_by=departing.id)
+    dataset = Dataset(
+        tenant_id=ws.id,
+        name="DS",
+        provider="vendor",
+        enable_api=True,
+        created_by=departing.id,
+        maintainer=departing.id,
+    )
+    tag = Tag(tenant_id=ws.id, type=TagType.APP, name="v1", created_by=departing.id)
     db_session_with_containers.add_all([app, dataset, tag])
     db_session_with_containers.flush()
 
@@ -165,8 +178,8 @@ def test_inner_v1_workspace_members_ownership_and_resource_transfer_in_postgres(
         app_id=app.id,
         mode=AppMode.CHAT,
         name="c1",
-        status="normal",
-        from_source="console",
+        status=ConversationStatus.NORMAL,
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=departing.id,
     )
     db_session_with_containers.add_all([site, perm, doc, conv])
@@ -179,10 +192,10 @@ def test_inner_v1_workspace_members_ownership_and_resource_transfer_in_postgres(
         message={},
         answer="hello",
         message_tokens=1,
-        message_unit_price=0,
+        message_unit_price=Decimal(0),
         answer_tokens=1,
-        answer_unit_price=0,
-        from_source="console",
+        answer_unit_price=Decimal(0),
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=departing.id,
     )
     db_session_with_containers.add(msg)
@@ -190,8 +203,8 @@ def test_inner_v1_workspace_members_ownership_and_resource_transfer_in_postgres(
 
     msg_file = MessageFile(
         message_id=msg.id,
-        type="image",
-        transfer_method="remote_url",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.REMOTE_URL,
         belongs_to=MessageFileBelongsTo.USER,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=departing.id,
@@ -213,6 +226,8 @@ def test_inner_v1_workspace_members_ownership_and_resource_transfer_in_postgres(
 
     db_session_with_containers.expire_all()
     assert db_session_with_containers.get(App, app.id).created_by == owner.id  # type: ignore[union-attr]
+    assert db_session_with_containers.get(App, app.id).maintainer == owner.id  # type: ignore[union-attr]
+    assert db_session_with_containers.get(Dataset, dataset.id).maintainer == owner.id  # type: ignore[union-attr]
     assert db_session_with_containers.get(Site, site.id).created_by == owner.id  # type: ignore[union-attr]
     assert db_session_with_containers.get(Message, msg.id).from_account_id == owner.id  # type: ignore[union-attr]
     assert db_session_with_containers.get(MessageFile, msg_file.id).created_by == owner.id  # type: ignore[union-attr]

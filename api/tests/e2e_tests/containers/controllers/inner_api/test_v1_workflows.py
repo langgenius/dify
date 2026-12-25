@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
-from models.enums import InvokeFrom, MessageStatus, WorkflowRunTriggeredFrom
+from models.enums import (
+    ConversationFromSource,
+    ConversationStatus,
+    InvokeFrom,
+    MessageStatus,
+    WorkflowRunTriggeredFrom,
+)
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
@@ -82,8 +88,8 @@ def test_inner_v1_workflows_runs_logs_configs_and_messages_in_postgres(
         app_id=app.id,
         mode=AppMode.ADVANCED_CHAT,
         name="pg-conv",
-        status="normal",
-        from_source="console",
+        status=ConversationStatus.NORMAL,
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=user_id,
     )
     db_session_with_containers.add_all([wf1, wf2, wtp, amc, conv])
@@ -136,7 +142,7 @@ def test_inner_v1_workflows_runs_logs_configs_and_messages_in_postgres(
         query="q",
         message={},
         answer="a",
-        from_source="console",
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=user_id,
     )
     msg2 = Message(
@@ -150,7 +156,7 @@ def test_inner_v1_workflows_runs_logs_configs_and_messages_in_postgres(
         query="q2",
         message={},
         answer="",
-        from_source="console",
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=user_id,
     )
     db_session_with_containers.add_all([log1, msg1, msg2])
