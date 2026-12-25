@@ -21,7 +21,6 @@ The module keeps runtime code and bundled translation assets together. `locales/
 - `resources.ts` owns the typed namespace registry. File names use kebab case while namespaces use camel case, for example `app-debug.json` and `appDebug`.
 - `locale-resources/<locale>.ts` owns lazy loading of single namespaces for one locale.
 - `locale-bundle.ts` owns loading every namespace of a locale at once.
-- `partial-namespaces.ts` lists the namespaces that only some locales translate.
 - `settings.ts` owns shared i18next options.
 - `web/scripts/check-i18n.js` owns locale key validation and removal of extra keys.
 
@@ -133,6 +132,8 @@ small. The auth routes request the namespaces of their first render in a route `
 `plugins/vite/i18n-locale-bundles.ts` fills messages a locale has not translated yet with English at
 build time, including its plural forms, in locale bundles and in single namespace files. i18next
 therefore runs without a fallback language, and no page downloads English next to its own locale.
+`plugins/vite/partial-namespaces.ts` lists the namespaces that only some locales translate; every other
+locale uses the English text for them.
 
 ## On-demand resources
 
