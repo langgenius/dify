@@ -31,6 +31,14 @@ const toFileResponse = (file: MessageFileInput): FileResponse => ({
   remote_url: file.remote_url || file.url || '',
 })
 
+/** Convert one API message-file item into a display-ready `FileEntity`. */
+export const processMessageFile = (file: MessageFileInput): FileEntity => {
+  const [processed] = getProcessedFilesFromResponse([toFileResponse(file)])
+  if (!processed)
+    throw new Error('Expected getProcessedFilesFromResponse to preserve 1-to-1 item count')
+  return processed
+}
+
 /** Convert API message-file items into display-ready `FileEntity` objects in a single pass. */
 export const processMessageFiles = (
   files: readonly MessageFileInput[] | null | undefined,

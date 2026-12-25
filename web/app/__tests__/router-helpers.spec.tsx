@@ -16,9 +16,10 @@ import {
 } from 'react-router'
 import { shouldHideMainNavigation } from '@/app/components/main-nav/routes'
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
+import { getRootI18n } from '@/i18n/instance'
 import { resolveStartupShell } from '@/server/startup-shell'
 import ConsoleNotFound from '../(console)/not-found'
-import { I18nServerProvider } from '../components/provider/i18n-server'
+import { I18nProvider } from '../components/provider/i18n'
 import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
@@ -142,7 +143,7 @@ describe('RoutePage & Console detailSidebar routing', () => {
         render(
           wrapWithProviders ? (
             <TanStackQueryProvider>
-              <I18nServerProvider>{tree}</I18nServerProvider>
+              <I18nProvider i18n={getRootI18n()}>{tree}</I18nProvider>
             </TanStackQueryProvider>
           ) : (
             tree

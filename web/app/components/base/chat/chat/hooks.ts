@@ -41,7 +41,7 @@ import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
-import { partitionMessageFiles, processMessageFiles } from '../message-files'
+import { partitionMessageFiles, processMessageFile } from '../message-files'
 import { getThreadMessages } from '../utils'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'
 import {
@@ -98,68 +98,79 @@ type UseChatOptions = {
   timezone?: string
 }
 
-const defaultStreamingMimeType = (fileType: string) =>
-  fileType === 'image'
-    ? 'image/png'
-    : fileType === 'video'
-      ? 'video/mp4'
-      : fileType === 'audio'
-        ? 'audio/mpeg'
-        : 'application/octet-stream'
+type StreamingFileDefaults = {
+  mimeType: string
+  supportFileType: string
+  filename: string
+  transferMethod: TransferMethod
+}
 
-const defaultStreamingSupportFileType = (fileType: string) =>
-  fileType === 'image'
-    ? 'image'
-    : fileType === 'video'
-      ? 'video'
-      : fileType === 'audio'
-        ? 'audio'
-        : fileType === 'custom'
-          ? 'custom'
-          : 'document'
-
-const defaultStreamingFilename = (fileType: string) =>
-  `generated_${fileType}.${fileType === 'image' ? 'png' : fileType === 'video' ? 'mp4' : fileType === 'audio' ? 'mp3' : 'bin'}`
+const getStreamingFileDefaults = (fileType: string): StreamingFileDefaults => {
+  switch (fileType) {
+    case 'image':
+      return {
+        mimeType: 'image/png',
+        supportFileType: 'image',
+        filename: 'generated_image.png',
+        transferMethod: TransferMethod.remote_url,
+      }
+    case 'video':
+      return {
+        mimeType: 'video/mp4',
+        supportFileType: 'video',
+        filename: 'generated_video.mp4',
+        transferMethod: TransferMethod.local_file,
+      }
+    case 'audio':
+      return {
+        mimeType: 'audio/mpeg',
+        supportFileType: 'audio',
+        filename: 'generated_audio.mp3',
+        transferMethod: TransferMethod.local_file,
+      }
+    default:
+      return {
+        mimeType: 'application/octet-stream',
+        supportFileType: fileType === 'custom' ? 'custom' : 'document',
+        filename: `generated_${fileType}.bin`,
+        transferMethod: TransferMethod.local_file,
+      }
+  }
+}
 
 /** Normalize SSE `message_file` payloads into display `FileEntity` objects while keeping legacy fallbacks. */
 function normalizeStreamingFile(file: VisionFile): FileEntity {
-  const fileType = file.type || 'image'
+  const defaults = getStreamingFileDefaults(file.type || 'image')
 
   if ('transferMethod' in file) {
     const baseFile = file as Partial<FileEntity>
     return {
-      id: baseFile.id || file.id || '',
-      type: baseFile.type || defaultStreamingMimeType(fileType),
-      transferMethod:
-        baseFile.transferMethod ||
-        (fileType === 'image' ? TransferMethod.remote_url : TransferMethod.local_file),
-      uploadedId: baseFile.uploadedId || file.id || '',
-      supportFileType: baseFile.supportFileType || defaultStreamingSupportFileType(fileType),
+      id: baseFile.id || '',
+      type: baseFile.type || defaults.mimeType,
+      transferMethod: baseFile.transferMethod || defaults.transferMethod,
+      uploadedId: baseFile.uploadedId || baseFile.id || '',
+      supportFileType: baseFile.supportFileType || defaults.supportFileType,
       progress: baseFile.progress ?? 100,
-      name: baseFile.name || defaultStreamingFilename(fileType),
-      url: baseFile.url || file.url,
+      name: baseFile.name || defaults.filename,
+      url: baseFile.url,
       size: baseFile.size ?? 0,
     }
   }
 
-  const fallbackTransferMethod =
-    fileType === 'image' ? TransferMethod.remote_url : TransferMethod.local_file
-  const [processed] = processMessageFiles([
-    {
-      id: file.id,
-      filename: file.filename ?? undefined,
-      size: file.size ?? undefined,
-      url: file.url,
-      upload_file_id: file.upload_file_id,
-      type: defaultStreamingSupportFileType(fileType),
-      mime_type: file.mime_type || defaultStreamingMimeType(fileType),
-      transfer_method: file.transfer_method || fallbackTransferMethod,
-    },
-  ])
+  const processed = processMessageFile({
+    id: file.id,
+    filename: file.filename ?? undefined,
+    size: file.size ?? undefined,
+    url: file.url,
+    upload_file_id: file.upload_file_id,
+    type: defaults.supportFileType,
+    mime_type: file.mime_type || defaults.mimeType,
+    transfer_method: file.transfer_method || defaults.transferMethod,
+  })
 
   return {
-    ...processed!,
-    name: processed!.name || defaultStreamingFilename(fileType),
+    ...processed,
+    name: processed.name || defaults.filename,
   }
 }
 
@@ -183,10 +194,8 @@ function backfillLiveFileMetadata(existing: FileEntity, incoming: FileEntity): F
     isFallbackStreamingFilename(existing.name) && !isFallbackStreamingFilename(incoming.name)
       ? incoming.name
       : existing.name
-  const nextType =
-    isGenericMimeType(existing.type) && !isGenericMimeType(incoming.type)
-      ? incoming.type
-      : existing.type
+  const shouldBackfillMime = isGenericMimeType(existing.type) && !isGenericMimeType(incoming.type)
+  const nextType = shouldBackfillMime ? incoming.type : existing.type
   const nextSize = existing.size > 0 ? existing.size : incoming.size
   const nextUrl = incoming.url || existing.url
   const nextUploadedId =
@@ -194,9 +203,7 @@ function backfillLiveFileMetadata(existing: FileEntity, incoming: FileEntity): F
       ? incoming.uploadedId
       : existing.uploadedId
   const nextSupportFileType =
-    isGenericMimeType(existing.type) &&
-    !isGenericMimeType(incoming.type) &&
-    incoming.supportFileType
+    shouldBackfillMime && incoming.supportFileType
       ? incoming.supportFileType
       : existing.supportFileType || incoming.supportFileType
 
@@ -312,13 +319,13 @@ function upsertStreamingThought(
   // the answer or a different tool that received it through the legacy fallback.
   if (mergedThought.files?.length) {
     const ownedFileIds = new Set(mergedThought.files)
-    const fallbackFiles = mergeStreamingFiles([
-      ...(responseItem.message_files ?? []),
-      ...thoughts.flatMap((item) => (item === mergedThought ? [] : (item.message_files ?? []))),
-    ])
-    for (const file of fallbackFiles) {
-      if (ownedFileIds.has(file.id)) attachStreamingFile(responseItem, file, isNewAgent)
-    }
+    const fallbackFiles = mergeStreamingFiles(
+      [
+        ...(responseItem.message_files ?? []),
+        ...thoughts.flatMap((item) => (item === mergedThought ? [] : (item.message_files ?? []))),
+      ].filter((file) => ownedFileIds.has(file.id)),
+    )
+    for (const file of fallbackFiles) attachStreamingFile(responseItem, file, isNewAgent)
   }
   syncAgentResponseThoughtPart(responseItem, mergedThought, isNewAgent)
 }
@@ -401,13 +408,11 @@ function upsertAgentResponseThoughtPart(responseItem: ChatItemInTree, thought: T
 /** Resolve persisted thought file IDs to the same display-ready attachments as answer files. */
 function getHistoryAgentThoughts(
   responseItem: HistoryConversationMessage,
-  processedFiles?: FileEntity[],
+  processedFiles: FileEntity[],
 ) {
   if (!Array.isArray(responseItem.agent_thoughts)) return []
 
-  const messageFiles = processedFiles ?? processMessageFiles(responseItem.message_files)
-
-  return addFileInfos(sortAgentSorts(responseItem.agent_thoughts), messageFiles)
+  return addFileInfos(sortAgentSorts(responseItem.agent_thoughts), processedFiles)
 }
 
 function isHistoryConversationMessage(value: unknown): value is HistoryConversationMessage {
@@ -430,7 +435,7 @@ function hasPendingAgentHistory(
   streamedThoughts: ThoughtItem[] | undefined,
 ) {
   if (!message) return true
-  const thoughts = getHistoryAgentThoughts(message)
+  const thoughts = Array.isArray(message.agent_thoughts) ? message.agent_thoughts : []
   const isPending = (thought: ThoughtItem) =>
     thought.tool_activity?.status === 'started' || thought.tool_activity?.status === 'running'
 

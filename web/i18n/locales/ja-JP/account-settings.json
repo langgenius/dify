@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}} を切断しますか？",
   "mcpServer.endsIfUnused": "未使用時の終了日",
   "mcpServer.noAgents": "接続済みのエージェントはありません",
-  "mcpServer.offDescription": "管理者がオンにするまで、エージェントは接続できません。オフの間は既存の接続も停止します。",
+  "mcpServer.offDescription": "MCP サーバーがオフの間は、エージェントは接続できず、既存の接続も使用できません。",
   "mcpServer.offTitle": "このデプロイでは MCP サーバーがオフです",
   "mcpServer.statusOff": "MCP：オフ",
   "mcpServer.statusOn": "MCP：オン",

@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Buffer, Generator, Iterator
 from contextlib import contextmanager
+from functools import cache
 from typing import Literal, Never, override
 from unittest.mock import MagicMock
 
@@ -15,7 +16,7 @@ from flask_restx import Namespace, Resource
 from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, object_session, sessionmaker
+from sqlalchemy.orm import Session, object_session, scoped_session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
 import controllers.service_api.wraps as token_wraps
@@ -97,8 +98,10 @@ def http_app(sqlite_engine: Engine) -> Flask:
     return app
 
 
-@pytest.fixture
-def token_client(http_app: Flask, mocker: MockerFixture) -> TokenClient:
+@cache
+def _get_token_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
     bp = Blueprint("service_test", __name__, url_prefix="/v1")
     register_auth_error_response(bp, www_authenticate='Bearer realm="api"')
     api = ExternalApi(bp)
@@ -109,7 +112,7 @@ def token_client(http_app: Flask, mocker: MockerFixture) -> TokenClient:
             return {"ok": True}
 
     api.add_resource(TokenResource, "/info")
-    http_app.register_blueprint(bp)
+    app.register_blueprint(bp)
     other = Blueprint("other_test", __name__, url_prefix="/other")
     other_api = ExternalApi(other)
 
@@ -118,7 +121,13 @@ def token_client(http_app: Flask, mocker: MockerFixture) -> TokenClient:
             raise Unauthorized("Other API authentication")
 
     other_api.add_resource(OtherResource, "/info")
-    http_app.register_blueprint(other)
+    app.register_blueprint(other)
+    return app
+
+
+@pytest.fixture
+def token_client(mocker: MockerFixture) -> TokenClient:
+    app = _get_token_app()
     cache_get = mocker.patch.object(token_wraps.ApiTokenCache, "get", return_value=None)
     fetch = mocker.patch.object(
         token_wraps,
@@ -126,7 +135,7 @@ def token_client(http_app: Flask, mocker: MockerFixture) -> TokenClient:
         side_effect=token_service.ApiTokenInvalidError("Access token is invalid"),
     )
     usage = mocker.patch.object(token_wraps, "record_token_usage")
-    return http_app.test_client(), cache_get, fetch, usage
+    return app.test_client(), cache_get, fetch, usage
 
 
 @pytest.mark.parametrize(
@@ -183,19 +192,10 @@ def test_invalid_token_database_path_does_not_record_usage(http_app: Flask, mock
     usage.assert_not_called()
 
 
-@pytest.fixture
-def uncached_token_client(
-    http_app: Flask, redis_transport: tuple[RedisClientWrapper, MagicMock]
-) -> Iterator[tuple[FlaskClient, MagicMock]]:
-    """Run real token lookup and error translation, replacing only Redis network dispatch."""
-    redis, commands = redis_transport
-
-    def execute(command: str, *_args: object, **_kwargs: object) -> bool | None:
-        return True if command in {"SET", "EVALSHA"} else None
-
-    commands.side_effect = execute
-    previous_redis = token_service.redis_client
-    token_service.redis_client = redis
+@cache
+def _get_uncached_token_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
     bp = Blueprint("uncached_service_test", __name__, url_prefix="/v1")
     register_auth_error_response(bp, www_authenticate='Bearer realm="api"')
     api = ExternalApi(bp)
@@ -211,14 +211,35 @@ def uncached_token_client(
 
     api.add_resource(AppTokenResource, "/app")
     api.add_resource(DatasetTokenResource, "/dataset")
-    http_app.register_blueprint(bp)
+    app.register_blueprint(bp)
+    return app
+
+
+@pytest.fixture
+def uncached_token_client(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> Iterator[tuple[FlaskClient, MagicMock]]:
+    """Run real token lookup and error translation, replacing only Redis network dispatch."""
+    redis, commands = redis_transport
+
+    def execute(command: str, *_args: object, **_kwargs: object) -> bool | None:
+        return True if command in {"SET", "EVALSHA"} else None
+
+    commands.side_effect = execute
+    previous_redis = token_service.redis_client
+    token_service.redis_client = redis
+    app = _get_uncached_token_app()
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
+    session_proxy = scoped_session(sqlite_session_factory)
+    monkeypatch.setattr(db, "session", session_proxy)
     try:
-        yield http_app.test_client(), commands
+        yield app.test_client(), commands
     finally:
         token_service.redis_client = previous_redis
-        with http_app.app_context():
-            db.session.remove()
-            db.engine.dispose()
+        session_proxy.remove()
 
 
 @pytest.mark.parametrize("scope", ["app", "dataset"])
@@ -260,74 +281,87 @@ def test_success_token_and_other_surface_are_not_rewritten(token_client: TokenCl
     assert "Cache-Control" not in other.headers
 
 
-@pytest.fixture
-def mcp_client(http_app: Flask, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> MCPClient:
+def _build_mcp_app() -> tuple[Flask, Namespace]:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
     bp = Blueprint("mcp_test", __name__, url_prefix="/mcp")
     api = ExternalApi(bp)
     namespace = Namespace("mcp_test", path="/")
     namespace.models.update(mcp.mcp_ns.models)
     namespace.add_resource(mcp.MCPAppApi, "/server/<string:server_code>/mcp")
     api.add_namespace(namespace)
-    http_app.register_blueprint(bp)
+    app.register_blueprint(bp)
+
+    @app.before_request
+    def _cache_body_when_enabled() -> None:
+        if app.config.get("TEST_CACHE_BODY"):
+            request.get_data()
+
+    return app, namespace
+
+
+@cache
+def _get_mcp_app() -> tuple[Flask, Namespace]:
+    return _build_mcp_app()
+
+
+@pytest.fixture
+def mcp_client(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> MCPClient:
+    app, namespace = _get_mcp_app()
     monkeypatch.setattr(mcp, "mcp_ns", namespace)
     # Identity lookups run through the autouse per-test SQLite session factory.
     execute = mocker.patch.object(mcp, "handle_mcp_request")
     end_user = mocker.patch.object(mcp.MCPAppApi, "_retrieve_end_user")
-    return http_app.test_client(), execute, end_user
+    return app.test_client(), execute, end_user
+
+
+_MCP_ERROR_BODY_CASES: tuple[tuple[bytes, bytes], ...] = (
+    (b'{"id":17}', b"17"),
+    (b'{"id":-0}', b"-0"),
+    (b'{"id":1.2500}', b"1.2500"),
+    (b'{"id":1e+90}', b"1e+90"),
+    (b'{"id":900719925474099312345678901234567890}', b"900719925474099312345678901234567890"),
+    (b'{"id":"request-1"}', b'"request-1"'),
+    ('{"id":"<>&雪\u2028\u2029"}'.encode(), '"<>&雪\\u2028\\u2029"'.encode()),
+    (b'{"id":true}', b"null"),
+    (b'{"id":[]}', b"null"),
+    (b'{"id":{}}', b"null"),
+    (b'{"id":null}', b"null"),
+    (b"{}", b"null"),
+    (b'[{"id":1}]', b"null"),
+    (b'{"id":NaN}', b"null"),
+    (b'{"id":Infinity}', b"null"),
+    (b'{"id":', b"null"),
+    (b'{"id":1}{}', b"null"),
+    (b'\xef\xbb\xbf{"id":1}', b"null"),
+    ('{"id":1}'.encode("utf-16"), b"null"),
+    (b'{"id":"\xff"}', b"null"),
+    (b'{"id":"\\ud800"}', b"null"),
+    (b'{"id":"\\udfff"}', b"null"),
+    (b'{"id":"\\ud83d\\ude00"}', '"😀"'.encode()),
+    (b'{"id":"\\\\ud800"}', b'"\\\\ud800"'),
+    (b'{"id":1,"params":' + b"[" * 63 + b"0" + b"]" * 63 + b"}", b"1"),
+    (b'{"id":1,"params":' + b"[" * 64 + b"0" + b"]" * 64 + b"}", b"null"),
+    (b'{"id":1,"params":"' + b"[" * 100 + b'\\"}"}', b"1"),
+    (b'{"id":1}' + b" " * (MCP_ERROR_BODY_LIMIT - len(b'{"id":1}')), b"1"),
+    (b'{"id":1}' + b" " * MCP_ERROR_BODY_LIMIT, b"null"),
+)
 
 
 @pytest.mark.parametrize("cached", [False, True])
 @pytest.mark.parametrize("identity", ["missing-server", "missing-app", "foreign-tenant-app", "inactive"])
-@pytest.mark.parametrize(
-    ("body", "expected_id"),
-    [
-        (b'{"id":17}', b"17"),
-        (b'{"id":-0}', b"-0"),
-        (b'{"id":1.2500}', b"1.2500"),
-        (b'{"id":1e+90}', b"1e+90"),
-        (b'{"id":900719925474099312345678901234567890}', b"900719925474099312345678901234567890"),
-        (b'{"id":"request-1"}', b'"request-1"'),
-        ('{"id":"<>&雪\u2028\u2029"}'.encode(), '"<>&雪\\u2028\\u2029"'.encode()),
-        (b'{"id":true}', b"null"),
-        (b'{"id":[]}', b"null"),
-        (b'{"id":{}}', b"null"),
-        (b'{"id":null}', b"null"),
-        (b"{}", b"null"),
-        (b'[{"id":1}]', b"null"),
-        (b'{"id":NaN}', b"null"),
-        (b'{"id":Infinity}', b"null"),
-        (b'{"id":', b"null"),
-        (b'{"id":1}{}', b"null"),
-        (b'\xef\xbb\xbf{"id":1}', b"null"),
-        ('{"id":1}'.encode("utf-16"), b"null"),
-        (b'{"id":"\xff"}', b"null"),
-        (b'{"id":"\\ud800"}', b"null"),
-        (b'{"id":"\\udfff"}', b"null"),
-        (b'{"id":"\\ud83d\\ude00"}', '"😀"'.encode()),
-        (b'{"id":"\\\\ud800"}', b'"\\\\ud800"'),
-        (b'{"id":1,"params":' + b"[" * 63 + b"0" + b"]" * 63 + b"}", b"1"),
-        (b'{"id":1,"params":' + b"[" * 64 + b"0" + b"]" * 64 + b"}", b"null"),
-        (b'{"id":1,"params":"' + b"[" * 100 + b'\\"}"}', b"1"),
-        (b'{"id":1}' + b" " * (MCP_ERROR_BODY_LIMIT - len(b'{"id":1}')), b"1"),
-        (b'{"id":1}' + b" " * MCP_ERROR_BODY_LIMIT, b"null"),
-    ],
-)
 def test_mcp_missing_identity_final_response_is_bounded_and_opaque(
     mcp_client: MCPClient,
     sqlite_engine: Engine,
     sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
     identity: Literal["missing-server", "missing-app", "foreign-tenant-app", "inactive"],
     cached: bool,
-    body: bytes,
-    expected_id: bytes,
 ) -> None:
     client, execute, end_user = mcp_client
     server = _mcp_server("private-app", "missing-fixture")
     if cached:
-
-        @client.application.before_request
-        def cache_body() -> None:
-            request.get_data()
+        monkeypatch.setitem(client.application.config, "TEST_CACHE_BODY", True)
 
     if identity == "missing-app":
         _persist(sqlite_session, server)
@@ -337,18 +371,19 @@ def test_mcp_missing_identity_final_response_is_bounded_and_opaque(
     elif identity == "inactive":
         server.status = "inactive"
         _persist(sqlite_session, server, _app("private-app", "tenant"))
-    with _sqlite_writes(sqlite_engine) as writes:
-        response = client.post("/mcp/server/missing-fixture/mcp", data=body, content_type="application/json")
-    assert response.status_code == 404
-    assert (
-        response.data
-        == b'{"error":{"code":-32600,"message":"Server Not Found"},"id":' + expected_id + b',"jsonrpc":"2.0"}'
-    )
-    assert response.headers["Content-Type"] == "application/json"
-    assert response.headers["Cache-Control"] == "no-store"
-    execute.assert_not_called()
-    end_user.assert_not_called()
-    assert writes == []
+    for body, expected_id in _MCP_ERROR_BODY_CASES:
+        with _sqlite_writes(sqlite_engine) as writes:
+            response = client.post("/mcp/server/missing-fixture/mcp", data=body, content_type="application/json")
+        assert response.status_code == 404
+        assert (
+            response.data
+            == b'{"error":{"code":-32600,"message":"Server Not Found"},"id":' + expected_id + b',"jsonrpc":"2.0"}'
+        )
+        assert response.headers["Content-Type"] == "application/json"
+        assert response.headers["Cache-Control"] == "no-store"
+        execute.assert_not_called()
+        end_user.assert_not_called()
+        assert writes == []
 
 
 @pytest.mark.parametrize("cached", [False, True])
@@ -375,14 +410,19 @@ def test_mcp_unknown_length_stream_read_is_capped(http_app: Flask, cached: bool,
 
 
 def test_mcp_debug_request_logging_preserves_raw_error_id(
-    mcp_client: MCPClient, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
-    client, execute, end_user = mcp_client
+    app, namespace = _build_mcp_app()
+    monkeypatch.setattr(mcp, "mcp_ns", namespace)
+    execute = mocker.patch.object(mcp, "handle_mcp_request")
+    end_user = mocker.patch.object(mcp.MCPAppApi, "_retrieve_end_user")
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.__name__)
     # Exercise the real existing request-started logger, including request.data caching.
     apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=True)
-    ext_request_logging.init_app(client.application)
-    response = client.post("/mcp/server/missing-fixture/mcp", data=b'{"id":1.2500}', content_type="application/json")
+    ext_request_logging.init_app(app)
+    response = app.test_client().post(
+        "/mcp/server/missing-fixture/mcp", data=b'{"id":1.2500}', content_type="application/json"
+    )
     assert response.status_code == 404
     assert b'"id":1.2500,' in response.data
     assert "Received Request" in caplog.text
@@ -558,8 +598,30 @@ def test_mcp_reads_body_outside_sessions_and_rechecks_identity_before_execution(
     assert writes == []
 
 
+@cache
+def _get_openapi_local_hook_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    bp = Blueprint("openapi_test", __name__, url_prefix="/openapi/v1")
+    register_auth_error_response(bp)
+
+    @bp.route("/fixture/<int:status>")
+    def fixture(status: int) -> tuple[Response, int, dict[str, str]]:
+        payload = {
+            "code": "unauthorized",
+            "message": "invalid_token",
+            "status": status,
+            "hint": "native hint",
+            "details": [{"type": "native", "loc": ["header"], "msg": "detail"}],
+        }
+        return jsonify(payload), status, {"WWW-Authenticate": 'Bearer realm="native-openapi", error="invalid_token"'}
+
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.mark.parametrize("status", [401, 403, 429])
-def test_openapi_local_hook_preserves_native_details_and_oauth_challenge(http_app: Flask, status: int) -> None:
+def test_openapi_local_hook_preserves_native_details_and_oauth_challenge(status: int) -> None:
     payload = {
         "code": "unauthorized",
         "message": "invalid_token",
@@ -567,15 +629,7 @@ def test_openapi_local_hook_preserves_native_details_and_oauth_challenge(http_ap
         "hint": "native hint",
         "details": [{"type": "native", "loc": ["header"], "msg": "detail"}],
     }
-    bp = Blueprint("openapi_test", __name__, url_prefix="/openapi/v1")
-    register_auth_error_response(bp)
-
-    @bp.route("/fixture")
-    def fixture() -> tuple[Response, int, dict[str, str]]:
-        return jsonify(payload), status, {"WWW-Authenticate": 'Bearer realm="native-openapi", error="invalid_token"'}
-
-    http_app.register_blueprint(bp)
-    response = http_app.test_client().get("/openapi/v1/fixture")
+    response = _get_openapi_local_hook_app().test_client().get(f"/openapi/v1/fixture/{status}")
     assert response.status_code == status
     assert response.get_json() == payload
     assert response.headers["WWW-Authenticate"] == 'Bearer realm="native-openapi", error="invalid_token"'

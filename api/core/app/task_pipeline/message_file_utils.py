@@ -19,7 +19,6 @@ class ResolvedToolFileUrl:
     url: str
     filename: str
     extension: str
-    tool_file_id: str
 
 
 def _split_url_file_part(url: str) -> tuple[str, str, str]:
@@ -51,14 +50,13 @@ def extract_tool_file_uuid(message_file: MessageFile) -> str | None:
 def resolve_tool_file_url(raw_url: str) -> ResolvedToolFileUrl:
     """Parse a stored or external tool-file URL, clamping and signing local tool-file references."""
     file_part, _, parsed_extension = _split_url_file_part(raw_url)
-    raw_tool_file_id = _extract_raw_tool_file_id(raw_url)
     if raw_url.startswith(("http://", "https://")):
         return ResolvedToolFileUrl(
             url=raw_url,
             filename=file_part,
             extension=parsed_extension,
-            tool_file_id=raw_tool_file_id,
         )
+    raw_tool_file_id = _extract_raw_tool_file_id(raw_url)
     extension = (
         parsed_extension if parsed_extension and len(parsed_extension) <= MAX_TOOL_FILE_EXTENSION_LENGTH else ".bin"
     )
@@ -67,7 +65,6 @@ def resolve_tool_file_url(raw_url: str) -> ResolvedToolFileUrl:
         url=sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension),
         filename=file_part,
         extension=extension,
-        tool_file_id=raw_tool_file_id,
     )
 
 

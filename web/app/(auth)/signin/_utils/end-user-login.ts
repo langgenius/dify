@@ -53,8 +53,7 @@ export function getEndUserLoginContext(searchParams: LoginSearchParams, webappUr
 function getPersonalPortalUrl(raw: string, prefix = basePath.replace(/\/$/, '')) {
   if (UNSAFE_REDIRECT_CHARACTERS.test(raw) || raw.startsWith('//')) return null
   try {
-    // Relative portal targets also need to validate during server rendering.
-    const origin = globalThis.location?.origin ?? RELATIVE_REDIRECT_ORIGIN
+    const origin = window.location.origin
     const url = new URL(raw, origin)
     if (url.origin !== origin || url.username || url.password) return null
     if (!url.pathname.startsWith(`${prefix}/`)) return null
@@ -129,7 +128,7 @@ function getAccountLoginCallbackUrl(
   if (!raw || !expectedReturnUrl) return null
   if (UNSAFE_REDIRECT_CHARACTERS.test(raw) || raw.startsWith('//')) return null
   try {
-    const origin = globalThis.location?.origin ?? RELATIVE_REDIRECT_ORIGIN
+    const origin = window.location.origin
     const url = new URL(raw, origin)
     const target = new URL(expectedReturnUrl, origin)
     const code = url.searchParams.get('login_code')

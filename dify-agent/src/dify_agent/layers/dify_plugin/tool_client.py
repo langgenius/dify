@@ -21,11 +21,12 @@ import binascii
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Self
+from typing import Annotated, Self
 
 import httpx
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     Field,
     ModelWrapValidatorHandler,
     PrivateAttr,
@@ -79,6 +80,9 @@ def _decode_blob_bytes(raw_blob: object) -> bytes:
     raise ValueError("Blob payload must be a base64 string or bytes")
 
 
+BlobBytes = Annotated[bytes, BeforeValidator(_decode_blob_bytes)]
+
+
 class DifyPluginToolInvokeMessage(BaseModel):
     """Subset of Dify tool stream messages needed for agent observations."""
 
@@ -90,24 +94,14 @@ class DifyPluginToolInvokeMessage(BaseModel):
         suppress_output: bool = False
 
     class BlobMessage(BaseModel):
-        blob: bytes
-
-        @field_validator("blob", mode="before")
-        @classmethod
-        def _validate_blob(cls, value: object) -> bytes:
-            return _decode_blob_bytes(value)
+        blob: BlobBytes
 
     class BlobChunkMessage(BaseModel):
         id: str
         sequence: int
         total_length: int
-        blob: bytes
+        blob: BlobBytes
         end: bool
-
-        @field_validator("blob", mode="before")
-        @classmethod
-        def _validate_blob(cls, value: object) -> bytes:
-            return _decode_blob_bytes(value)
 
     class FileMessage(BaseModel):
         file_marker: str = "file_marker"
@@ -424,7 +418,7 @@ def merge_blob_chunks(
     ``chunk_error`` instead of aborting the whole tool stream.
     """
     files: dict[str, FileChunk] = {}
-    failed_files: dict[str, tuple[DifyPluginToolInvokeMessage, dict[str, object]]] = {}
+    failed_files: dict[str, DifyPluginToolInvokeMessage] = {}
     merged_messages: list[DifyPluginToolInvokeMessage] = []
 
     def _fail_chunk(
@@ -446,7 +440,7 @@ def merge_blob_chunks(
         _backfill_size(failed_meta, resolved_length)
         failed_message = _chunk_error_message(error=error, meta=failed_meta or None)
         merged_messages.append(failed_message)
-        failed_files[chunk_id] = (failed_message, failed_meta)
+        failed_files[chunk_id] = failed_message
 
     for resp in response:
         if not isolate_errors and resp.chunk_error is not None:
@@ -468,9 +462,12 @@ def merge_blob_chunks(
             blob_data = resp.message.blob
             is_end = resp.message.end
 
-            if isolate_errors and chunk_id in failed_files:
-                failed_message, failed_meta = failed_files[chunk_id]
+            if chunk_id in failed_files:
+                failed_message = failed_files[chunk_id]
                 if isinstance(resp.meta, Mapping):
+                    failed_meta: dict[str, object] = (
+                        dict(failed_message.meta) if isinstance(failed_message.meta, Mapping) else {}
+                    )
                     failed_meta.update(resp.meta)
                     _backfill_size(failed_meta, total_length)
                     failed_message.meta = failed_meta or None

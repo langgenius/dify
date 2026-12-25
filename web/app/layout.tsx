@@ -19,13 +19,14 @@ import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-const
 import { SystemFeaturesBootstrapBoundary } from '@/features/system-features/bootstrap-boundary'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeProvider } from '@/features/theme/provider'
+import { getRootI18n } from '@/i18n/instance'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
 import { searchParamsToRecord } from '@/utils/url-path'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
-import { I18nServerProvider } from './components/provider/i18n-server'
+import { I18nProvider } from './components/provider/i18n'
 import { getHotkeyPlatform } from './hotkey-platform'
 import { HotkeysProvider } from './hotkeys-provider'
 import { NavigationProgress } from './navigation-progress'
@@ -181,7 +182,7 @@ export default function RootLayout() {
                 <QueryStateProvider>
                   <TanStackQueryProvider>
                     <CloudAnalytics />
-                    <I18nServerProvider>
+                    <I18nProvider i18n={getRootI18n()}>
                       <Suspense fallback={<RootHydrateFallback />}>
                         <DocumentMetadataSync />
                         <AppToaster timeout={5000} limit={3} />
@@ -197,7 +198,7 @@ export default function RootLayout() {
                         <NavigationProgress />
                         <RouteAnnouncer />
                       </Suspense>
-                    </I18nServerProvider>
+                    </I18nProvider>
                   </TanStackQueryProvider>
                 </QueryStateProvider>
               )}

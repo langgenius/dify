@@ -9,15 +9,14 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -27,11 +26,7 @@ const Conversion = () => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { datasetId } = useParams<{ datasetId: string }>()
   const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const { mutate: convert, isPending } = useMutation(
     consoleQuery.rag.pipelines.transform.datasets.byDatasetId.post.mutationOptions({
@@ -39,13 +34,8 @@ const Conversion = () => {
     }),
   )
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [currentUserId, dataset?.maintainer, dataset?.permission_keys, workspacePermissionKeys],
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
   const canConvertDataset = datasetACLCapabilities.canEdit
   const handleConvert = useCallback(() => {

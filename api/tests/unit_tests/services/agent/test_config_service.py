@@ -361,12 +361,11 @@ def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, 
     assert version.config_snapshot_dict == soul.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("operation", ["get_prompt", "update_prompt"])
 @pytest.mark.parametrize(
     "mismatch", ["tenant", "agent", "version_tenant", "version_agent", "account", "missing_account", "version", "kind"]
 )
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: str, sqlite_session: Session) -> None:
+def test_prompt_access_requires_complete_owner_chain(mismatch: str, sqlite_session: Session) -> None:
     version = _draft(
         version_id=BUILD_DRAFT,
         draft_type=AgentConfigDraftType.DEBUG_BUILD,
@@ -389,17 +388,18 @@ def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: s
     }
     service = _service(sqlite_session)
 
-    def call() -> dict[str, str]:
+    def call(operation: str) -> dict[str, str]:
         if operation == "get_prompt":
             return service.get_prompt(**target)
         return service.update_prompt(**target, prompt="replacement")
 
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        call()
+    for operation in ("get_prompt", "update_prompt"):
+        with pytest.raises(AgentConfigServiceError) as exc_info:
+            call(operation)
 
-    assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
-    sqlite_session.refresh(version)
-    assert version.config_snapshot.prompt.system_prompt == "private"
+        assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
+        sqlite_session.refresh(version)
+        assert version.config_snapshot.prompt.system_prompt == "private"
 
 
 def _zip_bytes(members: dict[str, bytes]) -> bytes:

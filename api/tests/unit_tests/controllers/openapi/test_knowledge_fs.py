@@ -64,7 +64,17 @@ def test_disabled_knowledge_fs_hides_openapi_route_before_facade_access(config_o
         handler(KnowledgeFsEntryListApi(), "workspace-1", "space-1")
 
 
-def test_each_knowledge_fs_command_has_its_own_command_oriented_openapi_route() -> None:
+@pytest.fixture(scope="module")
+def openapi_knowledge_fs_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(openapi_bp)
+    return app
+
+
+def test_each_knowledge_fs_command_has_its_own_command_oriented_openapi_route(
+    openapi_knowledge_fs_app: Flask,
+) -> None:
     from controllers.openapi.knowledge_fs import (
         KnowledgeFsEntryCompareApi,
         KnowledgeFsEntryContentSearchApi,
@@ -75,9 +85,7 @@ def test_each_knowledge_fs_command_has_its_own_command_oriented_openapi_route() 
         KnowledgeFsEntryTreeApi,
     )
 
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(openapi_bp)
+    app = openapi_knowledge_fs_app
     prefix = "/openapi/v1/workspaces/<string:workspace_id>/knowledge-fs/knowledge-spaces/<string:knowledge_space_id>/fs"
     expected = {
         f"{prefix}:cat": (KnowledgeFsEntryReadContentApi, "GET"),

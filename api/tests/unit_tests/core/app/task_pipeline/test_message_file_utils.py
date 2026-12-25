@@ -7,7 +7,6 @@ import pytest
 from core.app.task_pipeline.message_file_utils import (
     MessageFileInfoDict,
     extract_tool_file_uuid,
-    normalize_basename,
     prepare_file_dict,
 )
 from core.tools.signature import verify_tool_file_signature
@@ -161,25 +160,6 @@ def test_stored_tool_file_gets_a_fresh_signature(url: str, filename: str, tool_f
 )
 def test_file_without_a_resolvable_url_uses_defaults(transfer_method: FileTransferMethod, value: str) -> None:
     assert prepare_file_dict(_message_file(transfer_method), {}) == _expected(value, url="")
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("report.pdf", "report.pdf"),
-        ("../nested/dir/report.pdf", "report.pdf"),
-        (r"C:\nested\report.pdf", "report.pdf"),
-        ("  report.pdf  ", "report.pdf"),
-        (None, None),
-        ("", None),
-        ("   ", None),
-        (".", None),
-        ("..", None),
-        ("dir/..", None),
-    ],
-)
-def test_normalize_basename_extracts_safe_filename_or_none(raw: str | None, expected: str | None) -> None:
-    assert normalize_basename(raw) == expected
 
 
 @pytest.mark.parametrize(

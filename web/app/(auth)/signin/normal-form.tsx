@@ -1,18 +1,13 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { clearOAuthRegistrationGAGuard } from '@/app/components/base/amplitude/registration-session-state'
 import { flushEndUserRegistrationBeforeHandoff } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
-import {
-  OAUTH_NEW_USER_PARAM,
-  reportOAuthRegistrationIfNewUser,
-} from '@/app/components/oauth-registration-attribution'
+import { reportOAuthRegistration } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -134,9 +129,8 @@ function NormalForm() {
     if (isEndUser) {
       if (!accountSession.data?.logged_in || !accountCallback) return
 
-      const oauthStatus = searchParams.get(OAUTH_NEW_USER_PARAM)
       if (endUserHandoffRef.current?.href !== accountCallback) {
-        const persisted = reportOAuthRegistrationIfNewUser(searchParams, 'end_user')
+        const persisted = reportOAuthRegistration('end_user')
         endUserHandoffRef.current = {
           href: accountCallback,
           registrationDelivery: persisted ? flushEndUserRegistrationBeforeHandoff() : undefined,
@@ -147,23 +141,15 @@ function NormalForm() {
       if (handoff.redirected) return
 
       let active = true
-      const redirect = async () => {
+      const redirect = () => {
         if (!active) return
         handoff.redirected = true
-        if (oauthStatus !== null) {
-          if (oauthStatus === 'true') Cookies.remove('utm_info')
-          else clearOAuthRegistrationGAGuard()
-          const params = new URLSearchParams(searchParams)
-          params.delete(OAUTH_NEW_USER_PARAM)
-          // The document navigation below would otherwise start before this one commits.
-          await navigate({ search: params.toString() }, { replace: true, preventScrollReset: true })
-        }
         if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
         replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, navigate, basePath)
       }
 
       if (!handoff.registrationDelivery) {
-        void redirect()
+        redirect()
         return
       }
       void handoff.registrationDelivery.then(redirect)

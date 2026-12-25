@@ -18,8 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { pendingBuilderPromptAtom } from '@/features/dify-builder/creation/pending-prompt'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -60,12 +59,11 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
       select: (features) => features.apps,
     }),
   )
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
   const queryClient = useQueryClient()
   const setPendingCreation = useSetAtom(pendingBuilderPromptAtom)
   const createMutation = useMutation(
@@ -120,14 +118,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           }
           if (goal) setPendingCreation({ appId: app.id, prompt: goal })
           onCreated?.()
-          void navigate(
-            getRedirectionPath(app, {
-              currentUserId,
-              resourceMaintainer: app.maintainer,
-              workspacePermissionKeys,
-              isRbacEnabled: systemFeatures.rbac_enabled,
-            }),
-          )
+          void navigate(getRedirectionPath(app, permissionContext))
         },
       },
     )

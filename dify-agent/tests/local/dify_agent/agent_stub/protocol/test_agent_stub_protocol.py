@@ -42,6 +42,9 @@ def test_file_reference_has_canonical_wire_format() -> None:
         # API references may also retain a storage_key for compatibility.
         "dify-file-ref:eyJyZWNvcmRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEi"
         "LCJzdG9yYWdlX2tleSI6InRvb2xfZmlsZXMvdC9maWxlLmJpbiJ9",
+        # Exercise URL-safe Base64 alphabet characters ('-' and '_').
+        "dify-file-ref:eyJyZWNvcmRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEi"
+        "LCJzdG9yYWdlX2tleSI6InRvb2xfZmlsZXMvdC9-YWE_In0=",
     ],
 )
 def test_file_reference_record_id_accepts_api_wire_formats(reference: str) -> None:
@@ -57,6 +60,9 @@ def test_file_reference_record_id_accepts_api_wire_formats(reference: str) -> No
         "dify-file-ref:W10=",
         "dify-file-ref:e30=",
         "dify-file-ref:eyJyZWNvcmRfaWQiOiIifQ==",
+        _reference("tool-file-1") + "!",
+        file_reference("00000000-0000-4000-8000-000000000001").rstrip("="),
+        "dify-file-ref:中文",
     ],
 )
 def test_invalid_file_reference_has_no_record_id(reference: str) -> None:
@@ -239,7 +245,7 @@ def test_agent_stub_file_mapping_validates_reference_and_url_by_transfer_method(
         _ = AgentStubFileMapping(transfer_method="remote_url")
 
 
-@pytest.mark.parametrize("reference", ["raw-tool-file-uuid", "dify-file-ref:W10="])
+@pytest.mark.parametrize("reference", ["raw-tool-file-uuid", "dify-file-ref:W10=", _reference("tool-file-1") + "!"])
 def test_agent_stub_file_mapping_rejects_noncanonical_references(reference: str) -> None:
     with pytest.raises(ValidationError, match="canonical Dify file reference"):
         _ = AgentStubFileMapping(transfer_method="tool_file", reference=reference)

@@ -179,21 +179,33 @@ def test_login_status_translates_access_failures_to_http_errors(
     assert response.get_json()["code"] == error_code
 
 
+_WEB_LOGIN_APP: Flask | None = None
+
+
+def _get_web_login_app() -> Flask:
+    global _WEB_LOGIN_APP
+    if _WEB_LOGIN_APP is None:
+        from controllers.web import bp
+
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        app.register_blueprint(bp)
+        _WEB_LOGIN_APP = app
+    return _WEB_LOGIN_APP
+
+
 @pytest.mark.parametrize(
     "condition",
     ["missing-site", "dangling-site", "app-disabled", "site-disabled", "app-status-disabled", "unpublished"],
 )
 def test_unavailable_identity_is_canonical_404_before_authentication(
     condition: str,
-    app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
     account_application_services: ApplicationServices,
 ) -> None:
     """Keep the IP-access contract across the new Web authentication service boundary."""
-    from controllers.web import bp
-
     app_id = "11111111-1111-1111-1111-111111111111"
     config_id = "22222222-2222-2222-2222-222222222222"
     with sqlite_session_factory.begin() as session:
@@ -236,9 +248,10 @@ def test_unavailable_identity_is_canonical_404_before_authentication(
     bind_service(monkeypatch, service)
     monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
     apply_config_overrides(monkeypatch, NETWORK_ACCESS_TRUSTED_PROXY_CIDRS="172.18.0.0/16")
-    app.register_blueprint(bp)
-    response = app.test_client().get(
-        "/api/login/status?app_code=private-fixture", environ_overrides={"REMOTE_ADDR": "203.0.113.42"}
+    response = (
+        _get_web_login_app()
+        .test_client()
+        .get("/api/login/status?app_code=private-fixture", environ_overrides={"REMOTE_ADDR": "203.0.113.42"})
     )
 
     assert response.status_code == 404
@@ -259,10 +272,8 @@ def test_unavailable_identity_is_canonical_404_before_authentication(
     [(WebAppAccessUnavailableError("private dependency"), 503), (TypeError("private bug"), 500)],
 )
 def test_login_status_dependency_or_bug_is_not_hidden_as_app_404(
-    failure: Exception, status: int, app: Flask, monkeypatch: pytest.MonkeyPatch
+    failure: Exception, status: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from controllers.web import bp
-
     class FailingLoginStatusService(LoginStatusStub):
         @override
         def get_login_status(self, **kwargs: str | None) -> WebLoginStatus:
@@ -270,8 +281,7 @@ def test_login_status_dependency_or_bug_is_not_hidden_as_app_404(
 
     bind_service(monkeypatch, FailingLoginStatusService())
     monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
-    app.register_blueprint(bp)
-    response = app.test_client().get("/api/login/status?app_code=fixture")
+    response = _get_web_login_app().test_client().get("/api/login/status?app_code=fixture")
 
     assert response.status_code == status
     assert "client_ip" not in response.get_json()

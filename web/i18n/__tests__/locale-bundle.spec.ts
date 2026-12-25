@@ -1,5 +1,5 @@
 import { changeLanguage } from '../client'
-import { createClientI18n, getRootI18n } from '../instance'
+import { createI18n, getRootI18n } from '../instance'
 import { loadLocaleBundle } from '../locale-bundle'
 import { namespaces } from '../resources'
 
@@ -24,7 +24,7 @@ it('makes every namespace ready at once and keeps it so after a language change'
 
 it('does not download English next to a bundle that already includes it', async () => {
   mocks.loadNamespace.mockClear()
-  const i18n = createClientI18n('zh-Hans')
+  const i18n = createI18n('zh-Hans')
   await loadLocaleBundle(i18n, 'zh-Hans')
 
   await i18n.loadNamespaces(['common', 'login'])

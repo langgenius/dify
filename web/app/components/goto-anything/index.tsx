@@ -15,8 +15,6 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { gotoAnythingDialogHandle, gotoAnythingDrawerHandle } from './handles'
 import { GOTO_ANYTHING_HOTKEY } from './hotkeys'
@@ -36,7 +34,6 @@ export function GotoAnything() {
   const [activePlugin, setActivePlugin] = useState<Plugin>()
   const [retainedPlugin, setRetainedPlugin] = useState<Plugin>()
   if (activePlugin && activePlugin !== retainedPlugin) setRetainedPlugin(activePlugin)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
   const dialogInputRef = useRef<HTMLInputElement>(null)
   const drawerInputRef = useRef<HTMLInputElement>(null)
 
@@ -116,19 +113,14 @@ export function GotoAnything() {
         </DrawerVirtualKeyboardProvider>
       </Drawer>
 
-      {retainedPlugin && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={Boolean(activePlugin)}
-            manifest={retainedPlugin}
-            uniqueIdentifier={retainedPlugin.latest_package_identifier}
-            onClose={() => setActivePlugin(undefined)}
-            onSuccess={() => setActivePlugin(undefined)}
-          />
-        </PluginInstallPermissionProvider>
+      {retainedPlugin && (
+        <InstallFromMarketplace
+          open={Boolean(activePlugin)}
+          manifest={retainedPlugin}
+          uniqueIdentifier={retainedPlugin.latest_package_identifier}
+          onClose={() => setActivePlugin(undefined)}
+          onSuccess={() => setActivePlugin(undefined)}
+        />
       )}
     </>
   )

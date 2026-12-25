@@ -85,11 +85,7 @@ export type AutoAvatarGenerator = {
 
 function getDefaultBaseUrl(): string {
   const normalizedBasePath = basePath.replace(/\/$/, '')
-  const origin =
-    typeof globalThis.location?.href === 'string' && globalThis.location.href
-      ? globalThis.location.href
-      : 'http://localhost/'
-  return new URL(`${normalizedBasePath}/agent-faces/`, origin).href
+  return new URL(`${normalizedBasePath}/agent-faces/`, window.location.href).href
 }
 
 async function fetchStaticJson<T>(url: string): Promise<T> {

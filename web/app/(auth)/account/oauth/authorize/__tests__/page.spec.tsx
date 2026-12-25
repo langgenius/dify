@@ -2,12 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { storeOAuthRegistrationSignal } from '@/app/components/base/amplitude/registration-session-state'
 import * as registrationTracking from '@/app/components/base/amplitude/registration-tracking'
 import * as amplitudeUtils from '@/app/components/base/amplitude/utils'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import OAuthAuthorizeLayout from '../layout'
 import OAuthAuthorize from '../page'
 
 const navigation = createTestNavigation({ url: '/account/oauth/authorize' })
@@ -46,7 +48,9 @@ function renderPage() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <OAuthAuthorize />
+      <OAuthAuthorizeLayout>
+        <OAuthAuthorize />
+      </OAuthAuthorizeLayout>
     </QueryClientProvider>,
   )
 }
@@ -203,14 +207,16 @@ describe('OAuthAuthorize', () => {
     expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument()
   })
 
-  it('still returns to marketplace after a new-user registration with utm_source', async () => {
+  it('reports a new account before it returns to marketplace', async () => {
+    const gtag = vi.fn(() => countRequests('/oauth/provider/authorize'))
+    vi.stubGlobal('gtag', gtag)
+    storeOAuthRegistrationSignal('?client_id=marketplace-client&utm_source=dify_marketplace')
     navigation.navigate(
       `?${new URLSearchParams({
         client_id: 'marketplace-client',
         redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
         response_type: 'code',
         state: 'marketplace-state',
-        oauth_new_user: 'true',
         utm_source: 'dify_marketplace',
       })}`,
     )
@@ -223,6 +229,12 @@ describe('OAuthAuthorize', () => {
         'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
       ),
     )
+    expect(gtag).toHaveBeenCalledExactlyOnceWith('event', 'user_registration_success_with_utm', {
+      method: 'oauth',
+      entry_mode: 'console',
+      utm_source: 'dify_marketplace',
+    })
+    expect(gtag).toHaveReturnedWith(0)
   })
 
   it('redirects after a bounded wait when analytics flushing hangs', async () => {

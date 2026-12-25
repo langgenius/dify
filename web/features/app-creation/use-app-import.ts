@@ -16,7 +16,10 @@ import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import DSLImportWarningDescription from '@/features/dsl-import/warning-description'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import {
+  resourceAccessConfigAvailable,
+  systemFeaturesQueryOptions,
+} from '@/features/system-features/client'
 import { DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -140,12 +143,18 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
     if (!redirection) return
     const [redirectionTarget, systemFeatures, { profile }] = redirection
     void navigate(
-      getRedirectionPath(redirectionTarget, {
-        currentUserId: profile.id,
-        resourceMaintainer: profile.id,
-        workspacePermissionKeys,
-        isRbacEnabled: systemFeatures.rbac_enabled,
-      }),
+      getRedirectionPath(
+        {
+          ...redirectionTarget,
+          maintainer: profile.id,
+        },
+        {
+          currentUserId: profile.id,
+          workspacePermissionKeys,
+          appDeployEnabled: systemFeatures.enable_app_deploy === true,
+          resourceAccessConfigAvailable: resourceAccessConfigAvailable(systemFeatures),
+        },
+      ),
     )
   }
 

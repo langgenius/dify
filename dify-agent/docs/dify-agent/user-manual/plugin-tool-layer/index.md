@@ -35,18 +35,19 @@ filenames are reduced to safe basenames (missing names default to
 `<tool_name>_output_<index><ext>` in stream order), known media MIME aliases
 (such as `application/x-pdf`, `image/jpg`, and `audio/wave`) are normalized to
 canonical media MIME types, missing or generic `application/octet-stream` MIME
-types are inferred from known extensions when possible, and missing or
-conflicting extensions are repaired without overwriting equivalent safe
-extensions or safe unknown extensions. Successful blob outputs return a native
-`ToolReturn` with `metadata["dify_plugin_blob_files"]` containing the persisted
-ToolFile IDs in stream order. The API validates their ownership and delivers
-assistant attachments in chat and Agent Logs. These IDs are attachment
+types are inferred from known extensions when possible (preserving safe unknown
+extensions and appending `.bin` when no safe extension is present), and for
+explicit non-generic MIME types missing or non-matching extensions are repaired
+without overwriting equivalent safe extensions. Successful blob outputs return a
+native `ToolReturn` with `metadata["dify_plugin_blob_files"]` containing the
+persisted ToolFile IDs in stream order. The API validates their ownership and
+delivers assistant attachments in chat and Agent Logs. These IDs are attachment
 candidates, not authorization tokens. Other media messages provide handles for
 `read_media` without adding attachment IDs. Tools without `max_calls_per_run`
 and without successfully uploaded blobs return plain text (`str`). When a tool
 configures `max_calls_per_run` and also produces successfully uploaded blobs, a
 single `ToolReturn.metadata` merges `dify_plugin_blob_files` with
-`dify_tool_call_limit` (and `dify_tool_execution_failed` when the tool fails).
+`dify_tool_call_limit`.
 
 Each prepared tool includes `plugin_unique_identifier` (version and checksum)
 alongside `plugin_id`. The daemon receives it as `X-Plugin-Unique-Identifier`

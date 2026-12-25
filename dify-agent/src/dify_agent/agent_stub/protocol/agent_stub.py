@@ -124,15 +124,18 @@ def file_reference(record_id: str) -> str:
 def file_reference_record_id(reference: str) -> str:
     """Decode a canonical locator's record ID without authorizing access to it.
 
-    Invalid references raise ValueError. Consumers must still verify ownership
-    through the control plane or database before reading or attaching the file.
+    Requires strict padded URL-safe Base64 encoding of a JSON object with a
+    non-empty string ``record_id``; invalid references raise ValueError.
+    Consumers must still verify ownership through the control plane or database
+    before reading or attaching the file.
     """
     prefix = "dify-file-ref:"
     if not reference.startswith(prefix):
         raise ValueError("reference must be a canonical Dify file reference")
     encoded_payload = reference.removeprefix(prefix)
     try:
-        payload = json.loads(base64.urlsafe_b64decode(encoded_payload.encode()))
+        decoded_payload = base64.b64decode(encoded_payload.encode("ascii"), altchars=b"-_", validate=True)
+        payload = json.loads(decoded_payload)
     except ValueError as exc:
         raise ValueError("reference must be a canonical Dify file reference") from exc
     record_id = payload.get("record_id") if isinstance(payload, dict) else None
