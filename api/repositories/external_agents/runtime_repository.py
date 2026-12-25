@@ -15,7 +15,7 @@ from hashlib import sha256
 from typing import overload
 from uuid import uuid4
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -78,6 +78,29 @@ from services.external_agents.runtime_contracts import (
 from services.external_agents.traceability import ReportedCallUsage
 
 logger = logging.getLogger(__name__)
+
+
+class _DispatchCapabilities(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    streaming: bool = False
+
+
+class _DispatchCard(BaseModel):
+    """Only a verified boolean on the pinned Card can enable streaming, including for older revisions."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    capabilities: _DispatchCapabilities
+
+    @classmethod
+    def supports_streaming(cls, value: object) -> bool:
+        """Read the persisted capability. Missing, malformed or coercible values fall back to plain Send."""
+        try:
+            return cls.model_validate(value).capabilities.streaming
+        except ValidationError:
+            return False
+
 
 _INVOCATION = TypeAdapter(Invocation)
 _CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
@@ -1166,14 +1189,13 @@ class ExternalRuntimeRepository:
             if row.auth_type == "none"
             else SealedBearerAuth(tenant_id=row.tenant_id, ciphertext=row.credential_ciphertext or "")
         )
-        card_capabilities = row.agent_card.get("capabilities")
         return ConnectionSpec(
             endpoint=row.endpoint,
             authentication=auth,
             interface_url=row.interface_url,
             remote_tenant=row.capabilities.get("remote_tenant"),
             enabled_extensions=tuple(row.capabilities.get("required_extensions", ())),
-            supports_streaming=isinstance(card_capabilities, dict) and card_capabilities.get("streaming") is True,
+            supports_streaming=_DispatchCard.supports_streaming(row.agent_card),
         )
 
     @staticmethod
@@ -1213,12 +1235,15 @@ class ExternalRuntimeRepository:
         return session.scalar(statement.with_for_update() if lock else statement)
 
     def _agent_call_record(self, row: ExternalAgentInvocation) -> AgentCallInvocation:
-        invocation = self._record(row)
-        parsed = (
-            _CALL_OBSERVATION.validate_python(row.response_payload)
-            if row.response_payload is not None
-            else ExternalCallSnapshot(row.id, ExternalCallState.UNKNOWN, reason="external_submission_unknown")
-        )
+        try:
+            invocation = self._record(row)
+            parsed = (
+                _CALL_OBSERVATION.validate_python(row.response_payload)
+                if row.response_payload is not None
+                else ExternalCallSnapshot(row.id, ExternalCallState.UNKNOWN, reason="external_submission_unknown")
+            )
+        except ValidationError:
+            raise RuntimeError("call_unavailable", "The stored external observation is invalid.") from None
         if parsed.invocation_id != row.id:
             raise RuntimeError("call_unavailable", "The external observation owner has changed.")
         return AgentCallInvocation(invocation, parsed)

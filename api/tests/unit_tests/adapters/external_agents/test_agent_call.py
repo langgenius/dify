@@ -353,6 +353,35 @@ def test_auth_path_and_old_credential_errors_preserve_safe_last_remote_state(har
     assert harness.requester.requests[-1][2]["headers"]["Authorization"] == f"Bearer {_TOKEN}"
 
 
+def test_invalid_stored_action_cannot_be_recovered_or_trigger_a_second_send(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    harness.requester.responses.append(response({"task": _input_required()}))
+    receipt = harness.adapter.submit(attempt)
+    assert receipt.action == {"question": "Which implementation?"}
+    assert harness.adapter.recover(harness.scope, attempt.permit.call_id) == receipt
+
+    with harness.sessions.begin() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.response_payload is not None
+        row.response_payload = {
+            **row.response_payload,
+            "action": {"question": "Approve", "path_available": "true", "authorization_url": _OLD + "/private"},
+        }
+    assert harness.adapter.recover(harness.scope, attempt.permit.call_id) is None
+    assert len(harness.requester.requests) == 1
+
+
+def test_agent_call_dispatch_never_coerces_stored_streaming_strings(harness: _Harness) -> None:
+    with harness.sessions.begin() as session:
+        revision = session.get_one(ExternalAgentConnectionRevision, harness.policy.revision)
+        revision.agent_card = {"capabilities": {"streaming": "true"}}
+    harness.requester.responses.append(response({"task": _input_required()}))
+    result = harness.adapter.submit(harness.prepare())
+    assert result.state == ExternalCallState.INPUT_REQUIRED
+    assert len(harness.requester.requests) == 1
+    assert harness.requester.requests[0][1] == _OLD + "/a2a/message:send"
+
+
 def test_wrong_context_and_task_cannot_overwrite_partial_result_or_open_new_action(harness: _Harness) -> None:
     attempt = harness.prepare()
     swapped = task(contextId="other-context", artifacts=[{"artifactId": "foreign", "parts": [{"text": "foreign"}]}])

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from uuid import UUID
 
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -63,12 +64,15 @@ def lock_added_upload_file_references(
         )
 
 
-def _snapshot_payload(snapshot: str | None) -> object:
-    """Interpret a serialized snapshot without changing its saved representation."""
+def _previous_snapshot(snapshot: str | None) -> SessionSnapshot | None:
+    """Only resumable state may exempt unchanged upload references from validation."""
+    if snapshot is None:
+        return None
     try:
-        return json.loads(snapshot) if snapshot is not None else None
-    except ValueError:
-        return snapshot
+        return SessionSnapshot.model_validate_json(snapshot)
+    except (ValidationError, TypeError):
+        # Corrupt legacy slots must not grant exemptions to the replacement snapshot.
+        return None
 
 
 def _snapshot_id(value: str) -> bool:
@@ -90,7 +94,9 @@ def lock_added_snapshot_upload_references(
     tool output can also name a known ToolFile in this tenant. Classification
     does not grant permission to open that file.
     """
-    previous_payload, current_payload = _snapshot_payload(previous), _snapshot_payload(current)
+    stored = _previous_snapshot(previous)
+    previous_payload = stored.layers if stored is not None else None
+    current_payload = SessionSnapshot.model_validate_json(current).layers
     newly_typed = trusted_upload_file_ids(current_payload, include_opaque_references=False) - trusted_upload_file_ids(
         previous_payload, include_opaque_references=False
     )

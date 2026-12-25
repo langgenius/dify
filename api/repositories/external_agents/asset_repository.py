@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import starmap
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -61,6 +61,17 @@ def utc_time(value: datetime) -> datetime:
 
 def now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+class _AppReferenceGroup(TypedDict):
+    app_id: str
+    agent_id: NotRequired[str]
+    name: str
+    mode: str
+    node_ids: list[str]
+    icon_type: str | None
+    icon: str | None
+    icon_background: str | None
 
 
 class ExternalAssetRepository:
@@ -797,7 +808,7 @@ class ExternalAssetRepository:
                 accessible_agent_ids=visible_ids,
                 app_ids=app_ids,
             )
-            grouped: dict[str, dict[str, Any]] = {
+            grouped: dict[str, _AppReferenceGroup] = {
                 parent["app_id"]: {
                     "app_id": parent["app_id"],
                     "agent_id": parent["agent_id"],

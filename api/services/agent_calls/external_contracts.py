@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Annotated, Literal, NotRequired, Protocol
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, with_config
+from typing_extensions import TypedDict
 
 from .contracts import DispatchInput, ParentScope
 
@@ -17,6 +18,55 @@ class ExternalCallState(StrEnum):
     FAILED = "failed"
     CANCELLED = "canceled"
     UNKNOWN = "unknown"
+
+
+@with_config(ConfigDict(strict=True, extra="forbid"))
+class ExternalInputAction(TypedDict):
+    """A provider question without any authorization path."""
+
+    question: str
+
+
+@with_config(ConfigDict(strict=True, extra="forbid"))
+class ExternalAuthorizationAction(TypedDict):
+    """The optional path is only present for a validated provider URL."""
+
+    question: str
+    path_available: bool
+    authorization_url: NotRequired[str]
+
+
+type ExternalAction = ExternalInputAction | ExternalAuthorizationAction
+
+
+class ExternalInputRequired(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+    kind: Literal["input_required"]
+    question: str
+
+
+class ExternalInputUnavailable(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+    kind: Literal["input_unavailable"]
+    question: str
+
+
+class ExternalAuthorizationRequired(BaseModel):
+    """Older handoffs without a path carry only their authorization question."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+    kind: Literal["authorization_required"]
+    question: str
+    path_available: bool = False
+    authorization_url: str | None = None
+
+
+type ExternalActionMessage = Annotated[
+    ExternalInputRequired | ExternalInputUnavailable | ExternalAuthorizationRequired, Field(discriminator="kind")
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +83,7 @@ class ExternalCallSnapshot:
     context_id: str | None = None
     output: JsonValue = None
     reason: str | None = None
-    action: dict[str, JsonValue] | None = None
+    action: ExternalAction | None = None
     can_supplement: bool = False
     version: int = 0
     execution_state: str | None = None
