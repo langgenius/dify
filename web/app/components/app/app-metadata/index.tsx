@@ -289,7 +289,7 @@ export function AppMetadataForm({
                 isGenerating={autoAvatar.isGenerating}
                 disabled={busy}
                 size="xs"
-                className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
+                className="absolute -inset-e-1 -bottom-1 rounded-full shadow-xs"
                 onClick={autoAvatar.regenerate}
               />
             )}

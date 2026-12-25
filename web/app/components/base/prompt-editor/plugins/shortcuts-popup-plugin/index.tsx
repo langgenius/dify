@@ -7,7 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { $getSelection, $isRangeSelection } from 'lexical'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 export const SHORTCUTS_EMPTY_CONTENT = 'shortcuts_empty_content'
@@ -59,9 +59,6 @@ function getWorkflowPanelAdjacentPlacement(): FixedPlacementState {
 }
 
 function getWorkflowPanelAdjacentPlacementSnapshot() {
-  /* v8 ignore next 2 -- server/non-browser fallback for a client-only positioning branch. @preserve */
-  if (typeof window === 'undefined' || typeof document === 'undefined') return '0|0|0|0'
-
   const placement = getWorkflowPanelAdjacentPlacement()
   return [placement.right, placement.top, placement.availableWidth, placement.availableHeight].join(
     '|',
@@ -79,9 +76,6 @@ function parseWorkflowPanelAdjacentPlacement(snapshot: string): FixedPlacementSt
 }
 
 function subscribeWorkflowPanelAdjacentPlacement(callback: () => void) {
-  /* v8 ignore next 2 -- server/non-browser fallback for a client-only positioning branch. @preserve */
-  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
-
   window.addEventListener('resize', callback)
 
   const rightPanel = document.querySelector('[data-workflow-right-panel]')
@@ -109,17 +103,12 @@ export default function ShortcutsPopupPlugin({
   const workflowPanelAdjacentPlacementSnapshot = useSyncExternalStore(
     subscribeWorkflowPanelAdjacentPlacement,
     getWorkflowPanelAdjacentPlacementSnapshot,
-    () => '0|0|0|0',
   )
   const portalRef = useRef<HTMLDivElement | null>(null)
   const lastSelectionRef = useRef<Range | null>(null)
 
-  /* v8 ignore next -- defensive non-browser fallback; this client-only plugin runs where document exists (browser/test DOM runtime). @preserve */
-  const containerEl = useMemo(
-    () => container ?? (typeof document !== 'undefined' ? document.body : null),
-    [container],
-  )
-  const useContainer = !!containerEl && containerEl !== document.body
+  const containerEl = container ?? document.body
+  const useContainer = containerEl !== document.body
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     placement: 'bottom-start',
@@ -271,7 +260,7 @@ export default function ShortcutsPopupPlugin({
     [editor, closePortal],
   )
 
-  if (!open || !containerEl) return null
+  if (!open) return null
 
   const isFixedPanelAdjacent = displayMode === 'workflow-panel-adjacent-center'
   const fixedPlacementState = parseWorkflowPanelAdjacentPlacement(

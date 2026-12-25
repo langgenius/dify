@@ -206,6 +206,12 @@ describe('tool query selectors', () => {
       api_key_value: '[__HIDDEN__]',
       api_key_query_param: undefined,
     })
+    expect(
+      selectCustomCollection({
+        ...detail,
+        credentials: { auth_type: 'api_key', api_key_value: '[__HIDDEN__]' },
+      }).credentials,
+    ).toMatchObject({ auth_type: 'api_key', api_key_header_prefix: 'custom' })
     expect(selectCustomCollection(detail)).toMatchObject({
       credentials: { auth_type: 'none' },
       privacy_policy: '',

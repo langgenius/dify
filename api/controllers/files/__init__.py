@@ -20,9 +20,10 @@ files_ns = Namespace("files", description="File operations", path="/")
 def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespaces and schema models exist."""
 
-    from . import appdeploy_files, plugin_file_upload, tool_files, upload_file_delivery
+    from . import agent_call_files, appdeploy_files, plugin_file_upload, tool_files, upload_file_delivery
 
     return (
+        agent_call_files,
         appdeploy_files,
         plugin_file_upload,
         tool_files,
@@ -31,6 +32,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 
 (
+    agent_call_files,
     appdeploy_files,
     plugin_file_upload,
     tool_files,

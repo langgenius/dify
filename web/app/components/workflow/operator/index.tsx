@@ -2,8 +2,6 @@ import type { Node } from 'reactflow'
 import { memo, useCallback, useState } from 'react'
 import { MiniMap } from 'reactflow'
 import UndoRedo from '../header/undo-redo'
-import { useWorkflowViewport } from '../hooks/use-workflow-viewport'
-import SchematicOverviewEntry from '../schematic-overview/schematic-overview-entry'
 import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import VariableInspectPanel from '../variable-inspect'
@@ -23,7 +21,6 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   const setShowUserComments = useStore((s) => s.setShowUserComments)
   const controlMode = useStore((s) => s.controlMode)
   const isCommentMode = controlMode === ControlMode.Comment
-  const { handleViewportUserInteraction } = useWorkflowViewport()
 
   const handleToggleMiniMap = useCallback(() => {
     setShowMiniMap((prev) => !prev)
@@ -52,22 +49,18 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
         <VariableTrigger />
         <div className="pointer-events-auto relative">
           {showMiniMap && (
-            <SchematicOverviewEntry>
-              <MiniMap
-                pannable
-                zoomable
-                onPointerDownCapture={handleViewportUserInteraction}
-                onWheelCapture={handleViewportUserInteraction}
-                style={{
-                  width: 102,
-                  height: 72,
-                }}
-                maskColor="var(--color-workflow-minimap-bg)"
-                nodeClassName={getMiniMapNodeClassName}
-                nodeStrokeWidth={3}
-                className="absolute! bottom-0! m-0! h-18.25! w-25.75! rounded-lg! border-[0.5px]! border-divider-subtle! bg-background-default-subtle! shadow-md! shadow-shadow-shadow-5!"
-              />
-            </SchematicOverviewEntry>
+            <MiniMap
+              pannable
+              zoomable
+              style={{
+                width: 102,
+                height: 72,
+              }}
+              maskColor="var(--color-workflow-minimap-bg)"
+              nodeClassName={getMiniMapNodeClassName}
+              nodeStrokeWidth={3}
+              className="absolute! bottom-10! m-0! h-18.25! w-25.75! rounded-lg! border-[0.5px]! border-divider-subtle! bg-background-default-subtle! shadow-md! shadow-shadow-shadow-5!"
+            />
           )}
           <ZoomInOut
             showMiniMap={showMiniMap}

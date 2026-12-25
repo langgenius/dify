@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPMethod
 from unittest.mock import Mock
@@ -35,6 +36,7 @@ from werkzeug.exceptions import BadRequest, NotFound
 from werkzeug.test import TestResponse
 
 from constants.oauth_bearer import TokenType
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi import workspaces as workspaces_module
 from controllers.openapi._errors import (
@@ -56,6 +58,7 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
+from enums import CloudPlan, DeploymentEdition
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
@@ -69,6 +72,7 @@ from services.errors.workspace import (
     WorkspaceInvitationQuotaError,
     WorkspaceMemberLicenseQuotaError,
 )
+from services.feature_service import FeatureService
 from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
@@ -789,3 +793,84 @@ def test_update_role_exception_mapping(
             member_id=member_id,
             body=MemberRoleUpdatePayload(role="admin"),
         )
+
+
+def test_update_role_rejects_cloud_sandbox_when_rbac_enabled(
+    database_session: Session,
+    account_domain: AccountDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws_id, member_id = str(uuid.uuid4()), str(uuid.uuid4())
+    acct_id = uuid.uuid4()
+    api = WorkspaceMemberApi()
+
+    _persist_workspace(
+        database_session,
+        ws_id,
+        [
+            (str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True),
+            (member_id, "member@example.com", TenantAccountRole.NORMAL, False),
+        ],
+    )
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+
+    with pytest.raises(PaidPlanRequiredError):
+        openapi_handler(WorkspaceMemberApi.patch)(
+            api,
+            _context(database_session, acct_id, ws_id),
+            workspace_id=ws_id,
+            member_id=member_id,
+            body=MemberRoleUpdatePayload(role="admin"),
+        )
+
+    assert account_domain.members.get_role(ws_id, member_id) == TenantAccountRole.NORMAL
+
+
+def test_update_role_allows_cloud_paid_plan_and_skips_billing_when_rbac_disabled(
+    database_session: Session,
+    account_domain: AccountDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws_id, member_id = str(uuid.uuid4()), str(uuid.uuid4())
+    acct_id = uuid.uuid4()
+    api = WorkspaceMemberApi()
+
+    _persist_workspace(
+        database_session,
+        ws_id,
+        [
+            (str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True),
+            (member_id, "member@example.com", TenantAccountRole.NORMAL, False),
+        ],
+    )
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
+
+    result = openapi_handler(WorkspaceMemberApi.patch)(
+        api,
+        _context(database_session, acct_id, ws_id),
+        workspace_id=ws_id,
+        member_id=member_id,
+        body=MemberRoleUpdatePayload(role="admin"),
+    )
+    assert isinstance(result, MemberActionResponse)
+    assert account_domain.members.get_role(ws_id, member_id) == TenantAccountRole.ADMIN
+
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=False)
+    monkeypatch.setattr(
+        FeatureService,
+        "get_workspace_plan",
+        lambda _tenant_id: (_ for _ in ()).throw(AssertionError("billing must not be queried when RBAC is disabled")),
+    )
+    result = openapi_handler(WorkspaceMemberApi.patch)(
+        api,
+        _context(database_session, acct_id, ws_id),
+        workspace_id=ws_id,
+        member_id=member_id,
+        body=MemberRoleUpdatePayload(role="normal"),
+    )
+    assert isinstance(result, MemberActionResponse)
+    assert account_domain.members.get_role(ws_id, member_id) == TenantAccountRole.NORMAL

@@ -1,28 +1,22 @@
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
-import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMutation } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { deleteTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
-import { DeleteSubscriptionDialogContent } from './delete-subscription-dialog'
 import { EditModal } from './edit'
 
 type Props = {
   data: TriggerSubscription
+  deleteDialog: AlertDialogHandle<TriggerSubscription>
   pluginDetail: PluginDetail
 }
 
-const SubscriptionCard = ({ data, pluginDetail }: Props) => {
+const SubscriptionCard = ({ data, deleteDialog, pluginDetail }: Props) => {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const deleteActionsRef = useRef<AlertDialogActions>(null)
-  const { mutate: deleteSubscription, isPending: isDeleting } = useMutation(
-    deleteTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
-  )
   const [isShowEditModal, setIsShowEditModal] = useState(false)
 
   return (
@@ -49,30 +43,19 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             >
               <span aria-hidden="true" className="i-ri-edit-line size-4" />
             </IconButton>
-            <AlertDialog
-              actionsRef={deleteActionsRef}
-              onOpenChange={(open, details) => {
-                if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
-              }}
-            >
-              <AlertDialogTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                    tone="destructive"
-                    className="subscription-delete-btn transition-colors"
-                  >
-                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
-                  </IconButton>
-                }
-              />
-              <DeleteSubscriptionDialogContent
-                subscription={data}
-                deleteSubscription={deleteSubscription}
-                isDeleting={isDeleting}
-                onDeleted={() => deleteActionsRef.current?.close()}
-              />
-            </AlertDialog>
+            <AlertDialogTrigger
+              handle={deleteDialog}
+              payload={data}
+              render={
+                <IconButton
+                  aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                  tone="destructive"
+                  className="subscription-delete-btn transition-colors"
+                >
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                </IconButton>
+              }
+            />
           </div>
         </div>
 

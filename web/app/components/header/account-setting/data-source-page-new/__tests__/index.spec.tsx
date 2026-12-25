@@ -3,7 +3,10 @@ import type { PluginsFromMarketplaceResponse } from '@dify/contracts/marketplace
 import type { consoleClient } from '@/service/console'
 import type { marketplaceClient } from '@/service/marketplace'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { zPluginCategoryInstalledPluginResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import {
+  zGetWorkspacesCurrentPluginMarketplacePkgResponse,
+  zPluginCategoryInstalledPluginResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -23,6 +26,7 @@ const api = vi.hoisted(() => ({
   sources: vi.fn<typeof consoleClient.auth.plugin.datasource.list.get>(),
   installed: vi.fn<typeof consoleClient.workspaces.current.plugin.byCategory.list.get>(),
   installedIds: vi.fn<typeof consoleClient.workspaces.current.plugin.installedIds.get>(),
+  install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   uninstall: vi.fn<typeof consoleClient.workspaces.current.plugin.uninstall.post>(),
   readme: vi.fn<typeof consoleClient.workspaces.current.plugin.readme.get>(),
   collection: vi.fn<typeof marketplaceClient.collectionPlugins>(),
@@ -43,6 +47,12 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.uninstall.post': api.uninstall,
+      'workspaces.current.plugin.install.marketplace.post': api.install,
+      'workspaces.current.plugin.marketplace.pkg.get': async () =>
+        zGetWorkspacesCurrentPluginMarketplacePkgResponse.parse({
+          manifest: createPluginEntity().declaration,
+        }),
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'auth.plugin.datasource.list.get': api.sources,
       'workspaces.current.plugin.readme.get': api.readme,
       'workspaces.current.plugin.byCategory.list.get': api.installed,
@@ -103,6 +113,7 @@ beforeEach(() => {
   api.sources.mockReset().mockResolvedValue({ result: providers })
   api.installed.mockReset().mockResolvedValue({ plugins: [], has_more: false, builtin_tools: [] })
   api.installedIds.mockReset().mockResolvedValue({ plugin_ids: ['plugin-1', 'plugin-2'] })
+  api.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
   api.uninstall.mockReset().mockResolvedValue({ success: true })
   api.readme.mockReset().mockResolvedValue({ readme: '# Datasource setup guide' })
   api.collection.mockReset().mockResolvedValue(collectionResult)
@@ -351,6 +362,32 @@ it('combines recommendations without installed plugins or duplicates and sends d
   expect(screen.queryByText('Recommended Source')).not.toBeInTheDocument()
   await user.click(marketplaceToggle())
   expect(screen.getByText('Recommended Source')).toBeInTheDocument()
+})
+
+it('keeps reporting an installation when the search that follows it fails', async () => {
+  const { user } = setup({ systemFeatures: { enable_marketplace: true, rbac_enabled: true } })
+  await screen.findByRole('article', { name: 'Recommended Source' })
+  await user.type(screen.getByRole('searchbox'), 'recommended')
+  await waitFor(() =>
+    expect(api.search).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ query: 'recommended' }) }),
+      expect.anything(),
+    ),
+  )
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'plugin.detailPanel.operation.install Recommended Source',
+    }),
+  )
+  api.installedIds.mockResolvedValue({ plugin_ids: ['recommendation'] })
+  api.search.mockRejectedValue(new Error('Unavailable'))
+  const installer = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+  await user.click(within(installer).getByRole('button', { name: 'plugin.installModal.install' }))
+
+  expect(await screen.findByText('common.errorBoundary.title')).toBeInTheDocument()
+  expect(
+    screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+  ).toBeVisible()
 })
 
 it.each(['collection', 'search'] as const)(

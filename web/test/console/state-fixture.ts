@@ -49,6 +49,7 @@ const isCurrentWorkspaceManagerAtom = atom(false)
 const isCurrentWorkspaceOwnerAtom = atom(false)
 const isCurrentWorkspaceDatasetOperatorAtom = atom(false)
 const currentWorkspaceLoadingAtom = atom(false)
+const currentWorkspaceLoadErrorAtom = atom<unknown>(null)
 const refreshCurrentWorkspaceCallbackAtom = atom({ callback: () => {} })
 const refreshCurrentWorkspaceAtom = atom(null, (get) =>
   get(refreshCurrentWorkspaceCallbackAtom).callback(),
@@ -78,13 +79,18 @@ const systemFeaturesQueryAtom = atomWithQuery<GetSystemFeaturesResponse>(() => (
   queryFn: () => new Promise<GetSystemFeaturesResponse>(() => {}),
   enabled: false,
 }))
+const resolvedFeaturesAtom = atom(
+  (get) => get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom),
+)
+const appDeployEnabledAtom = atom((get) => get(resolvedFeaturesAtom).enable_app_deploy === true)
 const resourceAccessConfigAvailableAtom = atom((get) => {
-  const features = get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom)
+  const features = get(resolvedFeaturesAtom)
   return Boolean(features.rbac_enabled) && features.deployment_edition !== 'CLOUD'
 })
 const permissionContextAtom = atom<PermissionContext>((get) => ({
   currentUserId: get(mockedUserProfileIdAtom) ?? get(userProfileQueryAtom).data?.profile.id ?? null,
   workspacePermissionKeys: get(workspacePermissionKeysAtom),
+  appDeployEnabled: get(appDeployEnabledAtom),
   resourceAccessConfigAvailable: get(resourceAccessConfigAvailableAtom),
 }))
 
@@ -151,6 +157,7 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
     isCurrentWorkspaceOwnerAtom,
     isCurrentWorkspaceDatasetOperatorAtom,
     currentWorkspaceLoadingAtom,
+    currentWorkspaceLoadErrorAtom,
     refreshCurrentWorkspaceAtom,
   }
 }
@@ -181,6 +188,7 @@ export const createSystemFeaturesStateModuleMock = (getState: ConsoleStateFixtur
   return {
     deploymentEditionAtom,
     brandingEnabledAtom,
+    appDeployEnabledAtom,
     resourceAccessConfigAvailableAtom,
   }
 }

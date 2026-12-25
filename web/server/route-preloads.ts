@@ -15,7 +15,11 @@ function parseTemplate(source: string) {
   if (!match) return { source, html: source }
   const html = source.replace(match[0], '')
   const preloads = JSON.parse(match[1]!) as RoutePreloads
-  const routes = preloads.routes.map(([path, files]) => ({ path, files }))
+  const routes = preloads.routes.map(([path, files]) => ({
+    path,
+    files,
+    ...(path !== '*' ? { caseSensitive: true } : undefined),
+  }))
   return { source, html, preloads: { ...preloads, routes } }
 }
 

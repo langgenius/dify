@@ -2,11 +2,11 @@ import type {
   ModelProviderPluginSummaryResponse,
   ModelProviderSummaryResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import { Button } from '@langgenius/dify-ui/button'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { Trans, useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -174,19 +174,6 @@ function ProviderCardList({
   )
 }
 
-function ProviderLoadError({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <div className="flex flex-col items-center gap-2 py-4">
-      <span className="system-sm-regular text-text-tertiary" role="alert">
-        {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-      </span>
-      <Button onClick={onRetry}>{t(($) => $['operation.retry'], { ns: 'common' })}</Button>
-    </div>
-  )
-}
-
 export function ModelProviderPageBody({
   searchText,
   onViewUsage,
@@ -255,7 +242,7 @@ export function ModelProviderPageBody({
       )}
       {isLoading && <ModelProviderListSkeleton />}
       {!isLoading && failedQueries.length > 0 && (
-        <ProviderLoadError onRetry={() => failedQueries.forEach((query) => void query.refetch())} />
+        <LoadError onRetry={() => failedQueries.forEach((query) => void query.refetch())} />
       )}
       {isReady && !hasConfiguredProvider && (
         <EmptyProviderState

@@ -1,27 +1,20 @@
 import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
+import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
-} from '@/app/(webapp)/webapp-signin/login-redirect'
-import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+} from '@/app/routes/webapp/webapp-signin/login-redirect'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { webAppAccessModeQueryOptions } from '@/service/share-queries'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { useWebAppStore } from './web-app-context'
 
-const subscribeToOrigin = () => () => {}
-const getClientOrigin = () => window.location.origin
-const getServerOrigin = () => undefined
-
-const getShareCodeFromRedirectUrl = (
-  redirectUrl: string | null,
-  currentOrigin: string | undefined,
-): string | null => {
-  return resolveWebAppLoginRedirect(redirectUrl, currentOrigin)?.address.code || null
+const getShareCodeFromRedirectUrl = (redirectUrl: string | null): string | null => {
+  return resolveWebAppLoginRedirect(redirectUrl, window.location.origin)?.address.code || null
 }
 const getShareCodeFromPathname = (pathname: string): string | null => {
   return parseWebAppAddress(pathname)?.code || null
@@ -38,10 +31,8 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
   const redirectUrlParam = searchParams.get('redirect_url')
   const searchParamsString = searchParams.toString()
 
-  const currentOrigin = useSyncExternalStore(subscribeToOrigin, getClientOrigin, getServerOrigin)
-
   // Compute shareCode directly
-  const redirectShareCode = getShareCodeFromRedirectUrl(redirectUrlParam, currentOrigin)
+  const redirectShareCode = getShareCodeFromRedirectUrl(redirectUrlParam)
   const shareCode =
     redirectShareCode || (isWebAppSigninPath(pathname) ? null : getShareCodeFromPathname(pathname))
   useEffect(() => {

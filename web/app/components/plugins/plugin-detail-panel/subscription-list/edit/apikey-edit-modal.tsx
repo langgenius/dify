@@ -179,9 +179,10 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   const credentialsFormRef = useRef<FormRefObject>(null)
 
   const handleVerifyCredentials = () => {
-    const credentialsFormValues = credentialsFormRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { values: {}, isCheckValidated: false }
+    const credentialsFormValues = credentialsFormRef.current?.getFormValues({}) || {
+      values: {},
+      isCheckValidated: false,
+    }
 
     if (!credentialsFormValues.isCheckValidated) return
 
@@ -219,9 +220,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     let parameters: Record<string, unknown> | undefined
 
     if (parametersSchema.length > 0) {
-      const paramsFormValues = parametersFormRef.current?.getFormValues({
-        needTransformWhenSecretFieldIsPristine: true,
-      })
+      const paramsFormValues = parametersFormRef.current?.getFormValues({})
       if (!paramsFormValues?.isCheckValidated) return
 
       // Only send parameters if changed
@@ -361,6 +360,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
                 key="credentials"
                 formSchemas={credentialsFormSchemas}
                 ref={credentialsFormRef}
+                savedValues={subscription.credentials}
                 labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
                 formClassName="space-y-4"
                 preventDefaultSubmit={true}

@@ -3,7 +3,6 @@ import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
@@ -11,10 +10,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { RetryButton } from '@/app/components/base/retry-button'
 import { CreditsOverview } from '@/app/components/billing/hosted-credits/overview'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   fetchMarketplacePluginByIdentifier,
@@ -144,8 +143,7 @@ const QuotaPanel = ({ providers, onViewUsage }: QuotaPanelProps) => {
   const hideInstallFromMarketplace = useCallback(() => {
     setInstallingPluginId(null)
   }, [])
-  const { canInstallPlugin, canUpdatePlugin, currentDifyVersion } =
-    useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const isInstallingPluginInstalled =
     installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
@@ -283,9 +281,7 @@ const QuotaPanel = ({ providers, onViewUsage }: QuotaPanelProps) => {
               {!isKnown ? (
                 <span className="flex items-center gap-2 system-sm-regular text-text-tertiary">
                   <span role="alert">{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
-                  <Button size="sm" loading={isFetching} onClick={() => void refetch()}>
-                    {t(($) => $['operation.retry'], { ns: 'common' })}
-                  </Button>
+                  <RetryButton size="sm" isRetrying={isFetching} onRetry={() => void refetch()} />
                 </span>
               ) : isUnlimited ? (
                 <span className="system-xl-semibold text-text-secondary">
@@ -339,19 +335,13 @@ const QuotaPanel = ({ providers, onViewUsage }: QuotaPanelProps) => {
         </QuotaPanelFrame>
       )}
       {selectedPlugin && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          canUpdatePlugin={canUpdatePlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isShowInstallModal}
-            manifest={selectedPlugin.manifest}
-            uniqueIdentifier={selectedPlugin.uniqueIdentifier}
-            onClose={hideInstallFromMarketplace}
-            onSuccess={hideInstallFromMarketplace}
-          />
-        </PluginInstallPermissionProvider>
+        <InstallFromMarketplace
+          open={isShowInstallModal}
+          manifest={selectedPlugin.manifest}
+          uniqueIdentifier={selectedPlugin.uniqueIdentifier}
+          onClose={hideInstallFromMarketplace}
+          onSuccess={hideInstallFromMarketplace}
+        />
       )}
     </>
   )

@@ -11,7 +11,6 @@ const COOKIEYES_CONSENT_COOKIE_NAME = 'cookieyes-consent'
 
 let analyticsConsent: AnalyticsConsent = 'unknown'
 const listeners = new Set<() => void>()
-const getServerAnalyticsConsent = (): AnalyticsConsent => 'unknown'
 
 const isCookieYesConsentUpdateDetail = (
   detail: unknown,
@@ -73,9 +72,5 @@ function subscribeAnalyticsConsent(listener: () => void) {
 }
 
 export function useAnalyticsConsent() {
-  return useSyncExternalStore(
-    subscribeAnalyticsConsent,
-    getAnalyticsConsent,
-    getServerAnalyticsConsent,
-  )
+  return useSyncExternalStore(subscribeAnalyticsConsent, getAnalyticsConsent)
 }

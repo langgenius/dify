@@ -4,13 +4,13 @@ import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { stubIframeContentWindow } from '@/test/iframe'
+import { MarketplaceInstallPermissionContext } from '../../install-permission'
 import { PluginDetailDialogContent } from '../index'
 
 const mocks = vi.hoisted(() => ({
@@ -45,10 +45,16 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const render = (ui: ReactElement) => {
+const render = (ui: ReactElement, canInstall = true) => {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(ui, { queryClient })
+  const withPermission = (content: ReactElement) => (
+    <MarketplaceInstallPermissionContext value={canInstall}>
+      {content}
+    </MarketplaceInstallPermissionContext>
+  )
+  const view = renderWithConsoleQuery(withPermission(ui), { queryClient })
+  return { ...view, rerender: (content: ReactElement) => view.rerender(withPermission(content)) }
 }
 
 const plugin = createMarketplacePluginFixture()
@@ -214,13 +220,12 @@ describe('PluginDetailDialogContent', () => {
 
   it('does not install when the workspace lacks plugin.install', async () => {
     render(
-      <PluginInstallPermissionProvider canInstallPlugin={false}>
-        <ThemeProvider defaultPreference="dark">
-          <Dialog open onOpenChange={vi.fn()}>
-            <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
-          </Dialog>
-        </ThemeProvider>
-      </PluginInstallPermissionProvider>,
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open onOpenChange={vi.fn()}>
+          <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>,
+      false,
     )
 
     const frame = screen.getByTitle<HTMLIFrameElement>(

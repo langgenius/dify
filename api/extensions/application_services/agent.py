@@ -1,11 +1,9 @@
 """Composition of the Agent App console use cases."""
 
-import logging
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from functools import partial
 
-from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
@@ -15,22 +13,16 @@ from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_socketio import sio
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
-from models.agent import AgentConfigDraft, AgentConfigDraftType
 from models.model import AppMode
-from repositories.agent.agent_app_composer_queries import read_composer_state, require_composer_agent
 from repositories.agent.agent_app_repository import AgentAppRepository
-from repositories.agent.agent_collaboration_repository import AgentCollaborationRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
-from repositories.agent.agent_presence_repository import AgentPresenceRepository
-from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
@@ -55,8 +47,6 @@ from services.agent.app_composer import AgentAppComposer
 from services.agent.build_config_gateway import AgentBuildConfigGateway
 from services.agent.build_session_service import AgentBuildSessionService
 from services.agent.build_snapshot_gateway import AgentBuildSnapshotGateway
-from services.agent.collaboration_document import decode, encode, synchronize
-from services.agent.collaboration_service import AgentCollaborationService
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
@@ -110,77 +100,9 @@ from services.rbac.members import MemberService
 from services.skill_management_service import SkillManagementService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
-logger = logging.getLogger(__name__)
-
-
-def _capture_shared_draft_changes(session: Session, _flush_context: object, _instances: object) -> None:
-    """Reconcile server-only draft commands into activated CRDTs before their SQL write."""
-    touched = session.info.setdefault("agent_collaboration_touched", set())
-    for draft in session.new.union(session.dirty):
-        if (
-            isinstance(draft, AgentConfigDraft)
-            and draft.draft_type == AgentConfigDraftType.DRAFT
-            and draft.collaboration_snapshot is not None
-        ):
-            doc = decode(draft.collaboration_snapshot)
-            synchronize(doc, draft.config_snapshot_dict)
-            draft.collaboration_snapshot = encode(doc)
-            touched.add((draft.tenant_id, draft.agent_id))
-
-
-def _capture_shared_draft_payloads(session: Session, _flush_context: object) -> None:
-    """Capture the final canonical payload while its committed transaction remains readable."""
-    pending = session.info.setdefault("agent_collaboration_notifications", {})
-    for tenant_id, agent_id in session.info.pop("agent_collaboration_touched", set()):
-        draft = find_agent_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            draft_type=AgentConfigDraftType.DRAFT,
-            account_id=None,
-        )
-        if draft is not None:
-            pending[agent_id] = {
-                "snapshot": draft.collaboration_snapshot,
-                "state": asdict(
-                    read_composer_state(
-                        session, agent=require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
-                    )
-                ),
-            }
-
-
-def _notify_shared_draft_commit(session: Session) -> None:
-    """Broadcast commands only after durability; preserve commit success if Redis is unavailable."""
-    for agent_id, payload in session.info.pop("agent_collaboration_notifications", {}).items():
-        try:
-            sio.emit("agent_update", payload, room=f"agent:{agent_id}")
-        except Exception:
-            logger.exception("Failed to notify shared Agent draft (agent_id=%s)", agent_id)
-
-
-def _discard_shared_draft_notifications(session: Session) -> None:
-    """A rolled-back command must not be announced by a later transaction."""
-    session.info.pop("agent_collaboration_touched", None)
-    session.info.pop("agent_collaboration_notifications", None)
-
-
-def _register_shared_draft_events(database_client: sessionmaker[Session]) -> None:
-    """Attach listeners once to the application-owned session factory, including CLI draft writers."""
-    listeners = (
-        ("before_flush", _capture_shared_draft_changes),
-        ("after_flush_postexec", _capture_shared_draft_payloads),
-        ("after_commit", _notify_shared_draft_commit),
-        ("after_rollback", _discard_shared_draft_notifications),
-    )
-    for name, callback in listeners:
-        if not event.contains(database_client, name, callback):
-            event.listen(database_client, name, callback)
-
 
 @dataclass(frozen=True, slots=True)
 class AgentAppServices:
-    collaboration: AgentCollaborationService
     access: AgentAppAccessService
     api_access: AgentApiAccessService
     lifecycle: AgentAppDeletionService
@@ -317,7 +239,6 @@ def build_agent_app_services(
     workspace_skills: WorkspaceSkillReader,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
-    _register_shared_draft_events(database_client)
     configs = AgentConfigRepository(session_factory=database_client)
     knowledge_store = AgentKnowledgeRepository(session_factory=database_client)
     knowledge_authorization = build_agent_knowledge_authorization(
@@ -332,13 +253,7 @@ def build_agent_app_services(
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
-        collaboration=AgentCollaborationService(
-            AgentCollaborationRepository(
-                session_factory=database_client, authorize_knowledge=knowledge_authorization.authorize
-            ),
-            AgentPresenceRepository(),
-        ),
-        access=AgentAppAccessService(store=apps),
+        access=AgentAppAccessService(store=apps, visibility=AgentListVisibilityGateway(members=rbac_members)),
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
         lifecycle=deletion_service,
         detail=detail,
@@ -471,10 +386,12 @@ def build_agent_invite_options_service(
 
 
 def build_agent_observability(
-    *, database_client: sessionmaker[Session]
+    *, database_client: sessionmaker[Session], rbac_members: MemberService
 ) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
-    """Share the workspace-scoped repository across log queries, read receipts and statistics."""
-    repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+    """Share the caller-aware repository across scoped log queries, read receipts and statistics."""
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=database_client, visible_agent_ids=AgentListVisibilityGateway(members=rbac_members).visible_ids
+    )
     return repository, AgentLogCommandService(store=repository), AgentStatisticsService(store=repository)
 
 

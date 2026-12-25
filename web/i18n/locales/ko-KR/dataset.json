@@ -1,7 +1,7 @@
 {
   "allExternalTip": "외부 지식만 사용하는 경우 사용자는 리랭크 모델을 사용할지 여부를 선택할 수 있습니다. 활성화하지 않으면 검색된 청크가 점수에 따라 정렬됩니다. 서로 다른 기술 자료의 검색 전략이 일관되지 않으면 부정확합니다.",
   "allKnowledge": "모든 지식",
-  "allKnowledgeDescription": "이 작업 영역의 모든 정보를 표시하려면 선택합니다. 워크스페이스 소유자만 모든 기술 자료를 관리할 수 있습니다.",
+  "allKnowledgeDescription": "이 워크스페이스의 모든 지식 베이스를 표시하려면 선택하세요. 가능한 관리 작업은 각 지식 베이스에 대한 액세스 권한에 따라 다릅니다.",
   "appCount": " 연결된 앱",
   "batchAction.archive": "보관",
   "batchAction.cancel": "취소",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "이미 지식 베이스가 있나요? 데이터를 이전하지 않고 API로 연결하세요.",
   "firstEmpty.createDescription": "가장 빠르게 시작하는 방법입니다. 언제든 사용자 지정으로 전환할 수 있습니다.",
   "firstEmpty.createTitle": "바로 사용할 수 있는 지식 베이스 만들기",
-  "firstEmpty.noCreatePermission": "액세스할 수 있는 지식 베이스가 없습니다.\n액세스를 요청하려면 리소스 관리자 또는 워크스페이스 소유자에게 문의하세요.",
+  "firstEmpty.noCreatePermission": "액세스할 수 있는 지식 베이스가 없습니다.\n필요한 지식 베이스를 관리하는 담당자에게 액세스를 요청하세요.",
   "firstEmpty.or": "또는",
   "firstEmpty.pipelineDescription": "전문 데이터에 맞게 청킹, 정리, 인덱싱 흐름을 직접 정의하세요.",
   "firstEmpty.pipelineTitle": "사용자 지정 지식 베이스 만들기",

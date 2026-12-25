@@ -12,6 +12,7 @@ const createPermissionContext = (
 ): PermissionContext => ({
   currentUserId: null,
   workspacePermissionKeys: [],
+  appDeployEnabled: false,
   resourceAccessConfigAvailable: false,
   ...overrides,
 })
@@ -184,14 +185,20 @@ describe('app-redirection', () => {
       expect(getRedirectionPath(app, createPermissionContext())).toBe('/app/app-123/logs')
     })
 
-    it('returns deploy path when a workflow app ACL can only deploy', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'workflow' as const,
-        permission_keys: [AppACLPermission.Deploy],
-      }
+    it.each(['workflow', 'advanced-chat'] as const)(
+      'requires deployment support for a deploy-only %s app',
+      (mode) => {
+        const app = {
+          id: 'app-123',
+          mode,
+          permission_keys: [AppACLPermission.Deploy],
+        }
 
-      expect(getRedirectionPath(app, createPermissionContext())).toBe('/app/app-123/deploy')
-    })
+        expect(getRedirectionPath(app, createPermissionContext())).toBe('/apps')
+        expect(getRedirectionPath(app, createPermissionContext({ appDeployEnabled: true }))).toBe(
+          '/app/app-123/deploy',
+        )
+      },
+    )
   })
 })

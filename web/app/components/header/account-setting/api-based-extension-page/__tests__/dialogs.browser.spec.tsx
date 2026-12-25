@@ -2,6 +2,7 @@ import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { ApiBasedExtensionPage } from '../index'
@@ -36,7 +37,7 @@ const openEditor = async () => {
 
 async function renderPage() {
   await page.viewport(1280, 800)
-  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+  const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['api_extension.manage'],
   })
   await render(
@@ -51,6 +52,7 @@ async function renderPage() {
       />
     </Wrapper>,
   )
+  return queryClient
 }
 
 it('opens Add empty after Edit, and returns focus to the button that opened each', async () => {
@@ -106,4 +108,23 @@ it('returns focus to the selector when adding from it is cancelled', async () =>
   await userEvent.keyboard('{Escape}')
   await expect.element(addDialog()).not.toBeInTheDocument()
   await expect.element(selector).toHaveFocus()
+})
+
+it('keeps the saved key when the list brings a new mask while the extension is renamed', async () => {
+  const queryClient = await renderPage()
+  await openEditor()
+  const key = page.getByLabelText('common.apiBasedExtension.modal.apiKey.title')
+  await expect.element(key).toHaveValue('secret-key')
+  queryClient.setQueryData(consoleQuery.apiBasedExtension.get.queryKey(), [
+    { ...extension, api_endpoint: 'https://rotated.test', api_key: 'rotated-key' },
+  ])
+  await expect.element(page.getByText('https://rotated.test')).toBeInTheDocument()
+
+  await nameField().fill('Renamed')
+  await page.getByRole('button', { name: 'common.operation.save' }).click()
+  await expect.element(editDialog()).not.toBeInTheDocument()
+  expect(fake.console.apiBasedExtension.byId.post).toHaveBeenCalledExactlyOnceWith({
+    params: { id: extension.id },
+    body: { name: 'Renamed', api_endpoint: 'https://api.test', api_key: '[__HIDDEN__]' },
+  })
 })

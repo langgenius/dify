@@ -80,7 +80,7 @@ const GeneratedResult = ({
           <div className="px-4 py-2">
             <CodeEditor
               className="rounded-lg"
-              editorWrapperClassName="h-[424px]"
+              editorWrapperClassName="h-106"
               value={jsonSchema}
               readOnly
               showFormatButton={false}

@@ -142,6 +142,7 @@ const triggerSearchShortcut = (target: HTMLElement = document.body) =>
 
 function setup({
   datasetOperator = false,
+  enableAppDeploy = false,
   enableSkill = true,
   canInstall = true,
   canConfigureModels = true,
@@ -157,6 +158,7 @@ function setup({
     ],
     systemFeatures: {
       deployment_edition: deploymentEdition,
+      enable_app_deploy: enableAppDeploy,
       enable_marketplace: true,
       rbac_enabled: true,
       plugin_installation_permission: {
@@ -503,6 +505,22 @@ describe('resource search', () => {
     },
   )
 
+  it.each([
+    ['workflow', false, '/apps'],
+    ['workflow', true, `/app/${TEST_APP_ID}/deploy`],
+    ['advanced-chat', false, '/apps'],
+    ['advanced-chat', true, `/app/${TEST_APP_ID}/deploy`],
+  ] as const)(
+    'resolves deploy-only %s search results with deployment enabled: %s',
+    async (mode, enableAppDeploy, destination) => {
+      api.apps.mockResolvedValue(page([{ ...app(), mode, permission_keys: ['app.acl.deploy'] }]))
+      const { user } = setup({ enableAppDeploy })
+      await user.type(await openSearch(), '@app research')
+      await user.click(await screen.findByRole('option', { name: /Research app/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
+    },
+  )
+
   it('shows only the apps themselves when the search is scoped to apps', async () => {
     api.apps.mockResolvedValue(page([{ ...app(), mode: 'workflow' }]))
     const { user } = setup()
@@ -548,6 +566,9 @@ describe('resource search', () => {
     const { user } = setup()
     const input = await openSearch()
     expect(screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole('option', { name: 'agentRoster.roster.title' }),
     ).not.toBeInTheDocument()
@@ -798,14 +819,20 @@ describe('marketplace installation', () => {
     )
   })
 
-  it('does not open installation without workspace permission', async () => {
+  it('does not search for plugins the member may not install', async () => {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
     const { user } = setup({ canInstall: false })
-    await user.type(await openSearch(), '@plugin research')
-    await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
+    const input = await openSearch()
+    await user.type(input, 'research')
+    await waitFor(() => expect(api.apps).toHaveBeenCalled())
+    expect(api.marketplace).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.type(input, '@')
     expect(
-      screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+      await screen.findByRole('option', { name: 'app.gotoAnything.groups.apps' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
     ).not.toBeInTheDocument()
-    expect(api.install).not.toHaveBeenCalled()
   })
 })

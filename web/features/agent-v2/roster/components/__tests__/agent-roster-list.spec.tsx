@@ -13,7 +13,8 @@ import { AgentRosterList } from '../agent-roster-list'
 
 const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
-const { duplicateAgentMutationFn } = vi.hoisted(() => ({
+const { duplicateAgentMutationFn, checkReferences } = vi.hoisted(() => ({
+  checkReferences: vi.fn(),
   duplicateAgentMutationFn: vi.fn(),
 }))
 const workspacePermissions = vi.hoisted(() => ({ canCreate: true }))
@@ -46,6 +47,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.copy.post': duplicateAgentMutationFn,
+      'agent.byAgentId.referencingWorkflows.get': checkReferences,
       'tags.get': () => [],
     }),
   }
@@ -105,6 +107,7 @@ describe('AgentRosterList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     workspacePermissions.canCreate = true
+    checkReferences.mockResolvedValue({ data: [] })
     vi.spyOn(toast, 'error').mockReturnValue('toast-id')
     vi.spyOn(toast, 'success').mockReturnValue('toast-id')
     vi.spyOn(toast, 'warning').mockReturnValue('toast-id')
@@ -256,6 +259,76 @@ describe('AgentRosterList', () => {
     expect(workflowLink).toHaveAttribute('target', '_blank')
     expect(workflowLink).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getByText(/agentRoster\.roster\.references\.label/)).toBeInTheDocument()
+  })
+
+  // spec: agent-v2-access/count-direct-agent-app-callers-once
+  it('counts direct callers once, skips self and opens the Agent rather than its backing app', async () => {
+    const user = userEvent.setup()
+    const caller = { app_id: 'parent-app', agent_id: 'parent', app_name: 'Report Agent' }
+    renderList([
+      createAgent({
+        published_reference_count: 1,
+        published_references: [{ app_name: 'Report workflow', app_id: 'workflow' }],
+        agent_app_references: [
+          caller,
+          caller,
+          { ...caller, app_id: 'workflow', agent_id: 'overlap' },
+          { ...caller, app_id: 'app-1', agent_id: 'agent-1', app_name: 'Research Agent' },
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /agentRoster.*references.*2/ }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+    expect(screen.getByRole('menuitem', { name: /Report Agent/ })).toHaveAttribute(
+      'href',
+      '/agents/parent/configure',
+    )
+    expect(screen.getByRole('menuitem', { name: /Report workflow/ })).toHaveAttribute(
+      'href',
+      '/app/workflow/workflow',
+    )
+  })
+
+  // spec: agent-v2-access/count-direct-agent-app-callers-once
+  it('does not require Preview to delete and only shows callers returned with the roster', async () => {
+    const user = userEvent.setup()
+    renderList([
+      createAgent({
+        permission_keys: [AgentPermission.Delete],
+        agent_app_references: [
+          { agent_id: 'parent', app_id: 'parent-app', app_name: 'Billing Agent' },
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /roster.moreActions/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText('Billing Agent')).toBeInTheDocument()
+    expect(dialog.getByText('agentRoster.roster.references.agentImpact')).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'common.operation.fill' }))
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled()
+    expect(checkReferences).not.toHaveBeenCalled()
+  })
+
+  it('blocks deletion when a permitted reference check fails and retries the current agent', async () => {
+    const user = userEvent.setup()
+    checkReferences.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      data: [],
+      agent_app_references: [
+        { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
+      ],
+    })
+    renderList([createAgent()])
+    await user.click(screen.getByRole('button', { name: /roster.moreActions/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    await user.click(dialog.getByRole('button', { name: 'common.operation.fill' }))
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
+    await user.click(await dialog.findByRole('button', { name: 'common.operation.retry' }))
+    expect(await dialog.findByText('Calling Agent')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled()
+    expect(checkReferences).toHaveBeenCalledTimes(2)
+    expect(checkReferences).toHaveBeenLastCalledWith({ params: { agent_id: 'agent-1' } })
   })
 
   it('announces zero workflow references without exposing an inactive button', () => {

@@ -15,7 +15,9 @@ The module keeps runtime code and bundled translation assets together. `locales/
 - `index.ts` exports only shared configuration and the canonical UI locale type.
 - `client.ts` owns client language changes and cookie persistence.
 - `#i18n` exports the typed translation hooks; use it for `useLocale`.
-- `instance.ts` owns the application's i18next instance.
+- `instance.ts` owns the application's i18next instance. Outside React, read the current locale from `getRootI18n().language`.
+- `translation.ts` owns translation outside React, such as route titles.
+- `server.ts` exists only for the Marketplace server component, which its own host renders.
 - `resources.ts` owns the typed namespace registry. File names use kebab case while namespaces use camel case, for example `app-debug.json` and `appDebug`.
 - `locale-resources/<locale>.ts` owns lazy loading of single namespaces for one locale.
 - `locale-bundle.ts` owns loading every namespace of a locale at once.
@@ -126,7 +128,7 @@ file and never needs the English bundle as well. If a bundle fails to load, comp
 on-demand namespaces.
 
 Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
-small. The `(auth)` routes request the namespaces of their first render in a route `loader`.
+small. The auth routes request the namespaces of their first render in a route `loader`.
 
 ## On-demand resources
 

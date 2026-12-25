@@ -33,8 +33,8 @@ import { Link } from 'react-router'
 import Card from '@/app/components/plugins/card'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import { pluginManifestToCardPluginProps } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -64,11 +64,11 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const [installDialog] = useState(() => createDialogHandle<PluginVersionSelection>())
   const { getIconUrl } = useGetIcon()
   const queryClient = useQueryClient()
-  const { canUpdatePlugin } = useWorkspacePluginInstallPermission()
+  const { canUpdate } = usePluginAccess()
   const marketplace = useMarketplace()
   const pluginDetails = useQuery(
     consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
-      input: canUpdatePlugin && pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
+      input: canUpdate && pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
       staleTime: 0,
       select: (response) =>
         response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined,
@@ -131,7 +131,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const { formatDate } = useTimestamp()
   const dateFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' }).split(' ')[0]!
 
-  const canSwitchVersion = canUpdatePlugin && marketplace !== null
+  const canSwitchVersion = canUpdate && marketplace !== null
   const versionsQuery = useMarketplacePluginVersions(pluginId, requestedOpen && canSwitchVersion)
   const loadingVersions = requestedOpen && versionsQuery.isPending
 
@@ -210,9 +210,9 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                 <Button
                   variant="primary"
                   loading={upgrade.isPending}
-                  disabled={!canUpdatePlugin}
+                  disabled={!canUpdate}
                   onClick={() => {
-                    if (!canUpdatePlugin || upgrade.isPending) return
+                    if (!canUpdate || upgrade.isPending) return
                     upgrade.mutate(selection, {
                       onSuccess: () => installDialog.close(),
                     })
@@ -231,7 +231,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
         open={requestedOpen && !!pluginDetail && canSwitchVersion && !loadingVersions}
         onOpenChange={setRequestedOpen}
       >
-        {pluginDetail && canUpdatePlugin && (
+        {pluginDetail && canUpdate && (
           <Tooltip disabled={!tooltip || requestedOpen}>
             <TooltipTrigger
               render={

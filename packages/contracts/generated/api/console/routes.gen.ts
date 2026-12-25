@@ -241,6 +241,15 @@ export const consoleRoutes: ConsoleRoutes = {
       composer: {
         get: 'GET /agent/{agent_id}/composer',
         put: 'PUT /agent/{agent_id}/composer',
+        callAgents: {
+          get: 'GET /agent/{agent_id}/composer/call-agents',
+          references: { get: 'GET /agent/{agent_id}/composer/call-agents/references' },
+          byKind: {
+            byTargetId: {
+              card: { get: 'GET /agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card' },
+            },
+          },
+        },
         candidates: { get: 'GET /agent/{agent_id}/composer/candidates' },
         validate: { post: 'POST /agent/{agent_id}/composer/validate' },
       },
@@ -294,9 +303,37 @@ export const consoleRoutes: ConsoleRoutes = {
       logSources: { get: 'GET /agent/{agent_id}/log-sources' },
       logs: {
         get: 'GET /agent/{agent_id}/logs',
+        agentCalls: {
+          bySourceCallId: {
+            get: 'GET /agent/{agent_id}/logs/agent-calls/{source_call_id}',
+            children: {
+              byCallId: {
+                files: {
+                  byFileId: {
+                    get: 'GET /agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}',
+                  },
+                },
+              },
+            },
+          },
+        },
         identityOptions: { get: 'GET /agent/{agent_id}/logs/identity-options' },
         byConversationId: {
-          messages: { get: 'GET /agent/{agent_id}/logs/{conversation_id}/messages' },
+          messages: {
+            get: 'GET /agent/{agent_id}/logs/{conversation_id}/messages',
+            byMessageId: {
+              agentCalls: {
+                get: 'GET /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls',
+                byCallId: {
+                  files: {
+                    byFileId: {
+                      get: 'GET /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}',
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       messages: { byMessageId: { get: 'GET /agent/{agent_id}/messages/{message_id}' } },
@@ -531,7 +568,6 @@ export const consoleRoutes: ConsoleRoutes = {
       conversationVariables: { get: 'GET /apps/{app_id}/conversation-variables' },
       convertToWorkflow: { post: 'POST /apps/{app_id}/convert-to-workflow' },
       copy: { post: 'POST /apps/{app_id}/copy' },
-      difyBuilder: { availability: { get: 'GET /apps/{app_id}/dify-builder/availability' } },
       export: { get: 'GET /apps/{app_id}/export' },
       externalAgentInvocations: {
         byInvocationId: {
@@ -604,7 +640,30 @@ export const consoleRoutes: ConsoleRoutes = {
       workflowAppLogs: {
         get: 'GET /apps/{app_id}/workflow-app-logs',
         identityOptions: { get: 'GET /apps/{app_id}/workflow-app-logs/identity-options' },
+        byWorkflowRunId: {
+          agentCallNodeExecutions: {
+            get: 'GET /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions',
+          },
+          agentCalls: {
+            byCallId: {
+              files: {
+                byFileId: {
+                  get: 'GET /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}',
+                },
+              },
+            },
+          },
+          nodeExecutions: {
+            byNodeExecutionId: {
+              agentCalls: {
+                get: 'GET /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls',
+              },
+            },
+          },
+        },
       },
+      workflowDictation: { post: 'POST /apps/{app_id}/workflow-dictation' },
+      workflowFragment: { post: 'POST /apps/{app_id}/workflow-fragment' },
       workflowLogExports: {
         post: 'POST /apps/{app_id}/workflow-log-exports',
         latest: { get: 'GET /apps/{app_id}/workflow-log-exports/latest' },
@@ -634,6 +693,9 @@ export const consoleRoutes: ConsoleRoutes = {
           },
         },
         byWorkflowRunId: {
+          agentCallStatuses: {
+            get: 'GET /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses',
+          },
           agentNodes: {
             byNodeId: {
               sandbox: {
@@ -691,6 +753,7 @@ export const consoleRoutes: ConsoleRoutes = {
         draft: {
           get: 'GET /apps/{app_id}/workflows/draft',
           post: 'POST /apps/{app_id}/workflows/draft',
+          callAgentChecklist: { get: 'GET /apps/{app_id}/workflows/draft/call-agent-checklist' },
           conversationVariables: {
             get: 'GET /apps/{app_id}/workflows/draft/conversation-variables',
             post: 'POST /apps/{app_id}/workflows/draft/conversation-variables',
@@ -748,6 +811,19 @@ export const consoleRoutes: ConsoleRoutes = {
               agentComposer: {
                 get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer',
                 put: 'PUT /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer',
+                callAgents: {
+                  get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents',
+                  references: {
+                    get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references',
+                  },
+                  byKind: {
+                    byTargetId: {
+                      card: {
+                        get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card',
+                      },
+                    },
+                  },
+                },
                 candidates: {
                   get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates',
                 },
@@ -764,7 +840,21 @@ export const consoleRoutes: ConsoleRoutes = {
                   post: 'POST /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate',
                 },
               },
-              lastRun: { get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run' },
+              lastRun: {
+                get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run',
+                byNodeExecutionId: {
+                  agentCalls: {
+                    get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls',
+                    byCallId: {
+                      files: {
+                        byFileId: {
+                          get: 'GET /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
               run: { post: 'POST /apps/{app_id}/workflows/draft/nodes/{node_id}/run' },
               trigger: {
                 run: { post: 'POST /apps/{app_id}/workflows/draft/nodes/{node_id}/trigger/run' },
@@ -1059,28 +1149,6 @@ export const consoleRoutes: ConsoleRoutes = {
         get: 'GET /datasets/{resource_id}/api-keys',
         post: 'POST /datasets/{resource_id}/api-keys',
         byApiKeyId: { delete: 'DELETE /datasets/{resource_id}/api-keys/{api_key_id}' },
-      },
-    },
-  },
-  difyBuilder: {
-    agent: { ping: { post: 'POST /dify-builder/agent/ping' } },
-    knowledgeBases: { get: 'GET /dify-builder/knowledge-bases' },
-    sessions: {
-      post: 'POST /dify-builder/sessions',
-      bySessionId: {
-        get: 'GET /dify-builder/sessions/{session_id}',
-        abandon: { post: 'POST /dify-builder/sessions/{session_id}/abandon' },
-        actions: { post: 'POST /dify-builder/sessions/{session_id}/actions' },
-        clear: { post: 'POST /dify-builder/sessions/{session_id}/clear' },
-        conversation: { get: 'GET /dify-builder/sessions/{session_id}/conversation' },
-        fixIntents: {
-          get: 'GET /dify-builder/sessions/{session_id}/fix-intents',
-          post: 'POST /dify-builder/sessions/{session_id}/fix-intents',
-        },
-        messages: { post: 'POST /dify-builder/sessions/{session_id}/messages' },
-        resume: { post: 'POST /dify-builder/sessions/{session_id}/resume' },
-        stop: { post: 'POST /dify-builder/sessions/{session_id}/stop' },
-        stream: { get: 'GET /dify-builder/sessions/{session_id}/stream' },
       },
     },
   },
@@ -2073,7 +2141,6 @@ export const consoleRoutes: ConsoleRoutes = {
   },
   workflowGenerate: {
     post: 'POST /workflow-generate',
-    improve: { post: 'POST /workflow-generate/improve' },
     stream: { post: 'POST /workflow-generate/stream' },
     suggestions: { post: 'POST /workflow-generate/suggestions' },
   },
@@ -2134,12 +2201,6 @@ export const consoleRoutes: ConsoleRoutes = {
       defaultModel: {
         get: 'GET /workspaces/current/default-model',
         post: 'POST /workspaces/current/default-model',
-      },
-      difyBuilder: {
-        policy: {
-          get: 'GET /workspaces/current/dify-builder/policy',
-          put: 'PUT /workspaces/current/dify-builder/policy',
-        },
       },
       endpoints: {
         post: 'POST /workspaces/current/endpoints',

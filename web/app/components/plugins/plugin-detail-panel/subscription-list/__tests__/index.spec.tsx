@@ -99,11 +99,17 @@ it('keeps the loaded list when a background refresh fails', async () => {
 })
 it('refreshes the list after a subscription is deleted', async () => {
   const user = userEvent.setup()
-  list.mockResolvedValueOnce([subscription]).mockResolvedValue([])
+  // The list, then the read of the delete dialog, then the refresh after the deletion.
+  list
+    .mockResolvedValueOnce([subscription])
+    .mockResolvedValueOnce([subscription])
+    .mockResolvedValue([])
   renderList()
   await screen.findByText('Subscription One')
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-  await user.click(await screen.findByRole('button', { name: /deleteConfirm.confirm/ }))
+  const confirm = await screen.findByRole('button', { name: /deleteConfirm.confirm/ })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await user.click(confirm)
   await waitFor(() => expect(screen.queryByText('Subscription One')).not.toBeInTheDocument())
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })

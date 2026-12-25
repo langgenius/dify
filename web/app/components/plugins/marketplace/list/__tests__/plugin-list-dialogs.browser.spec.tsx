@@ -3,10 +3,6 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { useEffect, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import {
-  createPluginInstallPermissionStore,
-  PluginInstallPermissionContext,
-} from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
@@ -16,6 +12,7 @@ import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import List from '../index'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // boundary: the remote iframe document stays local; dialogs and requests remain real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
@@ -77,13 +74,15 @@ function RefreshableList({
     return () => window.removeEventListener('test:refresh-list', refresh)
   }, [refreshed])
   return (
-    <List
-      cardRender={cardRender}
-      marketplaceCollections={[]}
-      marketplaceCollectionPluginsMap={{}}
-      plugins={plugins}
-      showInstallButton
-    />
+    <PluginListDialogs canInstall>
+      <List
+        cardRender={cardRender}
+        marketplaceCollections={[]}
+        marketplaceCollectionPluginsMap={{}}
+        plugins={plugins}
+        showInstallButton
+      />
+    </PluginListDialogs>
   )
 }
 
@@ -122,14 +121,12 @@ async function renderList({
   )
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
+    workspacePermissionKeys: ['plugin.install'],
   })
   seedModelProviderQueries(queryClient)
-  const permissions = createPluginInstallPermissionStore({ canInstallPlugin: true })
   const screen = await render(
     <ConsoleProvider>
-      <PluginInstallPermissionContext value={permissions}>
-        <RefreshableList cardRender={cardRender} refreshed={[pluginB]} />
-      </PluginInstallPermissionContext>
+      <RefreshableList cardRender={cardRender} refreshed={[pluginB]} />
     </ConsoleProvider>,
   )
   const card = (name: string) => screen.getByRole('button', { name, exact: true })

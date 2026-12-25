@@ -109,6 +109,8 @@
   "role.ownerOnly": "Nur der Eigentümer kann den Arbeitsbereich übertragen.",
   "role.searchPlaceholder": "Rollen suchen...",
   "role.tab": "Rollen",
+  "role.upgradeTip.description": "Führen Sie ein Upgrade Ihres Plans durch, um benutzerdefinierte Rollen zu erstellen und Workspace-Berechtigungen zu konfigurieren.",
+  "role.upgradeTip.title": "Upgrade zur Verwaltung von Rollen und Berechtigungen",
   "role.workspaceRoles.description": "Erstellen Sie Rollen und definieren Sie, was jede Rolle in diesem Arbeitsbereich tun kann.",
   "role.workspaceRoles.title": "Arbeitsbereichsrollen",
   "startFrom.permissionSet": "Mit vorhandenem Satz beginnen",

@@ -1,10 +1,11 @@
-import { getRouteMetadata } from '@/app/route-metadata'
+import { resolveRouteTitle, routeTitle } from '@/app/routes/title'
 import common from '../locales/en-US/common.json'
 
-vi.mock('server-only', () => ({}))
-
-it('resolves route metadata from the requested namespace and selector', async () => {
-  await expect(getRouteMetadata('common', ($) => $['operation.save'])).resolves.toEqual({
-    title: common['operation.save'],
-  })
+it('resolves a route title descriptor from the requested namespace and selector', async () => {
+  await expect(
+    resolveRouteTitle(
+      routeTitle('common', ($) => $['operation.save']),
+      { params: {}, searchParams: new URLSearchParams() },
+    ),
+  ).resolves.toBe(common['operation.save'])
 })

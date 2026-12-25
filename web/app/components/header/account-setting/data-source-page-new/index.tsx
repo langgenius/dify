@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { SearchInput } from '@/app/components/base/search-input'
 import { usePluginsWithLatestVersion } from '@/app/components/plugins/hooks'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -13,7 +14,6 @@ import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useInstalledPluginList } from '@/service/use-plugins'
-import { LoadError } from '../load-error'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 import { Card, CardSkeleton } from './card'
 import { InstallFromMarketplace } from './install-from-marketplace'
@@ -38,7 +38,7 @@ function DataSourceToolbar({
   searchText: string
 }) {
   const { t } = useTranslation(['common'])
-  const { canSetPluginPreferences } = usePluginSettingsAccess()
+  const { canSetPreferences } = usePluginAccess()
 
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -48,7 +48,7 @@ function DataSourceToolbar({
         value={searchText}
         onValueChange={onSearchTextChange}
       />
-      {canSetPluginPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
+      {canSetPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
     </div>
   )
 }

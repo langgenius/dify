@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { WorkflowCanvasShortcutId } from '@/app/components/workflow/shortcuts/definitions'
 import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
 
-export const NODE_ACTIONS_MENU_WIDTH_CLASS_NAME = 'w-[240px] rounded-lg'
+export const NODE_ACTIONS_MENU_WIDTH_CLASS_NAME = 'w-60 rounded-lg'
 export const NODE_ACTIONS_MENU_ITEM_WITH_SHORTCUT_CLASS_NAME = 'w-auto justify-between gap-4'
 
 export function NodeActionsMenuItemContent({

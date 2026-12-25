@@ -2,15 +2,12 @@ import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { useQueryState } from 'nuqs'
-import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
 import arCommon from '@/i18n/locales/ar-TN/common.json'
 import arLogin from '@/i18n/locales/ar-TN/login.json'
 import arShare from '@/i18n/locales/ar-TN/share.json'
-import enCommon from '@/i18n/locales/en-US/common.json'
 import enLogin from '@/i18n/locales/en-US/login.json'
 import enShare from '@/i18n/locales/en-US/share.json'
-import jaCommon from '@/i18n/locales/ja-JP/common.json'
 import jaLogin from '@/i18n/locales/ja-JP/login.json'
 import jaShare from '@/i18n/locales/ja-JP/share.json'
 import zhLogin from '@/i18n/locales/zh-Hans/login.json'
@@ -22,7 +19,6 @@ import AppNotAccessible from '../view'
 
 const navigation = createTestNavigation({ url: '/chat/app' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
-const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
 
 vi.unmock('react-i18next')
 
@@ -36,22 +32,6 @@ beforeEach(() => {
   document.cookie = 'locale=zh-Hans'
 })
 afterEach(() => vi.restoreAllMocks())
-
-it('server-renders the document title text and IP from preloaded browser-language resources', () => {
-  const html = renderToString(
-    <AppNotAccessible
-      clientIp="192.0.2.81"
-      initialLocale="ja-JP"
-      initialResources={{
-        'en-US': { share: enShare, common: enCommon, login: enLogin },
-        'ja-JP': { share: jaShare, common: jaCommon, login: jaLogin },
-      }}
-    />,
-  )
-  expect(html).toMatch(new RegExp(`<h1[^>]*>${jaShare['appNotAccessible.title']}</h1>`))
-  expect(html).toMatch(/<code[^>]*>192\.0\.2\.81<\/code>/)
-  expect(html).not.toContain(enShare['appNotAccessible.title'])
-})
 
 it.each([
   ['en-GB', enShare, enLogin],
@@ -133,16 +113,8 @@ it.each([
 
 it('keeps an embedded error language and its portaled menus local to the dialog', async () => {
   const user = userEvent.setup()
-  render(
-    <AppNotAccessible
-      embedded
-      initialLocale="ar-TN"
-      initialResources={{
-        'en-US': { share: enShare, common: enCommon, login: enLogin },
-        'ar-TN': { share: arShare, common: arCommon, login: arLogin },
-      }}
-    />,
-  )
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ar-TN'])
+  render(<AppNotAccessible embedded />)
   const heading = await screen.findByRole('heading', { name: arShare['appNotAccessible.title'] })
   expect(heading.closest('[dir]')).toHaveAttribute('dir', 'rtl')
   await user.click(screen.getByRole('button', { name: 'العربية (تونس)' }))

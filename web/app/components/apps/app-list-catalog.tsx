@@ -58,8 +58,6 @@ type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
   hasActiveFilters: boolean
-  isBuilderEnabled: boolean
-  isBuilderFeaturePending?: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
@@ -106,8 +104,6 @@ function AppListCatalogContent({
   isFetchingNextPage,
   isStale,
   isCollaborationEnabled,
-  isBuilderEnabled,
-  isBuilderFeaturePending = false,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -171,8 +167,6 @@ function AppListCatalogContent({
       hasAnyApp,
       hasResolvedFirstPage,
       hasStarredApps: starredApps.length > 0,
-      isBuilderEnabled,
-      isBuilderFeaturePending,
       showFirstEmptyState,
       showNoCreateEmptyState,
     })
@@ -183,19 +177,14 @@ function AppListCatalogContent({
         {resultStatusMessage}
       </span>
       {showFirstEmptyState ? (
-        isBuilderFeaturePending ? (
-          <CatalogSkeleton />
-        ) : (
-          <FirstEmptyState
-            isBuilderEnabled={isBuilderEnabled}
-            onCreateBlank={onCreateBlank}
-            onCreateLearnDify={onCreateLearnDify}
-            onCreateTemplate={onCreateTemplate}
-            onImportDSL={onImportDSL}
-            onTryLearnDify={onTryLearnDify}
-            showLearnDify={systemFeatures.enable_learn_app}
-          />
-        )
+        <FirstEmptyState
+          onCreateBlank={onCreateBlank}
+          onCreateLearnDify={onCreateLearnDify}
+          onCreateTemplate={onCreateTemplate}
+          onImportDSL={onImportDSL}
+          onTryLearnDify={onTryLearnDify}
+          showLearnDify={systemFeatures.enable_learn_app}
+        />
       ) : (
         <>
           {starredApps.length > 0 && (

@@ -10,7 +10,6 @@ export const STEP_BY_STEP_TOUR_TARGETS = {
   studioEmptyTemplate: 'step-by-step-tour-studio-empty-template',
   studioEmptyBlank: 'step-by-step-tour-studio-empty-blank',
   studioEmptyDSL: 'step-by-step-tour-studio-empty-dsl',
-  studioEmptyWorkflow: 'step-by-step-tour-studio-empty-workflow',
   studioEmptyLearnDify: 'step-by-step-tour-studio-empty-learn-dify',
   studioWithAppsCreate: 'step-by-step-tour-studio-with-apps-create',
   studioWithAppsCreateMenu: 'step-by-step-tour-studio-with-apps-create-menu',
@@ -139,20 +138,6 @@ const STEP_BY_STEP_TOUR_STUDIO_GUIDES: Record<StudioGuideGroup, StepByStepTourGu
       primaryActionLabel: 'stepByStepTour.guides.primaryActionLabel',
     },
     studioEmptyDSLGuide,
-    studioEmptyLearnDifyGuide,
-  ],
-  studioEmpty: [
-    studioEmptyTemplateGuide,
-    studioEmptyDSLGuide,
-    {
-      id: 'studio.empty.workflow',
-      taskId: 'studio',
-      target: STEP_BY_STEP_TOUR_TARGETS.studioEmptyWorkflow,
-      title: 'stepByStepTour.guides.studio.empty.workflow.title',
-      description: 'stepByStepTour.guides.studio.empty.workflow.description',
-      learnMoreLabel: 'stepByStepTour.learnMore',
-      primaryActionLabel: 'stepByStepTour.guides.primaryActionLabel',
-    },
     studioEmptyLearnDifyGuide,
   ],
   studioWithApps: [
@@ -443,7 +428,6 @@ const isStepByStepTourHomeGuideGroup = (
 const isStepByStepTourStudioGuideGroup = (
   guideGroup?: StepByStepTourGuideGroup,
 ): guideGroup is StudioGuideGroup =>
-  guideGroup === 'studioEmpty' ||
   guideGroup === 'studioEmptyLegacy' ||
   guideGroup === 'studioWithApps' ||
   guideGroup === 'studioNoCreateEmpty' ||

@@ -31,7 +31,7 @@ const SelectorFooter = ({
 }: SelectorFooterProps) => {
   return (
     <div className="relative shrink-0 overflow-hidden border-t border-divider-subtle bg-background-default-subtle px-4 py-4">
-      <div className="pointer-events-none absolute -start-6 -top-6 size-28 rounded-full bg-util-colors-indigo-indigo-100 opacity-50 blur-2xl" />
+      <div className="pointer-events-none absolute -inset-s-6 -top-6 size-28 rounded-full bg-util-colors-indigo-indigo-100 opacity-50 blur-2xl" />
       <div className="relative flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2">
         <button
           type="button"
@@ -41,7 +41,7 @@ const SelectorFooter = ({
           onClick={onClick}
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-[0px_3px_10px_-2px_rgba(9,9,11,0.08),0px_2px_4px_-2px_rgba(9,9,11,0.06)]">
-            <span aria-hidden="true" className="i-ri-add-line size-[18px] text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-add-line size-4.5 text-text-tertiary" />
           </span>
           <span className="min-w-0 system-sm-semibold wrap-break-word text-text-secondary">
             {title}

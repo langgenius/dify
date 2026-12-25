@@ -1,5 +1,4 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { Resource } from 'i18next'
 import type { Locale } from '@/i18n/locale'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { buttonVariants } from '@langgenius/dify-ui/button'
@@ -30,9 +29,6 @@ type AppNotAccessibleProps = {
   embedded?: boolean
   /** Only the standalone error document owns the document language. */
   syncDocument?: boolean
-  /** The document gate supplies browser-language resources before streaming. */
-  initialLocale?: Locale
-  initialResources?: Resource
 }
 
 function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
@@ -175,10 +171,7 @@ export default function AppNotAccessible(props: AppNotAccessibleProps) {
     const instance = createInstance()
     void instance.use(resourcesToBackend(loadI18nResource)).init({
       ...getInitOptions(),
-      lng:
-        props.initialLocale ??
-        getBrowserLocale(typeof navigator === 'undefined' ? [] : navigator.languages),
-      resources: props.initialResources,
+      lng: getBrowserLocale(navigator.languages),
       ns: ['share', 'common', 'login'],
       defaultNS: 'share',
     })

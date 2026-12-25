@@ -48,7 +48,7 @@ import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublishStatus } from '../app-publish-status'
 
-const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
+const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-54'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
   'advanced-chat',
   'workflow',
@@ -263,17 +263,9 @@ export function AppCardInteractions({
     [queryClient, starSequenceKey],
   )
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
-  const latestStarSequence = useSyncExternalStore(
-    subscribeToStarSequence,
-    readLatestStarSequence,
-    readLatestStarSequence,
-  )
+  const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
-  const optimisticStarred = useSyncExternalStore(
-    subscribeToStarSequence,
-    readOptimisticStarred,
-    readOptimisticStarred,
-  )
+  const optimisticStarred = useSyncExternalStore(subscribeToStarSequence, readOptimisticStarred)
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
     appId: string
