@@ -12,7 +12,7 @@
   "accessControlDialog.members_few": "{{count}} ЧЛЕНИ",
   "accessControlDialog.members_many": "{{count}} ЧЛЕНІВ",
   "accessControlDialog.members_one": "{{count}} ЧЛЕН",
-  "accessControlDialog.members_other": "{{count}} ЧЛЕНІВ",
+  "accessControlDialog.members_other": "{{count}} ЧЛЕНІ",
   "accessControlDialog.noGroupsOrMembers": "Не вибрано групи чи учасників",
   "accessControlDialog.operateGroupAndMember.allMembers": "Всі члени",
   "accessControlDialog.operateGroupAndMember.expand": "розвивати",

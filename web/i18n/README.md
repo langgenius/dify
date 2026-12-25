@@ -86,11 +86,6 @@ pnpm i18n:check
 pnpm i18n:check --file app billing --lang zh-Hans ja-JP
 ```
 
-The check also warns about translations of three or more words that are still identical
-to the English source, without failing. It prints counts per file, or the keys
-themselves when `--file` or `--lang` is given. Phrases that stay in English on purpose
-are listed too.
-
 Arguments after `--file` and `--lang` are space-separated. Use `--auto-remove` only when intentionally deleting extra locale keys.
 
 ## Unused translations

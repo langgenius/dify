@@ -67,7 +67,7 @@
   "nodes.listFilter.extractsCondition": "Ekstrak item N",
   "nodes.listFilter.filterCondition": "Kondisi Filter",
   "nodes.listFilter.limit": "N Teratas",
-  "nodes.listFilter.orderBy": "Urutkan berdasarkan",
+  "nodes.listFilter.orderBy": "Pesan oleh",
   "nodes.listFilter.outputVars.first_record": "Catatan pertama",
   "nodes.listFilter.outputVars.last_record": "Catatan terakhir",
   "nodes.listFilter.outputVars.result": "Hasil filter",

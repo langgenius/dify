@@ -95,44 +95,6 @@ export function findValueIssues(
   return issues
 }
 
-const URL_PATTERN = /https?:\/\/\S+/g
-
-/**
- * Shorter copy is often identical on purpose: product names, acronyms and
- * loanwords such as "API Key" or "Workflow".
- */
-const MIN_UNTRANSLATED_WORDS = 3
-
-function countWords(value: string): number {
-  return value
-    .replace(PLACEHOLDER_PATTERN, ' ')
-    .replace(TAG_PATTERN, ' ')
-    .replace(URL_PATTERN, ' ')
-    .split(/\s+/)
-    .filter((token) => /[a-z]{2}/i.test(token) && /[a-z]/.test(token)).length
-}
-
-/**
- * Keys whose translation is still the English source copy.
- *
- * Copying English into a locale file satisfies the key check, so this is the
- * only signal that the text was never translated. It is a heuristic: a phrase
- * that is meant to stay in English is listed too.
- */
-export function findUntranslatedKeys(
-  source: Record<string, unknown>,
-  translation: Record<string, unknown>,
-  language: string,
-): string[] {
-  const sourceKeys = new Set(Object.keys(source))
-
-  return Object.entries(translation).flatMap(([key, value]) => {
-    const sourceKey = getTranslationSourceKey(sourceKeys, key, language)
-    if (!sourceKey || typeof value !== 'string' || value !== source[sourceKey]) return []
-    return countWords(value) >= MIN_UNTRANSLATED_WORDS ? [key] : []
-  })
-}
-
 export function formatValueIssue(fileName: string, issue: ValueIssue): string {
   const label = issue.kind === 'placeholder' ? 'placeholders' : 'tags'
   const expected = issue.expected.length ? issue.expected.join(' ') : '(none)'

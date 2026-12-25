@@ -1,6 +1,6 @@
 {
   "chunkDetail": "Detail Potongan",
-  "dateTimeFormat": "DD/MM/YYYY HH:mm",
+  "dateTimeFormat": "MM / DD / YYYY hh: mm A",
   "desc": "Uji dampak pengetahuan terhadap hasil pencarian berdasarkan teks kueri yang diberikan.",
   "hit.emptyTip": "Hasil Pengujian Pengambilan akan ditampilkan di sini",
   "hit.title": "{{num}} Potongan yang Diambil",

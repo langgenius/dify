@@ -776,7 +776,7 @@
   "tabs.workflowTool": "Flux de lucru",
   "tracing.errorCount_few": "{{count}} erori",
   "tracing.errorCount_one": "{{count}} eroare",
-  "tracing.errorCount_other": "{{count}} de erori",
+  "tracing.errorCount_other": "{{count}} erori",
   "tracing.status.exception": "Excepție",
   "tracing.status.failed": "Eșuat",
   "tracing.status.paused": "În pauză",

@@ -67,7 +67,7 @@
   "nodes.listFilter.extractsCondition": "Giải nén mục N",
   "nodes.listFilter.filterCondition": "Điều kiện lọc",
   "nodes.listFilter.limit": "Top N",
-  "nodes.listFilter.orderBy": "Sắp xếp theo",
+  "nodes.listFilter.orderBy": "Đặt hàng theo",
   "nodes.listFilter.outputVars.first_record": "Kỷ lục đầu tiên",
   "nodes.listFilter.outputVars.last_record": "Kỷ lục cuối cùng",
   "nodes.listFilter.outputVars.result": "Lọc kết quả",

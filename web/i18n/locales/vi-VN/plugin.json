@@ -113,7 +113,7 @@
   "autoUpdate.scopeMode.all": "Tất cả",
   "autoUpdate.scopeMode.exclude": "Loại trừ đã chọn",
   "autoUpdate.strategy.disabled.description": "Các plugin sẽ không tự động cập nhật",
-  "autoUpdate.strategy.disabled.name": "Đã tắt",
+  "autoUpdate.strategy.disabled.name": "Khuyết tật",
   "autoUpdate.strategy.fixOnly.description": "Tự động cập nhật chỉ cho các phiên bản vá (ví dụ: 1.0.1 → 1.0.2). Thay đổi phiên bản nhỏ sẽ không kích hoạt cập nhật.",
   "autoUpdate.strategy.fixOnly.name": "Chỉ sửa chữa",
   "autoUpdate.strategy.latest.description": "Luôn cập nhật lên phiên bản mới nhất",

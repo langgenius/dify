@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Fühlen Sie sich frei, jederzeit ein Upgrade durchzuführen, um vollen Zugriff auf die kostenpflichtigen Funktionen zu erhalten.",
   "notice.alreadyGraduated.isAboutToExpire": "Ihr aktuelles Abonnement bleibt weiterhin aktiv. Wenn es endet, werden Sie auf den Sandbox-Plan umgestellt, oder Sie können jederzeit upgraden, um den vollen Zugang zu den kostenpflichtigen Funktionen wiederherzustellen.",
   "notice.alreadyGraduated.title": "Bereits abgeschlossen?",
-  "notice.dateFormat": "DD.MM.YYYY",
+  "notice.dateFormat": "MM/TT/JJJJ",
   "notice.expired.summary.line1": "Sie können weiterhin auf Dify zugreifen und es nutzen.",
   "notice.expired.summary.line2": "Allerdings sind Sie nicht mehr berechtigt, neue Bildungsgutscheine zu erhalten.",
   "notice.expired.title": "Ihr Bildungsstatus ist abgelaufen.",

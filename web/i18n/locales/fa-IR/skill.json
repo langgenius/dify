@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} آماده است · {{skipped}} حذف خواهد شد",
   "skillManagement.detail.uploadRetryCount": "{{count}} را دوباره امتحان کنید",
   "skillManagement.detail.uploadReviewTitle": "قبل از آپلود بررسی کنید",
-  "skillManagement.detail.uploadSkip": "رد کردن",
+  "skillManagement.detail.uploadSkip": "کشتی",
   "skillManagement.detail.uploadSkippedGroup": "فایل‌های {{count}} آپلود نمی‌شوند و از آنها صرفنظر می‌شود",
   "skillManagement.detail.uploadStatusDismiss": "رد کردن وضعیت آپلود",
   "skillManagement.detail.uploadSuggestion": "از پیشنهاد استفاده کنید",

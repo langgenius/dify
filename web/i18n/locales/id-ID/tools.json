@@ -93,7 +93,7 @@
   "createTool.title": "Buat Alat Kustom",
   "createTool.toolInput.description": "Deskripsi",
   "createTool.toolInput.descriptionPlaceholder": "Deskripsi arti parameter",
-  "createTool.toolInput.label": "Tag",
+  "createTool.toolInput.label": "Di siang hari",
   "createTool.toolInput.labelPlaceholder": "Pilih tag (opsional)",
   "createTool.toolInput.method": "Metode",
   "createTool.toolInput.methodParameter": "Parameter",

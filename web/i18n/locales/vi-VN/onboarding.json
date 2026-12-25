@@ -64,7 +64,7 @@
   "stepByStepTour.skipRecovery.label": "Mẹo khôi phục Step-by-step Tour",
   "stepByStepTour.skipRecovery.message": "Đã ẩn hướng dẫn. Bật lại bất cứ lúc nào trong Trợ giúp → Step-by-step Tour.",
   "stepByStepTour.stepLabel": "{{current}} / {{total}}",
-  "stepByStepTour.tasks.home.description": "Mở một bài học thực hành từ Learn Dify để xem Dify hoạt động.",
+  "stepByStepTour.tasks.home.description": "Mo mot bai hoc thuc hanh tu Learn Dify de xem Dify hoat dong.",
   "stepByStepTour.tasks.home.noCreate.description": "Bạn có thể xem các bài học tại đây và tìm hiểu cách Dify hoạt động. Để tạo ứng dụng từ một bài học, hãy yêu cầu quyền tạo ứng dụng hoặc chuyển sang không gian làm việc nơi bạn có thể tạo ứng dụng.",
   "stepByStepTour.tasks.home.noCreate.title": "Khám phá Learn Dify",
   "stepByStepTour.tasks.home.primaryActionLabel": "Xem thử",

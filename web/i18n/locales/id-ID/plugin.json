@@ -113,7 +113,7 @@
   "autoUpdate.scopeMode.all": "Semua",
   "autoUpdate.scopeMode.exclude": "Kecualikan yang dipilih",
   "autoUpdate.strategy.disabled.description": "Plugin tidak akan diperbarui secara otomatis",
-  "autoUpdate.strategy.disabled.name": "Dinonaktifkan",
+  "autoUpdate.strategy.disabled.name": "Cacat",
   "autoUpdate.strategy.fixOnly.description": "Perbarui otomatis hanya untuk versi patch (misalnya, 1.0.1 → 1.0.2). Perubahan versi kecil tidak akan memicu pembaruan.",
   "autoUpdate.strategy.fixOnly.name": "Hanya Perbaiki",
   "autoUpdate.strategy.latest.description": "Selalu perbarui ke versi terbaru",

@@ -44,7 +44,7 @@
   "docAllEnabled_few": "Включены все {{count}} документа",
   "docAllEnabled_many": "Включены все {{count}} документов",
   "docAllEnabled_one": "Документ {{count}} включен",
-  "docAllEnabled_other": "Включены все {{count}} документов",
+  "docAllEnabled_other": "Все документы {{count}} включены",
   "docsFailedNotice": "документов не удалось проиндексировать",
   "documentsDisabled": "Документы {{num}} отключены - неактивны более 30 дней",
   "editExternalAPIConfirmWarningContent.end": "внешних знаний, и эта модификация будет применена ко всем им. Вы уверены, что хотите сохранить это изменение?",

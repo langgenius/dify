@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} 就緒 · {{skipped}} 將會被跳過",
   "skillManagement.detail.uploadRetryCount": "重試{{count}}",
   "skillManagement.detail.uploadReviewTitle": "上傳前審核",
-  "skillManagement.detail.uploadSkip": "跳過",
+  "skillManagement.detail.uploadSkip": "船",
   "skillManagement.detail.uploadSkippedGroup": "{{count}} 檔案無法上傳，將會被跳過",
   "skillManagement.detail.uploadStatusDismiss": "取消上傳狀態",
   "skillManagement.detail.uploadSuggestion": "使用建議",

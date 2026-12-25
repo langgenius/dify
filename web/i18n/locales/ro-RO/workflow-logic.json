@@ -67,7 +67,7 @@
   "nodes.listFilter.extractsCondition": "Extrageți elementul N",
   "nodes.listFilter.filterCondition": "Starea filtrului",
   "nodes.listFilter.limit": "N de sus",
-  "nodes.listFilter.orderBy": "Sortează după",
+  "nodes.listFilter.orderBy": "Comandă după",
   "nodes.listFilter.outputVars.first_record": "Primul record",
   "nodes.listFilter.outputVars.last_record": "Ultima înregistrare",
   "nodes.listFilter.outputVars.result": "Filtrează rezultatul",

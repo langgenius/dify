@@ -43,7 +43,7 @@
   "deleteExternalAPIConfirmWarningContent.title.front": "Izbriši",
   "docAllEnabled_few": "Vsi {{count}} dokumenti omogočeni",
   "docAllEnabled_one": "{{count}} dokument omogočen",
-  "docAllEnabled_other": "Vseh {{count}} dokumentov omogočenih",
+  "docAllEnabled_other": "Vsi dokumenti {{count}} omogočeni",
   "docAllEnabled_two": "Oba dokumenta ({{count}}) omogočena",
   "docsFailedNotice": "dokumentov ni bilo mogoče indeksirati",
   "documentsDisabled": "{{num}} dokumenti onemogočeni - neaktivni več kot 30 dni",

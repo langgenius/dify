@@ -43,7 +43,7 @@
   "deleteExternalAPIConfirmWarningContent.title.front": "Excluir",
   "docAllEnabled_many": "Todos os {{count}} de documentos ativados",
   "docAllEnabled_one": "{{count}} documento habilitado",
-  "docAllEnabled_other": "Todos os {{count}} documentos ativados",
+  "docAllEnabled_other": "Todos os documentos {{count}} ativados",
   "docsFailedNotice": "documentos falharam ao serem indexados",
   "documentsDisabled": "{{num}} documentos desativados - inativos por mais de 30 dias",
   "editExternalAPIConfirmWarningContent.end": "conhecimento externo, e essa modificação será aplicada a todos eles. Tem certeza de que deseja salvar essa alteração?",

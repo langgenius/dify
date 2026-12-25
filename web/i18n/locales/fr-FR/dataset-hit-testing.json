@@ -1,6 +1,6 @@
 {
   "chunkDetail": "Détail du morceau",
-  "dateTimeFormat": "DD/MM/YYYY HH:mm",
+  "dateTimeFormat": "JJ/MM/AAAA hh:mm A",
   "desc": "Testez l'effet d'impact de la Connaissance basée sur le texte de la requête donnée.",
   "hit.emptyTip": "Les résultats des tests de récupération s'afficheront ici",
   "hit.title": "{{num}} paragraphes récupérés",

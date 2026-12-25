@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "ທ່ານສາມາດອັບເກຣດໄດ້ທຸກເວລາເພື່ອເຂົ້າເຖິງຟີເຈີທີ່ເສຍເງິນໄດ້ຢ່າງເຕັມຮູບແບບ.",
   "notice.alreadyGraduated.isAboutToExpire": "ການສະໝັກໃຊ້ງານປັດຈຸບັນຂອງທ່ານຈະຍັງຄົງມີຜົນຢູ່. ເມື່ອມັນສິ້ນສຸດລົງ, ທ່ານຈະຖືກປ່ຽນໄປໃຊ້ແພັກເກດ Sandbox, ຫຼື ທ່ານສາມາດອັບເກຣດໄດ້ທຸກເວລາເພື່ອຮັບສິດເຂົ້າເຖິງຟີເຈີທີ່ເສຍເງິນຄືນໃໝ່.",
   "notice.alreadyGraduated.title": "ຈົບການສຶກສາແລ້ວບໍ?",
-  "notice.dateFormat": "DD/MM/YYYY",
+  "notice.dateFormat": "ວວ/ດດ/ປປປປ",
   "notice.expired.summary.line1": "ທ່ານຍັງສາມາດເຂົ້າເຖິງ ແລະ ນຳໃຊ້ Dify ໄດ້. ",
   "notice.expired.summary.line2": "ຢ່າງໃດກໍຕາມ, ທ່ານບໍ່ມີສິດໄດ້ຮັບຄູປອງສ່ວນຫຼຸດເພື່ອການສຶກສາໃໝ່ອີກຕໍ່ໄປ.",
   "notice.expired.title": "ສະຖານະເພື່ອການສຶກສາຂອງທ່ານໝົດອາຍຸແລ້ວ",

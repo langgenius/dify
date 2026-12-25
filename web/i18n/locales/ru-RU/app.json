@@ -12,7 +12,7 @@
   "accessControlDialog.members_few": "{{count}} УЧАСТНИКА",
   "accessControlDialog.members_many": "{{count}} УЧАСТНИКОВ",
   "accessControlDialog.members_one": "{{count}} УЧАСТНИК",
-  "accessControlDialog.members_other": "{{count}} УЧАСТНИКОВ",
+  "accessControlDialog.members_other": "{{count}} УЧАСТНИКИ",
   "accessControlDialog.noGroupsOrMembers": "Группы или участники не выбраны",
   "accessControlDialog.operateGroupAndMember.allMembers": "Все члены",
   "accessControlDialog.operateGroupAndMember.expand": "Расширить",

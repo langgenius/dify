@@ -216,7 +216,7 @@
   "segment.answerEmpty": "La réponse ne peut pas être vide",
   "segment.answerPlaceholder": "ajoutez une réponse ici",
   "segment.characters_many": "de caractères",
-  "segment.characters_one": "caractère",
+  "segment.characters_one": "personnage",
   "segment.characters_other": "caractères",
   "segment.childChunk": "Enfant-Chunk",
   "segment.childChunkAdded": "1 morceau enfant ajouté",

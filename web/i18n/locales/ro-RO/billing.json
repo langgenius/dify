@@ -77,7 +77,7 @@
   "pricing.logs.sandboxNote": "Durata de păstrare a jurnalelor de execuție și conversație. Ștergere automată după această perioadă.",
   "pricing.members_few": "{{count,number}} membri ai echipei",
   "pricing.members_one": "{{count,number}} membru al echipei",
-  "pricing.members_other": "{{count,number}} de membri ai echipei",
+  "pricing.members_other": "{{count,number}} membri ai echipei",
   "pricing.monthly": "Lunar",
   "pricing.processing.professional": "Procesare prioritară a documentelor",
   "pricing.processing.professionalTooltip": "Documentele de cunoștințe au prioritate în coada de procesare și indexare.",

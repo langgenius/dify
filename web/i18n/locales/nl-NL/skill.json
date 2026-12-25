@@ -1,7 +1,7 @@
 {
   "skillManagement.create": "Creëren",
   "skillManagement.createFailed": "Kan geen vaardigheid creëren.",
-  "skillManagement.dateTimeFormat": "D MMM YYYY HH:mm",
+  "skillManagement.dateTimeFormat": "MMM D, JJJJ UU:mm",
   "skillManagement.deleteDialog.confirmInputLabel": "Typ ter bevestiging <skillName>{{skillName}}</skillName> in het onderstaande veld:",
   "skillManagement.deleteDialog.confirmInputPlaceholder": "Voer de weergavenaam van de Skill in…",
   "skillManagement.deleteDialog.description": "Het verwijderen van de vaardigheid is onomkeerbaar. De inhoud en de volledige versiegeschiedenis worden permanent verwijderd. Er zijn momenteel geen agenten die er gebruik van maken.",

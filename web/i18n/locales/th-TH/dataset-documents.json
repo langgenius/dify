@@ -78,7 +78,7 @@
   "list.table.name": "ชื่อ",
   "list.table.rename": "ตั้งชื่อใหม่",
   "list.title": "เอกสาร",
-  "metadata.dateTimeFormat": "D MMMM YYYY HH:mm",
+  "metadata.dateTimeFormat": "มมมม ด, ป hh:mm A",
   "metadata.field.IMChat.chatPartiesGroupName": "ปาร์ตี้แชท/ชื่อกลุ่ม",
   "metadata.field.IMChat.chatPlatform": "แพลตฟอร์มแชท",
   "metadata.field.IMChat.endDate": "วันที่สิ้นสุด",

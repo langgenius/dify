@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Не стесняйтесь обновить подписку в любое время, чтобы получить полный доступ к платным функциям.",
   "notice.alreadyGraduated.isAboutToExpire": "Ваша текущая подписка останется активной. Когда она закончится, вы перейдете на план Sandbox, или вы можете в любое время обновить подписку, чтобы восстановить полный доступ к платным функциям.",
   "notice.alreadyGraduated.title": "Уже окончили?",
-  "notice.dateFormat": "DD.MM.YYYY",
+  "notice.dateFormat": "ДД/ММ/ГГГГ",
   "notice.expired.summary.line1": "Вы все еще можете получить доступ к Dify и использовать его.",
   "notice.expired.summary.line2": "Однако вы больше не имеете права на новые купоны на скидку на образование.",
   "notice.expired.title": "Ваш статус образования истек",

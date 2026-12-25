@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Nie wahaj się zaktualizować w dowolnym momencie, aby uzyskać pełny dostęp do płatnych funkcji.",
   "notice.alreadyGraduated.isAboutToExpire": "Twoja obecna subskrypcja pozostanie aktywna. Gdy się zakończy, przejdziesz na plan Sandbox, lub możesz w każdej chwili zaktualizować, aby przywrócić pełny dostęp do płatnych funkcji.",
   "notice.alreadyGraduated.title": "Już ukończone studia?",
-  "notice.dateFormat": "DD.MM.YYYY",
+  "notice.dateFormat": "DD/MM/RRRR",
   "notice.expired.summary.line1": "Możesz nadal uzyskać dostęp i korzystać z Dify.",
   "notice.expired.summary.line2": "Jednakże, nie kwalifikujesz się już do nowych kuponów zniżkowych na edukację.",
   "notice.expired.title": "Twój status edukacji wygasł.",

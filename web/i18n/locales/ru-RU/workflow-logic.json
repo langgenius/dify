@@ -67,7 +67,7 @@
   "nodes.listFilter.extractsCondition": "Извлечение элемента N",
   "nodes.listFilter.filterCondition": "Условие фильтра",
   "nodes.listFilter.limit": "Топ N",
-  "nodes.listFilter.orderBy": "Сортировать по",
+  "nodes.listFilter.orderBy": "Заказать по",
   "nodes.listFilter.outputVars.first_record": "Первая запись",
   "nodes.listFilter.outputVars.last_record": "Последняя запись",
   "nodes.listFilter.outputVars.result": "Фильтрация результата",

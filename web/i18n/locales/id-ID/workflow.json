@@ -782,7 +782,7 @@
   "tracing.status.stopped": "Dihentikan",
   "tracing.status.succeeded": "Berhasil",
   "tracing.stopBy": "Singgah di {{user}}",
-  "triggerStatus.enabled": "PEMICU",
+  "triggerStatus.enabled": "PEICU",
   "variableReference.assignedVarsDescription": "Variabel yang ditetapkan harus berupa variabel yang dapat ditulis, seperti variabel percakapan.",
   "variableReference.noAssignedVars": "Tidak ada variabel yang ditetapkan yang tersedia",
   "variableReference.noAvailableVars": "Tidak ada variabel yang tersedia",

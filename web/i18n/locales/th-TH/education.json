@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "สามารถอัปเกรดเมื่อใดก็ได้เพื่อเข้าถึงฟีเจอร์แบบชำระเงินอย่างเต็มที่",
   "notice.alreadyGraduated.isAboutToExpire": "การสมัครสมาชิกปัจจุบันของคุณจะยังคงมีผลต่อไป เมื่อมันสิ้นสุดลง คุณจะถูกย้ายไปยังแผน Sandbox หรือคุณสามารถอัปเกรดได้ทุกเมื่อเพื่อคืนสิทธิ์การเข้าถึงฟีเจอร์แบบชำระเงินทั้งหมด.",
   "notice.alreadyGraduated.title": "จบการศึกษาแล้วเหรอ?",
-  "notice.dateFormat": "DD/MM/YYYY",
+  "notice.dateFormat": "วัน/เดือน/ปี",
   "notice.expired.summary.line1": "คุณยังสามารถเข้าถึงและใช้ Dify ได้อยู่",
   "notice.expired.summary.line2": "อย่างไรก็ตาม คุณไม่มีสิทธิ์ในการใช้คูปองส่วนลดการศึกษาใหม่อีกต่อไป",
   "notice.expired.title": "สถานภาพการศึกษาของคุณหมดอายุแล้ว",

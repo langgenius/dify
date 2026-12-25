@@ -216,7 +216,7 @@
   "segment.answerEmpty": "A resposta não pode estar vazia",
   "segment.answerPlaceholder": "adicionar resposta aqui",
   "segment.characters_many": "de caracteres",
-  "segment.characters_one": "caractere",
+  "segment.characters_one": "personagem",
   "segment.characters_other": "Caracteres",
   "segment.childChunk": "Pedaço filho",
   "segment.childChunkAdded": "1 pedaço filho adicionado",

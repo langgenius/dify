@@ -44,7 +44,7 @@
   "docAllEnabled_few": "Wszystkie {{count}} dokumenty włączone",
   "docAllEnabled_many": "Włączono wszystkie dokumenty: {{count}}",
   "docAllEnabled_one": "Dokument {{count}} włączony",
-  "docAllEnabled_other": "Włączono wszystkie dokumenty: {{count}}",
+  "docAllEnabled_other": "Wszystkie dokumenty {{count}} włączone",
   "docsFailedNotice": "nie udało się zindeksować dokumentów",
   "documentsDisabled": "{{num}} dokumenty wyłączone - nieaktywne przez ponad 30 dni",
   "editExternalAPIConfirmWarningContent.end": "wiedzy zewnętrznej, a ta modyfikacja zostanie zastosowana do nich wszystkich. Czy na pewno chcesz zapisać tę zmianę?",

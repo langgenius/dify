@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "隨時升級即可獲得完整的付費功能訪問權限。",
   "notice.alreadyGraduated.isAboutToExpire": "您目前的訂閱將保持有效。當它結束時，您將轉到沙盒計劃，或者您可以隨時升級以恢復對付費功能的完全訪問。",
   "notice.alreadyGraduated.title": "已經畢業了嗎？",
-  "notice.dateFormat": "YYYY-MM-DD",
+  "notice.dateFormat": "月/日/年",
   "notice.expired.summary.line1": "您仍然可以訪問和使用 Dify。",
   "notice.expired.summary.line2": "然而，您已不再有資格獲得新的教育折扣優惠券。",
   "notice.expired.title": "您的教育狀態已過期",
