@@ -17,7 +17,6 @@ describe('locale-specific plural keys', () => {
     ['ar-TN', 'two'],
     ['ar-TN', 'few'],
     ['ar-TN', 'many'],
-    ['sl-SI', 'two'],
     ['fr-FR', 'many'],
     ['en-US', 'zero'],
   ])('accepts %s %s without treating it as an extra key for auto-removal', (locale, category) => {

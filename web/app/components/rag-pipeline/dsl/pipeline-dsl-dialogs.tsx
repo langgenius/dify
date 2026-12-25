@@ -5,7 +5,6 @@ import type { usePipelineDslExport } from './use-pipeline-dsl-export'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import UpdateDSLModal from '../components/update-dsl-modal'
 import { PipelineExportConfirmContent } from './export-secrets-dialog-content'
 
@@ -29,15 +28,12 @@ function ExportSecretsAlertDialog({ handle, onExport }: ExportSecretsAlertDialog
   const handleConfirm = async (includeSecret: boolean) => {
     if (isSubmittingRef.current) return
     isSubmittingRef.current = true
-    await runWithCleanup(
-      async () => {
-        const exported = await exportWithSecrets(includeSecret)
-        if (exported) handle.close()
-      },
-      () => {
-        isSubmittingRef.current = false
-      },
-    )
+    try {
+      const exported = await exportWithSecrets(includeSecret)
+      if (exported) handle.close()
+    } finally {
+      isSubmittingRef.current = false
+    }
   }
 
   return (

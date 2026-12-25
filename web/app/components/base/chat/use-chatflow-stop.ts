@@ -7,7 +7,6 @@ import { produce } from 'immer'
 import { useCallback, useEffect, useRef } from 'react'
 import { abortStoppedStream, streamEvents } from '@/service/event-stream'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { settleActiveTraces } from '@/utils/workflow-run-status'
 
 // Without a terminal event the client only knows that a stop has been requested.
@@ -41,29 +40,27 @@ export function useChatflowStop() {
   // The task and stream stay live until the server accepts the request. A new run,
   // a restart or a terminal event invalidates both the receipt and any pending replay.
   const pendingRef = useRef<symbol | null>(null)
-  const requestStop = async (
-    stop: (taskId: string) => void | Promise<unknown>,
-    taskId: string,
-    onError?: (error: unknown) => void,
-  ) => {
-    if (pendingRef.current) return false
-    const attempt = Symbol('stop request')
-    pendingRef.current = attempt
-    return await runWithCleanup(
-      async () => {
-        try {
-          await stop(taskId)
-          return pendingRef.current === attempt
-        } catch (error) {
-          if (pendingRef.current === attempt) onError?.(error)
-          return false
-        }
-      },
-      () => {
+  const requestStop = useCallback(
+    async (
+      stop: (taskId: string) => void | Promise<unknown>,
+      taskId: string,
+      onError?: (error: unknown) => void,
+    ) => {
+      if (pendingRef.current) return false
+      const attempt = Symbol('stop request')
+      pendingRef.current = attempt
+      try {
+        await stop(taskId)
+        return pendingRef.current === attempt
+      } catch (error) {
+        if (pendingRef.current === attempt) onError?.(error)
+        return false
+      } finally {
         if (pendingRef.current === attempt) pendingRef.current = null
-      },
-    )
-  }
+      }
+    },
+    [],
+  )
   const timeout = useTimeout()
   const replayDelay = useTimeout()
   const drainingRef = useRef<AbortController | null>(null)
@@ -79,10 +76,10 @@ export function useChatflowStop() {
     },
     [replayDelay, timeout],
   )
-  const completeOriginal = () => {
+  const completeOriginal = useCallback(() => {
     drainingRef.current = null
     if (!pendingRef.current) timeout.clear()
-  }
+  }, [timeout])
   const retire = useCallback(() => {
     timeout.clear()
     cancelReplay()
@@ -91,46 +88,49 @@ export function useChatflowStop() {
   }, [timeout, cancelReplay])
   useEffect(() => retire, [retire])
 
-  const awaitTerminalFrame = (
-    controller: AbortController | null,
-    runId: string,
-    isPublicAPI: boolean,
-    onFinished?: Finish,
-    onAgentLog?: StreamCallbacks['onAgentLog'],
-  ) => {
-    drainingRef.current = controller
-    // Bound stalled requests. Each stream ends at its own workflow_finished.
-    timeout.start(5000, retire)
-    if (!onFinished) return
-    const replay = Symbol('stop replay')
-    pendingRef.current = replay
-    replayDelay.start(1500, () => {
-      const completeReplay = () => {
-        if (pendingRef.current !== replay) return
-        replayRef.current = null
-        pendingRef.current = null
-        if (!drainingRef.current) timeout.clear()
-      }
-      streamEvents(workflowRunEventsRequest(runId, { isPublicAPI }), {
-        isPublicAPI,
-        getAbortController: (value) => {
-          replayRef.current = value
-        },
-        // A failed readback leaves the existing Stop unconfirmed indication in place.
-        onNotifyError: noop,
-        onError: completeReplay,
-        onCompleted: completeReplay,
-        onAgentLog: (event) => {
-          if (pendingRef.current === replay) onAgentLog?.(event)
-        },
-        onWorkflowFinished: (event) => {
-          if (event.workflow_run_id !== runId || pendingRef.current !== replay) return
-          if (isPublicAPI) retire()
-          onFinished(event)
-        },
+  const awaitTerminalFrame = useCallback(
+    (
+      controller: AbortController | null,
+      runId: string,
+      isPublicAPI: boolean,
+      onFinished?: Finish,
+      onAgentLog?: StreamCallbacks['onAgentLog'],
+    ) => {
+      drainingRef.current = controller
+      // Bound stalled requests. Each stream ends at its own workflow_finished.
+      timeout.start(5000, retire)
+      if (!onFinished) return
+      const replay = Symbol('stop replay')
+      pendingRef.current = replay
+      replayDelay.start(1500, () => {
+        const completeReplay = () => {
+          if (pendingRef.current !== replay) return
+          replayRef.current = null
+          pendingRef.current = null
+          if (!drainingRef.current) timeout.clear()
+        }
+        streamEvents(workflowRunEventsRequest(runId, { isPublicAPI }), {
+          isPublicAPI,
+          getAbortController: (value) => {
+            replayRef.current = value
+          },
+          // A failed readback leaves the existing Stop unconfirmed indication in place.
+          onNotifyError: noop,
+          onError: completeReplay,
+          onCompleted: completeReplay,
+          onAgentLog: (event) => {
+            if (pendingRef.current === replay) onAgentLog?.(event)
+          },
+          onWorkflowFinished: (event) => {
+            if (event.workflow_run_id !== runId || pendingRef.current !== replay) return
+            if (isPublicAPI) retire()
+            onFinished(event)
+          },
+        })
       })
-    })
-  }
+    },
+    [replayDelay, retire, timeout],
+  )
 
   return { requestStop, awaitTerminalFrame, cancelReplay, completeOriginal, retire }
 }

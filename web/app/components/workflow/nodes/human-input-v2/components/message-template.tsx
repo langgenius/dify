@@ -45,7 +45,6 @@ import { isENV } from '@/app/components/workflow/nodes/_base/components/variable
 import { VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { throwError } from '@/utils/throw-error'
 import { syncHumanInputDraft } from '../../human-input/shared/sync-draft'
 import { isOutput } from '../../human-input/utils'
 import { getRequestURLCount } from '../message-template-utils'
@@ -66,6 +65,21 @@ const getTemplateVariableType = (selector: ValueSelector, availableVars: NodeOut
     children = Array.isArray(current?.children) ? current.children : undefined
   }
   return current?.type ?? VarType.string
+}
+
+const parseTestInput = (type: VarType, raw: string): unknown => {
+  if (type === VarType.arrayString) {
+    const value: unknown = JSON.parse(raw)
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
+      throw new Error('invalid-array')
+    return value
+  }
+  if (type === VarType.number) {
+    const value = Number(raw)
+    if (!Number.isFinite(value)) throw new TypeError('invalid-number')
+    return value
+  }
+  return raw
 }
 
 type MessageTemplateProps = {
@@ -229,20 +243,7 @@ const MessageTemplateSession = ({
         return
       }
       try {
-        const value: unknown =
-          variable.type === VarType.arrayString
-            ? JSON.parse(raw)
-            : variable.type === VarType.number
-              ? Number(raw)
-              : raw
-        if (
-          variable.type === VarType.arrayString &&
-          (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
-        )
-          throwError(new Error('invalid-array'))
-        if (typeof value === 'number' && !Number.isFinite(value))
-          throwError(new TypeError('invalid-number'))
-        inputs[variable.key] = value
+        inputs[variable.key] = parseTestInput(variable.type, raw)
       } catch {
         setTestInputError({
           key: variable.key,

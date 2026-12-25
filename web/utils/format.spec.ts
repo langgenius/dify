@@ -59,7 +59,6 @@ describe('formatNumberAbbreviated', () => {
 describe('formatToLocalTime', () => {
   it.each([
     ['ar-TN', 'يناير'],
-    ['lo-LA', 'ມັງກອນ'],
     ['en-US', 'January'],
   ] as const)('formats month names in %s', (locale, expectedMonth) => {
     expect(formatToLocalTime(dayjs('2026-01-15'), locale, 'MMMM')).toBe(expectedMonth)

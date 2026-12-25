@@ -12,7 +12,6 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
-import { throwError } from '@/utils/throw-error'
 import { GoldenQuestionDialogContent } from '../quality/golden-question-dialog'
 import { newKnowledgeQualityBadCasesPath, newKnowledgeQualityPath } from '../routes'
 import { useKnowledgeSpacePermission } from '../space/context'
@@ -170,7 +169,7 @@ export function RetrievalQualityWorkflow() {
         })
       } catch (error) {
         // 409: the trace already has an unresolved bad case, so the record is in the wanted state.
-        if (getHttpErrorStatus(error) !== 409) throwError(error)
+        if (getHttpErrorStatus(error) !== 409) throw error
         // A successful create leaves the list to the invalidation fallback; this one failed.
         void invalidateQueryKeys(queryClient, [
           consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
@@ -183,9 +182,9 @@ export function RetrievalQualityWorkflow() {
       void refetchTraces()
     } catch (error) {
       toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
+    } finally {
+      setQualityPendingKey(undefined)
     }
-
-    setQualityPendingKey(undefined)
   }
 
   const actionsVisible = Boolean(

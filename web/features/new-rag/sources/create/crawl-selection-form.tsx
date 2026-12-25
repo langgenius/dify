@@ -10,8 +10,6 @@ import { useNavigate } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
-import { throwError } from '@/utils/throw-error'
 import { KnowledgeModelSetupDialogContent } from '../../components/knowledge-model-setup-dialog'
 import { createRequestId } from '../../request-id'
 import { newKnowledgeDetailPath } from '../../routes'
@@ -188,7 +186,6 @@ function ReadyCrawlSelectionForm({
         requestId: createRequestId(),
       }
     }
-    const { requestId } = selectionRequestRef.current
 
     let resolveTransaction!: (run: SourceWorkflowRun | undefined) => void
     let transactionRun: SourceWorkflowRun | undefined
@@ -197,44 +194,39 @@ function ReadyCrawlSelectionForm({
     })
     onWorkflowPending(transaction)
 
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (discardRequested()) return
+    try {
+      if (discardRequested()) return
 
-          try {
-            const selectionRun = sourceWorkflowFromApi(
-              await importPages.mutateAsync({
-                body: {
-                  kind: 'crawl-preview-selection',
-                  pageIds: sortedPageIds,
-                  previewWorkflowId: run.id,
-                  syncPolicy: desiredPolicy,
-                },
-                headers: { 'Idempotency-Key': requestId },
-                params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-              }),
-            )
-            transactionRun = selectionRun
-            onWorkflowRun(selectionRun)
-          } catch (error) {
-            updateSelectionUncertain(!isDefinitiveRequestFailure(error))
-            throwError(error)
-          }
-          updateSelectionUncertain(false)
-          if (discardRequested()) return
-          await onSubmitted()
-          void navigate(newKnowledgeDetailPath(knowledgeSpaceId))
-        } catch (error) {
-          setSubmitError({ error })
-        }
-      },
-      () => {
-        resolveTransaction(transactionRun)
-        submissionPendingRef.current = false
-        setSubmitting(false)
-      },
-    )
+      try {
+        const selectionRun = sourceWorkflowFromApi(
+          await importPages.mutateAsync({
+            body: {
+              kind: 'crawl-preview-selection',
+              pageIds: sortedPageIds,
+              previewWorkflowId: run.id,
+              syncPolicy: desiredPolicy,
+            },
+            headers: { 'Idempotency-Key': selectionRequestRef.current.requestId },
+            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+          }),
+        )
+        transactionRun = selectionRun
+        onWorkflowRun(selectionRun)
+      } catch (error) {
+        updateSelectionUncertain(!isDefinitiveRequestFailure(error))
+        throw error
+      }
+      updateSelectionUncertain(false)
+      if (discardRequested()) return
+      await onSubmitted()
+      void navigate(newKnowledgeDetailPath(knowledgeSpaceId))
+    } catch (error) {
+      setSubmitError({ error })
+    } finally {
+      resolveTransaction(transactionRun)
+      submissionPendingRef.current = false
+      setSubmitting(false)
+    }
   }
 
   return (

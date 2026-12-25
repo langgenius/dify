@@ -62,7 +62,6 @@ import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
-import { throwError } from '@/utils/throw-error'
 import { fetchSkillFileBlob, uploadSkillFile } from '../../client'
 import { getSkillErrorCode } from '../../error'
 import { SkillReferencesPanel } from '../../references'
@@ -847,7 +846,7 @@ export function SkillFileTree({
             sourcePath,
             copiedTargetPaths,
           )
-          if (!targetPath) throwError(new Error('target path already exists'))
+          if (!targetPath) throw new Error('target path already exists')
 
           try {
             let nextDetail: SkillDetailResponse
@@ -904,8 +903,7 @@ export function SkillFileTree({
             copiedTargetPaths.push(targetPath)
             break
           } catch (error) {
-            if (hasRetriedConflict || getSkillErrorCode(error) !== 'skill_conflict')
-              throwError(error)
+            if (hasRetriedConflict || getSkillErrorCode(error) !== 'skill_conflict') throw error
 
             latestDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
             draftMutationCoordinator.updateLatestDetail(latestDetail)

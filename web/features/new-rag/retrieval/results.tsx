@@ -17,7 +17,6 @@ import DocumentFileIcon from '@/app/components/datasets/common/document-file-ico
 import { toast } from '@/app/notifications'
 import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 import { retrievalKnowledgeSpaceIdAtom } from './state/inputs'
 
@@ -78,35 +77,30 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
 
   const handleOpen = async () => {
     setIsResolving(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          const citation = await resolveLogicalDocumentCitation({
-            documentAssetId,
-            documentVersion: evidence.documentVersion,
-            knowledgeSpaceId,
-          })
-          if (!citation) {
-            toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
-            return
-          }
-          void navigate(
-            newKnowledgeDocumentDetailPath(knowledgeSpaceId, citation.documentId, {
-              chunkId: evidence.chunkId,
-              revision: citation.revision,
-            }),
-          )
-        } catch (error) {
-          toast.error(
-            getErrorMessage(error) ??
-              t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
-          )
-        }
-      },
-      () => {
-        setIsResolving(false)
-      },
-    )
+    try {
+      const citation = await resolveLogicalDocumentCitation({
+        documentAssetId,
+        documentVersion: evidence.documentVersion,
+        knowledgeSpaceId,
+      })
+      if (!citation) {
+        toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
+        return
+      }
+      void navigate(
+        newKnowledgeDocumentDetailPath(knowledgeSpaceId, citation.documentId, {
+          chunkId: evidence.chunkId,
+          revision: citation.revision,
+        }),
+      )
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
+      )
+    } finally {
+      setIsResolving(false)
+    }
   }
 
   return (

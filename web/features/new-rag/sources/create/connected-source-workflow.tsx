@@ -41,8 +41,6 @@ import { getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { formatFileSize } from '@/utils/format'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
-import { throwError } from '@/utils/throw-error'
 import { createRequestId } from '../../request-id'
 import {
   findSourceProviderConnection,
@@ -756,7 +754,7 @@ function ResourceConfiguration({
           )
         } catch (error) {
           source = await findSourceByClientRequestId(knowledgeSpaceId, clientRequestId)
-          if (!source) throwError(error)
+          if (!source) throw error
         }
         if (!session.active) {
           await deleteSourceBestEffort(knowledgeSpaceId, source)
@@ -1053,7 +1051,7 @@ function ResourceConfiguration({
           loading: true,
         })
         try {
-          if (!previewSourceId) throwError(new Error('Source preview is not ready'))
+          if (!previewSourceId) throw new Error('Source preview is not ready')
           const childrenByKey = new Map<string, FileResource>()
           const seenContinuationTokens = new Set<string>()
           let continuationToken: string | undefined
@@ -1061,7 +1059,7 @@ function ResourceConfiguration({
           do {
             pageCount += 1
             if (pageCount > MAX_SOURCE_CURSOR_PAGES)
-              throwError(new Error('Drive folder cursor limit exceeded'))
+              throw new Error('Drive folder cursor limit exceeded')
             const response =
               await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.files.get({
                 params: {
@@ -1109,14 +1107,11 @@ function ResourceConfiguration({
         }
       })()
       driveLoadPromisesRef.current.set(parent.key, request)
-      return await runWithCleanup(
-        async () => {
-          return await request
-        },
-        () => {
-          driveLoadPromisesRef.current.delete(parent.key)
-        },
-      )
+      try {
+        return await request
+      } finally {
+        driveLoadPromisesRef.current.delete(parent.key)
+      }
     },
     [commitDriveBranch, knowledgeSpaceId, previewSourceId],
   )
@@ -1258,33 +1253,28 @@ function ResourceConfiguration({
     if (selectionAtLimit) return
 
     setFolderSelectionIntents((current) => new Set(current).add(resource.key))
-    return await runWithCleanup(
-      async () => {
-        try {
-          const leaves = await loadDriveDescendantLeaves(resource)
-          const missingLeaves = leaves.filter((leaf) => !selectedRef.current.has(leaf.key))
-          if (selectedRef.current.size + missingLeaves.length > MAX_SELECTION) {
-            setSelectionLimitError(true)
-            return
-          }
-          updateSelected((current) => {
-            const next = new Map(current)
-            for (const leaf of leaves) next.set(leaf.key, leaf)
-            return next
-          })
-          setSelectionLimitError(false)
-        } catch {
-          // The branch keeps an inline retry state; leave the current selection unchanged.
-        }
-      },
-      () => {
-        setFolderSelectionIntents((current) => {
-          const next = new Set(current)
-          next.delete(resource.key)
-          return next
-        })
-      },
-    )
+    try {
+      const leaves = await loadDriveDescendantLeaves(resource)
+      const missingLeaves = leaves.filter((leaf) => !selectedRef.current.has(leaf.key))
+      if (selectedRef.current.size + missingLeaves.length > MAX_SELECTION) {
+        setSelectionLimitError(true)
+        return
+      }
+      updateSelected((current) => {
+        const next = new Map(current)
+        for (const leaf of leaves) next.set(leaf.key, leaf)
+        return next
+      })
+      setSelectionLimitError(false)
+    } catch {
+      // The branch keeps an inline retry state; leave the current selection unchanged.
+    } finally {
+      setFolderSelectionIntents((current) => {
+        const next = new Set(current)
+        next.delete(resource.key)
+        return next
+      })
+    }
   }
 
   const toggle = (resource: SelectableResource) => {
@@ -1349,36 +1339,31 @@ function ResourceConfiguration({
     setSelectingAll(true)
     const rootLeaves = rootFileResources.filter(isSelectableResource)
     const rootContainers = rootFileResources.filter(isDriveContainer)
-    return await runWithCleanup(
-      async () => {
-        try {
-          const nestedLeaves = await Promise.all(
-            rootContainers.map((resource) => loadDriveDescendantLeaves(resource)),
-          )
-          const leaves = [
-            ...new Map(
-              [...rootLeaves, ...nestedLeaves.flat()].map((resource) => [resource.key, resource]),
-            ).values(),
-          ]
-          const missingLeaves = leaves.filter((leaf) => !selectedRef.current.has(leaf.key))
-          if (selectedRef.current.size + missingLeaves.length > MAX_SELECTION) {
-            setSelectionLimitError(true)
-            return
-          }
-          updateSelected((current) => {
-            const next = new Map(current)
-            for (const leaf of leaves) next.set(leaf.key, leaf)
-            return next
-          })
-          setSelectionLimitError(false)
-        } catch {
-          // Failed branches stay visible and can be retried from their disclosure button.
-        }
-      },
-      () => {
-        setSelectingAll(false)
-      },
-    )
+    try {
+      const nestedLeaves = await Promise.all(
+        rootContainers.map((resource) => loadDriveDescendantLeaves(resource)),
+      )
+      const leaves = [
+        ...new Map(
+          [...rootLeaves, ...nestedLeaves.flat()].map((resource) => [resource.key, resource]),
+        ).values(),
+      ]
+      const missingLeaves = leaves.filter((leaf) => !selectedRef.current.has(leaf.key))
+      if (selectedRef.current.size + missingLeaves.length > MAX_SELECTION) {
+        setSelectionLimitError(true)
+        return
+      }
+      updateSelected((current) => {
+        const next = new Map(current)
+        for (const leaf of leaves) next.set(leaf.key, leaf)
+        return next
+      })
+      setSelectionLimitError(false)
+    } catch {
+      // Failed branches stay visible and can be retried from their disclosure button.
+    } finally {
+      setSelectingAll(false)
+    }
   }
 
   const toggleAll = () => {
@@ -1483,7 +1468,7 @@ function ResourceConfiguration({
         .filter((resource): resource is FileResource => resource.kind === 'file')
         .filter((resource) => !isDriveContainer(resource))
       const currentSource = session.source
-      if (!currentSource?.version) throwError(new Error('Source has no version'))
+      if (!currentSource?.version) throw new Error('Source has no version')
       const finalSource = sourceFromApi(
         await updateSource({
           body: {
@@ -1496,7 +1481,7 @@ function ResourceConfiguration({
           },
         }),
       )
-      if (!finalSource.version) throwError(new Error('Final source has no version'))
+      if (!finalSource.version) throw new Error('Final source has no version')
       session.source = finalSource
       if (!session.active) return
       setPreviewSource(finalSource)
@@ -2115,31 +2100,27 @@ function ConnectedSourceWorkflowSession({
         })
         .catch(async (error: unknown) => {
           setIsReconcilingConnection(true)
-          await runWithCleanup(
-            async () => {
-              const refreshed = await refetchConnections()
-              const refreshedConnections =
-                refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ??
-                []
-              const reconciled = findSourceProviderConnection(
-                refreshedConnections,
-                provider.id,
-                datasourceIdentity,
-              )
-              if (reconciled && ['active', 'provisioning'].includes(reconciled.status)) {
-                rememberConnection(reconciled)
-                setProvisionErrorState(null)
-              } else {
-                setProvisionErrorState({
-                  attemptKey: currentAttemptKey,
-                  message: getRequestErrorMessage(error),
-                })
-              }
-            },
-            () => {
-              setIsReconcilingConnection(false)
-            },
-          )
+          try {
+            const refreshed = await refetchConnections()
+            const refreshedConnections =
+              refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
+            const reconciled = findSourceProviderConnection(
+              refreshedConnections,
+              provider.id,
+              datasourceIdentity,
+            )
+            if (reconciled && ['active', 'provisioning'].includes(reconciled.status)) {
+              rememberConnection(reconciled)
+              setProvisionErrorState(null)
+            } else {
+              setProvisionErrorState({
+                attemptKey: currentAttemptKey,
+                message: getRequestErrorMessage(error),
+              })
+            }
+          } finally {
+            setIsReconcilingConnection(false)
+          }
         })
     },
     [

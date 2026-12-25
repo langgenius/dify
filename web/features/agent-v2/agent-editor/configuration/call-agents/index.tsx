@@ -19,7 +19,6 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConnectExternalAgentDialog } from '@/features/agent-v2/roster/components/connect-external-agent'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
 import { CallAgentDetailsDialogContent } from './details-dialog'
@@ -78,23 +77,18 @@ export function AgentCallAgents({
     setError(undefined)
     setPendingChange(action)
     const fallback = t(($) => $['api.actionFailed'], { ns: 'common' })
-    return await runWithCleanup(
-      async () => {
-        try {
-          const result = await change()
-          if (result !== false) return true
-          setError(fallback)
-          return false
-        } catch (failure) {
-          setError(describeError(failure, fallback))
-          return false
-        }
-      },
-      () => {
-        inFlightRef.current = false
-        setPendingChange(undefined)
-      },
-    )
+    try {
+      const result = await change()
+      if (result !== false) return true
+      setError(fallback)
+      return false
+    } catch (failure) {
+      setError(describeError(failure, fallback))
+      return false
+    } finally {
+      inFlightRef.current = false
+      setPendingChange(undefined)
+    }
   }
 
   async function selectTarget(target: CallTargetIdentity, replace?: AgentCallCandidateRef) {

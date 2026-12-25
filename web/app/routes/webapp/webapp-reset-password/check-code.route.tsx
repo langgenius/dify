@@ -10,7 +10,6 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { webAppClient } from '@/service/webapp'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export function Component() {
   const { t } = useTranslation(['login'])
@@ -25,34 +24,29 @@ export function Component() {
   useDocumentTitle(pageTitle)
 
   const verify = async () => {
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (!code.trim()) {
-            toast.error(t(($) => $['checkCode.emptyCode'], { ns: 'login' }))
-            return
-          }
-          if (!/\d{6}/.test(code)) {
-            toast.error(t(($) => $['checkCode.invalidCode'], { ns: 'login' }))
-            return
-          }
-          setIsLoading(true)
-          const ret = await webAppClient.forgotPassword.validity.post({
-            body: { email, code, token },
-          })
-          if (ret.is_valid) {
-            const params = new URLSearchParams(searchParams)
-            params.set('token', encodeURIComponent(ret.token))
-            void navigate(`/webapp-reset-password/set-password?${params.toString()}`)
-          }
-        } catch (error) {
-          reportRequestError(error)
-        }
-      },
-      () => {
-        setIsLoading(false)
-      },
-    )
+    try {
+      if (!code.trim()) {
+        toast.error(t(($) => $['checkCode.emptyCode'], { ns: 'login' }))
+        return
+      }
+      if (!/\d{6}/.test(code)) {
+        toast.error(t(($) => $['checkCode.invalidCode'], { ns: 'login' }))
+        return
+      }
+      setIsLoading(true)
+      const ret = await webAppClient.forgotPassword.validity.post({
+        body: { email, code, token },
+      })
+      if (ret.is_valid) {
+        const params = new URLSearchParams(searchParams)
+        params.set('token', encodeURIComponent(ret.token))
+        void navigate(`/webapp-reset-password/set-password?${params.toString()}`)
+      }
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const resendCode = async () => {

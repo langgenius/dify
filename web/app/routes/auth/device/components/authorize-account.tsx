@@ -4,7 +4,6 @@ import { ConsentActions } from '@/features/auth-consent/consent-actions'
 import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import { deviceApproveAccount, deviceDenyAccount } from '@/service/device-flow'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { approveErrorCopy } from '../utils/error-copy'
 
 type Props = {
@@ -39,36 +38,26 @@ const AuthorizeAccount = ({
 
   const approve = async () => {
     setBusy(true)
-    await runWithCleanup(
-      async () => {
-        try {
-          await deviceApproveAccount(userCode)
-          onApproved()
-        } catch (e) {
-          onError(approveErrorCopy(e, t))
-        }
-      },
-      () => {
-        setBusy(false)
-      },
-    )
+    try {
+      await deviceApproveAccount(userCode)
+      onApproved()
+    } catch (e) {
+      onError(approveErrorCopy(e, t))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const deny = async () => {
     setBusy(true)
-    await runWithCleanup(
-      async () => {
-        try {
-          await deviceDenyAccount(userCode)
-          onDenied()
-        } catch (e) {
-          onError(approveErrorCopy(e, t))
-        }
-      },
-      () => {
-        setBusy(false)
-      },
-    )
+    try {
+      await deviceDenyAccount(userCode)
+      onDenied()
+    } catch (e) {
+      onError(approveErrorCopy(e, t))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (

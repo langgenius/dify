@@ -19,7 +19,6 @@ import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
 import getCroppedImg from './image-crop'
@@ -172,7 +171,7 @@ function IconPickerSession({
         }
       : undefined,
   )
-  const handleEmojiChange = (icon: string) => {
+  const handleEmojiChange = useCallback((icon: string) => {
     setEmoji((current) =>
       current?.icon === icon
         ? current
@@ -182,12 +181,12 @@ function IconPickerSession({
             background: current?.background ?? defaultEmojiBackground,
           },
     )
-  }
-  const handleBackgroundChange = (background: string) => {
+  }, [])
+  const handleBackgroundChange = useCallback((background: string) => {
     setEmoji((current) =>
       !current || current.background === background ? current : { ...current, background },
     )
-  }
+  }, [])
   const [imageDraft, setImageDraft] = useState<ImageIcon | ImageIconInputValue | null>(() =>
     defaultValue?.type === 'image' ? defaultValue : null,
   )
@@ -238,45 +237,40 @@ function IconPickerSession({
       setPreparationError('')
       upload.reset()
       setPreparing(true)
-      return await runWithCleanup(
-        async () => {
-          try {
-            let file: File
-            if (imageDraft.type === 'file') file = imageDraft.file
-            else {
-              const blob = await getCroppedImg(imageDraft.url, imageDraft.area, imageDraft.fileName)
-              file = new File([blob], imageDraft.fileName, { type: blob.type })
-            }
-            if (!isOpenRef.current) return
-            if (file.size > 3 * 1024 * 1024) {
-              setPreparationError(
-                t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: 3 }),
-              )
-              return
-            }
-            const url = await readImageDataURL(file)
-            if (!isOpenRef.current) return
-            upload.mutate(
-              { body: { file } },
-              {
-                onSuccess: (uploaded) => {
-                  if (!isOpenRef.current) return
-                  onConfirm({ type: 'image', fileId: uploaded.id, url })
-                  onClose()
-                },
-              },
-            )
-          } catch {
-            if (isOpenRef.current)
-              setPreparationError(
-                t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }),
-              )
-          }
-        },
-        () => {
-          if (isOpenRef.current) setPreparing(false)
-        },
-      )
+      try {
+        let file: File
+        if (imageDraft.type === 'file') file = imageDraft.file
+        else {
+          const blob = await getCroppedImg(imageDraft.url, imageDraft.area, imageDraft.fileName)
+          file = new File([blob], imageDraft.fileName, { type: blob.type })
+        }
+        if (!isOpenRef.current) return
+        if (file.size > 3 * 1024 * 1024) {
+          setPreparationError(
+            t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: 3 }),
+          )
+          return
+        }
+        const url = await readImageDataURL(file)
+        if (!isOpenRef.current) return
+        upload.mutate(
+          { body: { file } },
+          {
+            onSuccess: (uploaded) => {
+              if (!isOpenRef.current) return
+              onConfirm({ type: 'image', fileId: uploaded.id, url })
+              onClose()
+            },
+          },
+        )
+      } catch {
+        if (isOpenRef.current)
+          setPreparationError(
+            t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }),
+          )
+      } finally {
+        if (isOpenRef.current) setPreparing(false)
+      }
     }
   }
 

@@ -11,7 +11,6 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -100,31 +99,25 @@ export function useRenameDocumentAction(document: LogicalDocument) {
     const normalizedTitle = title.trim()
     if (!canEdit || !normalizedTitle || normalizedTitle === documentTitle(document) || !begin())
       return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          await renameDocument({
-            body: {
-              expectedRowVersion: document.rowVersion,
-              patch: { displayName: normalizedTitle },
-            },
-            params: { control_space_id: knowledgeSpaceId, document_id: document.id },
-          })
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) void onWriteDenied()
-          else
-            toast.error(
-              getErrorMessage(error) ??
-                t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
-            )
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      await renameDocument({
+        body: {
+          expectedRowVersion: document.rowVersion,
+          patch: { displayName: normalizedTitle },
+        },
+        params: { control_space_id: knowledgeSpaceId, document_id: document.id },
+      })
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else
+        toast.error(
+          getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+        )
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }
@@ -155,30 +148,24 @@ export function useDownloadDocumentAction(
       !begin()
     )
       return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          const file = await downloadDocument()
-          downloadBlob({
-            data: file,
-            fileName:
-              typeof File !== 'undefined' && file instanceof File && file.name
-                ? file.name
-                : document.title,
-          })
-          return true
-        } catch (error) {
-          toast.error(
-            getErrorMessage(error) ??
-              t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }),
-          )
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      const file = await downloadDocument()
+      downloadBlob({
+        data: file,
+        fileName:
+          typeof File !== 'undefined' && file instanceof File && file.name
+            ? file.name
+            : document.title,
+      })
+      return true
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }),
+      )
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }
@@ -201,27 +188,22 @@ export function useToggleDocumentAvailabilityAction(
 
   const run = async () => {
     if (!canEdit || !documentCanToggleAvailability(status) || !begin()) return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          await toggleDocument({
-            body: { enabled: !document.enabled, expectedRowVersion: document.rowVersion },
-            params: { control_space_id: knowledgeSpaceId, document_id: document.id },
-          })
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) void onWriteDenied()
-          else if (getHttpErrorStatus(error) === 409) {
-            invalidateDocuments()
-            toast.warning(t(($) => $.taskActionFailed))
-          } else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      await toggleDocument({
+        body: { enabled: !document.enabled, expectedRowVersion: document.rowVersion },
+        params: { control_space_id: knowledgeSpaceId, document_id: document.id },
+      })
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else if (getHttpErrorStatus(error) === 409) {
+        invalidateDocuments()
+        toast.warning(t(($) => $.taskActionFailed))
+      } else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }
@@ -254,26 +236,21 @@ export function useRemoveDocumentAction() {
     if (!store.get(createDocumentRowCanEditAtom(documentId))) return false
     const action = { action: 'remove', documentId } as const
     if (!begin(action)) return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          await removeDocument({
-            body: { expectedRevision: document.rowVersion },
-            headers: { 'Idempotency-Key': createRequestId() },
-            params: { control_space_id: knowledgeSpaceId, document_id: document.id },
-          })
-          onDocumentRemoved(documentId)
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) void onWriteDenied()
-          else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
-          return false
-        }
-      },
-      () => {
-        finish(action)
-      },
-    )
+    try {
+      await removeDocument({
+        body: { expectedRevision: document.rowVersion },
+        headers: { 'Idempotency-Key': createRequestId() },
+        params: { control_space_id: knowledgeSpaceId, document_id: document.id },
+      })
+      onDocumentRemoved(documentId)
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
+      return false
+    } finally {
+      finish(action)
+    }
   }
 
   return { pending, run, reset }
@@ -299,41 +276,36 @@ export function useRetryDocumentTaskAction(
 
   const run = async () => {
     if (!canEdit || !task || !taskCanRetry(task) || !begin()) return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          const updated = backgroundTaskFromApi(
-            await retryTask({
-              params: {
-                control_space_id: knowledgeSpaceId,
-                task_id: task.id,
-                task_kind: task.taskKind,
-              },
-            }),
-          )
-          if (updated.documentId && updated.documentRevision)
-            onTaskUpdated(updated as DocumentProcessingTask)
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) void onWriteDenied()
-          else {
-            const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-            toast.error(
-              messageKey
-                ? tError(($) => $[messageKey])
-                : describeRequestError(
-                    error,
-                    t(($) => $.taskActionFailed),
-                  ),
-            )
-          }
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      const updated = backgroundTaskFromApi(
+        await retryTask({
+          params: {
+            control_space_id: knowledgeSpaceId,
+            task_id: task.id,
+            task_kind: task.taskKind,
+          },
+        }),
+      )
+      if (updated.documentId && updated.documentRevision)
+        onTaskUpdated(updated as DocumentProcessingTask)
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else {
+        const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+        toast.error(
+          messageKey
+            ? tError(($) => $[messageKey])
+            : describeRequestError(
+                error,
+                t(($) => $.taskActionFailed),
+              ),
+        )
+      }
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }
@@ -356,49 +328,42 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
 
   const run = async () => {
     if (!canEdit || !documentCanReindex(status) || !begin()) return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (
-            (await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready'
-          )
-            return false
-          const result = await reindexDocument({
-            body: { documentIds: [document.id] },
-            params: { control_space_id: knowledgeSpaceId },
-          })
-          const item = result.items[0]
-          if (!item || item.status === 'not_found')
-            toast.error(t(($) => $.documentsReindexPartial, { missing: 1, queued: 0 }))
-          else if (item.status === 'disabled' || item.status === 'failed') {
-            const messageKey = knowledgeFsTaskFailureMessageKey(undefined, item.code ?? undefined)
-            toast.error(
-              messageKey
-                ? tError(($) => $[messageKey])
-                : t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
-            )
-          } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) void onWriteDenied()
-          else {
-            const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-            toast.error(
-              messageKey
-                ? tError(($) => $[messageKey])
-                : describeRequestError(
-                    error,
-                    t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
-                  ),
-            )
-          }
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      if ((await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready')
+        return false
+      const result = await reindexDocument({
+        body: { documentIds: [document.id] },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+      const item = result.items[0]
+      if (!item || item.status === 'not_found')
+        toast.error(t(($) => $.documentsReindexPartial, { missing: 1, queued: 0 }))
+      else if (item.status === 'disabled' || item.status === 'failed') {
+        const messageKey = knowledgeFsTaskFailureMessageKey(undefined, item.code ?? undefined)
+        toast.error(
+          messageKey
+            ? tError(($) => $[messageKey])
+            : t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
+        )
+      } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else {
+        const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+        toast.error(
+          messageKey
+            ? tError(($) => $[messageKey])
+            : describeRequestError(
+                error,
+                t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
+              ),
+        )
+      }
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }

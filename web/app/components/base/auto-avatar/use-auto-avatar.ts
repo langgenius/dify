@@ -2,10 +2,9 @@ import type { AutoAvatarResult } from './spec'
 import type { IconPickerInputValue, IconPickerValue } from '@/app/components/base/icon-picker'
 import { useMutation } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { renderAutoAvatarDataUrl, renderAutoAvatarPngFile } from './render'
 import { getAutoAvatarGenerator } from './runtime'
 import { buildAvatarDesc } from './spec'
@@ -242,13 +241,13 @@ export function useAutoAvatar<TManual extends IconPickerInputValue | undefined>(
 
   const isGenerating = Boolean(targetRequestKey && settled?.requestKey !== targetRequestKey)
 
-  const selectManualIcon = (nextIcon: IconPickerValue) => {
+  const selectManualIcon = useCallback((nextIcon: IconPickerValue) => {
     setMode('manual')
     setManualIcon(nextIcon as TManual)
     setHasManualSelection(true)
-  }
+  }, [])
 
-  const regenerate = () => {
+  const regenerate = useCallback(() => {
     if (!canAutoGenerate) return
     setImmediateForTextKey(textKey)
     setRetryCount((count) => count + 1)
@@ -265,83 +264,95 @@ export function useAutoAvatar<TManual extends IconPickerInputValue | undefined>(
       forTextKey: textKey,
       variant: current.forTextKey === textKey ? current.variant + 1 : 1,
     }))
-  }
+  }, [canAutoGenerate, hasCurrentText, mode, textKey])
 
-  const resolveForSubmit = async (submitText?: {
-    name: string
-    role?: string
-    description?: string
-  }): Promise<ResolvedAutoAvatarPayload> => {
-    if (!canAutoGenerate || mode === 'manual') {
-      return toManualIconPayload(manualIcon)
-    }
-
-    const finalName = (submitText?.name ?? name).trim()
-    const finalDesc = buildAvatarDesc({
-      role: submitText?.role ?? role,
-      description: submitText?.description ?? description,
-    })
-    const finalSeedName = finalName || finalDesc || emptySeedName
-    const finalVariant =
-      variantState.forTextKey === `${finalName}\0${finalDesc}` ? variantState.variant : 0
-    const finalKey = makeRequestKey(finalSeedName, finalDesc, finalVariant)
-
-    if (uploadedCacheRef.current?.requestKey === finalKey) {
-      return {
-        icon_type: 'image',
-        icon: uploadedCacheRef.current.fileId,
-        icon_background: undefined,
-      }
-    }
-
-    if (inFlightResolveRef.current?.requestKey === finalKey) {
-      return inFlightResolveRef.current.promise
-    }
-
-    setIsPreparingSubmit(true)
-    const promise = (async (): Promise<ResolvedAutoAvatarPayload> => {
-      let avatar: AutoAvatarResult | null =
-        lastPreview?.requestKey === finalKey ? lastPreview.avatar : null
-
-      if (!avatar) {
-        const generator = await getAutoAvatarGenerator()
-        if (!generator) return toManualIconPayload(manualIcon)
-        avatar = await generator.generate(finalSeedName, {
-          desc: finalDesc,
-          variant: finalVariant,
-        })
+  const resolveForSubmit = useCallback(
+    async (submitText?: {
+      name: string
+      role?: string
+      description?: string
+    }): Promise<ResolvedAutoAvatarPayload> => {
+      if (!canAutoGenerate || mode === 'manual') {
+        return toManualIconPayload(manualIcon)
       }
 
-      const pngFile = await renderAutoAvatarPngFile(avatar, fileName)
-      if (!pngFile) return toManualIconPayload(manualIcon)
-
-      const uploaded = await uploadAvatarFile({
-        body: { file: pngFile },
+      const finalName = (submitText?.name ?? name).trim()
+      const finalDesc = buildAvatarDesc({
+        role: submitText?.role ?? role,
+        description: submitText?.description ?? description,
       })
-      uploadedCacheRef.current = {
-        requestKey: finalKey,
-        fileId: uploaded.id,
-      }
-      return {
-        icon_type: 'image',
-        icon: uploaded.id,
-        icon_background: undefined,
-      }
-    })()
+      const finalSeedName = finalName || finalDesc || emptySeedName
+      const finalVariant =
+        variantState.forTextKey === `${finalName}\0${finalDesc}` ? variantState.variant : 0
+      const finalKey = makeRequestKey(finalSeedName, finalDesc, finalVariant)
 
-    inFlightResolveRef.current = { requestKey: finalKey, promise }
-    return await runWithCleanup(
-      async () => {
+      if (uploadedCacheRef.current?.requestKey === finalKey) {
+        return {
+          icon_type: 'image',
+          icon: uploadedCacheRef.current.fileId,
+          icon_background: undefined,
+        }
+      }
+
+      if (inFlightResolveRef.current?.requestKey === finalKey) {
+        return inFlightResolveRef.current.promise
+      }
+
+      setIsPreparingSubmit(true)
+      const promise = (async (): Promise<ResolvedAutoAvatarPayload> => {
+        let avatar: AutoAvatarResult | null =
+          lastPreview?.requestKey === finalKey ? lastPreview.avatar : null
+
+        if (!avatar) {
+          const generator = await getAutoAvatarGenerator()
+          if (!generator) return toManualIconPayload(manualIcon)
+          avatar = await generator.generate(finalSeedName, {
+            desc: finalDesc,
+            variant: finalVariant,
+          })
+        }
+
+        const pngFile = await renderAutoAvatarPngFile(avatar, fileName)
+        if (!pngFile) return toManualIconPayload(manualIcon)
+
+        const uploaded = await uploadAvatarFile({
+          body: { file: pngFile },
+        })
+        uploadedCacheRef.current = {
+          requestKey: finalKey,
+          fileId: uploaded.id,
+        }
+        return {
+          icon_type: 'image',
+          icon: uploaded.id,
+          icon_background: undefined,
+        }
+      })()
+
+      inFlightResolveRef.current = { requestKey: finalKey, promise }
+      try {
         return await promise
-      },
-      () => {
+      } finally {
         if (inFlightResolveRef.current?.promise === promise) {
           inFlightResolveRef.current = null
           if (mountedRef.current) setIsPreparingSubmit(false)
         }
-      },
-    )
-  }
+      }
+    },
+    [
+      canAutoGenerate,
+      description,
+      emptySeedName,
+      fileName,
+      lastPreview,
+      manualIcon,
+      mode,
+      name,
+      role,
+      uploadAvatarFile,
+      variantState,
+    ],
+  )
 
   return {
     canAutoGenerate,

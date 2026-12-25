@@ -20,7 +20,6 @@ import { consoleQuery } from '@/service/console'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { basePath } from '@/utils/var'
 import Turnstile from '../components/turnstile'
 import { isEndUserSignIn } from '../utils/end-user-login'
@@ -66,52 +65,47 @@ export function Component() {
     if (loading || isResending || showResendTurnstile) return
 
     let shouldResetTurnstile = false
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (isTurnstileRequired && !verifyTurnstileToken) return
+    try {
+      if (isTurnstileRequired && !verifyTurnstileToken) return
 
-          setLoading(true)
-          shouldResetTurnstile = isTurnstileRequired
-          const ret = await verifyLoginCode({
-            body: {
-              email,
-              code: encryptVerificationCode(code),
-              token,
-              language,
-              timezone: getBrowserTimezone(),
-              ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
-              ...(invite_token ? { invite_token } : {}),
-              ...(isTurnstileRequired ? { turnstile_token: verifyTurnstileToken } : {}),
-            },
-          })
-          if (ret.result === 'success') {
-            // Track login success event
-            trackEvent('user_login_success', {
-              method: 'email_code',
-              is_invite: !!invite_token,
-            })
+      setLoading(true)
+      shouldResetTurnstile = isTurnstileRequired
+      const ret = await verifyLoginCode({
+        body: {
+          email,
+          code: encryptVerificationCode(code),
+          token,
+          language,
+          timezone: getBrowserTimezone(),
+          ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
+          ...(invite_token ? { invite_token } : {}),
+          ...(isTurnstileRequired ? { turnstile_token: verifyTurnstileToken } : {}),
+        },
+      })
+      if (ret.result === 'success') {
+        // Track login success event
+        trackEvent('user_login_success', {
+          method: 'email_code',
+          is_invite: !!invite_token,
+        })
 
-            if (invite_token) {
-              queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-              void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
-            } else {
-              if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
-              replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
-            }
-          }
-        } catch (error) {
-          console.error(error)
+        if (invite_token) {
+          queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
+          void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
+        } else {
+          if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
-      },
-      () => {
-        setLoading(false)
-        if (shouldResetTurnstile) {
-          setVerifyTurnstileToken('')
-          turnstileActionsRef.current?.reset()
-        }
-      },
-    )
+      }
+    } catch (error) {
+      console.error(error)
+    } finally {
+      setLoading(false)
+      if (shouldResetTurnstile) {
+        setVerifyTurnstileToken('')
+        turnstileActionsRef.current?.reset()
+      }
+    }
   }
 
   const resendCode = async (turnstileToken?: string) => {
@@ -135,10 +129,10 @@ export function Component() {
       }
     } catch (error) {
       console.error(error)
+    } finally {
+      isResendingRef.current = false
+      setShowResendTurnstile(false)
     }
-
-    isResendingRef.current = false
-    setShowResendTurnstile(false)
   }
 
   const handleResend = () => {

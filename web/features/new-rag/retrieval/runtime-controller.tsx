@@ -11,7 +11,6 @@ import { v4 as uuid4 } from 'uuid'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { useKnowledgeModelSetupGuard } from '../use-knowledge-model-setup-guard'
 import { mergeResearchProgressEvent } from './history-utils'
@@ -323,94 +322,87 @@ export function RetrievalRuntimeController() {
       setLocalSelected({ id, kind: 'local' })
       void updateLocation({ research: null, retest: null, trace: null }, { history: 'replace' })
       const events: KnowledgeQueryEvent[] = []
-      return await runWithCleanup(
-        async () => {
-          try {
-            const admission =
-              await consoleClient.knowledgeFs.spaces.byControlSpaceId.queries.admission.post({
-                body: {
-                  mode: runMode,
-                  query: cleanQuery,
-                  ...(customMetadata ? { filters: { customMetadata } } : {}),
-                  ...(imageReferences.length ? { queryImages: imageReferences } : {}),
-                },
-                params: { control_space_id: knowledgeSpaceId },
-              })
-            await streamKnowledgeQuery({
-              admission,
-              onEvent: (event) => {
-                events.push(event)
-                const eventError = extractStreamError(
-                  event.data && typeof event.data === 'object'
-                    ? { ...event.data, event: event.event }
-                    : { event: event.event, message: event.data },
-                )
-                if (eventError) throw new Error(eventError)
-                const eventEvidence = extractRetrievalEvidence(events.map((item) => item.data))
-                setLocalRun((current) =>
-                  current?.id === id ? { ...current, evidence: eventEvidence } : current,
-                )
-              },
-              signal: controller.signal,
+      try {
+        const admission =
+          await consoleClient.knowledgeFs.spaces.byControlSpaceId.queries.admission.post({
+            body: {
+              mode: runMode,
+              query: cleanQuery,
+              ...(customMetadata ? { filters: { customMetadata } } : {}),
+              ...(imageReferences.length ? { queryImages: imageReferences } : {}),
+            },
+            params: { control_space_id: knowledgeSpaceId },
+          })
+        await streamKnowledgeQuery({
+          admission,
+          onEvent: (event) => {
+            events.push(event)
+            const eventError = extractStreamError(
+              event.data && typeof event.data === 'object'
+                ? { ...event.data, event: event.event }
+                : { event: event.event, message: event.data },
+            )
+            if (eventError) throw new Error(eventError)
+            const eventEvidence = extractRetrievalEvidence(events.map((item) => item.data))
+            setLocalRun((current) =>
+              current?.id === id ? { ...current, evidence: eventEvidence } : current,
+            )
+          },
+          signal: controller.signal,
+        })
+        const eventData = events.map((event) => event.data)
+        const traceId = extractTraceId(eventData)
+        const evidence = extractRetrievalEvidence(eventData)
+        if (traceId && evidence.length === 0) {
+          const traceEvidence =
+            await consoleClient.knowledgeFs.spaces.byControlSpaceId.traces.byTraceId.evidence.get({
+              params: { control_space_id: knowledgeSpaceId, trace_id: traceId },
+              query: { limit: 100 },
             })
-            const eventData = events.map((event) => event.data)
-            const traceId = extractTraceId(eventData)
-            const evidence = extractRetrievalEvidence(eventData)
-            if (traceId && evidence.length === 0) {
-              const traceEvidence =
-                await consoleClient.knowledgeFs.spaces.byControlSpaceId.traces.byTraceId.evidence.get(
-                  {
-                    params: { control_space_id: knowledgeSpaceId, trace_id: traceId },
-                    query: { limit: 100 },
-                  },
-                )
-              evidence.push(...extractRetrievalEvidence(traceEvidence.data))
-            }
-            setLocalRun((current) =>
-              current?.id === id
-                ? {
-                    ...current,
-                    endedAt: Date.now(),
-                    evidence,
-                    status: 'completed',
-                    traceId,
-                  }
-                : current,
-            )
-            if (traceId) {
-              if (customMetadata)
-                setComposerDraft({
-                  customMetadata,
-                  mode: runMode,
-                  query: cleanQuery,
-                  selectionKey: `trace:${traceId}`,
-                })
-              if (activeImages.length > 0)
-                setRecordImages((current) => ({ ...current, [`trace:${traceId}`]: activeImages }))
-              setLocalSelected({ id: traceId, kind: 'trace' })
-            }
-            await refetchTraces()
-          } catch (error) {
-            if (controller.signal.aborted) return
-            const failure = await queryFailure(error)
-            setLocalRun((current) =>
-              current?.id === id
-                ? {
-                    ...current,
-                    endedAt: Date.now(),
-                    error: failure.message,
-                    status: failure.status,
-                  }
-                : current,
-            )
-          }
-        },
-        () => {
-          if (queryAbortControllerRef.current === controller)
-            queryAbortControllerRef.current = undefined
-          runInFlightRef.current = false
-        },
-      )
+          evidence.push(...extractRetrievalEvidence(traceEvidence.data))
+        }
+        setLocalRun((current) =>
+          current?.id === id
+            ? {
+                ...current,
+                endedAt: Date.now(),
+                evidence,
+                status: 'completed',
+                traceId,
+              }
+            : current,
+        )
+        if (traceId) {
+          if (customMetadata)
+            setComposerDraft({
+              customMetadata,
+              mode: runMode,
+              query: cleanQuery,
+              selectionKey: `trace:${traceId}`,
+            })
+          if (activeImages.length > 0)
+            setRecordImages((current) => ({ ...current, [`trace:${traceId}`]: activeImages }))
+          setLocalSelected({ id: traceId, kind: 'trace' })
+        }
+        await refetchTraces()
+      } catch (error) {
+        if (controller.signal.aborted) return
+        const failure = await queryFailure(error)
+        setLocalRun((current) =>
+          current?.id === id
+            ? {
+                ...current,
+                endedAt: Date.now(),
+                error: failure.message,
+                status: failure.status,
+              }
+            : current,
+        )
+      } finally {
+        if (queryAbortControllerRef.current === controller)
+          queryAbortControllerRef.current = undefined
+        runInFlightRef.current = false
+      }
     },
     [
       canQuery,
@@ -438,63 +430,58 @@ export function RetrievalRuntimeController() {
       if (!canQuery || (!cleanQuery && activeImages.length === 0) || runInFlightRef.current) return
       const imageReferences = activeImages.map((image) => ({ uploadFileId: image.uploadFileId }))
       runInFlightRef.current = true
-      return await runWithCleanup(
-        async () => {
-          try {
-            if (
-              (await ensureModelReady({ capability: 'research', intent: 'retrieval-test' }))
-                .status !== 'ready'
-            )
-              return
-            if (session.signal.aborted) return
-            const plan =
-              await consoleClient.knowledgeFs.spaces.byControlSpaceId.researchTasks.plan.post({
-                body: {
-                  mode: 'research',
-                  query: cleanQuery,
-                  ...(imageReferences.length ? { queryImages: imageReferences } : {}),
-                },
-                params: { control_space_id: knowledgeSpaceId },
-              })
-            if (session.signal.aborted) return
-            const task = await createResearchTask({
-              body: {
-                budgetUsd: plan.budget.budget_usd,
-                mode: 'research',
-                query: cleanQuery,
-                ...(imageReferences.length ? { queryImages: imageReferences } : {}),
-                topK: plan.retrieval_plan.top_k,
-              },
-              params: { control_space_id: knowledgeSpaceId },
-            })
-            if (session.signal.aborted) return
-            setAdmittedResearchTasks((current) => ({ ...current, [task.id]: task }))
-            setResearchPlans((current) => ({ ...current, [task.id]: plan }))
-            if (activeImages.length > 0)
-              setRecordImages((current) => ({ ...current, [`research:${task.id}`]: activeImages }))
-            setComposerDraft({
+      try {
+        if (
+          (await ensureModelReady({ capability: 'research', intent: 'retrieval-test' })).status !==
+          'ready'
+        )
+          return
+        if (session.signal.aborted) return
+        const plan =
+          await consoleClient.knowledgeFs.spaces.byControlSpaceId.researchTasks.plan.post({
+            body: {
               mode: 'research',
               query: cleanQuery,
-              selectionKey: `research:${task.id}`,
-            })
-            setLocalSelected(undefined)
-            void updateLocation(
-              { research: task.id, retest: null, trace: null },
-              { history: 'push', shallow: false },
-            )
-            await refetchResearchTasks()
-          } catch (error) {
-            if (session.signal.aborted) return
-            toast.error(
-              getErrorMessage(error) ??
-                t(($) => $['retrievalTest.failedDescription'], { ns: 'knowledgeRetrieval' }),
-            )
-          }
-        },
-        () => {
-          runInFlightRef.current = false
-        },
-      )
+              ...(imageReferences.length ? { queryImages: imageReferences } : {}),
+            },
+            params: { control_space_id: knowledgeSpaceId },
+          })
+        if (session.signal.aborted) return
+        const task = await createResearchTask({
+          body: {
+            budgetUsd: plan.budget.budget_usd,
+            mode: 'research',
+            query: cleanQuery,
+            ...(imageReferences.length ? { queryImages: imageReferences } : {}),
+            topK: plan.retrieval_plan.top_k,
+          },
+          params: { control_space_id: knowledgeSpaceId },
+        })
+        if (session.signal.aborted) return
+        setAdmittedResearchTasks((current) => ({ ...current, [task.id]: task }))
+        setResearchPlans((current) => ({ ...current, [task.id]: plan }))
+        if (activeImages.length > 0)
+          setRecordImages((current) => ({ ...current, [`research:${task.id}`]: activeImages }))
+        setComposerDraft({
+          mode: 'research',
+          query: cleanQuery,
+          selectionKey: `research:${task.id}`,
+        })
+        setLocalSelected(undefined)
+        void updateLocation(
+          { research: task.id, retest: null, trace: null },
+          { history: 'push', shallow: false },
+        )
+        await refetchResearchTasks()
+      } catch (error) {
+        if (session.signal.aborted) return
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['retrievalTest.failedDescription'], { ns: 'knowledgeRetrieval' }),
+        )
+      } finally {
+        runInFlightRef.current = false
+      }
     },
     [
       canQuery,
@@ -569,16 +556,13 @@ export function RetrievalRuntimeController() {
     if (selected?.kind === 'research' && selectedResearchTask) {
       if (!researchTaskCanRetry(selectedResearchTask)) return
       setResearchRetryPending(true)
-      await runWithCleanup(
-        async () => {
-          // Replay the failed task with the images it was run with (session previews first,
-          // then the persisted references) rather than whatever the composer currently holds.
-          await startResearch({ images: selectedQueryImages, query: selectedResearchTask.query })
-        },
-        () => {
-          setResearchRetryPending(false)
-        },
-      )
+      try {
+        // Replay the failed task with the images it was run with (session previews first,
+        // then the persisted references) rather than whatever the composer currently holds.
+        await startResearch({ images: selectedQueryImages, query: selectedResearchTask.query })
+      } finally {
+        setResearchRetryPending(false)
+      }
       return
     }
     if (mode === 'research') void startResearch()

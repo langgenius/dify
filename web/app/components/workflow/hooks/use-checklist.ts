@@ -49,7 +49,6 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { throwError } from '@/utils/throw-error'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
 import { getNodeUsedVars } from '../nodes/_base/components/variable/utils'
@@ -962,8 +961,10 @@ export const useChecklistBeforePublish = ({
         const features = await queryClient.query(
           consoleQuery.features.get.queryOptions({ staleTime: 0 }),
         )
-        if (features.workflow_max_tree_depth == null)
-          throwError(new Error('Missing Cloud workflow depth limit'))
+        if (features.workflow_max_tree_depth == null) {
+          reportRequestError(new Error('Missing Cloud workflow depth limit'))
+          return false
+        }
         depthLimit = features.workflow_max_tree_depth
       } catch (error) {
         reportRequestError(error)
@@ -1078,6 +1079,9 @@ export const useChecklistBeforePublish = ({
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {
+        const detailUnavailable = t(($) => $['external.workflow.detailUnavailable'], {
+          ns: 'agentRoster',
+        })
         let errorMessage: string | undefined
         try {
           const capabilities = await queryClient.query(
@@ -1094,18 +1098,21 @@ export const useChecklistBeforePublish = ({
                 ),
               )
             : undefined
-          if (agent?.error && !isNotFoundError(agent.error)) throwError(agent.error)
-          const validation = getExternalAgentNodeIssues(
-            node.data,
-            agent?.data,
-            capabilities.enabled,
-            map[node.id]!.availableVars,
-            capabilities.input_file_modes,
-            agent?.error,
-          )
-          errorMessage = getExternalAgentValidationMessages(validation, t)[0]
+          if (agent?.error && !isNotFoundError(agent.error)) {
+            errorMessage = detailUnavailable
+          } else {
+            const validation = getExternalAgentNodeIssues(
+              node.data,
+              agent?.data,
+              capabilities.enabled,
+              map[node.id]!.availableVars,
+              capabilities.input_file_modes,
+              agent?.error,
+            )
+            errorMessage = getExternalAgentValidationMessages(validation, t)[0]
+          }
         } catch {
-          errorMessage = t(($) => $['external.workflow.detailUnavailable'], { ns: 'agentRoster' })
+          errorMessage = detailUnavailable
         }
         if (errorMessage) {
           toast.error(`[${node.data.title}] ${errorMessage}`)
