@@ -143,6 +143,7 @@ from repositories.end_user_connection_repository import EndUserConnectionReposit
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
@@ -1446,7 +1447,9 @@ def build_application_services(
             owners=SQLAlchemyPluginFileUploadOwnerRepository(session_factory=database_client),
             files=ToolFilePluginUploadGateway(tool_files=ToolFileManager()),
         ),
-        tool_file_downloads=ToolFileDownloadService(tool_files=ToolFileManager()),
+        tool_file_downloads=ToolFileDownloadService(
+            tool_files=ToolFileManager(), videos=ToolFileRepository(session_factory=database_client)
+        ),
         upload_file_delivery=UploadFileDeliveryService(
             files=UploadFileDeliveryQueryRepository(session_factory=database_client),
             storage=storage,
