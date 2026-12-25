@@ -12,7 +12,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { toast } from '@/app/notifications'
@@ -80,7 +80,7 @@ const InstallFromGitHub = ({
         })) || []
     : []
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (state.step === InstallStepFromGitHub.installed)
       return t(($) => $[`${i18nPrefix}.installedSuccessfully`], { ns: 'plugin' })
     if (state.step === InstallStepFromGitHub.installFailed)
@@ -89,7 +89,7 @@ const InstallFromGitHub = ({
     return updatePayload
       ? t(($) => $[`${i18nPrefix}.updatePlugin`], { ns: 'plugin' })
       : t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [state.step, t, updatePayload])
+  }
 
   const handleUrlSubmit = async () => {
     const { isValid, owner, repo } = parseGitHubUrl(state.repoUrl)
@@ -137,29 +137,23 @@ const InstallFromGitHub = ({
     }
   }
 
-  const handleUploadFail = useCallback((errorMsg: string) => {
+  const handleUploadFail = (errorMsg: string) => {
     setErrorMsg(errorMsg)
     setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.uploadFailed }))
-  }, [])
+  }
 
-  const handleInstalled = useCallback(
-    async (notRefresh?: boolean) => {
-      if (!notRefresh) refreshPluginList(manifest)
-      onFinishInstalling()
-      await onSuccess?.()
-      setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installed }))
-    },
-    [manifest, onSuccess, refreshPluginList, onFinishInstalling],
-  )
+  const handleInstalled = async (notRefresh?: boolean) => {
+    if (!notRefresh) refreshPluginList(manifest)
+    onFinishInstalling()
+    await onSuccess?.()
+    setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installed }))
+  }
 
-  const handleFailed = useCallback(
-    (errorMsg?: string) => {
-      setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installFailed }))
-      onFinishInstalling()
-      if (errorMsg) setErrorMsg(errorMsg)
-    },
-    [onFinishInstalling],
-  )
+  const handleFailed = (errorMsg?: string) => {
+    setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installFailed }))
+    onFinishInstalling()
+    if (errorMsg) setErrorMsg(errorMsg)
+  }
 
   const handleBack = () => {
     setState((prevState) => {

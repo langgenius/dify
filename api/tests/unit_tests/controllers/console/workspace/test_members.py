@@ -13,7 +13,10 @@ from flask_restx import Api, Resource
 from pydantic import ValidationError
 from werkzeug.exceptions import Forbidden, NotFound
 
-from controllers.common.errors import ForbiddenError
+from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
+from controllers.common.rbac import RBACPermission
+from controllers.common.rbac import checks as rbac_checks_module
+from controllers.console import flask_admission, wraps
 from controllers.console.auth.error import (
     CannotTransferOwnerToSelfError,
     EmailCodeError,
@@ -40,9 +43,12 @@ from controllers.console.workspace.members import (
     PendingWorkspaceInvitationRevokeApi,
     SendOwnerTransferEmailApi,
 )
+from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountRole
 from libs.external_api import register_external_error_handlers
+from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from models.account import Account, AccountStatus
 from services.account_errors import AccountNotFoundError
 from services.entities.account_activation_entities import PendingWorkspaceInvitation
 from services.errors.base import NoPermissionError
@@ -61,6 +67,7 @@ from services.errors.workspace import (
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
 )
+from services.feature_service import FeatureService
 from services.workspace.contracts import WorkspaceMemberRecord, WorkspaceMemberRole, WorkspaceMemberSummary
 from services.workspace.member_service import WorkspaceMemberQueryService, WorkspaceMemberService
 from tests.helpers.unit.controllers.error_body import raised_error
@@ -545,3 +552,88 @@ def test_member_errors_reach_the_http_boundary(
     assert payload["code"] == code
     if status == 500:
         assert payload["message"] == "Internal Server Error"
+
+
+def test_update_role_rejects_cloud_sandbox_when_rbac_enabled(
+    app: Flask,
+    services: Mock,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+    api = MemberUpdateRoleApi()
+
+    with app.test_request_context("/", method="PUT", json={"role": "editor"}), pytest.raises(PaidPlanRequiredError):
+        unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), uuid4())
+
+    services.workspaces.members.update_role.assert_not_called()
+
+
+def test_update_role_rejects_unauthorized_caller_before_checking_paid_plan(
+    app: Flask,
+    services: Mock,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True, LOGIN_DISABLED=True)
+    account = Account(name="Member", email="member@example.com", status=AccountStatus.ACTIVE)
+    account.id = "actor"
+    identity = AccountWithTenant(account, "workspace")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
+    checked_scenes: list[RBACPermission] = []
+
+    def deny_access(
+        tenant_id: str,
+        account_id: str,
+        *,
+        scene: RBACPermission,
+        resource: object,
+        owner_id: str | None = None,
+    ) -> bool:
+        del tenant_id, account_id, resource, owner_id
+        checked_scenes.append(scene)
+        return False
+
+    monkeypatch.setattr(rbac_checks_module, "may_use_resource", deny_access)
+    monkeypatch.setattr(
+        FeatureService,
+        "get_workspace_plan",
+        lambda _tenant_id: (_ for _ in ()).throw(AssertionError("billing must not be queried before RBAC check")),
+    )
+
+    with app.test_request_context("/", method="PUT", json={"role": "editor"}), pytest.raises(Forbidden):
+        MemberUpdateRoleApi().put(member_id=uuid4())
+
+    assert checked_scenes == [RBACPermission.WORKSPACE_ROLE_MANAGE]
+    services.workspaces.members.update_role.assert_not_called()
+
+
+def test_update_role_allows_cloud_paid_plan_and_skips_billing_when_rbac_disabled(
+    app: Flask,
+    services: Mock,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    member_id = uuid4()
+    api = MemberUpdateRoleApi()
+
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
+    with app.test_request_context("/", method="PUT", json={"role": "editor"}):
+        result = unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), member_id)
+    assert result == {"result": "success"}
+    services.workspaces.members.update_role.assert_called_once_with("workspace", str(member_id), "editor", "actor")
+
+    services.workspaces.members.update_role.reset_mock()
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=False)
+    monkeypatch.setattr(
+        FeatureService,
+        "get_workspace_plan",
+        lambda _tenant_id: (_ for _ in ()).throw(AssertionError("billing must not be queried when RBAC is disabled")),
+    )
+    with app.test_request_context("/", method="PUT", json={"role": "admin"}):
+        result = unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), member_id)
+    assert result == {"result": "success"}
+    services.workspaces.members.update_role.assert_called_once_with("workspace", str(member_id), "admin", "actor")

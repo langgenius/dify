@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
-import { getReferencedAppPath } from '../routes'
+import { getReferencedAppPath } from '../../agent-references'
 
 const appListClassName =
   'divide-y divide-divider-subtle overflow-hidden rounded-xl border border-divider-regular'
@@ -67,22 +67,26 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
           {apps.map((app) => (
             <li key={app.app_id}>
               <Link
-                to={getReferencedAppPath(app.app_id)}
+                to={getReferencedAppPath(app.app_id, app.agent_id)}
                 className="flex items-center gap-2.5 px-4 py-3 hover:bg-background-default-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <AppIcon
                   size="small"
                   icon={app}
-                  fallback={{ content: app.mode === 'workflow' ? '🔄' : '💬' }}
+                  fallback={{
+                    content: app.agent_id ? '🤖' : app.mode === 'workflow' ? '🔄' : '💬',
+                  }}
                 />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="system-md-semibold wrap-break-word text-text-primary">
                     {app.name}
                   </span>
                   <span className="system-xs-regular text-text-tertiary">
-                    {app.mode === 'workflow'
-                      ? t(($) => $['types.workflow'], { ns: 'app' })
-                      : t(($) => $['types.advanced'], { ns: 'app' })}
+                    {app.agent_id
+                      ? t(($) => $['types.agent'], { ns: 'app' })
+                      : app.mode === 'workflow'
+                        ? t(($) => $['types.workflow'], { ns: 'app' })
+                        : t(($) => $['types.advanced'], { ns: 'app' })}
                   </span>
                 </span>
                 <span

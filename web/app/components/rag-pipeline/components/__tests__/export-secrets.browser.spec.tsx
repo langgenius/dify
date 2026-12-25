@@ -19,7 +19,6 @@ import { createRagPipelineSliceSlice } from '../../store'
 import RagPipelineMain from '../rag-pipeline-main'
 
 const pipelineId = '019a0000-0000-7000-8000-000000000002'
-const DatasetDetailProvider = DatasetDetailContext.Provider
 
 const secret = {
   id: 'env-1',
@@ -89,7 +88,7 @@ async function renderPipeline({ importing }: { importing: boolean }) {
   await renderWorkflowBrowserComponent(
     <NavigationProvider>
       <NuqsTestingAdapter>
-        <DatasetDetailProvider value={{ dataset }}>
+        <DatasetDetailContext value={{ dataset }}>
           <EventEmitterContextProvider>
             <div className="relative isolate h-dvh w-dvw">
               <WorkflowWithDefaultContext nodes={nodes} edges={[]}>
@@ -98,7 +97,7 @@ async function renderPipeline({ importing }: { importing: boolean }) {
             </div>
             <AppToaster />
           </EventEmitterContextProvider>
-        </DatasetDetailProvider>
+        </DatasetDetailContext>
       </NuqsTestingAdapter>
     </NavigationProvider>,
     {

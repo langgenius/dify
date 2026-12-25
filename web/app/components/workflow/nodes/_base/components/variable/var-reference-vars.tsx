@@ -151,9 +151,10 @@ const Item = ({
     }
   }, [isFlat, isInCodeGeneratorInstructionEditor, itemData.variable])
 
-  const varName = useMemo(
-    () => getVariableDisplayName(itemData.variable, !!isFlat, isInCodeGeneratorInstructionEditor),
-    [isFlat, isInCodeGeneratorInstructionEditor, itemData.variable],
+  const varName = getVariableDisplayName(
+    itemData.variable,
+    !!isFlat,
+    isInCodeGeneratorInstructionEditor,
   )
 
   const objStructuredOutput: StructuredOutput | null = useMemo(() => {
@@ -391,7 +392,7 @@ const VarReferenceVars = ({
   const searchInputRef = externalSearchInputRef ?? internalSearchInputRef
   const searchValue = searchText ?? internalSearchValue
   const searchLabel = t(($) => $['common.searchVar'], { ns: 'workflow' })
-  const filteredVars = useMemo(() => filterReferenceVars(vars, searchValue), [vars, searchValue])
+  const filteredVars = filterReferenceVars(vars, searchValue)
   const selectableItems = useMemo(() => {
     return filteredVars.flatMap((node) =>
       node.vars.map((item) => ({
@@ -485,13 +486,10 @@ const VarReferenceVars = ({
     [effectiveSelectedIndex, onClose, selectableItems.length, selectItem],
   )
 
-  const handleKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLInputElement>) => {
-      if (e.defaultPrevented || e.nativeEvent.isComposing) return
-      handleKeyboardEvent(e)
-    },
-    [handleKeyboardEvent],
-  )
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return
+    handleKeyboardEvent(e)
+  }
 
   useEffect(() => {
     if (!keyboardTarget) return

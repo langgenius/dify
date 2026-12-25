@@ -7,7 +7,7 @@ This feature owns the color theme contract and is the only Web module that impor
 - `hooks.ts`: `useThemePreference` returns the user's choice and is for theme controls. `useResolvedTheme` returns the light or dark value in effect and is only for values that must leave CSS.
 - `theme-selector.tsx`: a standalone theme menu.
 
-Styling follows the [Dify UI theme guide]. `useResolvedTheme` returns `light` on the server, so styling must not branch on it.
+Styling follows the [Dify UI theme guide].
 
 Theme copy lives in the `common` namespace.
 

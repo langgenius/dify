@@ -65,8 +65,11 @@ class WorkspaceProvisioningStore(Protocol):
         If a joined workspace ID is supplied, create only for an existing active
         account with no recorded creation and no active membership other than
         that workspace. Ineligible calls skip preparation and return None.
-        A requested (ID, name) is reserved by the workspace primary key before
-        preparation can create resources for the ID.
+        When ``only_if_no_active_workspace`` skips creation because an active
+        membership already exists, an ``uninitialized`` owner is still activated
+        to ``active`` (with ``initialized_at`` set) in the same lock window while
+        returning None. A requested (ID, name) is reserved by the workspace
+        primary key before preparation can create resources for the ID.
         """
         ...
 
@@ -120,8 +123,10 @@ class WorkspaceProvisioningService:
         provisioning omits the name and uses the Account's default workspace name;
         a closed Account cannot provision automatically. The store locks the
         Account through the existence check, preparation and commit. Retries reuse
-        membership and preserve the first creation time. A missing Account or denied
-        creation leaves workspace rows unchanged.
+        membership, preserve the first creation time, and activate any
+        ``uninitialized`` Account that already holds an active membership without
+        creating an extra workspace. A missing Account or denied creation leaves
+        workspace rows unchanged.
         """
         if name is None:
             name = self._default_workspace_name(account_id)

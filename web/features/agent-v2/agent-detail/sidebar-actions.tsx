@@ -14,9 +14,8 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { DuplicateAgentDialogContent } from '@/features/agent-v2/roster/components/duplicate-agent-dialog'
 import { EditAgentDialogContent } from '@/features/agent-v2/roster/components/edit-agent-dialog'
 import { consoleQuery } from '@/service/console'
@@ -44,7 +43,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const duplicatePreparingRef = useRef(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const navigate = useNavigate()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const handleExport = () => {
     if (!agent.app_id) {
@@ -202,7 +201,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
         >
           <AlertDialogContent>
             <DeleteAgentForm
-              agentName={agent.name}
+              agent={agent}
               isPending={deletion.isPending}
               error={
                 deletion.isError

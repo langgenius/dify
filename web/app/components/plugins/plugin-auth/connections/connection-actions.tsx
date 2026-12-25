@@ -1,5 +1,4 @@
 import type { MenuHandle } from '@langgenius/dify-ui/menu'
-import type { ApiKeyModalDataSource } from '../authorize/api-key-modal'
 import type { Credential, PluginPayload } from '../types'
 import type { EditConnectionDataSource } from './edit-connection-modal'
 import {
@@ -13,12 +12,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ApiKeyModal from '../authorize/api-key-modal'
+import { ApiKeyDialogContent } from '../authorize/api-key-dialog'
+import { useIsSavingApiKey } from '../hooks/use-credential-saving'
 import { CredentialTypeEnum } from '../types'
 import EditConnectionModal from './edit-connection-modal'
 
@@ -27,7 +28,7 @@ export type ConnectionActionsDataSource = {
   canEditConnection: (credential: Credential) => boolean
   remove: (credential: Credential) => Promise<void>
   edit: EditConnectionDataSource
-  apiKey: ApiKeyModalDataSource
+  onApiKeyReplaced: () => void
 }
 
 type ConnectionActionsTriggerProps = {
@@ -62,7 +63,7 @@ export const ConnectionActionsTrigger = ({
 
 type ConnectionActionsProps = {
   handle: MenuHandle<Credential>
-  pluginPayload?: PluginPayload
+  pluginPayload: PluginPayload
   providerName?: string
   onAction: () => void
   dataSource: ConnectionActionsDataSource
@@ -81,8 +82,8 @@ const ConnectionActions = ({
   const [editOpen, setEditOpen] = useState(false)
   const [deleteCredential, setDeleteCredential] = useState<Credential | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [replacementCredential, setReplacementCredential] = useState<Credential | null>(null)
-  const [replacementOpen, setReplacementOpen] = useState(false)
+  const [replacementDialog] = useState(() => createDialogHandle<Credential>())
+  const isSavingApiKey = useIsSavingApiKey(pluginPayload)
   const [isRemoving, setIsRemoving] = useState(false)
   const [removalFailed, setRemovalFailed] = useState(false)
   const confirmRemoval = async () => {
@@ -108,8 +109,7 @@ const ConnectionActions = ({
     if (!canEditConnection(credential) || credential.credential_type !== CredentialTypeEnum.API_KEY)
       return
     onAction()
-    setReplacementCredential(credential)
-    setReplacementOpen(true)
+    replacementDialog.openWithPayload(credential)
   }
   const requestRemoval = (credential: Credential) => {
     if (!canManageConnection(credential)) return
@@ -229,26 +229,30 @@ const ConnectionActions = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {replacementCredential && (
-        <ApiKeyModal
-          open={replacementOpen}
-          onOpenChange={setReplacementOpen}
-          dataSource={dataSource.apiKey}
-          pluginPayload={pluginPayload}
-          editValues={{
-            ...replacementCredential.credentials,
-            __name__: replacementCredential.name,
-            __credential_id__: replacementCredential.id,
-            __visibility__: replacementCredential.visibility,
-          }}
-          disabled={!canEditConnection(replacementCredential)}
-          onRemove={() => {
-            if (!canManageConnection(replacementCredential)) return
-            setReplacementOpen(false)
-            requestRemoval(replacementCredential)
-          }}
-        />
-      )}
+      <Dialog
+        handle={replacementDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingApiKey && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload: credential }) =>
+          credential && (
+            <ApiKeyDialogContent
+              pluginPayload={pluginPayload}
+              credential={credential}
+              disabled={!canEditConnection(credential)}
+              onClose={() => replacementDialog.close()}
+              onUpdate={dataSource.onApiKeyReplaced}
+              onRemove={() => {
+                if (!canManageConnection(credential)) return
+                replacementDialog.close()
+                requestRemoval(credential)
+              }}
+            />
+          )
+        }
+      </Dialog>
     </>
   )
 }

@@ -15,7 +15,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { visit } from 'unist-util-visit'
 import { Markdown } from '@/app/components/base/markdown'
 import { getSkillFileIconClass, isDirectory } from '../files/file-format'
@@ -443,10 +442,8 @@ export function ReferenceFilesPicker({
   title: string
 }) {
   const safeAnchor = anchor ?? { x: 32, y: 64 }
-  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
-  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
-  const left = Math.min(safeAnchor.x, viewportWidth - 376)
-  const top = Math.min(safeAnchor.y, viewportHeight - 340)
+  const left = Math.min(safeAnchor.x, window.innerWidth - 376)
+  const top = Math.min(safeAnchor.y, window.innerHeight - 340)
 
   return (
     <div
@@ -586,13 +583,15 @@ export function EditableMetadataField({
           {value || valuePlaceholder || '-'}
         </div>
       ) : multiline ? (
-        <Textarea
+        <textarea
           aria-label={`${label} value`}
+          rows={2}
           value={value}
-          minRows={1}
-          maxRows={8}
           placeholder={valuePlaceholder}
-          className={controlClassName}
+          className={cn(
+            controlClassName,
+            'block field-sizing-content max-h-41 min-w-0 overflow-y-auto',
+          )}
           onChange={(event) => onValueChange(event.target.value)}
         />
       ) : (

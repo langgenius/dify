@@ -94,7 +94,6 @@ const remoteFile: VisionFile = {
   url: 'https://example.com/file.png',
   upload_file_id: '',
 }
-const DebugProvider = DebugConfigurationContext.Provider
 
 function renderItem({
   configuration = createDebugConfigurationFixture({
@@ -131,7 +130,7 @@ function renderItem({
     },
   )
   renderWithConsoleQuery(
-    <DebugProvider value={configuration}>
+    <DebugConfigurationContext value={configuration}>
       <FeaturesProvider
         features={{
           file: { enabled: fileEnabled },
@@ -153,7 +152,7 @@ function renderItem({
           </EventSource>
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </DebugProvider>,
+    </DebugConfigurationContext>,
     { queryClient },
   )
   return {

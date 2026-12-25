@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDatasetConfigsFixture } from '@/test/fixtures/debug-configuration'
@@ -128,8 +127,7 @@ function render(ui: ReactElement) {
     const [newInputs, setNewInputs] = useState(context.newConversationInputs)
     const newInputsRef = useRef(newInputs)
     return (
-      <ContextSelectorProvider
-        context={EmbeddedChatbotContext}
+      <EmbeddedChatbotContext
         value={{
           ...context,
           currentConversationInputs: currentInputs,
@@ -147,7 +145,7 @@ function render(ui: ReactElement) {
         {children}
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </ContextSelectorProvider>
+      </EmbeddedChatbotContext>
     )
   }
   return renderWithConsoleQuery(<Wrapper>{ui}</Wrapper>)

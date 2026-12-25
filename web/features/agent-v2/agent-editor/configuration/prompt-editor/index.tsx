@@ -4,6 +4,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
+import type { AgentPromptCallAgents, AgentPromptMentionActions } from './agent-mentions'
 import type { TextRange } from './options'
 import type { SlashMenuCategory, SlashMenuView } from './slash'
 import type { RosterReferenceToken } from '@/app/components/base/prompt-editor/plugins/roster-reference-block/utils'
@@ -33,6 +34,7 @@ import {
 } from 'lexical'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import AppIcon from '@/app/components/base/app-icon'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -50,6 +52,8 @@ import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature
 import { agentKnowledgeFsEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { consoleQuery } from '@/service/console'
 import { useAgentOrchestrateAddActions } from '../add-actions-context'
+import { useCallAgentReferences } from '../call-agents/queries'
+import { useCallAgentPresentation } from '../call-agents/use-agent-presentation'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import {
   useAgentConfigFiles,
@@ -57,6 +61,7 @@ import {
   useAgentWorkspaceSkillBindings,
 } from '../config-context'
 import { useAgentOrchestrateReadOnly } from '../read-only-context'
+import { AgentPromptMentions } from './agent-mentions'
 import { useAgentPromptToolIconResolver } from './hooks'
 import { insertTokenAtTextRange, replaceTrailingSlashWithToken } from './options'
 import { AgentPromptSlashMenu } from './slash'
@@ -125,6 +130,29 @@ function AgentPromptRosterReferenceIcon({
   }
 
   return <span aria-hidden className={cn('size-3.5 shrink-0', providerTool.iconClassName)} />
+}
+
+function AgentPromptCallAgentIcon({
+  candidate,
+  name,
+}: {
+  candidate: AgentPromptCallAgents['candidates'][number]
+  name: string
+}) {
+  const { icon } = useCallAgentPresentation({ id: candidate.agent_id, kind: candidate.kind }, name)
+  return (
+    <AppIcon
+      icon={icon}
+      size="xs"
+      shape="circle"
+      className="size-3.5 text-[11px]"
+      fallback={
+        candidate.kind === 'external'
+          ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
+          : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
+      }
+    />
+  )
 }
 
 const getLastTextContent = (node: Node): string => {
@@ -290,6 +318,8 @@ const slashMenuViewportPadding = 8
 const slashMenuMainWidth = 200
 const slashMenuSubmenuWidth = 360
 const agentPromptSlashMenuId = 'agent-configure-prompt-slash-menu'
+const promptToolbarActionClassName =
+  'flex shrink-0 items-center gap-px rounded-md py-1 ps-1.25 pe-0.75 system-xs-medium whitespace-nowrap hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid'
 
 const getRangeRect = (range: Range) => {
   const rects = range.getClientRects()
@@ -430,9 +460,17 @@ function AgentPromptSelectionBridge({
   return null
 }
 
-export function AgentPromptEditor() {
-  const { t } = useTranslation(['agentV2'])
+export function AgentPromptEditor({
+  callAgents,
+}: {
+  callAgents?: AgentPromptCallAgents & { canReadReferences: boolean }
+} = {}) {
+  const { t } = useTranslation(['agentV2', 'workflowAgent'])
   const readOnly = useAgentOrchestrateReadOnly()
+  const callAgentCandidates = callAgents?.candidates
+  const { data: references } = useCallAgentReferences(
+    callAgents?.canReadReferences && callAgents.candidates.length ? callAgents.agentId : undefined,
+  )
   const { data: enableSkill } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.enable_skill,
@@ -477,6 +515,10 @@ export function AgentPromptEditor() {
   })
   const [slashMenuView, setSlashMenuView] = useState<SlashMenuView>('main')
   const [isSlashMenuOpen, setIsSlashMenuOpen] = useState(false)
+  const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false)
+  const agentPickerId = useId()
+  const agentMentionActionsRef = useRef<AgentPromptMentionActions>(null)
+  const canMentionAgents = !readOnly && !!callAgents?.onAdd
   const [slashMenuPosition, setSlashMenuPosition] = useState<SlashMenuPosition | null>(null)
   const [selectionRestoreRequest, setSelectionRestoreRequest] =
     useState<SelectionRestoreRequest | null>(null)
@@ -524,9 +566,9 @@ export function AgentPromptEditor() {
     }
   }, [files, retrievals, skills, tools])
 
-  const handleCopyPrompt = useCallback(() => {
+  const handleCopyPrompt = () => {
     void copy(value)
-  }, [copy, value])
+  }
 
   const closeSlashMenu = useCallback(() => {
     setIsSlashMenuOpen(false)
@@ -539,6 +581,11 @@ export function AgentPromptEditor() {
     parentSlashMenuItemIndexRef.current = -1
     handledEditorMenuKeyRef.current = false
   }, [])
+
+  const handleAgentPickerOpenChange = (open: boolean) => {
+    setIsAgentPickerOpen(open)
+    if (open) closeSlashMenu()
+  }
 
   const updateSlashMenuPosition = useCallback(() => {
     const rootElement = positioningRootRef.current
@@ -577,7 +624,7 @@ export function AgentPromptEditor() {
     }
   }, [closeSlashMenu, openSlashMenu, readOnly, updateSlashMenuPosition, value])
 
-  const scheduleSlashMenuSync = useCallback(() => {
+  const scheduleSlashMenuSync = () => {
     const ownerWindow = promptEditorHostRef.current?.ownerDocument.defaultView ?? window
     if (slashMenuSyncFrameIdRef.current !== null)
       (slashMenuSyncOwnerWindowRef.current ?? ownerWindow).cancelAnimationFrame(
@@ -590,7 +637,7 @@ export function AgentPromptEditor() {
       slashMenuSyncOwnerWindowRef.current = null
       syncSlashMenuWithSelection()
     })
-  }, [syncSlashMenuWithSelection])
+  }
 
   useEffect(() => {
     return () => {
@@ -601,9 +648,9 @@ export function AgentPromptEditor() {
     }
   }, [])
 
-  const handleSlashRangeChange = useCallback((range: TextRange | null) => {
+  const handleSlashRangeChange = (range: TextRange | null) => {
     if (range) pendingSlashInsertRangeRef.current = range
-  }, [])
+  }
 
   const focusPromptEditor = useCallback(() => {
     const editable = promptEditorHostRef.current?.querySelector<HTMLElement>(
@@ -812,68 +859,81 @@ export function AgentPromptEditor() {
     openSlashMenu({ autoFocus: true })
   }
 
-  const renderRosterReferenceIcon = useCallback(
-    (token: RosterReferenceToken) => {
-      if (!ENABLE_AGENT_CLI_TOOLS && token.kind === 'cli_tool') return null
-
-      if (token.kind !== 'tool' && token.kind !== 'tool-all' && token.kind !== 'cli_tool')
-        return null
-
-      if (
-        (token.kind === 'tool' || token.kind === 'tool-all') &&
-        !getProviderToolFromToken(token, tools)
+  const renderRosterReferenceIcon = (token: RosterReferenceToken) => {
+    if (token.kind === 'agent') {
+      const candidate = callAgentCandidates?.find(
+        ({ agent_id }) => agent_id.toLowerCase() === token.id,
       )
-        return null
+      return candidate && <AgentPromptCallAgentIcon candidate={candidate} name={token.label} />
+    }
 
-      return (
-        <AgentPromptRosterReferenceIcon
-          token={token}
-          tools={tools}
-          getConfiguredToolIcons={getConfiguredToolIcons}
-        />
+    if (!ENABLE_AGENT_CLI_TOOLS && token.kind === 'cli_tool') return null
+
+    if (token.kind !== 'tool' && token.kind !== 'tool-all' && token.kind !== 'cli_tool') return null
+
+    if (
+      (token.kind === 'tool' || token.kind === 'tool-all') &&
+      !getProviderToolFromToken(token, tools)
+    )
+      return null
+
+    return (
+      <AgentPromptRosterReferenceIcon
+        token={token}
+        tools={tools}
+        getConfiguredToolIcons={getConfiguredToolIcons}
+      />
+    )
+  }
+
+  const getRosterReferenceLabel = (token: RosterReferenceToken) => {
+    if (token.kind !== 'skill') return undefined
+
+    return skills.find((skill) =>
+      [skill.id, skill.skillMdKey].some(
+        (id) => id !== undefined && (id === token.id || encodeURIComponent(id) === token.id),
+      ),
+    )?.name
+  }
+
+  const getRosterReferenceWarning = (token: RosterReferenceToken) => {
+    if (token.kind === 'agent') {
+      if (!callAgentCandidates) return undefined
+      const candidate = callAgentCandidates.find(
+        ({ agent_id }) => agent_id.toLowerCase() === token.id,
       )
-    },
-    [getConfiguredToolIcons, tools],
-  )
+      if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
+      const reference = references?.items.find(
+        ({ target }) => target.kind === candidate.kind && target.id.toLowerCase() === token.id,
+      )
+      if (reference?.state === 'disabled')
+        return t(($) => $['agentDetail.configure.prompt.agentDisabled'])
+      if (reference && reference.state !== 'available')
+        return t(($) => $['agentDetail.access.status.unavailable'])
+      return undefined
+    }
 
-  const getRosterReferenceLabel = useCallback(
-    (token: RosterReferenceToken) => {
-      if (token.kind !== 'skill') return undefined
+    const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
+      name: token.label,
+    })
 
-      return skills.find((skill) =>
-        [skill.id, skill.skillMdKey].some(
-          (id) => id !== undefined && (id === token.id || encodeURIComponent(id) === token.id),
-        ),
-      )?.name
-    },
-    [skills],
-  )
+    if (token.kind === 'skill')
+      return configuredReferenceIds.skills.has(token.id) ? undefined : warning
 
-  const getRosterReferenceWarning = useCallback(
-    (token: RosterReferenceToken) => {
-      const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
-        name: token.label,
-      })
+    if (token.kind === 'file')
+      return configuredReferenceIds.files.has(token.id) ? undefined : warning
 
-      if (token.kind === 'skill')
-        return configuredReferenceIds.skills.has(token.id) ? undefined : warning
+    if (token.kind === 'knowledge')
+      return configuredReferenceIds.knowledge.has(token.id) ? undefined : warning
 
-      if (token.kind === 'file')
-        return configuredReferenceIds.files.has(token.id) ? undefined : warning
+    if (token.kind === 'cli_tool')
+      return ENABLE_AGENT_CLI_TOOLS && configuredReferenceIds.cliTools.has(token.id)
+        ? undefined
+        : warning
 
-      if (token.kind === 'knowledge')
-        return configuredReferenceIds.knowledge.has(token.id) ? undefined : warning
-
-      if (token.kind === 'cli_tool')
-        return ENABLE_AGENT_CLI_TOOLS && configuredReferenceIds.cliTools.has(token.id)
-          ? undefined
-          : warning
-
-      if (token.kind === 'tool' || token.kind === 'tool-all')
-        return getProviderToolFromToken(token, tools) ? undefined : warning
-    },
-    [configuredReferenceIds, t, tools],
-  )
+    if (token.kind === 'tool' || token.kind === 'tool-all')
+      return getProviderToolFromToken(token, tools) ? undefined : warning
+  }
 
   useLayoutEffect(() => {
     if (!isSlashMenuOpen) return
@@ -1149,7 +1209,12 @@ export function AgentPromptEditor() {
         onPointerDownCapture={handleRootPointerDown}
       >
         <div
-          className="group min-h-28 overflow-hidden rounded-[10px] border-[1.5px] border-transparent bg-components-input-bg-normal pt-1 focus-within:border-components-input-border-active-prompt-1 focus-within:bg-components-input-bg-active focus-within:shadow-xs focus-within:shadow-shadow-shadow-3"
+          className={cn(
+            'group min-h-28 overflow-hidden rounded-[10px] border-[1.5px] border-transparent bg-components-input-bg-normal pt-1 focus-within:border-components-input-border-active-prompt-1 focus-within:bg-components-input-bg-active focus-within:shadow-xs focus-within:shadow-shadow-shadow-3',
+            canMentionAgents &&
+              isAgentPickerOpen &&
+              'border-components-input-border-active-prompt-1 bg-components-input-bg-active shadow-xs shadow-shadow-shadow-3',
+          )}
           onKeyDownCapture={handleEditorKeyDown}
           onKeyUpCapture={handleEditorKeyUp}
           onPointerUpCapture={handleEditorPointerUp}
@@ -1157,11 +1222,17 @@ export function AgentPromptEditor() {
           <div ref={promptEditorHostRef} className="min-h-26 overflow-y-auto px-3 pt-0.5">
             <PromptEditor
               instanceId="agent-configure-prompt-editor"
-              aria-controls={isSlashMenuOpen ? agentPromptSlashMenuId : undefined}
+              aria-controls={
+                canMentionAgents && isAgentPickerOpen
+                  ? agentPickerId
+                  : isSlashMenuOpen
+                    ? agentPromptSlashMenuId
+                    : undefined
+              }
               aria-haspopup="dialog"
               aria-labelledby="agent-configure-prompt-label"
               compact
-              wrapperClassName="min-h-[104px]"
+              wrapperClassName="min-h-26"
               className={cn('min-h-26 text-text-primary', readOnly && 'cursor-not-allowed')}
               placeholder={promptPlaceholder}
               placeholderClassName="top-0! truncate"
@@ -1184,26 +1255,56 @@ export function AgentPromptEditor() {
                 restoreRequest={selectionRestoreRequest}
                 onSlashRangeChange={handleSlashRangeChange}
               />
+              {!readOnly && callAgents?.onAdd && (
+                <AgentPromptMentions
+                  ref={agentMentionActionsRef}
+                  agentId={callAgents.agentId}
+                  candidates={callAgents.candidates}
+                  onAdd={callAgents.onAdd}
+                  pickerId={agentPickerId}
+                  onPickerOpenChange={handleAgentPickerOpenChange}
+                />
+              )}
             </PromptEditor>
             <span ref={slashMenuLiveRegionRef} className="sr-only" aria-live="polite" />
           </div>
           {!readOnly && (
             <div
               data-agent-prompt-toolbar
-              className="flex h-8 shrink-0 items-center justify-between px-3 text-text-tertiary opacity-0 transition-opacity group-focus-within:opacity-100"
+              className={cn(
+                'flex h-8 shrink-0 items-center justify-between px-3 text-text-tertiary opacity-0 transition-opacity group-focus-within:opacity-100',
+                canMentionAgents && isAgentPickerOpen && 'opacity-100',
+              )}
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 items-center gap-1">
                 <button
                   type="button"
                   aria-haspopup="dialog"
                   aria-expanded={isSlashMenuOpen}
                   aria-controls={isSlashMenuOpen ? agentPromptSlashMenuId : undefined}
-                  className="flex items-center gap-1 system-xs-medium hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                  className={promptToolbarActionClassName}
                   onClick={handleInsertSlash}
                 >
                   <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
-                  {t(($) => $['agentDetail.configure.prompt.insert.label'])}
+                  <span className="px-0.75">
+                    {t(($) => $['agentDetail.configure.prompt.insert.label'])}
+                  </span>
                 </button>
+                {canMentionAgents && (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={isAgentPickerOpen}
+                    aria-controls={isAgentPickerOpen ? agentPickerId : undefined}
+                    className={promptToolbarActionClassName}
+                    onClick={() => agentMentionActionsRef.current?.insertMention()}
+                  >
+                    <span aria-hidden className="i-ri-at-line size-3.5" />
+                    <span className="px-0.75">
+                      {t(($) => $['nodes.agent.task.mention'], { ns: 'workflowAgent' })}
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="rounded-sm border border-divider-regular bg-background-default px-1 system-2xs-regular text-text-tertiary">
                 {value.length}

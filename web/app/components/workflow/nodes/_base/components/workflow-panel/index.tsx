@@ -32,7 +32,6 @@ import {
 import AuthorizedInDataSourceNode from '@/app/components/plugins/plugin-auth/authorized-in-data-source-node'
 import PluginAuthInDataSourceNode from '@/app/components/plugins/plugin-auth/plugin-auth-in-datasource-node'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
-import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -181,9 +180,10 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
 
   const reservedCanvasWidth = 400 // Reserve the minimum visible width for the canvas
 
-  const maxNodePanelWidth = useMemo(
-    () => getMaxNodePanelWidth(workflowCanvasWidth, otherPanelWidth, reservedCanvasWidth),
-    [workflowCanvasWidth, otherPanelWidth],
+  const maxNodePanelWidth = getMaxNodePanelWidth(
+    workflowCanvasWidth,
+    otherPanelWidth,
+    reservedCanvasWidth,
   )
 
   const updateNodePanelWidth = useCallback(
@@ -197,12 +197,9 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     [maxNodePanelWidth, setNodePanelWidth, setNodePanelWidthStorage],
   )
 
-  const handleResize = useCallback(
-    (width: number) => {
-      updateNodePanelWidth(width, 'user')
-    },
-    [updateNodePanelWidth],
-  )
+  const handleResize = (width: number) => {
+    updateNodePanelWidth(width, 'user')
+  }
 
   const { triggerRef, containerRef } = useResizePanel({
     direction: 'horizontal',
@@ -227,30 +224,27 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   }, [nodePanelWidth, otherPanelWidth, workflowCanvasWidth, debounceUpdate])
 
   const { handleNodeSelect } = useNodesInteractions()
-  const handlePanelKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLElement>) => {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.nativeEvent.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        !event.currentTarget.contains(event.target as globalThis.Node)
-      )
-        return
+  const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !event.currentTarget.contains(event.target as globalThis.Node)
+    )
+      return
 
-      event.preventDefault()
-      event.stopPropagation()
-      const workflow = event.currentTarget.closest('#workflow-container')
-      const node = Array.from(
-        workflow?.querySelectorAll<HTMLElement>('.react-flow__node') ?? [],
-      ).find((element) => element.dataset.id === id)
-      node?.focus({ preventScroll: true })
-      handleNodeSelect(id, true)
-    },
-    [handleNodeSelect, id],
-  )
+    event.preventDefault()
+    event.stopPropagation()
+    const workflow = event.currentTarget.closest('#workflow-container')
+    const node = Array.from(
+      workflow?.querySelectorAll<HTMLElement>('.react-flow__node') ?? [],
+    ).find((element) => element.dataset.id === id)
+    node?.focus({ preventScroll: true })
+    handleNodeSelect(id, true)
+  }
   const { nodesReadOnly } = useNodesReadOnly()
   const { availableNextBlocks } = useAvailableBlocks(
     getNodeCatalogType(data),
@@ -264,20 +258,14 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
 
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
 
-  const handleTitleBlur = useCallback(
-    (title: string) => {
-      handleNodeDataUpdateWithSyncDraft({ id, data: { title } })
-      saveStateToHistory(WorkflowHistoryEvent.NodeTitleChange, { nodeId: id })
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, saveStateToHistory],
-  )
-  const handleDescriptionChange = useCallback(
-    (desc: string) => {
-      handleNodeDataUpdateWithSyncDraft({ id, data: { desc } })
-      saveStateToHistory(WorkflowHistoryEvent.NodeDescriptionChange, { nodeId: id })
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, saveStateToHistory],
-  )
+  const handleTitleBlur = (title: string) => {
+    handleNodeDataUpdateWithSyncDraft({ id, data: { title } })
+    saveStateToHistory(WorkflowHistoryEvent.NodeTitleChange, { nodeId: id })
+  }
+  const handleDescriptionChange = (desc: string) => {
+    handleNodeDataUpdateWithSyncDraft({ id, data: { desc } })
+    saveStateToHistory(WorkflowHistoryEvent.NodeDescriptionChange, { nodeId: id })
+  }
 
   const isChildNode = !!(data.isInIteration || data.isInLoop)
   const nodeMetaType = getNodeCatalogType(data)
@@ -317,18 +305,15 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   if (nextHasClickRunning !== hasClickRunning) setHasClickRunning(nextHasClickRunning)
   if (nextIsPaused !== isPaused) setIsPaused(nextIsPaused)
 
-  const updateNodeRunningStatus = useCallback(
-    (status: NodeRunningStatus) => {
-      handleNodeDataUpdate({
-        id,
-        data: {
-          ...data,
-          _singleRunningStatus: status,
-        },
-      })
-    },
-    [handleNodeDataUpdate, id, data],
-  )
+  const updateNodeRunningStatus = (status: NodeRunningStatus) => {
+    handleNodeDataUpdate({
+      id,
+      data: {
+        ...data,
+        _singleRunningStatus: status,
+      },
+    })
+  }
 
   const { nodesMap } = useNodesMetaData()
 
@@ -420,9 +405,10 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
       select: selectToolsWithProvider,
     }),
   )
-  const currToolCollection = useMemo(
-    () => getCurrentToolCollection(buildInTools, storeBuildInTools, data.provider_id),
-    [buildInTools, storeBuildInTools, data.provider_id],
+  const currToolCollection = getCurrentToolCollection(
+    buildInTools,
+    storeBuildInTools,
+    data.provider_id,
   )
   const needsToolAuth = useMemo(() => {
     return data.type === BlockEnum.Tool && currToolCollection?.allow_delete
@@ -432,69 +418,32 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   const { data: triggerPlugins = [] } = useQuery(
     allTriggerPluginsQueryOptions(data.type === BlockEnum.TriggerPlugin),
   )
-  const currentTriggerPlugin = useMemo(
-    () => getCurrentTriggerPlugin(data, triggerPlugins),
-    [data, triggerPlugins],
-  )
-  const { setDetail } = usePluginStore()
-
-  useEffect(() => {
-    if (currentTriggerPlugin) {
-      setDetail({
-        name: currentTriggerPlugin.label[language]!,
-        plugin_id: currentTriggerPlugin.plugin_id || '',
-        plugin_unique_identifier: currentTriggerPlugin.plugin_unique_identifier || '',
-        id: currentTriggerPlugin.id,
-        provider: currentTriggerPlugin.name,
-        declaration: {
-          trigger: {
-            subscription_schema: currentTriggerPlugin.subscription_schema || [],
-            subscription_constructor: currentTriggerPlugin.subscription_constructor,
-          },
-        },
-      })
-    }
-  }, [currentTriggerPlugin, language, setDetail])
+  const currentTriggerPlugin = getCurrentTriggerPlugin(data, triggerPlugins)
 
   const dataSourceList = useStore((s) => s.dataSourceList)
 
-  const currentDataSource = useMemo(
-    () => getCurrentDataSource(data, dataSourceList),
-    [data, dataSourceList],
-  )
+  const currentDataSource = getCurrentDataSource(data, dataSourceList)
 
-  const handleAuthorizationItemClick = useCallback(
-    (credential_id: string) => {
-      handleNodeDataUpdateWithSyncDraft({
-        id,
-        data: {
-          credential_id,
-        },
-      })
-    },
-    [handleNodeDataUpdateWithSyncDraft, id],
-  )
+  const handleAuthorizationItemClick = (credential_id: string) => {
+    handleNodeDataUpdateWithSyncDraft({
+      id,
+      data: {
+        credential_id,
+      },
+    })
+  }
 
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
 
-  const handleJumpToDataSourcePage = useCallback(() => {
+  const handleJumpToDataSourcePage = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
   const { appendNodeInspectVars } = useInspectVarsCrud()
 
-  const handleSubscriptionChange = useCallback(
-    (v: SimpleSubscription, callback?: () => void) => {
-      handleNodeDataUpdateWithSyncDraft(
-        { id, data: { subscription_id: v.id } },
-        {
-          sync: true,
-          callback: { onSettled: callback },
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id],
-  )
+  const handleSubscriptionChange = (v: SimpleSubscription) => {
+    handleNodeDataUpdateWithSyncDraft({ id, data: { subscription_id: v.id } }, { sync: true })
+  }
 
   const readmeEntranceComponent = useMemo(() => {
     if (data.type === BlockEnum.DataSource)
@@ -519,14 +468,10 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     )
   }, [data.type, currToolCollection, currentDataSource, currentTriggerPlugin])
 
-  const selectedNode = useMemo(
-    () =>
-      ({
-        id,
-        data,
-      }) as Node,
-    [id, data],
-  )
+  const selectedNode = {
+    id,
+    data,
+  } as Node
   const singleRunForms = singleRunParams?.forms
   const isCustomRunFormNode = isSupportCustomRunForm(data.type)
   const shouldRenderSingleRunPanel = isShowSingleRun && (isCustomRunFormNode || !!singleRunForms)
@@ -794,6 +739,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
               )}
               {currentTriggerPlugin && (
                 <TriggerSubscription
+                  triggerPlugin={currentTriggerPlugin}
                   subscriptionIdSelected={data.subscription_id}
                   onSubscriptionChange={handleSubscriptionChange}
                 >

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Свяжитесь с ответственным за поддержку агента.",
+  "nodes.agent.checklist.incomplete": "Не удалось завершить проверку ссылок на агентов. Повторите попытку перед публикацией.",
   "nodes.agent.clickToViewParameterSchema": "Нажмите, чтобы просмотреть схему параметров",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> содержит {{original}} симв. и превышает лимит в {{limit}} симв. на переменную. Агент получил только первые {{sent}} симв.",
   "nodes.agent.installPlugin.cancel": "Отмена",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Одноразовая настройка, существующая только в этом узле",
   "nodes.agent.roster.inlineSetup.name": "Встроенная настройка",
   "nodes.agent.roster.inlineSetup.type": "Только в этом узле",
+  "nodes.agent.roster.loadFailed": "Не удалось загрузить сведения об агенте",
   "nodes.agent.roster.makeCopy": "Сделать копию",
   "nodes.agent.roster.openPanel": "Открыть подробности {{name}}",
   "nodes.agent.roster.panelLabel": "Подробности {{name}}",
+  "nodes.agent.roster.unavailable": "Агент недоступен",
   "nodes.agent.sessionContinuity.description": "Если включено, агент сохраняет историю в рамках этого чата. Если выключено, для каждого сообщения пользователя начинается новый сеанс.",
   "nodes.agent.sessionContinuity.title": "Продолжать сеанс агента",
   "nodes.agent.strategy.configureTip": "Пожалуйста, настройте агентскую стратегию.",

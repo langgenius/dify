@@ -3,10 +3,9 @@ import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginSource } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
@@ -28,7 +27,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
     manifest: Plugin
   } | null>(null)
   const [isFetching, setIsFetching] = useState(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
 
   const handleInstallFromMarketplace = useCallback(async () => {
     const parts = plugin.plugin_id.split('/')
@@ -83,7 +82,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
   const errorMsg = t(($) => $[errorMsgKey], { ns: 'plugin' })
 
   const renderAction = () => {
-    if (source === PluginSource.marketplace && canInstallPlugin) {
+    if (source === PluginSource.marketplace && canInstall) {
       return (
         <div className="pt-1">
           <Button
@@ -97,7 +96,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
         </div>
       )
     }
-    if (source === PluginSource.github && canInstallPlugin) {
+    if (source === PluginSource.github && canInstall) {
       return (
         <div className="pt-1">
           <Button variant="secondary" size="sm">
@@ -129,22 +128,17 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
         action={renderAction()}
         onClear={onClear}
       />
-      {installPayload && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={showInstallModal}
-            uniqueIdentifier={installPayload.uniqueIdentifier}
-            manifest={installPayload.manifest}
-            onClose={() => setShowInstallModal(false)}
-            onSuccess={() => {
-              setShowInstallModal(false)
-              onClear()
-            }}
-          />
-        </PluginInstallPermissionProvider>
+      {installPayload && canInstall && (
+        <InstallFromMarketplace
+          open={showInstallModal}
+          uniqueIdentifier={installPayload.uniqueIdentifier}
+          manifest={installPayload.manifest}
+          onClose={() => setShowInstallModal(false)}
+          onSuccess={() => {
+            setShowInstallModal(false)
+            onClear()
+          }}
+        />
       )}
     </>
   )

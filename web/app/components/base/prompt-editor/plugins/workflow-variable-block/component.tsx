@@ -11,7 +11,7 @@ import {
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { COMMAND_PRIORITY_EDITOR } from 'lexical'
-import { memo, use, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, use, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
@@ -109,7 +109,7 @@ const WorkflowVariableBlockComponent = ({
     )
   }, [editor])
 
-  const handleVariableJump = useCallback(() => {
+  const handleVariableJump = () => {
     const workflowContainer = document.getElementById('workflow-container')
     if (!workflowContainer || !node?.position) return
     const { clientWidth, clientHeight } = workflowContainer
@@ -123,7 +123,7 @@ const WorkflowVariableBlockComponent = ({
       y: (clientHeight - (node.height ?? 0) * zoom) / 2 - position.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, sourceNodeId, store])
+  }
 
   const Item = (
     <VariableLabelInEditor

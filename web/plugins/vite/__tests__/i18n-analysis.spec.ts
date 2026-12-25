@@ -10,12 +10,13 @@ import { i18nAnalysisPlugin as createI18nAnalysisPlugin } from '../i18n-analysis
 const i18nAnalysisPlugin = (options: Parameters<typeof createI18nAnalysisPlugin>[0] = {}) =>
   createI18nAnalysisPlugin({
     ...options,
+    routes: options.routes ?? [{ route: '/', page: 'app/page.ts' }],
     adapters: options.adapters ?? [
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-      { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
+      { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
-        module: 'app/route-metadata.ts',
-        exportName: 'getRouteMetadata',
+        module: 'app/routes/title.ts',
+        exportName: 'routeTitle',
         namespaceArgument: 0,
         selectorArgument: 1,
       },
@@ -58,14 +59,14 @@ describe('i18n build check', () => {
 
   it('reports each route with inherited, lazy and environment-specific namespaces', async () => {
     const files: Record<string, string> = {
-      'entry.ts': `export { page } from './app/(group)/items/[id]/page'
-        export { other } from './app/other/page'
-        export { layout } from './app/layout'
-        export { group } from './app/(group)/layout'`,
-      'app/layout.ts': `export function layout(t: (key: string) => string) { return t('common:title') }`,
-      'app/(group)/layout.ts': `export function group(t: (key: string) => string) { return t('group:title') }`,
-      'app/(group)/items/[id]/page.ts': `export { page } from '../../../../component'`,
-      'app/other/page.ts': `export function other(t: (key: string) => string) { return t('other:title') }`,
+      'entry.ts': `export { page } from './app/routes/items/detail.route'
+        export { other } from './app/routes/other.route'
+        export { layout } from './app/routes/root'
+        export { group } from './app/routes/group-layout'`,
+      'app/routes/root.ts': `export function layout(t: (key: string) => string) { return t('common:title') }`,
+      'app/routes/group-layout.ts': `export function group(t: (key: string) => string) { return t('group:title') }`,
+      'app/routes/items/detail.route.ts': `export { page } from '../../../component'`,
+      'app/routes/other.route.ts': `export function other(t: (key: string) => string) { return t('other:title') }`,
       'component.ts': `export function page(t: (key: string) => string) { return t('app:used') }
         export const lazy = () => import('./lazy')`,
       'lazy.ts': `export function lazy(t: (key: string) => string) { return t('lazy:title') }`,
@@ -96,7 +97,20 @@ describe('i18n build check', () => {
               return code.replace('app:used', `${this.environment.name}:title`)
           },
         },
-        i18nAnalysisPlugin(),
+        i18nAnalysisPlugin({
+          routes: [
+            {
+              route: '/items/:id',
+              page: 'app/routes/items/detail.route.ts',
+              shared: ['app/routes/root.ts', 'app/routes/group-layout.ts'],
+            },
+            {
+              route: '/other',
+              page: 'app/routes/other.route.ts',
+              shared: ['app/routes/root.ts'],
+            },
+          ],
+        }),
       ],
       environments: { client: {}, ssr: {} },
       build: {
@@ -113,7 +127,7 @@ describe('i18n build check', () => {
     expect(reports[0]).toBe(
       '[i18n] Routes: 2; unknown namespace records: 0; dynamic key records: 0; protected namespaces: (none).',
     )
-    expect(info.mock.calls.some(([message]) => message.includes('/items/[id]'))).toBe(false)
+    expect(info.mock.calls.some(([message]) => message.includes('/items/:id'))).toBe(false)
     const artifact: unknown = JSON.parse(
       readFileSync(path.join(root, 'dist/i18n-routes.json'), 'utf8'),
     )
@@ -121,7 +135,7 @@ describe('i18n build check', () => {
       version: 3,
       routes: expect.arrayContaining([
         expect.objectContaining({
-          route: '/items/[id]',
+          route: '/items/:id',
           namespaces: ['client', 'common', 'group', 'lazy', 'ssr'],
           groups: {
             page: [
@@ -129,11 +143,13 @@ describe('i18n build check', () => {
               expect.objectContaining({ namespace: 'ssr', sources: ['component.ts'] }),
             ],
             shared: [
-              expect.objectContaining({ namespace: 'common', sources: ['app/layout.ts'] }),
-              expect.objectContaining({ namespace: 'group', sources: ['app/(group)/layout.ts'] }),
+              expect.objectContaining({ namespace: 'common', sources: ['app/routes/root.ts'] }),
+              expect.objectContaining({
+                namespace: 'group',
+                sources: ['app/routes/group-layout.ts'],
+              }),
             ],
             lazy: [expect.objectContaining({ namespace: 'lazy', sources: ['lazy.ts'] })],
-            slots: [],
           },
         }),
         expect.objectContaining({ route: '/other', namespaces: ['common', 'other'] }),
@@ -143,10 +159,10 @@ describe('i18n build check', () => {
 
   it('fails opted-in route builds with undeclared dynamic dependencies and their source paths', async () => {
     writeFileSync(localeFile, JSON.stringify({ used: 'Used' }))
-    mkdirSync(path.join(root, 'app/signin/check-code'), { recursive: true })
+    mkdirSync(path.join(root, 'app/routes/auth/signin'), { recursive: true })
     writeFileSync(
-      path.join(root, 'app/signin/check-code/page.ts'),
-      `export const page = () => import('../../../lazy')`,
+      path.join(root, 'app/routes/auth/signin/check-code.route.ts'),
+      `export const page = () => import('../../../../lazy')`,
     )
     writeFileSync(
       path.join(root, 'lazy.ts'),
@@ -154,7 +170,7 @@ describe('i18n build check', () => {
     )
     writeFileSync(
       path.join(root, 'entry.ts'),
-      `export { page } from './app/signin/check-code/page'`,
+      `export { page } from './app/routes/auth/signin/check-code.route'`,
     )
     let enabled = true
     const run = () =>
@@ -164,6 +180,12 @@ describe('i18n build check', () => {
         logLevel: 'silent',
         plugins: [
           i18nAnalysisPlugin({
+            routes: [
+              {
+                route: '/signin/check-code',
+                page: 'app/routes/auth/signin/check-code.route.ts',
+              },
+            ],
             getDeclaredNamespaces: (route) =>
               enabled && route.startsWith('/signin/') ? ['common', 'login'] : undefined,
           }),
@@ -541,7 +563,13 @@ describe('i18n build check', () => {
                 return code.replace('placeholder:title', id.endsWith('?a') ? 'a:title' : 'b:title')
             },
           },
-          i18nAnalysisPlugin({ getDeclaredNamespaces: (route) => [route.slice(1)] }),
+          i18nAnalysisPlugin({
+            routes: [
+              { route: '/a', page: 'app/a/page.ts' },
+              { route: '/b', page: 'app/b/page.ts' },
+            ],
+            getDeclaredNamespaces: (route) => [route.slice(1)],
+          }),
         ],
         build: { write: false, lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] } },
       }),
@@ -709,6 +737,10 @@ describe('i18n build check', () => {
       logLevel: 'silent',
       plugins: [
         i18nAnalysisPlugin({
+          routes: [
+            { route: '/broken', page: 'app/broken/page.ts' },
+            { route: '/good', page: 'app/good/page.ts' },
+          ],
           strictNamespaces: true,
           onAnalysis: (report) => reports.push(report),
           getDeclaredNamespaces: (route) => (route === `/${selected}` ? ['app'] : undefined),
@@ -783,9 +815,9 @@ describe('i18n build check', () => {
       path.join(root, 'i18n/locales/en-US/common.json'),
       JSON.stringify({ used: 'Used' }),
     )
-    mkdirSync(path.join(root, 'app'), { recursive: true })
+    mkdirSync(path.join(root, 'app/routes'), { recursive: true })
     writeFileSync(
-      path.join(root, 'i18n/server.ts'),
+      path.join(root, 'i18n/translation.ts'),
       `
       export function getTranslation(locale: string, ns: string) {
         return { t: (selector: (source: Record<string, string>) => string, options: { ns: string }) => selector({ used: 'Used' }) }
@@ -793,19 +825,19 @@ describe('i18n build check', () => {
     `,
     )
     writeFileSync(
-      path.join(root, 'app/route-metadata.ts'),
+      path.join(root, 'app/routes/title.ts'),
       `
-      import { getTranslation } from '../i18n/server'
-      async function internalMetadata(namespace: string, selector: (source: Record<string, string>) => string) {
+      import { getTranslation } from '../../i18n/translation'
+      async function internalTitle(namespace: string, selector: (source: Record<string, string>) => string) {
         const { t } = getTranslation('en-US', namespace)
-        return { title: t(selector, { ns: namespace }) }
+        return t(selector, { ns: namespace })
       }
-      export { internalMetadata as getRouteMetadata }
+      export { internalTitle as routeTitle }
     `,
     )
     writeFileSync(
       path.join(root, 'metadata.ts'),
-      `export { getRouteMetadata as title } from './app/route-metadata'`,
+      `export { routeTitle as title } from './app/routes/title'`,
     )
     writeFileSync(
       path.join(root, 'app/page.ts'),

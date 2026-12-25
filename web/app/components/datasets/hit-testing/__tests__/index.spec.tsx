@@ -9,7 +9,6 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -105,9 +104,7 @@ function renderWithProviders(ui: ReactElement) {
       recordsData,
     )
   return renderWithConsoleQuery(
-    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
-      {ui}
-    </ContextSelectorProvider>,
+    <DatasetDetailContext value={{ dataset: mockDataset }}>{ui}</DatasetDetailContext>,
     { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
   )
 }

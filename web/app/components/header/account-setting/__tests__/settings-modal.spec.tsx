@@ -149,6 +149,23 @@ it('exposes the Members content title as a heading', async () => {
   ).toBeVisible()
 })
 
+it('places Roles & Permissions directly below Members in the settings sidebar', async () => {
+  renderSettings(TAB.MEMBERS, {
+    workspacePermissionKeys: ['workspace.member.manage', 'workspace.role.manage', 'channel.manage'],
+  })
+  const dialog = await findSettings()
+  const membersButton = within(dialog).getByRole('button', { name: 'navigation.settings.members' })
+  const rolesButton = within(dialog).getByRole('button', {
+    name: 'navigation.settings.rolesAndPermissions',
+  })
+  const ipPoliciesButton = within(dialog).getByRole('button', {
+    name: 'common.settings.ipPolicies',
+  })
+
+  expect(membersButton.nextElementSibling).toBe(rolesButton)
+  expect(rolesButton.nextElementSibling).toBe(ipPoliciesButton)
+})
+
 beforeEach(() => {
   featureFlags.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN = true
   imPlatformChunkGate.wait = null
@@ -220,7 +237,9 @@ it('opens preferences from the URL control, switches real pages, and closes with
 
 it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {
   const user = userEvent.setup()
-  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET)
+  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'ENTERPRISE' },
+  })
   const dialog = await findSettings()
   expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
     'navigation.settings.rolesAndPermissions',
@@ -234,6 +253,23 @@ it('opens a permission set link on its tab of the roles page and links the roles
       TAB.ROLES_AND_PERMISSIONS,
     ),
   )
+})
+
+it('hides the permission set tab and falls back to roles on Cloud', async () => {
+  renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+  })
+  const dialog = await findSettings()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'navigation.settings.rolesAndPermissions',
+  )
+  expect(
+    await within(dialog).findByText('permission.role.workspaceRoles.description'),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('tab', { name: 'navigation.settings.permissionSet' }),
+  ).not.toBeInTheDocument()
+  expect(within(dialog).queryByRole('tab', { name: 'permission.role.tab' })).not.toBeInTheDocument()
 })
 
 it.each([

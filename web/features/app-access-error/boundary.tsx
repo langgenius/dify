@@ -16,11 +16,7 @@ export default function AppAccessBoundary({ children }: PropsWithChildren) {
   const [searchParams] = useSearchParams()
   const search = searchParams.toString()
   const denial = useAtomValueRawSync(appAccessErrorAtom, { store: appAccessStore })
-  const scopeKey = getAppAccessScopeKey(
-    pathname,
-    search,
-    typeof window === 'undefined' ? undefined : window.location.origin,
-  )
+  const scopeKey = getAppAccessScopeKey(pathname, search, window.location.origin)
 
   // Stay mounted in the root layout to observe leaving application routes, even
   // when the next page makes no request that would otherwise reset the scope.

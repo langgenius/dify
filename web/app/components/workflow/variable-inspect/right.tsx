@@ -6,7 +6,7 @@ import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { noop } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
 import GetCodeGeneratorResModal from '@/app/components/app/configuration/config/code-generator/get-code-generator-res'
@@ -99,42 +99,31 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   }, [canShowPromptGenerator, blockType, llmPromptText, codeText])
 
   const [isShowPromptGenerator, setIsShowPromptGenerator] = useState(false)
-  const handleHidePromptGenerator = useCallback(() => setIsShowPromptGenerator(false), [])
-  const handleShowPromptGenerator = useCallback(() => {
+  const handleHidePromptGenerator = () => setIsShowPromptGenerator(false)
+  const handleShowPromptGenerator = () => {
     handleNodeSelect(nodeId)
     setIsShowPromptGenerator(true)
-  }, [handleNodeSelect, nodeId])
+  }
 
-  const handleUpdatePrompt = useCallback(
-    (res: GenRes) => {
-      // Update only the generated field: `node` does not track interaction state such as selection.
-      let data: Record<string, unknown> = {}
-      if (blockType === BlockEnum.Code) data = { code: res.modified }
-      else if (Array.isArray(promptTemplate)) {
-        data = {
-          prompt_template: promptTemplate.map((item, index) =>
-            index === 0 ? { ...item, text: res.modified } : item,
-          ),
-        }
-      } else if (promptTemplate)
-        data = { prompt_template: { ...promptTemplate, text: res.modified } }
-      handleNodeDataUpdateWithSyncDraft({ id: nodeId, data })
-      eventEmitter?.emit({
-        type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
-        instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
-        payload: res.modified,
-      })
-      handleHidePromptGenerator()
-    },
-    [
-      handleNodeDataUpdateWithSyncDraft,
-      blockType,
-      promptTemplate,
-      nodeId,
-      eventEmitter,
-      handleHidePromptGenerator,
-    ],
-  )
+  const handleUpdatePrompt = (res: GenRes) => {
+    // Update only the generated field: `node` does not track interaction state such as selection.
+    let data: Record<string, unknown> = {}
+    if (blockType === BlockEnum.Code) data = { code: res.modified }
+    else if (Array.isArray(promptTemplate)) {
+      data = {
+        prompt_template: promptTemplate.map((item, index) =>
+          index === 0 ? { ...item, text: res.modified } : item,
+        ),
+      }
+    } else if (promptTemplate) data = { prompt_template: { ...promptTemplate, text: res.modified } }
+    handleNodeDataUpdateWithSyncDraft({ id: nodeId, data })
+    eventEmitter?.emit({
+      type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
+      instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
+      payload: res.modified,
+    })
+    handleHidePromptGenerator()
+  }
 
   const displaySchemaType = currentNodeVar?.var.schemaType
     ? `(${currentNodeVar.var.schemaType})`

@@ -3,7 +3,6 @@ import type {
   SuggestedQuestionsAfterAnswer,
 } from '@/app/components/base/features/types'
 import { produce } from 'immer'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { FeatureEnum } from '@/app/components/base/features/types'
@@ -20,37 +19,31 @@ export function FollowUp({ disabled, onChange }: Props) {
   const suggested = useFeatures((s) => s.features.suggested)
   const featuresStore = useFeaturesStore()
 
-  const handleChange = useCallback(
-    (type: FeatureEnum, enabled: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (type: FeatureEnum, enabled: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft[type] = {
-          ...draft[type],
-          enabled,
-        }
-      })
-      setFeatures(newFeatures)
-      if (onChange) onChange(newFeatures)
-    },
-    [featuresStore, onChange],
-  )
+    const newFeatures = produce(features, (draft) => {
+      draft[type] = {
+        ...draft[type],
+        enabled,
+      }
+    })
+    setFeatures(newFeatures)
+    if (onChange) onChange(newFeatures)
+  }
 
-  const handleSave = useCallback(
-    (newSuggested: SuggestedQuestionsAfterAnswer) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleSave = (newSuggested: SuggestedQuestionsAfterAnswer) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft.suggested = {
-          ...newSuggested,
-          enabled: true,
-        }
-      })
-      setFeatures(newFeatures)
-      if (onChange) onChange(newFeatures)
-    },
-    [featuresStore, onChange],
-  )
+    const newFeatures = produce(features, (draft) => {
+      draft.suggested = {
+        ...newSuggested,
+        enabled: true,
+      }
+    })
+    setFeatures(newFeatures)
+    if (onChange) onChange(newFeatures)
+  }
 
   return (
     <div className="group/follow-up">

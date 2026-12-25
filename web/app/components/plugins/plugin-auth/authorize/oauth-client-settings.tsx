@@ -1,14 +1,8 @@
-import type {
-  DialogActions,
-  DialogChangeEventDetails,
-  DialogProps,
-} from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -18,7 +12,8 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useForm, useSelector } from '@tanstack/react-form'
-import { memo, useCallback, useRef, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
@@ -29,146 +24,192 @@ import {
   useDeletePluginOAuthCustomClientHook,
   useSetPluginOAuthCustomClientHook,
 } from '../hooks/use-credential'
+import { oauthClientMutationKey } from '../hooks/use-credential-saving'
 
-type OAuthClientSettingsProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
+type OAuthClientSettingsProps = {
   pluginPayload: PluginPayload
-  onClose?: () => void
   editValues?: Record<string, unknown>
   disabled?: boolean
   schemas: FormSchema[]
   redirectUri?: string
-  onRequestAuthorization?: () => Promise<void> | void
   hasOriginalClientParams?: boolean
+  onClose: () => void
+  onRequestAuthorization?: () => void
   onUpdate?: () => void
   onClientTypeChange?: (type: 'default' | 'custom' | undefined) => void
 }
-const OAuthClientSettings = ({
+
+export function OAuthClientSettingsDialogContent(props: OAuthClientSettingsProps) {
+  return (
+    <DialogContent>
+      <OAuthClientSettingsSession {...props} />
+    </DialogContent>
+  )
+}
+
+function OAuthClientSettingsSession({
   pluginPayload,
-  open = true,
-  onOpenChange,
-  onClose,
   editValues,
   disabled,
   schemas,
   redirectUri,
-  onRequestAuthorization,
   hasOriginalClientParams,
+  onClose,
+  onRequestAuthorization,
   onUpdate,
   onClientTypeChange,
-}: OAuthClientSettingsProps) => {
+}: OAuthClientSettingsProps) {
   const { t } = useTranslation(['common', 'plugin'])
-  const [doingAction, setDoingAction] = useState(false)
-  const doingActionRef = useRef(doingAction)
-  const handleSetDoingAction = useCallback((value: boolean) => {
-    doingActionRef.current = value
-    setDoingAction(value)
-  }, [])
-  const actionsRef = useRef<DialogActions>(null)
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean, details: DialogChangeEventDetails) => {
-      onOpenChange?.(nextOpen, details)
-      if (!nextOpen) onClose?.()
-    },
-    [onClose, onOpenChange],
-  )
-  const defaultValues = schemas.reduce(
-    (acc, schema) => {
-      if (schema.default) acc[schema.name] = schema.default
-      return acc
-    },
-    {} as Record<string, unknown>,
-  )
-  const { mutateAsync: setPluginOAuthCustomClient } =
-    useSetPluginOAuthCustomClientHook(pluginPayload)
   const formRef = useRef<FormRefObject>(null)
-  const handleConfirm = useCallback(async () => {
-    if (doingActionRef.current) return false
-
-    try {
-      const { isCheckValidated, values } = formRef.current?.getFormValues({
-        needCheckValidatedValues: true,
-        needTransformWhenSecretFieldIsPristine: true,
-      }) || { isCheckValidated: false, values: {} }
-      if (!isCheckValidated) return false
-      const { __oauth_client__, ...restValues } = values
-
-      handleSetDoingAction(true)
-      await setPluginOAuthCustomClient({
-        client_params: restValues,
-        enable_oauth_custom_client: __oauth_client__ === 'custom',
-      })
-      onClientTypeChange?.(__oauth_client__ === 'default' ? 'default' : 'custom')
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-
-      actionsRef.current?.close()
-      onUpdate?.()
-      return true
-    } finally {
-      handleSetDoingAction(false)
-    }
-  }, [onUpdate, onClientTypeChange, setPluginOAuthCustomClient, t, handleSetDoingAction])
-
-  const handleConfirmAndAuthorize = useCallback(async () => {
-    try {
-      const isSaved = await handleConfirm()
-      if (isSaved) await onRequestAuthorization?.()
-    } catch {
-      // The mutation cache reports the save error. Keep settings open and stop
-      // before opening the permission dialog.
-    }
-  }, [handleConfirm, onRequestAuthorization])
-  const { mutateAsync: deletePluginOAuthCustomClient } =
-    useDeletePluginOAuthCustomClientHook(pluginPayload)
-  const handleRemove = useCallback(async () => {
-    if (doingActionRef.current) return
-
-    try {
-      handleSetDoingAction(true)
-      await deletePluginOAuthCustomClient()
-      onClientTypeChange?.(
-        schemas.some((schema) => schema.name === '__oauth_client__') ? 'default' : undefined,
-      )
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      actionsRef.current?.close()
-      onUpdate?.()
-    } finally {
-      handleSetDoingAction(false)
-    }
-  }, [
-    onUpdate,
-    onClientTypeChange,
-    schemas,
-    deletePluginOAuthCustomClient,
-    t,
-    handleSetDoingAction,
-  ])
-  const form = useForm({
-    defaultValues: editValues || defaultValues,
-  })
-  const __oauth_client__ = useSelector(form.store, (s) => s.values.__oauth_client__)
-  const isDisabled = disabled || doingAction
+  const defaultValues =
+    editValues ??
+    Object.fromEntries(
+      schemas.filter((schema) => schema.default).map((schema) => [schema.name, schema.default]),
+    )
+  const form = useForm({ defaultValues })
+  const selectedClient = useSelector(form.store, (state) => state.values.__oauth_client__)
   const hasSystemClient = schemas.some(
     (schema) =>
       schema.name === '__oauth_client__' &&
       schema.type === FormTypeEnum.radio &&
       schema.options?.some((option) => option.value === 'default'),
   )
-  const redirectInfo = redirectUri && __oauth_client__ !== 'default' && (
+  const { mutateAsync: setPluginOAuthCustomClient } =
+    useSetPluginOAuthCustomClientHook(pluginPayload)
+  const { mutateAsync: deletePluginOAuthCustomClient } =
+    useDeletePluginOAuthCustomClientHook(pluginPayload)
+  const finish = (clientType: 'default' | 'custom' | undefined) => {
+    onClientTypeChange?.(clientType)
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    onClose()
+    onUpdate?.()
+  }
+  const saveClient = useMutation({
+    mutationKey: oauthClientMutationKey(pluginPayload),
+    mutationFn: ({
+      clientType,
+      clientParams,
+    }: {
+      clientType: 'default' | 'custom'
+      clientParams: Record<string, unknown>
+      authorize: boolean
+    }) =>
+      setPluginOAuthCustomClient({
+        client_params: clientParams,
+        enable_oauth_custom_client: clientType === 'custom',
+      }),
+    onSuccess: (_result, { clientType, authorize }) => {
+      finish(clientType)
+      if (authorize) onRequestAuthorization?.()
+    },
+  })
+  const removeClient = useMutation({
+    mutationKey: oauthClientMutationKey(pluginPayload),
+    mutationFn: () => deletePluginOAuthCustomClient(),
+    onSuccess: () => finish(hasSystemClient ? 'default' : undefined),
+  })
+  const isPending = saveClient.isPending || removeClient.isPending
+  const handleSave = (authorize: boolean) => {
+    if (isPending) return
+    const result = formRef.current?.getFormValues({
+      needCheckValidatedValues: true,
+    })
+    if (!result?.isCheckValidated) return
+    const { __oauth_client__, ...clientParams } = result.values
+    saveClient.mutate({
+      clientType: __oauth_client__ === 'default' ? 'default' : 'custom',
+      clientParams,
+      authorize,
+    })
+  }
+  const isDisabled = disabled || isPending
+  const showRedirectInfo = !!redirectUri && selectedClient !== 'default'
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        {pluginPayload.detail && (
+          <ReadmeEntrance pluginDetail={pluginPayload.detail} presentation="dialog" />
+        )}
+        {showRedirectInfo && !hasSystemClient && (
+          <RedirectInfo
+            className="mb-4"
+            description={t(($) => $['auth.clientInfo'], { ns: 'plugin' })}
+            redirectUri={redirectUri}
+          />
+        )}
+        <AuthForm
+          formFromProps={form}
+          ref={formRef}
+          savedValues={editValues}
+          formSchemas={schemas}
+          defaultValues={defaultValues}
+          disabled={disabled}
+          renderAfterField={(schema) =>
+            showRedirectInfo &&
+            hasSystemClient &&
+            schema.name === '__oauth_client__' && (
+              <RedirectInfo
+                description={t(($) => $['auth.customClientInfo'], { ns: 'plugin' })}
+                redirectUri={redirectUri}
+              />
+            )
+          }
+        />
+      </DialogBody>
+      <DialogFooter>
+        {selectedClient === 'custom' && hasOriginalClientParams && (
+          <Button
+            variant="secondary"
+            className="me-auto text-components-button-destructive-secondary-text"
+            disabled={isDisabled}
+            onClick={() => {
+              if (!isPending) removeClient.mutate()
+            }}
+          >
+            {t(($) => $['operation.remove'], { ns: 'common' })}
+          </Button>
+        )}
+        <DialogClose disabled={isPending} render={<Button variant="secondary" />}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </DialogClose>
+        <div className="mx-1 h-4 w-px bg-divider-regular"></div>
+        <Button onClick={() => handleSave(false)} disabled={isDisabled}>
+          {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}
+        </Button>
+        <Button variant="primary" onClick={() => handleSave(true)} disabled={isDisabled}>
+          {t(($) => $['auth.saveAndAuth'], { ns: 'plugin' })}
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
+
+function RedirectInfo({
+  className,
+  description,
+  redirectUri,
+}: {
+  className?: string
+  description: string
+  redirectUri: string
+}) {
+  return (
     <div
       className={cn(
         'flex rounded-xl bg-background-section-burn p-4 text-text-secondary',
-        !hasSystemClient && 'mb-4',
+        className,
       )}
     >
       <div className="me-3 flex size-9 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg">
         <span aria-hidden className="i-ri-information-2-fill size-5 text-text-accent" />
       </div>
       <div className="min-w-0 grow">
-        <div className="mb-1.5 system-sm-regular">
-          {hasSystemClient
-            ? t(($) => $['auth.customClientInfo'], { ns: 'plugin' })
-            : t(($) => $['auth.clientInfo'], { ns: 'plugin' })}
-        </div>
+        <div className="mb-1.5 system-sm-regular">{description}</div>
         <div className="flex w-full py-0.5 system-sm-medium">
           <div className="min-w-0 grow wrap-break-word break-all">{redirectUri}</div>
           <CopyFeedback content={redirectUri} className="shrink-0" />
@@ -176,60 +217,4 @@ const OAuthClientSettings = ({
       </div>
     </div>
   )
-
-  return (
-    <Dialog
-      open={open}
-      actionsRef={actionsRef}
-      disablePointerDismissal
-      onOpenChange={handleOpenChange}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          {pluginPayload.detail && (
-            <ReadmeEntrance pluginDetail={pluginPayload.detail} presentation="dialog" />
-          )}
-          {!hasSystemClient && redirectInfo}
-          <AuthForm
-            formFromProps={form}
-            ref={formRef}
-            formSchemas={schemas}
-            defaultValues={editValues || defaultValues}
-            disabled={disabled}
-            renderAfterField={(schema) =>
-              schema.name === '__oauth_client__' && hasSystemClient ? redirectInfo : null
-            }
-          />
-        </DialogBody>
-        <DialogFooter>
-          {__oauth_client__ === 'custom' && hasOriginalClientParams && (
-            <Button
-              variant="secondary"
-              className="me-auto text-components-button-destructive-secondary-text"
-              disabled={isDisabled || !editValues}
-              onClick={handleRemove}
-            >
-              {t(($) => $['operation.remove'], { ns: 'common' })}
-            </Button>
-          )}
-          <DialogClose disabled={isDisabled} render={<Button variant="secondary" />}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </DialogClose>
-          <div className="mx-1 h-4 w-px bg-divider-regular"></div>
-          <Button onClick={handleConfirm} disabled={isDisabled}>
-            {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}
-          </Button>
-          <Button variant="primary" onClick={handleConfirmAndAuthorize} disabled={isDisabled}>
-            {t(($) => $['auth.saveAndAuth'], { ns: 'plugin' })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
 }
-
-export default memo(OAuthClientSettings)

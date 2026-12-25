@@ -13,11 +13,7 @@ import ChunkPreview from '../chunk-preview'
 // Mock dataset-detail context - needs mock to control return values
 const mockDocForm = vi.fn()
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    _selector: (s: { dataset: { doc_form: ChunkingMode } }) => ChunkingMode,
-  ) => {
-    return mockDocForm()
-  },
+  useDatasetDetailContext: () => ({ dataset: { doc_form: mockDocForm() } }),
 }))
 
 const createMockLocalFile = (overrides: Partial<CustomFile> = {}): CustomFile => {

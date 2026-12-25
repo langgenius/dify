@@ -73,9 +73,9 @@ export function AgentSkillItem({
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     onRemove(skill.id)
-  }, [onRemove, skill.id])
+  }
   const downloadSkill = useCallback(async () => {
     if (skill.isMissing) return
 
@@ -131,9 +131,9 @@ export function AgentSkillItem({
     })
     downloadUrl({ url: result.url, fileName: skill.name })
   }, [apiContext, queryClient, skill.isMissing, skill.name])
-  const handleDownload = useCallback(() => {
+  const handleDownload = () => {
     void downloadSkill().catch((error: unknown) => reportRequestError(error))
-  }, [downloadSkill])
+  }
   const onDownloadSkill = canDownload ? handleDownload : undefined
   const hasActions = (!skill.isMissing && !!onDownloadSkill) || canRemove
 

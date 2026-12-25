@@ -2,7 +2,7 @@ import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import type { TemplateDetailSelection } from './template-links'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigation } from 'react-router'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import { TemplateDetailDialogContent } from './template-detail-dialog'
@@ -83,22 +83,19 @@ function CloudTemplateDetailRouteProvider({
   const [shownTemplate, setShownTemplate] = useState(template)
   if (template && template.id !== shownTemplate?.id) setShownTemplate(template)
 
-  const value = useMemo(
-    () => ({
-      open: (next: MarketplaceTemplate) => {
-        void navigate(
-          // The browser's query, because the router's can keep a param that nuqs has removed.
-          { pathname, search: window.location.search },
-          {
-            mask: buildTemplateDetailHref(next),
-            preventScrollReset: true,
-            state: { template: next } satisfies TemplateDetailState,
-          },
-        )
-      },
-    }),
-    [navigate, pathname],
-  )
+  const value = {
+    open: (next: MarketplaceTemplate) => {
+      void navigate(
+        // The browser's query, because the router's can keep a param that nuqs has removed.
+        { pathname, search: window.location.search },
+        {
+          mask: buildTemplateDetailHref(next),
+          preventScrollReset: true,
+          state: { template: next } satisfies TemplateDetailState,
+        },
+      )
+    },
+  }
 
   return (
     <TemplateDetailRouteContext value={value}>

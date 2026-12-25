@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DebugWithMultipleModelContext } from './context'
 
 type DebugWithMultipleModelContextProviderProps = {
@@ -14,18 +13,13 @@ export const DebugWithMultipleModelContextProvider = ({
   checkCanSend,
   onOpenLog,
 }: DebugWithMultipleModelContextProviderProps) => {
-  return (
-    <ContextSelectorProvider
-      context={DebugWithMultipleModelContext}
-      value={{
-        onMultipleModelConfigsChange,
-        multipleModelConfigs,
-        onDebugWithMultipleModelChange,
-        checkCanSend,
-        onOpenLog,
-      }}
-    >
-      {children}
-    </ContextSelectorProvider>
-  )
+  const value: DebugWithMultipleModelContextType = {
+    onMultipleModelConfigsChange,
+    multipleModelConfigs,
+    onDebugWithMultipleModelChange,
+    checkCanSend,
+    onOpenLog,
+  }
+
+  return <DebugWithMultipleModelContext value={value}>{children}</DebugWithMultipleModelContext>
 }

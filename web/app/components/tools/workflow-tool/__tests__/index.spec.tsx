@@ -1,10 +1,24 @@
-import type { WorkflowToolDrawerPayload } from '../index'
+import type { ComponentProps } from 'react'
+import { Sheet } from '@langgenius/dify-ui/sheet'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
-import { WorkflowToolDrawer } from '../index'
+import { WorkflowToolSheetContent } from '../index'
+
+type WorkflowToolPayload = ComponentProps<typeof WorkflowToolSheetContent>['payload']
+
+function WorkflowToolSheet({
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof WorkflowToolSheetContent> & { onOpenChange?: (open: boolean) => void }) {
+  return (
+    <Sheet defaultOpen onOpenChange={onOpenChange}>
+      <WorkflowToolSheetContent {...props} />
+    </Sheet>
+  )
+}
 
 const mockToastNotify = vi.fn()
 vi.mock('@/app/notifications', () => ({
@@ -27,9 +41,7 @@ vi.mock('@/app/components/plugins/hooks', () => {
   }
 })
 
-const createPayload = (
-  overrides: Partial<WorkflowToolDrawerPayload> = {},
-): WorkflowToolDrawerPayload => ({
+const createPayload = (overrides: Partial<WorkflowToolPayload> = {}): WorkflowToolPayload => ({
   icon: { content: '🔧', background: '#ffffff' },
   label: 'My Tool',
   name: 'my_tool',
@@ -48,7 +60,7 @@ const createPayload = (
   ...overrides,
 })
 
-describe('WorkflowToolDrawer', () => {
+describe('WorkflowToolSheetContent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -56,10 +68,15 @@ describe('WorkflowToolDrawer', () => {
   it('should create workflow tools with edited form values', async () => {
     const user = userEvent.setup()
     const onCreate = vi.fn()
-    const onHide = vi.fn()
+    const onOpenChange = vi.fn()
 
     render(
-      <WorkflowToolDrawer isAdd payload={createPayload()} onHide={onHide} onCreate={onCreate} />,
+      <WorkflowToolSheet
+        isAdd
+        payload={createPayload()}
+        onOpenChange={onOpenChange}
+        onCreate={onCreate}
+      />,
     )
 
     await user.clear(screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'))
@@ -75,7 +92,7 @@ describe('WorkflowToolDrawer', () => {
     await waitFor(() =>
       expect(screen.queryByRole('option', { name: 'Label 2' })).not.toBeInTheDocument(),
     )
-    expect(onHide).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
     expect(tagsTrigger).toHaveFocus()
     expect(tagsTrigger).toHaveTextContent('Label 1, Label 2')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
@@ -98,7 +115,7 @@ describe('WorkflowToolDrawer', () => {
     const onCreate = vi.fn()
     render(
       <QueryClientProvider client={client}>
-        <WorkflowToolDrawer isAdd payload={createPayload()} onHide={vi.fn()} onCreate={onCreate} />
+        <WorkflowToolSheet isAdd payload={createPayload()} onCreate={onCreate} />
       </QueryClientProvider>,
     )
 
@@ -123,12 +140,7 @@ describe('WorkflowToolDrawer', () => {
     const onCreate = vi.fn()
 
     render(
-      <WorkflowToolDrawer
-        isAdd
-        payload={createPayload({ name: 'bad-name' })}
-        onHide={vi.fn()}
-        onCreate={onCreate}
-      />,
+      <WorkflowToolSheet isAdd payload={createPayload({ name: 'bad-name' })} onCreate={onCreate} />,
     )
 
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
@@ -145,7 +157,7 @@ describe('WorkflowToolDrawer', () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
 
-    render(<WorkflowToolDrawer payload={createPayload()} onHide={vi.fn()} onSave={onSave} />)
+    render(<WorkflowToolSheet payload={createPayload()} onSave={onSave} />)
 
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
     expect(onSave).not.toHaveBeenCalled()
@@ -176,12 +188,11 @@ describe('WorkflowToolDrawer', () => {
 
   it('should not show output warnings when names are valid and unique', () => {
     render(
-      <WorkflowToolDrawer
+      <WorkflowToolSheet
         isAdd
         payload={createPayload({
           outputParameters: [{ name: 'answer', description: 'Valid output' }],
         })}
-        onHide={vi.fn()}
         onCreate={vi.fn()}
       />,
     )
@@ -194,9 +205,7 @@ describe('WorkflowToolDrawer', () => {
   })
 
   it('should show one reserved-name warning on the user output only', () => {
-    render(
-      <WorkflowToolDrawer isAdd payload={createPayload()} onHide={vi.fn()} onCreate={vi.fn()} />,
-    )
+    render(<WorkflowToolSheet isAdd payload={createPayload()} onCreate={vi.fn()} />)
 
     const userOutputRow = screen.getByRole('row', { name: /text.*Reserved output duplicate/ })
     expect(
@@ -213,7 +222,7 @@ describe('WorkflowToolDrawer', () => {
 
   it('should identify the End node sources for duplicate outputs', async () => {
     const user = userEvent.setup()
-    const outputParameters: WorkflowToolDrawerPayload['outputParameters'] = [
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
       {
         name: 'result',
         description: 'Success output',
@@ -227,12 +236,7 @@ describe('WorkflowToolDrawer', () => {
     ]
 
     render(
-      <WorkflowToolDrawer
-        isAdd
-        payload={createPayload({ outputParameters })}
-        onHide={vi.fn()}
-        onCreate={vi.fn()}
-      />,
+      <WorkflowToolSheet isAdd payload={createPayload({ outputParameters })} onCreate={vi.fn()} />,
     )
 
     expect(
@@ -258,7 +262,7 @@ describe('WorkflowToolDrawer', () => {
 
   it('should combine reserved-name and duplicate-name issues into one warning per user output', async () => {
     const user = userEvent.setup()
-    const outputParameters: WorkflowToolDrawerPayload['outputParameters'] = [
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
       {
         name: 'text',
         description: 'Success output',
@@ -272,12 +276,7 @@ describe('WorkflowToolDrawer', () => {
     ]
 
     render(
-      <WorkflowToolDrawer
-        isAdd
-        payload={createPayload({ outputParameters })}
-        onHide={vi.fn()}
-        onCreate={vi.fn()}
-      />,
+      <WorkflowToolSheet isAdd payload={createPayload({ outputParameters })} onCreate={vi.fn()} />,
     )
 
     const issueWarnings = screen.getAllByRole('button', {
@@ -312,7 +311,7 @@ describe('WorkflowToolDrawer', () => {
 
   it('should keep schema-derived outputs compact when source metadata is unavailable', () => {
     render(
-      <WorkflowToolDrawer
+      <WorkflowToolSheet
         payload={createPayload({
           outputParameters: undefined,
           tool: {
@@ -327,7 +326,6 @@ describe('WorkflowToolDrawer', () => {
             },
           },
         })}
-        onHide={vi.fn()}
         onSave={vi.fn()}
       />,
     )

@@ -9,6 +9,7 @@ from core.tools.tool_file_manager import ToolFileManager
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.tools import ToolFile
+from repositories.file.tool_file_repository import ToolFileRepository
 from services.tool_file_download_service import (
     ToolFileDownloadAccessDeniedError,
     ToolFileDownloadNotFoundError,
@@ -43,8 +44,10 @@ def tool_files(sqlite_session_factory: sessionmaker[Session], storage: Storage) 
 
 
 @pytest.fixture
-def service(tool_files: ToolFileManager) -> ToolFileDownloadService:
-    return ToolFileDownloadService(tool_files=tool_files)
+def service(tool_files: ToolFileManager, sqlite_session_factory: sessionmaker[Session]) -> ToolFileDownloadService:
+    return ToolFileDownloadService(
+        tool_files=tool_files, videos=ToolFileRepository(session_factory=sqlite_session_factory)
+    )
 
 
 def test_invalid_signature_does_not_load_file(

@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   consoleCall: vi.fn(),
   setOAuthClient: vi.fn(),
   deleteOAuthClient: vi.fn(),
-  invalidOAuthClient: vi.fn(),
   openOAuthPopup: vi.fn(),
 }))
 
@@ -28,10 +27,10 @@ vi.mock('@/service/console/browser', () => ({
   },
 }))
 
-vi.mock('../../hooks/use-credential', () => ({
+vi.mock('../../hooks/use-credential', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/use-credential')>()),
   useSetPluginOAuthCustomClientHook: () => ({ mutateAsync: mocks.setOAuthClient }),
   useDeletePluginOAuthCustomClientHook: () => ({ mutateAsync: mocks.deleteOAuthClient }),
-  useInvalidPluginOAuthClientSchemaHook: () => mocks.invalidOAuthClient,
 }))
 
 vi.mock('@/hooks/use-oauth', () => ({

@@ -14,7 +14,7 @@ import type {
 } from '@/models/datasets'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -64,11 +64,11 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetPipeline', 'navigation'])
   const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const { indexingTechnique, dataset } = useDatasetDetailContext()
+  const { dataset } = useDatasetDetailContext()
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
-  const handleOpenAccountSetting = useCallback(() => {
+  const handleOpenAccountSetting = () => {
     setSettingsDestination('provider')
-  }, [setSettingsDestination])
+  }
 
   const saveHandler = () => {
     void navigate(`/datasets/${datasetId}/documents/${documentId}`)
@@ -212,7 +212,7 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
             websiteCrawlProvider={websiteCrawlProvider}
             websiteCrawlJobId={websiteCrawlJobId || ''}
             crawlOptions={crawlOptions}
-            indexingType={indexingTechnique}
+            indexingType={dataset.indexing_technique ?? undefined}
             isSetting
             documentDetail={documentDetail}
             files={files}

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Entre em contato com a pessoa responsável pela manutenção do agente.",
+  "nodes.agent.checklist.incomplete": "Não foi possível concluir a verificação das referências a agentes. Tente novamente antes de publicar.",
   "nodes.agent.clickToViewParameterSchema": "Clique para ver o esquema de parâmetros",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> tem {{original}} caracteres e excede o limite de {{limit}} caracteres por variável. O agente recebeu apenas os primeiros {{sent}} caracteres.",
   "nodes.agent.installPlugin.cancel": "Cancelar",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Uma configuração pontual que existe apenas neste nó",
   "nodes.agent.roster.inlineSetup.name": "Configuração inline",
   "nodes.agent.roster.inlineSetup.type": "Apenas neste nó",
+  "nodes.agent.roster.loadFailed": "Não foi possível carregar os detalhes do agente",
   "nodes.agent.roster.makeCopy": "Fazer uma cópia",
   "nodes.agent.roster.openPanel": "Abrir detalhes de {{name}}",
   "nodes.agent.roster.panelLabel": "Detalhes de {{name}}",
+  "nodes.agent.roster.unavailable": "Agente indisponível",
   "nodes.agent.sessionContinuity.description": "Quando ativado, o agente mantém seu histórico neste chat. Quando desativado, inicia uma nova sessão para cada mensagem do usuário.",
   "nodes.agent.sessionContinuity.title": "Continuar sessão do agente",
   "nodes.agent.strategy.configureTip": "Configure a estratégia agente.",

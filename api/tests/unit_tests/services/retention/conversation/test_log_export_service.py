@@ -37,7 +37,11 @@ from services.entities.conversation_entities import (
     ConversationLogExportRow,
 )
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
-from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
+from services.retention.log_export_storage import (
+    issue_log_export_download_url,
+    open_log_export_csv_stream,
+    store_log_export_csv,
+)
 from services.retention.log_export_task import (
     ConversationLogExportTask,
     LogExportKind,
@@ -66,6 +70,7 @@ def task_service(
 ) -> LogExportTaskService[ConsoleConversationLogFilters]:
     return LogExportTaskService(
         task_type=ConversationLogExportTask,
+        export_kind=LogExportKind.CONVERSATION,
         storage_prefix="conversation-log-exports",
         write_csv=export.write_csv,
         tasks=RedisLogExportTasks(
@@ -73,7 +78,8 @@ def task_service(
         ),
         dispatch=partial(dispatch_log_export_head, redis=log_export_redis.client),
         store_csv=store_log_export_csv,
-        open_csv=open_log_export_csv,
+        issue_download_url=issue_log_export_download_url,
+        open_csv=open_log_export_csv_stream,
     )
 
 

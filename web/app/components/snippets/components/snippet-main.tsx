@@ -85,7 +85,7 @@ const SnippetMainContent = ({
     snippetId,
   })
 
-  const handlePublishSnippet = useCallback(async () => {
+  const handlePublishSnippet = async () => {
     const syncedDraftPayload = await onBeforePublish()
     if (!syncedDraftPayload) return false
 
@@ -98,7 +98,7 @@ const SnippetMainContent = ({
     if (didSave) onSaved(syncedDraftPayload)
 
     return didSave
-  }, [handlePublish, onBeforePublish, onSaved, t])
+  }
 
   return (
     <SnippetChildren

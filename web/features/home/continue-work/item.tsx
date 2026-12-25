@@ -2,7 +2,6 @@ import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.g
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,9 +9,7 @@ import { Link } from 'react-router'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
@@ -58,25 +55,14 @@ type ContinueWorkItemProps = {
 export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const { t } = useTranslation(['app', 'explore'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appNameId = useId()
   const appModeId = useId()
   const appMetadataId = useId()
-  const isRbacEnabled = systemFeatures.rbac_enabled
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
-  const href = getRedirectionPath(app, {
-    currentUserId,
-    resourceMaintainer: app.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  })
+  const href = getRedirectionPath(app, permissionContext)
 
   const showPreviewOnlyAccessWarning = () => {
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
