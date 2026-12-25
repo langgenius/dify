@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
+from tablestore import SearchHit, SearchResponse
 
 from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
 from core.rag.models.document import Document
@@ -299,6 +300,29 @@ def test_write_row_and_search_helpers(tablestore_module: ModuleType) -> None:
     docs = vector._search_by_full_text("query", document_ids_filter=None, top_k=2, score_threshold=0.0)
     assert len(docs) == 1
     assert "score" not in docs[0].metadata
+
+
+@pytest.mark.parametrize(
+    ("normalize", "threshold", "expected"),
+    [
+        (True, 0.0, []),
+        (True, 0.2, []),
+        (True, -1.0, [{"doc_id": "zero", "score": 0.0}]),
+        (False, 0.2, [{"doc_id": "zero"}]),
+    ],
+)
+def test_full_text_zero_score(
+    tablestore_module: ModuleType, normalize: bool, threshold: float, expected: list[dict[str, Any]]
+) -> None:
+    config = _config(tablestore_module, normalize_full_text_bm25_score=normalize)
+    vector = tablestore_module.TableStoreVector("collection_1", config)
+    row = (None, [("page_content", "text"), ("metadata", json.dumps({"doc_id": "zero"}))])
+    hit = SearchHit(row, 0.0, None, [], 0)
+    vector._tablestore_client.search.return_value = SearchResponse([row], None, None, None, True, 1, [hit])
+
+    docs = vector.search_by_full_text("query", score_threshold=threshold)
+
+    assert [doc.metadata for doc in docs] == expected
 
 
 def test_tablestore_factory_uses_existing_or_generated_collection(
