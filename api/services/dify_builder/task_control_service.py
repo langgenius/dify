@@ -30,9 +30,12 @@ def _authorize_locked(session, actor):
         raise NotFoundError("session not found")
 
 
+_SESSION_VIEW_ADAPTER: TypeAdapter[SessionView] = TypeAdapter(SessionView)
+
+
 def _replay(service, session_id, receipt):
     if receipt.get("view"):
-        return TypeAdapter(SessionView).validate_python(receipt["view"])
+        return _SESSION_VIEW_ADAPTER.validate_python(receipt["view"])
     while True:
         session, context = service._repo.get_session(session_id)
         if context.task_control.get("receipt", {}).get("id") != receipt["id"]:
@@ -61,7 +64,7 @@ def _replay(service, session_id, receipt):
             return view
         receipt = service._repo.find_task_control(session_id, receipt["id"])
         if receipt.get("view"):
-            return TypeAdapter(SessionView).validate_python(receipt["view"])
+            return _SESSION_VIEW_ADAPTER.validate_python(receipt["view"])
 
 
 def control(

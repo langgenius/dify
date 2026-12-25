@@ -84,7 +84,7 @@ it('localizes a KnowledgeFS permissions rejection in the collapsed and expanded 
     />,
   )
   const localized =
-    'Permissions for this Agent Knowledge Base are not ready. Ask a workspace owner to finish the permission setup.'
+    'Permissions for this Agent Knowledge Base aren’t ready. Ask someone who manages its permissions to complete setup.'
   await expect.element(screen.getByText(localized)).toBeVisible()
   await expect.element(screen.getByText(/KnowledgeFS Space space-a/)).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button'))

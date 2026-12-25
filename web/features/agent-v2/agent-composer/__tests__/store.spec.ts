@@ -10,6 +10,52 @@ import {
 } from '../store'
 
 describe('agent composer store conversions', () => {
+  // spec: agent-v2-composer/select-a-tool-model-and-reopen-the-draft
+  it('round-trips selectors, disabled operations and whole providers without UI markers', () => {
+    const formState = agentSoulConfigToFormState({
+      tools: {
+        dify_tools: [
+          { provider_type: 'builtin', provider_id: 'audio', credential_type: 'unauthorized' },
+          {
+            provider_type: 'plugin',
+            provider_id: 'db',
+            tool_name: 'search',
+            credential_type: 'unauthorized',
+            enabled: false,
+          },
+        ],
+      },
+    })
+    const model = {
+      provider: 'p',
+      model: 'm',
+      model_type: 'llm',
+      completion_params: { temperature: 0 },
+    }
+    const app = { app_id: 'app', inputs: { flag: false }, files: [] }
+    formState.toolSettings['db:search'] = {
+      model: { ...model, type: 'model-selector' },
+      app: { ...app, type: 'app-selector' },
+      flag: false,
+      count: 0,
+      tags: ['a'],
+      unrelated: { arbitrary: true },
+    }
+    const saved = formStateToAgentSoulConfig({ formState })
+    const entries = saved.tools?.dify_tools
+    expect(entries).toHaveLength(2)
+    expect(entries?.[0]).not.toHaveProperty('tool_name')
+    expect(entries?.[1]?.enabled).toBe(false)
+    const restored = agentSoulConfigToFormState(saved)
+    expect(restored.toolSettings['db:search']).toEqual({
+      model,
+      app,
+      flag: false,
+      count: 0,
+      tags: ['a'],
+    })
+  })
+
   it('should hydrate missing file and skill references from API config', () => {
     const formState = agentSoulConfigToFormState({
       config_files: [

@@ -12,11 +12,5 @@
     "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]
   },
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", "dist", ".cloudflare"],
-  "contentMappers": [
-    {
-      "package": "@dify/openapi-content-mapper",
-      "extensions": [".openapi", ".openapi-source", ".openapi-types"]
-    }
-  ]
+  "exclude": ["node_modules", "dist", ".cloudflare"]
 }

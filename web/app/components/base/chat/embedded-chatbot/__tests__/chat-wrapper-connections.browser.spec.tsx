@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-react'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import {

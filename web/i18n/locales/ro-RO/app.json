@@ -255,7 +255,7 @@
   "newApp.noTemplateFound": "Nu s-au găsit șabloane",
   "newApp.noTemplateFoundTip": "Încercați să căutați folosind cuvinte cheie diferite.",
   "newApp.optimizeFailed": "Instrucțiunea nu a putut fi optimizată. Încearcă din nou.",
-  "newApp.optimizeModelContactAdmin": "Solicită unui administrator al spațiului de lucru să finalizeze configurarea.",
+  "newApp.optimizeModelContactAdmin": "Cere unui membru al spațiului de lucru care poate configura modele să seteze modelul lingvistic implicit.",
   "newApp.optimizeModelRequired": "Înainte de a optimiza promptul, configurează un model lingvistic implicit al sistemului disponibil în setările modelelor.",
   "newApp.optimizeNoChange": "Instrucțiunea ta nu a fost modificată.",
   "newApp.optimizeWithAI": "Optimizează cu AI",

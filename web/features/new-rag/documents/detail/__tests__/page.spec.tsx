@@ -23,13 +23,20 @@ import { createHttpError } from '@/service/http-error'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedFeatures,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentDetailPage } from '../page'
+
+const testNavigation = createTestNavigation({ url: '/datasets/new/space-1/documents/document-1' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
@@ -174,7 +181,6 @@ const metadataFieldsQuery = vi.hoisted(() => ({
   isPending: false,
   refetch: vi.fn(),
 }))
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 const settingsState = vi.hoisted(() => ({
   configurationState: 'active' as 'active' | 'setup-required',
   refetch: vi.fn(),
@@ -510,10 +516,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/app/notifications', () => ({ toast: toastState }))
 // Clipboard access is a browser permission boundary.
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents/document-1',
-  useRouter: () => routerMock,
-}))
 
 // happy-dom has no layout, so the virtualizer would render no rows; render the first window.
 vi.mock('@tanstack/react-virtual', () => ({
@@ -749,7 +751,7 @@ const missingReindexResult = (): BulkDocumentReindexResult => ({
 
 describe('DocumentDetailPage', () => {
   beforeAll(async () => {
-    // Load the real renderer before assertions start; next/dynamic otherwise loads it
+    // Load the real renderer before assertions start; React.lazy otherwise loads it
     // during the first Markdown query, which can outlast the DOM query timeout.
     await import('@/app/components/base/markdown/streamdown-wrapper')
   })
@@ -1925,7 +1927,9 @@ describe('DocumentDetailPage', () => {
       screen.getByRole('button', { name: 'dataset.metadata.selectMetadata.manageAction' }),
     )
 
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/documents?metadata=1')
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
+      '/datasets/new/space-1/documents?metadata=1',
+    )
   })
 
   // spec: knowledge-document-detail/outline-structure
@@ -2965,7 +2969,7 @@ describe('DocumentDetailPage', () => {
         name: 'modelProvider.modelProvider.selector.configure',
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith(
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
       '/datasets/new/space-1/settings?returnTo=%2Fdatasets%2Fnew%2Fspace-1%2Fdocuments%2Fdocument-1&capability=index',
     )
   })

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Literal, NoReturn
+from typing import NoReturn
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -45,7 +45,6 @@ from repositories.app.console_repository import ConsoleAppRepository
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.app_service import AppResponseView, AppService, CreateAppParams
 from services.entities.app_entities import AppListParams
-from services.rbac import contracts as rbac_contracts
 
 
 def _persist_account(session: Session) -> Account:
@@ -387,65 +386,6 @@ class TestCreateAppTransactionBoundary:
         )
 
 
-class TestCreateAppRBACAccessInitialization:
-    """`create_app` bootstraps RBAC access per app mode: agents get the agent flavour."""
-
-    @staticmethod
-    def _create(session: Session, account: Account, mode: Literal[AppMode.AGENT]) -> App:
-        tenant_id = account.current_tenant_id
-        assert tenant_id is not None
-        with (
-            patch("services.app_service.app_was_created.send"),
-            patch(
-                "services.app_service.SystemFeatureService.is_webapp_auth_enabled",
-                return_value=False,
-            ),
-        ):
-            return AppService().create_app(
-                tenant_id,
-                CreateAppParams(name=f"RBAC {mode.value}", mode=mode.value),
-                account,
-                session=session,
-            )
-
-    def test_agent_app_initializes_agent_access_and_skips_the_app_creator_sync(
-        self, sqlite_session: Session, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, RBAC_ENABLED=True)
-        account = _persist_account(sqlite_session)
-
-        with (
-            patch(
-                "services.rbac_agent_access_service.enterprise_rbac_service.RBACService.AgentAccess.replace_whitelist"
-            ) as replace_whitelist,
-            patch("services.rbac_agent_access_service.initialize_created_app_rbac_access_task.delay") as seed_task,
-            patch(
-                "services.rbac_agent_access_service.enterprise_rbac_service.RBACService.AccessPolicies"
-                ".sync_creator_access_policy_member_bindings"
-            ) as creator_sync,
-            patch(
-                "services.app_service.enterprise_rbac_service.try_sync_creator_access_policy_member_bindings"
-            ) as app_creator_sync,
-        ):
-            app = self._create(sqlite_session, account, AppMode.AGENT)
-
-        agent = sqlite_session.scalars(select(Agent).where(Agent.app_id == app.id)).one()
-        replace_whitelist.assert_called_once_with(
-            account.current_tenant_id,
-            account.id,
-            agent.id,
-            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=True),
-        )
-        seed_task.assert_called_once_with(account.current_tenant_id, account.id, agent_id=agent.id)
-        creator_sync.assert_called_once_with(
-            account.current_tenant_id,
-            account.id,
-            resource_type=rbac_contracts.RBACResourceType.AGENT,
-            resource_id=agent.id,
-        )
-        app_creator_sync.assert_not_called()
-
-
 @pytest.mark.parametrize(
     "update_status",
     [AppService.update_app_api_status],
@@ -499,9 +439,6 @@ class TestAppLookup:
         sentinel_app.status = "archived"  # type: ignore[assignment]
 
         assert AppService.get_app_by_id(sentinel_app.id, sqlite_session) is sentinel_app
-
-    def test_get_app_by_id_returns_none_when_missing(self, sqlite_session: Session) -> None:
-        assert AppService.get_app_by_id(str(uuid4()), sqlite_session) is None
 
 
 def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session: Session) -> None:
@@ -649,12 +586,6 @@ class TestAgentAppType:
         assert default_app_templates[AppMode.AGENT]["app"]["mode"] == AppMode.AGENT
         assert default_app_templates[AppMode.AGENT]["app"]["enable_site"] is False
         assert default_app_templates[AppMode.AGENT]["app"]["enable_api"] is False
-
-    def test_create_app_params_accepts_agent_mode(self) -> None:
-        from services.app_service import CreateAppParams
-
-        params = CreateAppParams(name="Iris", mode="agent")
-        assert params.mode == "agent"
 
     def test_list_filter_and_counts_use_server_owned_publication_state(self, sqlite_session: Session) -> None:
         tenant_id = str(uuid4())

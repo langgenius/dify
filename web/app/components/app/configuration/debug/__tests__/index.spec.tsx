@@ -22,7 +22,10 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -30,8 +33,18 @@ import {
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import Debug from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type DebugProps = ComponentProps<typeof Debug>
 const api = vi.hoisted(() => ({
@@ -92,11 +105,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const comparisonModels = [
   { id: 'first', model: 'gpt-4', provider: 'openai', parameters: { temperature: 0.2 } },

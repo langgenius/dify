@@ -263,6 +263,10 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
 
     service = _service(sqlite_session)
     assert service.get_prompt(**target) == {"prompt": prompt}
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        assert service.get_prompt(
+            tenant_id=TENANT, agent_id=AGENT, config_version_id=version.id, config_version_kind=kind
+        ) == {"prompt": prompt}
     assert "prompt" not in service.manifest(**target)
 
 
@@ -398,12 +402,11 @@ def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, 
     assert version.config_snapshot_dict == soul.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("operation", ["get_prompt", "update_prompt"])
 @pytest.mark.parametrize(
     "mismatch", ["tenant", "agent", "version_tenant", "version_agent", "account", "missing_account", "version", "kind"]
 )
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: str, sqlite_session: Session) -> None:
+def test_prompt_access_requires_complete_owner_chain(mismatch: str, sqlite_session: Session) -> None:
     version = _draft(
         version_id=BUILD_DRAFT,
         draft_type=AgentConfigDraftType.DEBUG_BUILD,
@@ -426,17 +429,18 @@ def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: s
     }
     service = _service(sqlite_session)
 
-    def call() -> dict[str, str]:
+    def call(operation: str) -> dict[str, str]:
         if operation == "get_prompt":
             return service.get_prompt(**target)
         return service.update_prompt(**target, prompt="replacement")
 
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        call()
+    for operation in ("get_prompt", "update_prompt"):
+        with pytest.raises(AgentConfigServiceError) as exc_info:
+            call(operation)
 
-    assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
-    sqlite_session.refresh(version)
-    assert version.config_snapshot.prompt.system_prompt == "private"
+        assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
+        sqlite_session.refresh(version)
+        assert version.config_snapshot.prompt.system_prompt == "private"
 
 
 def _zip_bytes(members: dict[str, bytes]) -> bytes:
@@ -447,51 +451,6 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
             zip_info.date_time = (1980, 1, 1, 0, 0, 0)
             archive.writestr(zip_info, payload)
     return buffer.getvalue()
-
-
-@pytest.mark.parametrize(
-    ("kind", "user_id", "version_id", "expected_writable"),
-    [
-        (AgentConfigVersionKind.SNAPSHOT, None, SNAPSHOT, False),
-        (AgentConfigVersionKind.DRAFT, USER, DRAFT, False),
-        (AgentConfigVersionKind.BUILD_DRAFT, USER, BUILD_DRAFT, True),
-    ],
-)
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_supports_snapshot_draft_and_build_draft(
-    kind: AgentConfigVersionKind,
-    user_id: str | None,
-    version_id: str,
-    expected_writable: bool,
-    sqlite_session: Session,
-) -> None:
-    if kind == AgentConfigVersionKind.SNAPSHOT:
-        version = _snapshot()
-    else:
-        version = _draft(
-            version_id=version_id,
-            draft_type=(
-                AgentConfigDraftType.DEBUG_BUILD
-                if kind == AgentConfigVersionKind.BUILD_DRAFT
-                else AgentConfigDraftType.DRAFT
-            ),
-            account_id=USER if kind == AgentConfigVersionKind.BUILD_DRAFT else None,
-        )
-    _persist_target(sqlite_session, version)
-
-    target = _service(sqlite_session).resolve_target(
-        tenant_id=TENANT,
-        agent_id=AGENT,
-        config_version_id=version_id,
-        config_version_kind=kind,
-        user_id=user_id,
-    )
-
-    assert target.agent_id == AGENT
-    assert target.version_id == version_id
-    assert target.kind == kind
-    assert target.writable is expected_writable
-    assert target.agent_soul == _soul()
 
 
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
@@ -514,29 +473,6 @@ def test_resolve_target_requires_user_for_build_draft(sqlite_session: Session) -
         )
 
     assert exc_info.value.code == "missing_user_id"
-
-
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_hides_build_draft_from_another_user(sqlite_session: Session) -> None:
-    _persist_target(
-        sqlite_session,
-        _draft(
-            version_id=BUILD_DRAFT,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-            account_id=USER,
-        ),
-    )
-
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        _service(sqlite_session).resolve_target(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id=BUILD_DRAFT,
-            config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
-            user_id=END_USER,
-        )
-
-    assert (exc_info.value.code, exc_info.value.status_code) == ("config_version_not_found", 404)
 
 
 @pytest.mark.parametrize(

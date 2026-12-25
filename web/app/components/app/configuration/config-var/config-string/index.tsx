@@ -1,4 +1,3 @@
-'use client'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { memo, useEffect } from 'react'
 

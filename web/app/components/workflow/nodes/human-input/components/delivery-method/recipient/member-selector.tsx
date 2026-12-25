@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Recipient } from '@/app/components/workflow/nodes/human-input/types'
 import {

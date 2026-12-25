@@ -1,12 +1,9 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValueRawSync } from 'jotai/react'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import dynamic from '@/next/dynamic'
 import {
   appAccessStore,
   beginTrialAppAccess,
@@ -15,9 +12,7 @@ import {
   trialAppAccessScopeAtom,
 } from './state'
 
-const AppNotAccessible = dynamic(() => import('./view'), {
-  loading: () => <LoadingPlaceholder className="h-full" />,
-})
+const AppNotAccessible = lazy(() => import('./view'))
 
 export default function TrialAppAccessBoundary({
   appId,
@@ -45,7 +40,9 @@ export default function TrialAppAccessBoundary({
         <span aria-hidden className="i-ri-close-line size-5" />
       </Button>
       <div className="min-h-full pt-10">
-        <AppNotAccessible embedded clientIp={error.clientIp} />
+        <Suspense fallback={<LoadingPlaceholder className="h-full" />}>
+          <AppNotAccessible embedded clientIp={error.clientIp} />
+        </Suspense>
       </div>
     </div>
   )

@@ -12,11 +12,14 @@ import {
   createTriggerProviderResponseFixture,
   seedTriggerPlugins,
 } from '@/test/console/trigger-plugins'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNode } from '../../__tests__/fixtures'
-import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
 import AllStartBlocks from '../all-start-blocks'
 import { createPlugin } from './factories'
+
+const renderWorkflowComponent = createRouterTestRenderer(renderWorkflowComponentWithoutRouter)
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),

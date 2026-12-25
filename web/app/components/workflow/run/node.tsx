@@ -1,4 +1,3 @@
-'use client'
 import type { ExternalTraceRun } from './external-trace-row'
 import type {
   AgentLogItemWithChildren,

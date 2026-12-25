@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}} trennen?",
   "mcpServer.endsIfUnused": "Endet bei Nichtnutzung",
   "mcpServer.noAgents": "Keine verbundenen Agenten",
-  "mcpServer.offDescription": "Agenten können sich erst verbinden, wenn ein Administrator ihn einschaltet. Solange er aus ist, funktionieren auch bestehende Verbindungen nicht.",
+  "mcpServer.offDescription": "Solange der MCP-Server ausgeschaltet ist, können sich Agenten nicht verbinden und bestehende Verbindungen funktionieren nicht.",
   "mcpServer.offTitle": "Der MCP-Server ist in dieser Bereitstellung ausgeschaltet",
   "mcpServer.statusOff": "MCP: Aus",
   "mcpServer.statusOn": "MCP: An",

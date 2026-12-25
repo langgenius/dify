@@ -3,11 +3,14 @@ import type { StreamRequest } from '@/service/event-stream'
 import { act } from '@testing-library/react'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createHumanInputFormFixture } from '@/test/fixtures/workflow-process'
 import { useChat } from '../../hooks'
 
 type Callbacks = NonNullable<Parameters<ReturnType<typeof useWorkflowRun>['handleRun']>[1]>
@@ -29,13 +32,49 @@ const hooksStoreProps = {
   fetchInspectVars: mocks.inspect,
 }
 
+it.each(['preview', 'editor'])(
+  'detaches a pending sibling stream when the %s closes',
+  async (target) => {
+    const pending = createDeferred<{ event: string }>()
+    mocks.events.mockReturnValueOnce(pending.promise)
+    using toastError = vi.spyOn(toast, 'error')
+    const sibling = {
+      id: 'answer-1',
+      isAnswer: true,
+      content: '',
+      workflow_run_id: 'paused-run',
+      humanInputFormDataList: [createHumanInputFormFixture()],
+    }
+    const { result, unmount } = renderHook(
+      () => ({ ...useChat({}, undefined, [sibling]), ...useWorkflowInteractions() }),
+      {
+        resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+        initialStoreState: { showDebugAndPreviewPanel: true },
+        hooksStoreProps,
+      },
+    )
+    act(() => result.current.handleSwitchSibling(sibling.id, {}))
+    expect(mocks.events).toHaveBeenCalledOnce()
+    if (target === 'preview') act(() => result.current.handleCancelDebugAndPreviewPanel())
+    else unmount()
+
+    await act(async () => {
+      if (target === 'preview') pending.resolve({ event: 'ping' })
+      else pending.reject(new Error('Late resume error'))
+    })
+    expect(mocks.events.mock.lastCall?.[0].signal.aborted).toBe(true)
+    expect(mocks.inspect).not.toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
+  },
+)
+
 it.each(['handleStop', 'handleRestart'] as const)(
   '%s aborts an active run, stops its server task and resets iteration counters',
   (operation) => {
-    const controller = new AbortController()
+    let signal: AbortSignal | undefined
     const stopChat = vi.fn()
     mocks.run.mockImplementation((_params: unknown, callbacks: Callbacks) => {
-      callbacks.getAbortController!(controller)
+      signal = callbacks.ownerSignal
       callbacks.onData!('answer', true, {
         conversationId: 'conversation',
         messageId: 'message',
@@ -53,7 +92,7 @@ it.each(['handleStop', 'handleRestart'] as const)(
     act(() => {
       result.current[operation]()
     })
-    expect(controller.signal.aborted).toBe(true)
+    expect(signal?.aborted).toBe(true)
     expect(stopChat).toHaveBeenCalledExactlyOnceWith('task-active')
     expect(result.current.isResponding).toBe(false)
     expect(store.getState()).toMatchObject({ iterTimes: 1, loopTimes: 1 })
@@ -184,8 +223,7 @@ function renderPreview(stopChat: (taskId: string) => Promise<unknown>) {
       hook.result.current.handleSend({ query: id }, {})
     })
     const callbacks = mocks.run.mock.lastCall![1] as Callbacks
-    const controller = new AbortController()
-    callbacks.getAbortController!(controller)
+    const signal = callbacks.ownerSignal!
     const start = () => {
       act(() => {
         callbacks.onWorkflowStarted!({
@@ -198,7 +236,7 @@ function renderPreview(stopChat: (taskId: string) => Promise<unknown>) {
         callbacks.onData!('Partial', true, { messageId: id })
       })
     }
-    return { controller, callbacks, start }
+    return { signal, callbacks, start }
   }
   return { ...hook, send, queryClient, lastRunKey }
 }
@@ -208,7 +246,7 @@ it('keeps preview streaming after a rejected stop and allows a retry for the sam
   const pending = createDeferred()
   const stop = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ result: 'success' })
   const { result, send } = renderPreview(stop)
-  const { start, controller, callbacks } = send('first')
+  const { start, signal, callbacks } = send('first')
   start()
   act(() => {
     result.current.handleStop()
@@ -222,7 +260,7 @@ it('keeps preview streaming after a rejected stop and allows a retry for the sam
   })
   expect(result.current.isResponding).toBe(true)
   expect(mocks.events).not.toHaveBeenCalled()
-  expect(controller.signal.aborted).toBe(false)
+  expect(signal.aborted).toBe(false)
   act(() => callbacks.onData!(' continues', false, { messageId: 'first' }))
   expect(result.current.chatList.at(-1)).toMatchObject({
     content: 'Partial answer continues',
@@ -234,7 +272,7 @@ it('keeps preview streaming after a rejected stop and allows a retry for the sam
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000)
   })
-  expect(controller.signal.aborted).toBe(true)
+  expect(signal.aborted).toBe(true)
   expect(result.current.chatList.at(-1)?.workflowProcess?.status).toBe('stop_unconfirmed')
 })
 
@@ -249,7 +287,7 @@ it('ignores a late stop receipt after preview restart and leaves the new task ac
     result.current.handleStop()
     result.current.handleRestart()
   })
-  expect(first.controller.signal.aborted).toBe(true)
+  expect(first.signal.aborted).toBe(true)
   expect(stop).toHaveBeenCalledOnce()
   const second = send('second')
   second.start()
@@ -257,7 +295,7 @@ it('ignores a late stop receipt after preview restart and leaves the new task ac
     pending.resolve()
     await vi.advanceTimersByTimeAsync(6000)
   })
-  expect(second.controller.signal.aborted).toBe(false)
+  expect(second.signal.aborted).toBe(false)
   expect(result.current.isResponding).toBe(true)
   expect(result.current.chatList.at(-1)).toMatchObject({
     id: 'second',
@@ -269,12 +307,12 @@ it('ignores a late stop receipt after preview restart and leaves the new task ac
 it('cancels locally before the first preview event without sending an empty task id', () => {
   const stop = vi.fn()
   const { result, send } = renderPreview(stop)
-  const { controller } = send('first')
+  const { signal } = send('first')
   act(() => {
     result.current.handleStop()
   })
   expect(stop).not.toHaveBeenCalled()
-  expect(controller.signal.aborted).toBe(true)
+  expect(signal.aborted).toBe(true)
   expect(result.current.isResponding).toBe(false)
   expect(result.current.chatList.at(-1)?.isError).toBeFalsy()
 })
@@ -548,6 +586,17 @@ it('cancels a redundant in-flight replay without interrupting original completio
   expect(mocks.inspect).toHaveBeenCalledOnce()
 })
 
+it('retires the pending replay when the preview closes without leaving the editor', async () => {
+  const { original, signal, store, completed } = await stopPreview()
+  act(() => store.getState().debugPreviewController.abort())
+  await advance(6000)
+  await original.close()
+  expect(signal.aborted).toBe(true)
+  expect(mocks.events).not.toHaveBeenCalled()
+  expect(completed).not.toHaveBeenCalled()
+  expect(mocks.inspect).not.toHaveBeenCalled()
+})
+
 it('retires both streams before the next preview and ignores late frames from the old run', async () => {
   const { send, result, original, replay, signal, completed } = await stopPreview(
     callFrame('delivery', 'running'),
@@ -579,7 +628,7 @@ it('ignores an old replay while another preview is waiting for stop confirmation
   await advance(1500)
   await replay.close()
   await original.close()
-  expect(second.controller.signal.aborted).toBe(false)
+  expect(second.signal.aborted).toBe(false)
   expect(result.current.chatList.at(-1)).toMatchObject({
     id: 'second',
     workflowProcess: { status: 'stop_unconfirmed' },

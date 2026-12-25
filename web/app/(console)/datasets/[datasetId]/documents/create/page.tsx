@@ -1,5 +1,5 @@
+import { useParams } from 'react-router'
 import DatasetUpdateForm from '@/app/components/datasets/create'
-import { useParams } from '@/next/navigation'
 
 const Create = () => {
   const { datasetId = '' } = useParams<{ datasetId: string }>()

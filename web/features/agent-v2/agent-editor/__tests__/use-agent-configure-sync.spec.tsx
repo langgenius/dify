@@ -12,6 +12,7 @@ import { zToolProviderListResponse } from '@dify/contracts/api/console/workspace
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { createStore, Provider as JotaiProvider } from 'jotai'
+import { queryClientAtom } from 'jotai-tanstack-query'
 import { Suspense } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
@@ -27,6 +28,7 @@ import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/stor
 import { agentComposerSkillsAtom } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred as createDeferredPromise } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { useAgentConfigureSync } from '../use-agent-configure-sync'
@@ -40,6 +42,7 @@ const trackEventMock = vi.hoisted(() => vi.fn())
 const composerGetQueryFn = vi.hoisted(() => vi.fn())
 const callableCardQueryFn = vi.hoisted(() => vi.fn())
 
+const validateToolConfig = vi.hoisted(() => vi.fn())
 const toolProviderState = vi.hoisted(() => ({
   builtInTools: [] as ToolWithProvider[] | undefined,
   customTools: [] as ToolWithProvider[] | undefined,
@@ -185,7 +188,13 @@ vi.mock('@/service/console', async () => {
     'agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get',
   )
   return {
+    consoleClient: {
+      agent: { byAgentId: { composer: { validate: { post: validateToolConfig } } } },
+    },
     consoleQuery: {
+      systemFeatures: {
+        get: consoleOperationStub('systemFeatures.get'),
+      },
       workspaces: {
         current: {
           tools: {
@@ -273,6 +282,10 @@ function renderUseAgentConfigureSync({
     },
   })
   queryClient.setQueryData(
+    consoleQuery.systemFeatures.get.queryKey(),
+    createSystemFeaturesFixture(),
+  )
+  queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
     createAgentFixture(),
   )
@@ -294,6 +307,7 @@ function renderUseAgentConfigureSync({
     if (data) queryClient.setQueryData(operation.queryKey(), zToolProviderListResponse.parse(data))
   }
   const store = createStore()
+  store.set(queryClientAtom, queryClient)
   const initialDraft = composerState
     ? agentSoulConfigToFormState(composerState.agent_soul)
     : currentModel
@@ -1774,6 +1788,82 @@ describe('useAgentConfigureSync', () => {
     expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
     expect(toastMock.error).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['agent_tool_declaration_not_found', 'google', 'tools.agentTool.providerUnavailable'],
+    ['agent_tool_config_invalid', 'google', 'tools.agentTool.invalid'],
+    ['agent_tool_no_options', 'audio', 'tools.agentTool.audio'],
+    ['agent_tool_no_options', 'google', 'tools.agentTool.noOptions'],
+    ['unknown_code', 'google', 'Replace the operation.'],
+  ])(
+    'blocks preview and publish for server error %s from %s',
+    async (code, providerId, message) => {
+      const operation = providerId === 'audio' ? 'tts' : 'search'
+      toolProviderState.builtInTools = [
+        {
+          ...credentialRequiredProvider,
+          id: providerId,
+          name: providerId,
+          team_credentials: {},
+          is_team_authorization: true,
+          tools: [
+            {
+              name: operation,
+              label: credentialRequiredProvider.label,
+              author: 'Google',
+              description: credentialRequiredProvider.description,
+              labels: [],
+              output_schema: {},
+              parameters: [],
+            },
+          ],
+        },
+      ]
+      validateToolConfig.mockResolvedValue({
+        result: 'invalid',
+        tool_issues: [
+          {
+            severity: 'error',
+            code,
+            provider_id: providerId,
+            tool_name: operation,
+            remediation: 'Replace the operation.',
+          },
+        ],
+      })
+      const { result, store } = renderUseAgentConfigureSync({ currentModel: configuredModel })
+      act(() => {
+        store.set(agentComposerDraftAtom, {
+          ...store.get(agentComposerDraftAtom),
+          tools: [
+            {
+              kind: 'provider',
+              id: providerId,
+              name: providerId,
+              providerType: 'builtin',
+              credentialVariant: 'none',
+              iconClassName: '',
+              actions: [
+                {
+                  id: `${providerId}:${operation}`,
+                  name: operation,
+                  toolName: operation,
+                  description: '',
+                },
+              ],
+            },
+          ],
+        })
+      })
+      await act(async () => {
+        expect(await result.current.publishDraft()).toBe(false)
+        await expect(result.current.preparePreview()).rejects.toThrow()
+      })
+      expect(validateToolConfig).toHaveBeenCalledTimes(2)
+      expect(publishAgentMutationFn).not.toHaveBeenCalled()
+      expect(toastMock.error).toHaveBeenCalledWith(`${operation} · ${message}`)
+    },
+  )
 
   it('should toast and skip publish when a configured tool is not installed', async () => {
     marketplacePluginState.label = {

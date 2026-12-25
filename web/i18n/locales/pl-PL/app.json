@@ -256,7 +256,7 @@
   "newApp.noTemplateFound": "Nie znaleziono szablonów",
   "newApp.noTemplateFoundTip": "Spróbuj wyszukać za pomocą różnych słów kluczowych.",
   "newApp.optimizeFailed": "Nie udało się ulepszyć instrukcji. Spróbuj ponownie.",
-  "newApp.optimizeModelContactAdmin": "Poproś administratora obszaru roboczego o dokończenie konfiguracji.",
+  "newApp.optimizeModelContactAdmin": "Poproś członka obszaru roboczego, który może konfigurować modele, o ustawienie domyślnego modelu językowego.",
   "newApp.optimizeModelRequired": "Przed optymalizacją promptu skonfiguruj dostępny domyślny model językowy systemu w ustawieniach modeli.",
   "newApp.optimizeNoChange": "Twoja instrukcja nie została zmieniona.",
   "newApp.optimizeWithAI": "Ulepsz za pomocą AI",

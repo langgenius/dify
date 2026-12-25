@@ -10,7 +10,7 @@
   "end.unavailable.description": "Head back to your workspace to keep building.",
   "end.unavailable.title": "Collaboration isn’t available here yet",
   "end.upgrade.action": "View upgrade options",
-  "end.upgrade.contactAdmin": "Contact your workspace admin to upgrade.",
+  "end.upgrade.contactAdmin": "如需升級，請聯絡有權變更方案的工作空間成員。",
   "end.upgrade.description": "Edit and comment with your team on Professional or Team.",
   "end.upgrade.title": "Upgrade to collaborate",
   "exit": "Exit demo",

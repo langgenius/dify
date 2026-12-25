@@ -1,5 +1,3 @@
-'use client'
-
 import type { ProviderConfig } from '@dify/contracts/api/web/types.gen'
 import type { DialogActions, DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'

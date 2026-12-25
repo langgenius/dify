@@ -1,5 +1,3 @@
-'use client'
-
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,17 +10,16 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { DataSourceType } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -60,20 +57,12 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
       meta: { errorToast: false },
     }),
   )
-  const router = useRouter()
+  const navigate = useNavigate()
 
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
-  const datasetACLCapabilities = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  })
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
 
   // Use custom hook for page state management
   const {
@@ -192,11 +181,11 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
   const routeToDocCreate = useCallback(() => {
     if (!datasetACLCapabilities.canUse) return
     if (dataset?.runtime_mode === 'rag_pipeline') {
-      router.push(`/datasets/${datasetId}/documents/create-from-pipeline`)
+      void navigate(`/datasets/${datasetId}/documents/create-from-pipeline`)
       return
     }
-    router.push(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router])
+    void navigate(`/datasets/${datasetId}/documents/create`)
+  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, navigate])
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data

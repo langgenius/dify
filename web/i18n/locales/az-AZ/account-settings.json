@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}} bağlantısı kəsilsin?",
   "mcpServer.endsIfUnused": "İstifadə olunmazsa bitir",
   "mcpServer.noAgents": "Qoşulmuş agent yoxdur",
-  "mcpServer.offDescription": "Admin onu aktivləşdirənə qədər agentlər qoşula bilməz. Deaktiv olduğu müddətdə mövcud bağlantılar da işləmir.",
+  "mcpServer.offDescription": "MCP serveri deaktiv olduğu müddətdə agentlər qoşula bilmir və mövcud bağlantılar işləmir.",
   "mcpServer.offTitle": "MCP serveri bu quraşdırmada deaktivdir",
   "mcpServer.statusOff": "MCP: Deaktiv",
   "mcpServer.statusOn": "MCP: Aktiv",

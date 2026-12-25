@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentSkillBindingItemResponse,
   SkillResponse,
@@ -26,15 +24,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { toast } from '@/app/notifications'
 import {
   agentComposerSkillsAtom,
@@ -43,7 +42,6 @@ import {
 } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { getSkillErrorCode, getSkillErrorDetailString } from '@/features/skills/error'
 import { TagFilter } from '@/features/tag-management/tag-filter'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
@@ -157,6 +155,21 @@ function WorkspaceSkillRow({
         </span>
       )}
     </button>
+  )
+}
+
+function WorkspaceSkillRowsSkeleton({ count }: { count: number }) {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading)}>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="flex h-8 w-full items-center gap-1 ps-3 pe-2.5">
+          <WorkspaceSkillIcon />
+          <SkeletonText className="w-1/2 system-sm-medium" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -305,13 +318,7 @@ function WorkspaceSkillSelector({
           </InputGroup>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={handleListScroll}>
-          {skillsQuery.isPending && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isPending && <WorkspaceSkillRowsSkeleton count={6} />}
           {!skillsQuery.isPending && skills.length === 0 && (
             <div className="flex h-full items-center justify-center px-4 text-center system-xs-regular text-text-tertiary">
               {t(($) => $['agentDetail.configure.skills.workspaceSelector.empty'])}
@@ -330,15 +337,10 @@ function WorkspaceSkillSelector({
                 onSelect={onSelect}
               />
             ))}
-          {skillsQuery.isFetchingNextPage && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isFetchingNextPage && <WorkspaceSkillRowsSkeleton count={2} />}
         </div>
         <Link
-          href="/skills"
+          to="/skills"
           className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-4 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span>{t(($) => $['agentDetail.configure.skills.workspaceSelector.manage'])}</span>
@@ -376,7 +378,7 @@ function WorkspaceAgentSkillItem({
       )}
     >
       <Link
-        href={`/skills/${skill.id}`}
+        to={`/skills/${skill.id}`}
         target="_blank"
         rel="noreferrer"
         className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -425,7 +427,7 @@ function WorkspaceAgentSkillItem({
         <MenuContent align="end" className="w-48">
           <MenuLinkItem
             className="gap-2"
-            render={<Link href={`/skills/${skill.id}`} target="_blank" rel="noreferrer" />}
+            render={<Link to={`/skills/${skill.id}`} target="_blank" rel="noreferrer" />}
           >
             <span
               aria-hidden

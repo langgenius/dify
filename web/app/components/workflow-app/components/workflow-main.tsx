@@ -14,7 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -35,14 +35,13 @@ import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import HumanInputMigrationProvider from '@/app/components/workflow/nodes/human-input-v2/migration/provider'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DifyBuilderProvider } from '@/features/dify-builder/editor'
 import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-decoration'
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
-import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -57,7 +56,7 @@ import WorkflowChildren from './workflow-children'
 import { WorkflowEditorLayout } from './workflow-editor-layout'
 import WorkflowPanel from './workflow-panel'
 
-const DifyBuilderPanel = dynamic(() => import('@/features/dify-builder/panel'), { ssr: false })
+const DifyBuilderPanel = lazy(() => import('@/features/dify-builder/panel'))
 
 type WorkflowMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 type WorkflowDataUpdatePayload = Pick<
@@ -119,15 +118,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
   const {
     startCursorTracking,
@@ -493,8 +487,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -502,7 +494,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -531,8 +522,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       handleWorkflowRunAllTriggersInWorkflow,
       availableNodesMetaData,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -540,7 +529,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -574,8 +562,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -583,7 +569,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

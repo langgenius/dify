@@ -24,7 +24,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import WorkflowHeader from '../index'
 
 const fake = setupFakeApi({

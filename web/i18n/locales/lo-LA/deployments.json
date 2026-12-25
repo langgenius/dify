@@ -45,7 +45,7 @@
   "studio.accessControl.description": "ຄວບຄຸມການເຂົ້າເຖິງແອັບນີ້ໂດຍນຳໃຊ້ນະໂຍບາຍ IP.",
   "studio.accessControl.downgradeDescription": "ການຄວບຄຸມການເຂົ້າເຖິງມີໃຫ້ໃຊ້ໃນແຜນ Professional ແລະ Team.",
   "studio.accessControl.downgradeTitle": "ແອັບນີ້ບໍ່ໄດ້ຮັບການປົກປ້ອງອີກຕໍ່ໄປ",
-  "studio.accessControl.emptyPoliciesReadOnly": "ຂໍໃຫ້ເຈົ້າຂອງ ຫຼື ຜູ້ດູແລພື້ນທີ່ເຮັດວຽກສ້າງນະໂຍບາຍ IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "ຂໍໃຫ້ສະມາຊິກພື້ນທີ່ເຮັດວຽກທີ່ມີສິດຈັດການນະໂຍບາຍ IP ສ້າງນະໂຍບາຍ.",
   "studio.accessControl.emptyPoliciesTitle": "ຍັງບໍ່ມີນະໂຍບາຍ IP ໃນພື້ນທີ່ເຮັດວຽກນີ້",
   "studio.accessControl.entryLabel": "ການຄວບຄຸມການເຂົ້າເຖິງ",
   "studio.accessControl.ipPolicy": "ນະໂຍບາຍ IP",

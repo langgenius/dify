@@ -1,5 +1,3 @@
-'use client'
-
 import type { TimePickerProps } from '@langgenius/dify-ui/time-picker'
 import { TimePicker as BaseTimePicker } from '@langgenius/dify-ui/time-picker'
 import { usePickerLabels } from './use-picker-labels'

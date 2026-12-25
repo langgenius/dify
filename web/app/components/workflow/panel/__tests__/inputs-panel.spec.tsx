@@ -4,11 +4,18 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { createStartNode } from '../../__tests__/fixtures'
-import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '../../__tests__/workflow-test-env'
 import { InputVarType, WorkflowRunningStatus } from '../../types'
 import InputsPanel from '../inputs-panel'
+
+const navigation = createTestNavigation({ url: '/apps' })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
 
 const mockNotify = vi.fn()
 const request = vi.hoisted(() => vi.fn<() => Promise<Response>>())
@@ -16,11 +23,6 @@ const request = vi.hoisted(() => vi.fn<() => Promise<Response>>())
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/apps',
 }))
 
 vi.mock('@/app/notifications', async (importOriginal) => ({

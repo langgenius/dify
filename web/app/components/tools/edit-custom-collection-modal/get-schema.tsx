@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -93,7 +92,7 @@ const GetSchema = ({ onChange }: Props) => {
           </span>
           <span className="i-ri-arrow-down-s-line size-3" aria-hidden />
         </MenuTrigger>
-        <MenuContent align="end" sideOffset={2} className="min-w-max">
+        <MenuContent align="end" sideOffset={2}>
           {examples.map((item) => (
             <MenuItem
               key={item.key}

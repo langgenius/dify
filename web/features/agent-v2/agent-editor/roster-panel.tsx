@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -8,6 +6,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { useAgentEditorModel } from './model'
 
@@ -25,12 +25,14 @@ export function AgentRosterConfigurationPanel(props: AgentRosterConfigurationPan
     consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions({
       input: open && appId && agentId ? { params: { app_id: appId, node_id: nodeId } } : skipToken,
       staleTime: 0,
+      retry: retryUnlessRefused,
       meta: { errorToast: false },
     }),
   )
   const roster = useQuery(
     consoleQuery.agent.byAgentId.composer.get.queryOptions({
       input: open && !appId && agentId ? { params: { agent_id: agentId } } : skipToken,
+      retry: retryUnlessRefused,
       meta: { errorToast: false },
     }),
   )
@@ -44,21 +46,27 @@ export function AgentRosterConfigurationPanel(props: AgentRosterConfigurationPan
     : roster.data
   const agentSoulConfig = composerState?.agent_soul
   const activeConfigSnapshot = composerState?.active_config_snapshot
-  if (!composerState && (query.isError || (query.data && !query.isFetching))) {
-    return (
-      <div className="flex h-full items-center justify-center gap-2">
-        <p role="status">{t(($) => $['roster.loadingError'])}</p>
-        <Button onClick={() => void query.refetch()}>
-          {t(($) => $['operation.retry'], { ns: 'common' })}
-        </Button>
-      </div>
-    )
-  }
+  const errorMessage = useRequestErrorMessage(
+    query.error,
+    t(($) => $['api.actionFailed'], { ns: 'common' }),
+  )
+  const bindingMismatch = !composerState && query.data && !query.isFetching
 
   if (!agentId || !agentSoulConfig) {
     return (
-      <div className="flex h-full min-h-80 items-center justify-center bg-components-panel-bg">
-        <LoadingPlaceholder className="h-full" />
+      <div className="flex h-full min-h-80 flex-col items-center justify-center gap-3 bg-components-panel-bg">
+        {query.isError || bindingMismatch ? (
+          <>
+            <p role="alert" className="px-4 text-center system-sm-regular text-text-tertiary">
+              {query.isError ? errorMessage : t(($) => $['roster.loadingError'])}
+            </p>
+            <Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
+          </>
+        ) : (
+          <LoadingPlaceholder className="h-full" />
+        )}
       </div>
     )
   }

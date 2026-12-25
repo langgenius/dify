@@ -1,5 +1,3 @@
-'use client'
-
 import type { SourceAction } from './source-list-model'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'

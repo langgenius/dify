@@ -277,7 +277,7 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   expect(log.agentCalls.byCallId.files.byFileId.get).toHaveBeenLastCalledWith({
     params: { ...runParams, call_id: failedCall.call_id, file_id: chartFileId },
   })
-  await preview.getByRole('button', { name: 'Cancel' }).click()
+  await preview.getByRole('button', { name: 'Close' }).click()
   await expect.element(screen.getByText('evidence', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('array[file]', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('quote.txt', { exact: true })).toBeVisible()

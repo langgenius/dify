@@ -4,20 +4,23 @@ from typing import Protocol
 import pytest
 from pytest_mock import MockerFixture
 
+from core.dify_builder.errors import HashMismatchError
 from core.dify_builder.models import (
     Action,
     Actor,
     DifyBuilderContext,
     EntryMode,
+    OutputFinding,
     OutputFindingState,
     Run,
     RunVerification,
     Session,
+    TestInput,
     Turn,
 )
 from core.dify_builder.state import PcState
 from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
-from services.dify_builder.application.runner import Env, Handler, StepResult
+from services.dify_builder.application.runner import Env, Handler, Runner, StepResult
 from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     FakeDifyPort,
@@ -159,9 +162,6 @@ def test_verification_latest_attempt_and_truthful_outputs(
 def test_publish_verification_positive_and_final_race(
     mocker: MockerFixture, flow: tuple[PublicationFlowHandlers, EntryMode, PcState, str, str]
 ) -> None:
-    from core.dify_builder.errors import HashMismatchError
-    from tests.unit_tests.core.dify_builder.fakes import successful_verification
-
     module, dify, repo, env, s, turn = fixture(flow)
     evidence = successful_verification(dify)
     run = Run(
@@ -193,8 +193,6 @@ def test_verification_unresolved_output_never_invents_repair(
     mocker: MockerFixture,
     flow: tuple[PublicationFlowHandlers, EntryMode, PcState, str, str],
 ) -> None:
-    from core.dify_builder.models import OutputFinding
-
     module, dify, repo, env, s, turn = fixture(flow)
     evidence = RunVerification(
         execution_evidence=successful_verification(dify).execution_evidence,
@@ -224,18 +222,6 @@ def test_verification_unresolved_output_never_invents_repair(
     card = next(i.payload for i in out.items if i.kind == "test_result")
     assert card["outcome"] == "required_output_unresolved"
     assert out.next in {PcState.BUILD_AWAIT_REPAIR, PcState.EDIT_AWAIT_REPAIR, PcState.FIX_AWAIT_DECISION}
-
-
-@pytest.mark.parametrize("flow", FLOWS)
-def test_verification_failed_card_preserves_execution_outcome(
-    flow: tuple[PublicationFlowHandlers, EntryMode, PcState, str, str],
-) -> None:
-    module, dify, repo, env, s, turn = fixture(flow)
-    dify.verify_pass = False
-    handler = TEST_HANDLERS[module]
-    result = handler(env, turn, s, saved_test_context(env.repo, s.id))
-    card = next(i.payload for i in result.items if i.kind == "test_result")
-    assert card["outcome"] == "execution_failed"
 
 
 @pytest.mark.parametrize("flow", FLOWS)
@@ -272,10 +258,6 @@ def test_verification_unbound_success_reply_requires_retest(
 def test_verification_input_failure_retains_latest_persisted_attempt(
     mocker: MockerFixture, flow: tuple[PublicationFlowHandlers, EntryMode, PcState, str, str], failure_mode: str
 ) -> None:
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.runner import Runner
-    from tests.unit_tests.core.dify_builder.fakes import successful_verification
-
     module, dify, repo, env, session, turn = fixture(flow)
     dify.app_mode = "advanced-chat"
     working_state, waiting_state = {

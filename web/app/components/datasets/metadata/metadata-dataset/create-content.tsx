@@ -1,4 +1,3 @@
-'use client'
 import type { BuiltInMetadataItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'

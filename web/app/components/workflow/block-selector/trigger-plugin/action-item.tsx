@@ -1,4 +1,3 @@
-'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { Event } from '@/app/components/tools/types'

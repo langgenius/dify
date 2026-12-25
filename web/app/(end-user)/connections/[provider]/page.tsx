@@ -1,14 +1,11 @@
+import type { RouteMetadataArgs } from '@/app/route-handle'
+import { useParams } from 'react-router'
 import ProviderConnectionsPage from '@/app/components/end-user/connections/provider-connections-page'
 import { decodeConnectionProviderRouteParam } from '@/app/components/end-user/connections/provider-route'
 import { getRouteMetadata } from '@/app/route-metadata'
-import { useParams } from '@/next/navigation'
 
-type Props = {
-  params: Promise<{ provider: string }>
-}
-
-export async function generateMetadata({ params }: Props) {
-  const { provider } = await params
+export async function generateMetadata({ params }: Pick<RouteMetadataArgs, 'params'>) {
+  const { provider = '' } = params
   const providerId = decodeConnectionProviderRouteParam(provider)
   const metadata = await getRouteMetadata('app', ($) => $['endUser.connections'])
   const title =

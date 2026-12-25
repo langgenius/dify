@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Yalnızca harici bilgileri kullanırken, kullanıcı Yeniden Sıralama modelinin etkinleştirilip etkinleştirilmeyeceğini seçebilir. Etkinleştirilmezse, alınan parçalar puanlara göre sıralanır. Farklı bilgi tabanlarının erişim stratejileri tutarsız olduğunda, yanlış olacaktır.",
   "allKnowledge": "Tüm Bilgiler",
-  "allKnowledgeDescription": "Bu çalışma alanındaki tüm bilgileri görüntülemek için seçin. Yalnızca Çalışma Alanı Sahibi tüm bilgileri yönetebilir.",
+  "allKnowledgeDescription": "Bu çalışma alanındaki tüm bilgi tabanlarını göstermek için seçin. Yönetim işlemleri, her bir bilgi tabanına erişiminize bağlıdır.",
   "appCount": " bağlı uygulamalar",
   "batchAction.archive": "Arşiv",
   "batchAction.cancel": "İptal",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Zaten bir bilgi tabanınız var mı? Verileri taşımadan API ile bağlayın.",
   "firstEmpty.createDescription": "Başlamanın en hızlı yolu. İstediğiniz zaman özele geçebilirsiniz.",
   "firstEmpty.createTitle": "Kullanıma hazır bilgi tabanı oluştur",
-  "firstEmpty.noCreatePermission": "Erişilebilir bilgi tabanı yok.\nErişim istemek için kaynak bakımcısı veya çalışma alanı sahibiyle iletişime geçin.",
+  "firstEmpty.noCreatePermission": "Kullanabileceğiniz bilgi tabanı yok.\nİhtiyacınız olan bilgi tabanını yöneten kişiden erişim isteyin.",
   "firstEmpty.or": "Veya",
   "firstEmpty.pipelineDescription": "Esnek düğümler ve adımlarla özel bir veri işleme iş akışı oluşturun.",
   "firstEmpty.pipelineTitle": "Özel bilgi tabanı oluştur",

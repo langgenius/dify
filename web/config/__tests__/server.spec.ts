@@ -2,8 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-vi.mock('server-only', () => ({}))
-
 const importServerConfig = async () => {
   vi.resetModules()
   return import('../server')

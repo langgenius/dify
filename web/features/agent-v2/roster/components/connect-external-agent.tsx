@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ExternalAgentCreatePayload,
   ExternalAgentVerificationResponse,
@@ -27,11 +25,11 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { v4 as uuid4 } from 'uuid'
 import { useExternalAgentConnectionAnalytics } from '@/features/agent-v2/external-agent/connection-analytics'
 import { stringValue } from '@/features/agent-v2/external-agent/model'
 import { getExternalAgentOverviewPath } from '@/features/agent-v2/external-agent/routes'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { ExternalAgentDetailsForm } from './external-agent-details-form'
@@ -78,11 +76,11 @@ export function ConnectExternalAgentTrigger({
 type ConnectExternalAgentProps = Required<Pick<DialogProps, 'handle'>>
 
 export function ConnectExternalAgent({ handle }: ConnectExternalAgentProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   return (
     <ConnectExternalAgentDialog
       handle={handle}
-      onConnected={(agentId) => router.push(getExternalAgentOverviewPath(agentId))}
+      onConnected={(agentId) => void navigate(getExternalAgentOverviewPath(agentId))}
     />
   )
 }

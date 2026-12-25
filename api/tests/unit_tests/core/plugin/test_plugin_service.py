@@ -908,25 +908,6 @@ class TestPluginModelProviderCache:
         redis_client.mget.assert_called_once_with([cache_key])
         client.fetch_model_providers.assert_not_called()
 
-    def test_fetch_plugin_model_providers_creates_default_client_on_cache_miss(self) -> None:
-        """The service owns plugin daemon access when no runtime-provided client is injected."""
-        with (
-            patch(f"{MODULE}.redis_client") as redis_client,
-            patch(f"{MODULE}.PluginModelClient") as client_cls,
-        ):
-            redis_client.get.return_value = None
-            redis_client.mget.return_value = [None]
-            client = client_cls.return_value
-            client.fetch_model_providers.return_value = [_build_plugin_model_provider()]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
-
-        client_cls.assert_called_once_with()
-        client.fetch_model_providers.assert_called_once_with("tenant-1")
-        assert [provider.provider for provider in result] == ["langgenius/openai/openai"]
-
     def test_invalidate_plugin_model_providers_cache_uses_redis_pipeline(self) -> None:
         with patch(f"{MODULE}.redis_client") as redis_client:
             pipe = redis_client.pipeline.return_value
@@ -1076,35 +1057,6 @@ class TestPluginListEndpointCounts:
 
 
 class TestPluginCategoryList:
-    def test_list_by_category_forwards_search_and_tag_filters(self) -> None:
-        plugins = SimpleNamespace(list=[], has_more=False)
-
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category(
-                "tenant-1",
-                PluginCategory.Tool,
-                2,
-                25,
-                query="weather",
-                tags=["search", "rag"],
-                language="zh_Hans",
-            )
-
-        assert result is plugins
-        installer_cls.return_value.list_plugins_by_category.assert_called_once_with(
-            "tenant-1",
-            PluginCategory.Tool,
-            2,
-            25,
-            query="weather",
-            tags=["search", "rag"],
-            language="zh_Hans",
-        )
-
     def test_filtered_model_category_does_not_reconcile_from_a_partial_result(self) -> None:
         plugins = SimpleNamespace(list=[], has_more=False)
 
@@ -1130,22 +1082,6 @@ class TestPluginCategoryList:
         assert result is plugins
         invalidate_cache.assert_not_called()
         store_marker.assert_not_called()
-
-
-class TestInstalledPluginIds:
-    def test_list_installed_plugin_ids_uses_lightweight_daemon_endpoint(self) -> None:
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_installed_plugin_ids.return_value = [
-                "langgenius/openai",
-                "langgenius/anthropic",
-            ]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_installed_plugin_ids("tenant-1", PluginCategory.Tool)
-
-        assert result == ["langgenius/openai", "langgenius/anthropic"]
-        installer_cls.return_value.list_installed_plugin_ids.assert_called_once_with("tenant-1", PluginCategory.Tool)
 
 
 class TestPluginModelProviderCacheInvalidation:

@@ -1,4 +1,3 @@
-'use client'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { Field, FieldItem } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'

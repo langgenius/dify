@@ -258,7 +258,7 @@
   "newApp.noTemplateFound": "لم يتم العثور على قوالب",
   "newApp.noTemplateFoundTip": "حاول البحث باستخدام كلمات مفتاحية مختلفة.",
   "newApp.optimizeFailed": "تعذّر تحسين التعليمات. حاول مجددًا.",
-  "newApp.optimizeModelContactAdmin": "اطلب من مسؤول مساحة العمل إكمال الإعداد.",
+  "newApp.optimizeModelContactAdmin": "اطلب من أحد أعضاء مساحة العمل ممن يمكنهم إعداد النماذج تعيين نموذج اللغة الافتراضي.",
   "newApp.optimizeModelRequired": "قبل تحسين النص، اضبط نموذج لغة افتراضيًا متاحًا للنظام في إعدادات النماذج.",
   "newApp.optimizeNoChange": "لم يتم تعديل التعليمات.",
   "newApp.optimizeWithAI": "تحسين بالذكاء الاصطناعي",

@@ -85,8 +85,22 @@ class _FileTargets:
         }
 
 
+@pytest.fixture(scope="module")
+def _inner_files_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
-def targets(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]) -> Iterator[_FileTargets]:
+def targets(
+    _inner_files_app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_FileTargets]:
     """Compose the real inner API and seed independent workspace and file owners."""
     tenant = make_tenant(tenant_id=None, name="Workspace")
     foreign_tenant = make_tenant(tenant_id=None, name="Foreign Workspace")
@@ -164,18 +178,20 @@ def targets(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             FILES_ACCESS_TIMEOUT=300,
         ),
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _inner_files_app
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         redis = RedisClientWrapper()
         redis.initialize(connection)
-        app.extensions["application_services"] = build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis,
+        monkeypatch.setitem(
+            app.extensions,
+            "application_services",
+            build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            ),
         )
-        app.register_blueprint(bp)
         _is_setup_completed.reset_success()
         try:
             yield _FileTargets(

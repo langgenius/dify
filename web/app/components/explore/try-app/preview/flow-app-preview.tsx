@@ -1,4 +1,3 @@
-'use client'
 import type { JsonObject } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -1,4 +1,3 @@
-'use client'
 import type { MetaData, PluginCategoryEnum } from '../types'
 import type { GitHubPlugin } from '../update-plugin/check-github-update'
 import { Button } from '@langgenius/dify-ui/button'
@@ -31,7 +30,8 @@ type Props = {
 function GitHubUpdateAction({ plugin }: { plugin: GitHubPlugin }) {
   const { t } = useTranslation(['plugin'])
   const queryClient = useQueryClient()
-  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate()
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } =
+    useGitHubPluginUpdate(true)
   if (!showCheckVersion) return null
 
   const label = t(($) => $['action.checkForUpdates'], { ns: 'plugin' })

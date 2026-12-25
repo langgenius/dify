@@ -43,6 +43,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { workflowVersionHistoryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 
 type PublishWorkflowError = ErrorFromErrorMap<
   InferContractRouterErrorMap<typeof contract.apps.byAppId.workflows.publish.post>
@@ -203,7 +204,7 @@ const FeaturesTrigger = () => {
             throw new Error('Agent checklist failed')
           }
           if (publishKind === 'evaluation') reportRequestError(error)
-          else if (!isTriggerNodeLimitError(error)) toast.error(error.message)
+          else if (!isTriggerNodeLimitError(error)) toast.error(getErrorMessage(error))
           throw error
         })
         if (res) {

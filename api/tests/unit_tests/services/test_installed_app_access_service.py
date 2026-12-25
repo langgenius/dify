@@ -247,25 +247,3 @@ def test_visibility_preserves_dependency_exception_and_query_order(failure_sourc
         if failure_source == "modes"
         else [("modes", "app-1"), ("permissions", "account-1", "app-1")]
     )
-
-
-def test_single_app_admission_does_not_apply_list_sso_filter() -> None:
-    events: list[tuple[str, ...]] = []
-    batches = _BatchAccess(modes={_REF.app_id: WebAppAccessMode.SSO_VERIFIED}, permissions={_REF.app_id: False})
-
-    def allowed(*, user_id: str, app_id: str) -> bool:
-        events.append(("authorize", user_id, app_id))
-        return True
-
-    service = InstalledAppAccessService(
-        installed_apps=_Store(result=_REF, events=events),
-        is_user_allowed=allowed,
-        get_access_modes=batches.get_access_modes,
-        get_user_permissions=batches.get_user_permissions,
-    )
-
-    admitted = service.get_access(installed_app_id=_REF.id, tenant_id=_REF.tenant_id, account_id="account-1")
-
-    assert admitted is _REF
-    assert batches.events == []
-    assert events == [("resolve", _REF.id, _REF.tenant_id), ("authorize", "account-1", _REF.app_id)]

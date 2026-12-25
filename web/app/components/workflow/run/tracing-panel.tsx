@@ -1,4 +1,3 @@
-'use client'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { WorkflowLogRun } from './subagent-calls/context'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'

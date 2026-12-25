@@ -654,17 +654,6 @@ class TestAgentObservabilityQueriesCases:
         assert "m.invoke_from = :source" in scope_sql
 
     @staticmethod
-    def test_statistics_workflow_app_source_covers_all_versions_and_nodes() -> None:
-        source_filter = AgentObservabilityQueries.resolve_source_filter("workflow:app-2")
-
-        scope_sql = AgentObservabilityQueries._statistics_workflow_binding_filters_sql(source_filter)
-
-        assert "wanb.app_id = :source_app_id" in scope_sql
-        assert "wanb.workflow_id = :workflow_id" not in scope_sql
-        assert "wanb.workflow_version = :workflow_version" not in scope_sql
-        assert "wanb.node_id = :node_id" not in scope_sql
-
-    @staticmethod
     def test_workflow_metadata_numeric_sql_supports_postgresql_and_mysql(monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, DB_TYPE="postgresql")
 
@@ -1240,34 +1229,6 @@ class TestAgentObservabilityQueriesCases:
         assert rows[0]["account_id"] == "account-1"
 
     @staticmethod
-    def test_list_workflow_logs_uses_node_executions_without_messages(sqlite_session: Session) -> None:
-        workflow_app = _agent_observability_service_app(
-            app_id="workflow-app-1", name="Marketing Department", mode=AppMode.WORKFLOW
-        )
-        sqlite_session.add_all(
-            [
-                workflow_app,
-                _agent_observability_service_workflow_run(),
-                _agent_observability_service_node_execution(),
-                _agent_observability_service_workflow_binding(),
-            ]
-        )
-        sqlite_session.commit()
-        service = AgentObservabilityQueries(sqlite_session)
-
-        rows = service._list_workflow_conversation_logs(
-            app=_agent_observability_service_app(app_id="agent-app"),
-            agent_id="agent-1",
-            params=AgentLogQueryParams(),
-            source_filter=AgentObservabilityQueries.resolve_source_filter("workflow:workflow-app-1"),
-        )
-
-        assert rows[0]["id"] == "node-execution-1"
-        assert rows[0]["is_sub_agent"] is False
-        assert rows[0]["source"]["app_name"] == "Marketing Department"
-        assert rows[0]["account_id"] is None
-
-    @staticmethod
     @pytest.mark.parametrize("source_identity", ["persisted-binding", "source-version", "unique-legacy-binding"])
     def test_nested_agent_logs_and_messages_keep_source_identity(sqlite_session: Session, source_identity: str) -> None:
         source_app = _agent_observability_service_app(
@@ -1311,6 +1272,7 @@ class TestAgentObservabilityQueriesCases:
 
         assert logs["total"] == messages.total == 1
         assert logs["data"][0]["id"] == messages.data[0].message_id == execution.id
+        assert logs["data"][0]["is_sub_agent"] is False
         assert logs["data"][0]["source"]["id"] == "workflow:workflow-app-1:workflow-1:v1:node-1"
         assert messages.data[0].total_tokens == 454_064
         for source_filter in ("workflow:caller-app", "workflow:workflow-app-1:workflow-1:v2:node-1"):
@@ -1720,36 +1682,6 @@ class TestAgentObservabilityQueriesCases:
         }
         assert grouped_feedbacks["message-2"] == [feedbacks[2]]
         assert service._list_message_feedbacks(app=_agent_observability_service_app(), messages=[]) == {}
-
-    @staticmethod
-    def test_list_conversation_feedback_rates_maps_user_and_admin_sources(sqlite_session: Session) -> None:
-        messages = [_agent_observability_service_message(message_id=f"message-{index}") for index in range(1, 5)]
-        feedbacks = [
-            _feedback(message_id="message-1"),
-            _feedback(message_id="message-2"),
-            _feedback(message_id="message-3", rating=FeedbackRating.DISLIKE),
-            _feedback(message_id="message-4", rating=FeedbackRating.DISLIKE),
-            _feedback(message_id="message-1", source=FeedbackFromSource.ADMIN),
-        ]
-        sqlite_session.add_all(
-            [_agent_observability_service_app(), _agent_observability_service_conversation(), *messages, *feedbacks]
-        )
-        sqlite_session.commit()
-        service = AgentObservabilityQueries(sqlite_session)
-
-        rates = service._list_conversation_feedback_rates(
-            app=_agent_observability_service_app(),
-            conversation_ids=["conversation-1"],
-        )
-
-        assert rates == {"conversation-1": {"user_rate": 0.5, "operation_rate": 1.0}}
-        assert (
-            service._list_conversation_feedback_rates(
-                app=_agent_observability_service_app(),
-                conversation_ids=[],
-            )
-            == {}
-        )
 
     @staticmethod
     def test_workflow_node_serialization_helpers_handle_invalid_values() -> None:

@@ -8,10 +8,6 @@ vi.mock('@/i18n/client', () => ({
   setLocaleOnClient: vi.fn(),
 }))
 
-vi.mock('@/next/dynamic', () => ({
-  default: () => () => null,
-}))
-
 const mockSetLocaleOnClient = vi.mocked(setLocaleOnClient)
 
 describe('Signin Header', () => {
