@@ -7,6 +7,10 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
+import {
+  filterVisibleCatalogGroups,
+  useOptionalWorkspacePermissionVisibility,
+} from '../workspace-permission-visibility'
 import { EditorForm } from './editor-form'
 import { SetPermissions } from './permission-set-permissions'
 import { permissionSetCatalogOptions } from './queries'
@@ -34,6 +38,10 @@ export function PermissionSetEditor({
   )
 
   const { data: catalog } = useQuery(permissionSetCatalogOptions(resourceType))
+  const visibility = useOptionalWorkspacePermissionVisibility()
+  const visibleGroups = visibility
+    ? filterVisibleCatalogGroups(catalog?.groups, visibility)
+    : undefined
 
   return (
     <EditorForm
@@ -45,7 +53,7 @@ export function PermissionSetEditor({
       namePlaceholder={t(($) => $['permissionSet.namePlaceholder'])}
       descriptionPlaceholder={t(($) => $['permissionSet.descriptionPlaceholder'])}
       impact={t(($) => $['changes.affectedResources'])}
-      requirementScope={{ groups: catalog?.groups }}
+      requirementScope={{ groups: visibleGroups }}
       error={createSet.error ?? updateSet.error}
       isSaving={createSet.isPending || updateSet.isPending}
       onSave={(body) => {

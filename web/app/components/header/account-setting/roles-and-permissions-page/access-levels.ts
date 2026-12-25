@@ -55,6 +55,7 @@ export const getAccessLevelNameKey = (resourceType: RbacResourceType, level: Acc
 export function getAccessLevels(
   resourceType: RbacResourceType,
   matrix: readonly AccessMatrixItem[],
+  isPermissionVisible?: (key: string) => boolean,
 ): AccessLevelDefinition[] {
   const keys = new Set<string>()
   return ACCESS_LEVELS.flatMap((level) => {
@@ -65,7 +66,9 @@ export function getAccessLevels(
       return policy ? [policy] : []
     })
     if (policies.length === 0) return []
-    for (const policy of policies) for (const key of policy.permission_keys ?? []) keys.add(key)
+    for (const policy of policies)
+      for (const key of policy.permission_keys ?? [])
+        if (!isPermissionVisible || isPermissionVisible(key)) keys.add(key)
     return [{ level, keys: new Set(keys) }]
   })
 }

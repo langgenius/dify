@@ -1757,11 +1757,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/common/empty.tsx": {
     "react/no-array-index-key": {
       "count": 1

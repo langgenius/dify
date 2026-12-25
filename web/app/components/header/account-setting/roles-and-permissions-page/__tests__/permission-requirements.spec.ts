@@ -52,6 +52,19 @@ it.each([
     defaultKeys: ['app.acl.edit'],
     requiredKey: 'app.acl.preview',
   },
+  {
+    title: 'nothing for a hidden key kept in the draft when preview is cleared',
+    baselineKeys: ['app.acl.preview', 'app.acl.access_config'],
+    keys: ['app.acl.access_config'],
+    requiredKey: undefined,
+  },
+  {
+    title: 'nothing for a hidden key inherited from a default set when preview is cleared',
+    baselineKeys: ['app.acl.preview'],
+    keys: [],
+    defaultKeys: ['app.acl.access_config'],
+    requiredKey: undefined,
+  },
 ])('reports $title', ({ baselineKeys, keys, defaultKeys, requiredKey }) => {
   expect(
     findMissingRequirement(new Set(keys), baselineKeys, { defaultKeys, groups, needsPreview: true })

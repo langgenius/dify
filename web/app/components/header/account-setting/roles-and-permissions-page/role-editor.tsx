@@ -12,6 +12,12 @@ import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import {
+  filterVisibleCatalogGroups,
+  isWorkspacePermissionVisible,
+  useOptionalWorkspacePermissionVisibility,
+  useWorkspacePermissionVisibility,
+} from '../workspace-permission-visibility'
 import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { EditorForm } from './editor-form'
 import { FillPermissionsMenu } from './fill-permissions-menu'
@@ -43,6 +49,10 @@ export function RoleEditor({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: members } = useQuery(memberListOptions(language))
   const { data: catalog } = useQuery(roleCatalogOptions())
+  const visibility = useOptionalWorkspacePermissionVisibility()
+  const visibleGroups = visibility
+    ? filterVisibleCatalogGroups(catalog?.groups, visibility)
+    : undefined
   const setLists = useQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
   })
@@ -70,7 +80,7 @@ export function RoleEditor({
         members &&
         t(($) => $['changes.affectedMembers'], { count: getRoleMembers(members, role.id).length })
       }
-      requirementScope={{ groups: catalog?.groups, defaultKeys, needsPreview: true }}
+      requirementScope={{ groups: visibleGroups, defaultKeys, needsPreview: true }}
       error={createRole.error ?? updateRole.error}
       isSaving={createRole.isPending || updateRole.isPending}
       onSave={(body) => {
@@ -106,6 +116,7 @@ function NewRolePermissions({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
+  const visibility = useWorkspacePermissionVisibility()
   const { data } = useSuspenseQuery(roleListOptions(language))
   const setLists = useSuspenseQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
@@ -122,12 +133,14 @@ function NewRolePermissions({
           label={t(($) => $['startFrom.role'])}
           sources={roles}
           onFill={(role) =>
-            onFill([
-              ...(role.permission_keys ?? []),
-              ...setLists.flatMap(({ data }) => [
-                ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
-              ]),
-            ])
+            onFill(
+              [
+                ...(role.permission_keys ?? []),
+                ...setLists.flatMap(({ data }) => [
+                  ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
+                ]),
+              ].filter((key) => isWorkspacePermissionVisible(key, visibility)),
+            )
           }
         />
       </div>
