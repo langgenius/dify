@@ -3,7 +3,7 @@ import type { SelectorParam } from 'i18next'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, isAccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
@@ -34,7 +34,7 @@ export function useWebAppAccessControl(
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
-  const { canManageAccessPoint: canManage } = getAgentACLCapabilities(agent?.permission_keys)
+  const { canManageAccessPoint: canManage } = useAgentACLCapabilities(agent?.permission_keys)
   const hasAccessControl = Boolean(webAppAuthEnabled && appId && accessMode)
   const accessPermission = useWebAppAccessPermission(agent)
   const { data: hasAccessSubjects } = useQuery(

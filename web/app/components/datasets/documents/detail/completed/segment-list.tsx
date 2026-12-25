@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import Empty from './common/empty'
 import SegmentCard from './segment-card'
 import { SegmentCardSkeleton } from './segment-card/skeleton'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListSelection } from './segment-list-context'
 import { SegmentListRow } from './segment-list-row'
 
 type ISegmentListProps = {
@@ -45,8 +45,7 @@ const SegmentList = ({
   ref: Ref<HTMLDivElement>
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
-  const currSegment = useSegmentListContext((s) => s.currSegment)
-  const currChildChunk = useSegmentListContext((s) => s.currChildChunk)
+  const { currSegment, currChildChunk } = useSegmentListSelection()
 
   // Loading skeleton; an empty result kept from the previous search says nothing about the next one
   if (isLoading || (isPlaceholderData && items.length === 0)) return <SegmentListSkeleton />

@@ -2,11 +2,10 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import { zRecommendedAppResponse } from '@dify/contracts/api/console/explore/zod.gen'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { MemoryRouter } from 'react-router'
 import { toast } from '@/app/notifications'
 import {
   appAccessErrorAtom,
@@ -16,16 +15,14 @@ import {
 } from '@/features/app-access-error/state'
 import enCommon from '@/i18n/locales/en-US/common.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import TryApp from '../index'
 
+const navigation = createTestNavigation({ url: '/explore/apps' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 vi.unmock('react-i18next')
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => window.location.pathname,
-    searchParams: () => new URLSearchParams(window.location.search),
-  })
-})
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../app', () => ({ default: () => null }))
 vi.mock('../preview', () => ({ default: () => null }))
 vi.mock('../app-info', () => ({ default: () => null }))
@@ -60,7 +57,6 @@ it('shows the unified error inside a dismissible trial dialog, retaining the par
         <TryApp handle={handle} onOpenChange={onOpenChange} onCreate={vi.fn()} />
       </I18nextProvider>
     </QueryClientProvider>,
-    { wrapper: MemoryRouter },
   )
   act(() =>
     handle.openWithPayload(zRecommendedAppResponse.parse({ app_id: 'missing', can_trial: true })),

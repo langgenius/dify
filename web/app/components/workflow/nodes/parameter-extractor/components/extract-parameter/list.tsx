@@ -1,6 +1,5 @@
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import ListNoDataPlaceholder from '../../../_base/components/list-no-data-placeholder'
 import { ParameterItem } from './item'
@@ -16,29 +15,23 @@ type Props = {
 export function ExtractParameterList({ readonly, list, onChange }: Props) {
   const { t } = useTranslation(['workflowModels'])
 
-  const handleItemChange = useCallback(
-    (index: number) => {
-      return (payload: Param, moreInfo?: MoreInfo) => {
-        const newList = list.map((item, i) => {
-          if (i === index) return payload
+  const handleItemChange = (index: number) => {
+    return (payload: Param, moreInfo?: MoreInfo) => {
+      const newList = list.map((item, i) => {
+        if (i === index) return payload
 
-          return item
-        })
-        onChange(newList, moreInfo)
-      }
-    },
-    [list, onChange],
-  )
+        return item
+      })
+      onChange(newList, moreInfo)
+    }
+  }
 
-  const handleItemDelete = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = list.filter((_, i) => i !== index)
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleItemDelete = (index: number) => {
+    return () => {
+      const newList = list.filter((_, i) => i !== index)
+      onChange(newList)
+    }
+  }
 
   if (list.length === 0) {
     return (

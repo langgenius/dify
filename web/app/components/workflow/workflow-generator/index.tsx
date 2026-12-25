@@ -28,7 +28,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -39,7 +39,7 @@ import ModelParameterModal from '@/app/components/header/account-setting/model-p
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { toast } from '@/app/notifications'
 import { WORKFLOW_GENERATION_TIMEOUT_MS } from '@/config'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleClient } from '@/service/console'
 import { generateWorkflow, generateWorkflowStream } from '@/service/workflow-generator'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -156,8 +156,7 @@ const RecoveryDialog = ({
 function WorkflowGeneratorModal() {
   const { t } = useTranslation(['workflowGenerator', 'common', 'workflow'])
   const navigate = useNavigate()
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   const isOpen = useWorkflowGeneratorStore((s) => s.isOpen)
   const mode = useWorkflowGeneratorStore((s) => s.mode)
@@ -257,7 +256,7 @@ function WorkflowGeneratorModal() {
   // (e.g. open the same modal from a different Studio in another tab) we
   // hide the "Apply to current" button so the wrong-mode graph never lands
   // in the wrong Studio. Captured at Generate time, not Apply time.
-  const generatedModeRef = useRef<typeof mode | null>(null)
+  const [generatedMode, setGeneratedMode] = useState<typeof mode | null>(null)
 
   const abortInFlight = useCallback(() => {
     if (abortRef.current) {
@@ -328,7 +327,7 @@ function WorkflowGeneratorModal() {
     // Cancel any previous in-flight request (double-click guard).
     abortInFlight()
 
-    generatedModeRef.current = mode
+    setGeneratedMode(mode)
     setLastInstruction(instruction)
     setGenError(null)
     setPlan(null)
@@ -444,7 +443,6 @@ function WorkflowGeneratorModal() {
   // ran in this same mode — otherwise the user switched tabs mid-flight
   // and we'd be writing a workflow graph into a chatflow draft (or vice
   // versa). Falls back to "Create new app" only.
-  const generatedMode = generatedModeRef.current
   const generatedModeMatches = generatedMode === null || generatedMode === mode
   const canApplyToCurrent = !!currentAppId && currentAppMode === mode && generatedModeMatches
 
@@ -468,7 +466,7 @@ function WorkflowGeneratorModal() {
       void navigate(
         getRedirectionPath(
           { id: appId, mode: appMode, permission_keys: permissionKeys },
-          { isRbacEnabled },
+          permissionContext,
         ),
       )
     } catch (e: unknown) {
@@ -489,7 +487,7 @@ function WorkflowGeneratorModal() {
     } finally {
       setIsApplying(false)
     }
-  }, [current, instruction, mode, navigate, closeGenerator, t, isApplying, isRbacEnabled])
+  }, [current, instruction, mode, navigate, closeGenerator, t, isApplying, permissionContext])
 
   const handleApplyToCurrentConfirmed = useCallback(async () => {
     if (!current?.graph || !currentAppId || isApplying) return
@@ -502,10 +500,8 @@ function WorkflowGeneratorModal() {
         graph: current.graph as GeneratedGraph,
       })
       closeGenerator()
-      // Hard reload the workflow page so the canvas picks up the new draft —
-      // ``router.refresh()`` only revalidates server-rendered route data, and
-      // the Studio canvas is hydrated client-side via react-query / zustand.
-      if (typeof window !== 'undefined') window.location.reload()
+      // Hard reload the workflow page so the canvas picks up the new draft.
+      window.location.reload()
     } catch (e: unknown) {
       if (e instanceof WorkflowApplyHashCollisionError) {
         // Another tab edited the draft after we fetched it. Show a
@@ -808,7 +804,7 @@ function WorkflowGeneratorModal() {
           confirmLabel={t(($) => $['workflowGenerator.reload'], { ns: 'workflowGenerator' })}
           onConfirm={() => {
             setIsShowHashCollision(false)
-            if (typeof window !== 'undefined') window.location.reload()
+            window.location.reload()
           }}
         />
       </DialogContent>

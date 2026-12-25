@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { ModelProviderPluginSummary } from '../../index'
+import type { ModelProviderPluginSummary } from '../../model-provider-page-body'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
@@ -356,4 +356,34 @@ it('loads custom model credentials only when their management surface opens', as
   expect(screen.getByRole('dialog', { name: /customModelCredentials/ })).toHaveFocus()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByText('Production key')).not.toBeInTheDocument())
+})
+
+it('expands again when it was collapsed during a refresh', async () => {
+  const { user, queryClient } = setup()
+  await user.click(showModels())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  const refresh = createDeferred<Awaited<ReturnType<typeof api.models>>>()
+  api.models.mockReturnValue(refresh.promise)
+  void queryClient.invalidateQueries({
+    queryKey: consoleQuery.workspaces.current.modelProviders.byProvider.models.get.key(),
+  })
+  await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2))
+  await user.click(modelCount())
+  await waitFor(() => expect(screen.queryByText('GPT-4')).not.toBeInTheDocument())
+  await user.click(modelCount())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  await act(async () => refresh.resolve({ data: [model] }))
+})
+
+it('keeps the models on screen when a refresh fails', async () => {
+  const { user, queryClient } = setup()
+  await user.click(showModels())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  api.models.mockRejectedValue(new Error('offline'))
+  const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+    input: { params: { provider: providerId } },
+  })
+  await act(async () => queryClient.invalidateQueries({ queryKey: key }))
+  await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe('error'))
+  expect(screen.getByText('GPT-4')).toBeInTheDocument()
 })

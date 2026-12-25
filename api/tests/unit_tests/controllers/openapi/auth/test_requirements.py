@@ -113,7 +113,7 @@ from services.entities.feature_entities import (
 from services.errors.enterprise import EnterpriseServiceError
 from services.system_feature_service import SystemFeatureService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
-from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -2860,7 +2860,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/apps/{app_id}/runs"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}/nodes"): frozenset({"200", "default"}),
-    ("post", "/apps/{app_id}:publish"): frozenset({"200", "403", "422", "default"}),
+    ("post", "/apps/{app_id}:publish"): frozenset({"200", "400", "403", "422", "503", "default"}),
     ("get", "/apps/{app_id}/versions"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/versions/{version_id}:restore"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/release:check"): frozenset({"200", "default"}),
@@ -2895,7 +2895,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/members"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/members"): frozenset({"201", "422", "default"}),
     ("delete", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "default"}),
-    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "422", "default"}),
+    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "403", "422", "default"}),
     ("get", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "default"}),
     ("patch", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/webapp:reset"): frozenset({"200", "default"}),
@@ -3337,15 +3337,15 @@ class TestAuthMatrixCases:
         assert [*map(_canonical, spec.requirements)] == [*map(_canonical, DECLARED[route.id])]
 
     @staticmethod
-    @pytest.fixture
-    def openapi_document(config_overrides: Callable[..., None]) -> dict[str, object]:
-        config_overrides(SWAGGER_UI_ENABLED=True)
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        response = app.test_client().get("/openapi/v1/openapi.json")
-        assert response.status_code == 200
-        return response.get_json()
+    @pytest.fixture(scope="module")
+    def openapi_document() -> dict[str, object]:
+        with config_overrides_context(SWAGGER_UI_ENABLED=True):
+            app = Flask(__name__)
+            app.config["TESTING"] = True
+            app.register_blueprint(openapi_bp)
+            response = app.test_client().get("/openapi/v1/openapi.json")
+            assert response.status_code == 200
+            return response.get_json()
 
     @staticmethod
     def test_file_bearing_bodies_are_documented_as_multipart(openapi_document: dict[str, object]) -> None:

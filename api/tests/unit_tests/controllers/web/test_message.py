@@ -164,37 +164,44 @@ def history_signing_key() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="module")
+def _history_app() -> Flask:
+    application = Flask(__name__)
+    application.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", RESTX_ERROR_404_HELP=False)
+    db.init_app(application)
+    DifyLoginManager().init_app(application)
+    for name, prefix, resource in [
+        ("agent_web_history", "/api", WebMessageListApi),
+        ("agent_service_history", "/v1", ServiceMessageListApi),
+    ]:
+        blueprint = Blueprint(name, __name__, url_prefix=prefix)
+        ExternalApi(blueprint).add_resource(resource, "/messages")
+        application.register_blueprint(blueprint)
+    return application
+
+
 @pytest.fixture(params=["web", "service"])
 def history(
+    _history_app: Flask,
     request: pytest.FixtureRequest,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[EndUserHistory]:
     """Persist a published Agent and two actors; yield real authenticated GET routes.
 
     Both app databases share the unit fixture's isolated SQLite file. Teardown
-    removes only this Flask app's session/engine; no shared service is contacted.
+    removes only this Flask app's session; no shared service is contacted.
     """
     assert request.param in {"web", "service"}
     with config_overrides_context(
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
         RBAC_ENABLED=False,
     ):
-        application = Flask(__name__)
-        application.config.update(
-            TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url), RESTX_ERROR_404_HELP=False
-        )
-        db.init_app(application)
-        application.extensions["application_services"] = account_application_services
-        DifyLoginManager().init_app(application)
-        for name, prefix, resource in [
-            ("agent_web_history", "/api", WebMessageListApi),
-            ("agent_service_history", "/v1", ServiceMessageListApi),
-        ]:
-            blueprint = Blueprint(name, __name__, url_prefix=prefix)
-            ExternalApi(blueprint).add_resource(resource, "/messages")
-            application.register_blueprint(blueprint)
+        application = _history_app
+        monkeypatch.setitem(db._app_engines, application, {None: sqlite_engine})
+        monkeypatch.setitem(application.extensions, "application_services", account_application_services)
         with sqlite_session_factory.begin() as session:
             tenant = Tenant(name="Agent workspace")
             account = Account(name="Owner", email=f"agent-{uuid4()}@example.test")
@@ -311,7 +318,6 @@ def history(
                 )
             finally:
                 db.session.remove()
-                db.engine.dispose()
 
 
 def _deliver(recorder: _AgentProcessRecorder, event: RunEvent) -> None:
@@ -547,6 +553,23 @@ def test_agent_outcomes_labels_and_privacy_survive_end_user_sse_and_history(
             assert quota["reason"] == ("call_limit_reached" if scenario == "cap" else None)
         if scenario in {"cap", "failure", "cancel", "validation"}:
             assert activity["error"]
+
+
+@pytest.mark.parametrize("history", ["web"], indirect=True)
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [(Decimal("0E-7"), "0.0000000"), (Decimal("1E-7"), "0.0000001"), (Decimal("1.2300000"), "1.2300000"), (None, None)],
+)
+def test_web_history_serializes_nullable_prices_as_fixed_point(
+    history: EndUserHistory, price: Decimal | None, expected: str | None
+) -> None:
+    """The WebApp validates the full history page against a decimal string schema without exponents."""
+    with history.sessions.begin() as session:
+        session.get_one(Message, history.message.id).total_price = price
+
+    response = history.history()
+    assert response.status_code == 200
+    assert response.get_json()["data"][0]["total_price"] == expected
 
 
 def test_message_history_admission_and_end_user_isolation(history: EndUserHistory) -> None:

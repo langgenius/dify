@@ -1,6 +1,6 @@
 import type { Credential, ModelProvider } from '../../declarations'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -21,28 +21,25 @@ export function useActivateCredential(provider: ModelProvider) {
   useEffect(() => {
     selectedIdRef.current = selectedCredentialId
   }, [selectedCredentialId])
-  const activate = useCallback(
-    (credential: Credential) => {
-      if (credential.credential_id === selectedIdRef.current) return
-      setOptimisticId(credential.credential_id)
-      mutate(
-        {
-          params: { provider: provider.provider },
-          body: { credential_id: credential.credential_id },
+  const activate = (credential: Credential) => {
+    if (credential.credential_id === selectedIdRef.current) return
+    setOptimisticId(credential.credential_id)
+    mutate(
+      {
+        params: { provider: provider.provider },
+        body: { credential_id: credential.credential_id },
+      },
+      {
+        onError: (error) => {
+          setOptimisticId(undefined)
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+          )
         },
-        {
-          onError: (error) => {
-            setOptimisticId(undefined)
-            toast.error(
-              getErrorMessage(error) ??
-                t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-            )
-          },
-        },
-      )
-    },
-    [mutate, provider.provider, t],
-  )
+      },
+    )
+  }
   return {
     selectedCredentialId,
     isActivating: isPending,

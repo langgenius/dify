@@ -1,4 +1,3 @@
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { LinkNode } from '@lexical/link'
 import { ListItemNode, ListNode } from '@lexical/list'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -61,7 +60,7 @@ type NoteEditorContextProviderProps = {
 }
 export const NoteEditorContextProvider = memo(
   ({ value, children, editable = true }: NoteEditorContextProviderProps) => {
-    const storeRef = useRefWithInit(createNoteEditorStore)
+    const [store] = useState(createNoteEditorStore)
 
     let initialValue = null
     try {
@@ -85,7 +84,7 @@ export const NoteEditorContextProvider = memo(
     )
 
     return (
-      <NoteEditorContext value={storeRef.current}>
+      <NoteEditorContext value={store}>
         <LexicalExtensionComposer extension={extension} contentEditable={null}>
           <NoteEditorContentSynchronizer value={value} />
           {children}

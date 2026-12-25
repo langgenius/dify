@@ -15,14 +15,16 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -30,8 +32,18 @@ import {
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import Debug from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type DebugProps = ComponentProps<typeof Debug>
 const api = vi.hoisted(() => ({
@@ -91,13 +103,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.messages.byMessageId.get': (input) => api.message(input),
     }),
   }
-})
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    pathname: () => '/app/app-1/configuration',
-  })
 })
 
 const comparisonModels = [
@@ -173,8 +178,7 @@ function setup({
     const [configs, setConfigs] = useState(models)
     return (
       <NuqsTestingAdapter>
-        <ContextSelectorProvider
-          context={ConfigContext}
+        <ConfigContext
           value={{ ...initial, inputs, setInputs, formattingChanged, setFormattingChanged }}
         >
           <FeaturesProvider
@@ -203,7 +207,7 @@ function setup({
               <AppToaster toastManager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
-        </ContextSelectorProvider>
+        </ConfigContext>
       </NuqsTestingAdapter>
     )
   }

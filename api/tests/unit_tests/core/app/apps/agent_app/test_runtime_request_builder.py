@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import httpx
 import pytest
@@ -24,7 +25,7 @@ from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.layers.user_prompt import layer as user_prompt_layer
-from dify_agent.protocol import CreateRunRequest
+from dify_agent.protocol import CreateRunRequest, RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Deps, LayerData, Services
 from dify_trace_sdk.events import TraceEvent
@@ -33,6 +34,7 @@ from pydantic import JsonValue, ValidationError
 from pydantic_ai.messages import BinaryContent, ImageUrl
 from pytest_mock import MockerFixture
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
     DIFY_CORE_TOOLS_LAYER_ID,
@@ -71,6 +73,8 @@ from models.agent_config_entities import (
     AppVariableConfig,
 )
 from services.agent.knowledge_runtime_config import KnowledgeModelFactoryProvider
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
@@ -113,6 +117,7 @@ def _default_model_profile(
 def _builder(
     *,
     request_builder: AgentBackendRunRequestBuilder | None = None,
+    call_launch: AgentCallLaunchGateway | None = None,
     dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
     model_profile_resolver: ModelRuntimeProfileResolver | None = None,
     prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
@@ -121,6 +126,7 @@ def _builder(
 ) -> AgentAppRuntimeRequestBuilder:
     return AgentAppRuntimeRequestBuilder(
         request_builder=request_builder,
+        call_launch=call_launch,
         dify_tools_builder=dify_tools_builder or _NoToolsBuilder(),
         skill_configs_loader=_empty_skill_configs,
         model_profile_resolver=model_profile_resolver or _default_model_profile,
@@ -183,7 +189,8 @@ class TestBuildForAgentApp:
         assert [layer.name for layer in request.composition.layers][0] == "agent_app_user_prompt"
 
 
-def test_builder_carries_application_trace_context_but_redacts_it_from_request_logs() -> None:
+@pytest.mark.parametrize("source", ["app", "child_inherited", "child_disabled"])
+def test_builder_carries_only_authorized_application_trace_context(source: str) -> None:
     from uuid import uuid4
 
     from dify_agent.layers.execution_context import ApplicationTracingContext
@@ -196,8 +203,16 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
         session_id="private-session",
         capture_content=False,
     )
-    context = _ctx(_soul_with_model())
     hooks = RecordingTracingHooks(tracing)
+    inherited = tracing.model_copy(update={"invocation_id": uuid4()})
+    context = _ctx(_soul_with_model())
+    if source != "app":
+        context = replace(
+            context,
+            prepare_child_delegation=lambda _capture: None,
+            child_tracing=inherited if source == "child_inherited" else None,
+        )
+    expected = tracing if source == "app" else context.child_tracing
     app = Flask(__name__)
     bind_tracing(
         app,
@@ -208,12 +223,12 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     with app.app_context():
         result = _builder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
-    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
+    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == expected
     redacted = next(
         item for item in result.redacted_request["composition"]["layers"] if item["name"] == "execution_context"
     )
-    assert redacted["config"]["tracing"] == "[REDACTED]"
-    assert hooks.agent_apps == [context]
+    assert redacted["config"].get("tracing") == ("[REDACTED]" if expected else None)
+    assert hooks.agent_apps == ([context] if source == "app" else [])
 
 
 class _NoToolsBuilder:
@@ -349,6 +364,37 @@ def _soul_with_dify_tool(provider_type: ToolProviderType, provider_id: str, tool
         )
     ]
     return soul
+
+
+def test_parent_call_layer_uses_saved_identity_and_keeps_capability_out_of_request_logs() -> None:
+    target_id = "11111111-1111-1111-1111-111111111111"
+    soul = _soul_with_model()
+    soul.prompt.system_prompt = f"Delegate to [§agent:{target_id}:old name§]."
+    upload_id = "22222222-2222-2222-2222-222222222222"
+    uploaded = _document_file().model_copy(update={"reference": build_file_reference(record_id=upload_id)})
+    context = _ctx(soul, files=(uploaded,))
+    gateway = create_autospec(AgentCallLaunchGateway, instance=True)
+    launch = AgentCallLaunch(
+        ParentScope(
+            "tenant-1", "app-1", "root", "run", "agent-1", PrincipalKind.END_USER, "user-1", ParentSurface.AGENT_APP
+        ),
+        create_autospec(AgentCallService, instance=True),
+        RunLayerSpec(name="agent_call", config={"capability": "private-fixture-value"}),
+        {target_id: "Authorized target"},
+    )
+    gateway.agent_app.return_value = launch
+
+    result = _builder(call_launch=gateway, dify_tools_builder=_NoToolsBuilder()).build(context)
+
+    gateway.agent_app.assert_called_once_with(
+        context, granted_upload_ids=frozenset({upload_id}), temporary_configuration=None
+    )
+    assert result.delegation is launch
+    assert result.request.composition.layers[-1] == launch.layer
+    prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
+    assert prompt.config["prefix"] == f"Delegate to Authorized target (call_agent selector={target_id})."
+    assert "private-fixture-value" not in json.dumps(result.redacted_request)
+    assert all(layer["name"] != "agent_call" for layer in result.redacted_request["composition"]["layers"])
 
 
 def _image_file() -> File:
@@ -560,9 +606,12 @@ class TestAgentAppRuntimeRequestBuilder:
 
     @pytest.mark.parametrize("vision", [False, True])
     @pytest.mark.parametrize("transport", ["url", "base64"])
-    def test_knowledge_image_search_retains_named_upload_references(
-        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str
+    @pytest.mark.parametrize("consumer", ["knowledge", "temporary", "native", "both"])
+    # spec: agent-v2-conversation-runtime/offer-vision-uploads-to-a-delegating-parent
+    def test_named_uploads_are_selectable_without_losing_vision_content(
+        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str, consumer: str
     ) -> None:
+        """Verify the actual model-facing content and avoid duplicate references when both features are active."""
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         model_factory = RecordingModelFactory(schema=llm_schema(features=[ModelFeature.VISION] if vision else []))
 
@@ -582,19 +631,27 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         soul = _soul_with_model()
-        soul.knowledge = AgentSoulConfig.model_validate(
-            {
-                "knowledge": {
-                    "spaces": [
-                        {
-                            "id": "docs",
-                            "control_space_id": "00000000-0000-4000-8000-000000000001",
-                            "name": "Docs",
-                        }
-                    ]
+        knowledge_enabled = consumer in ("knowledge", "both")
+        if knowledge_enabled:
+            soul.knowledge = AgentSoulConfig.model_validate(
+                {
+                    "knowledge": {
+                        "spaces": [
+                            {
+                                "id": "docs",
+                                "control_space_id": "00000000-0000-4000-8000-000000000001",
+                                "name": "Docs",
+                            }
+                        ]
+                    }
                 }
-            }
-        ).knowledge
+            ).knowledge
+        if consumer in ("temporary", "both"):
+            soul.allow_temporary_agents = True
+        if consumer == "native":
+            soul.call_agents = AgentSoulConfig.model_validate(
+                {"call_agents": [{"kind": "dify", "agent_id": "11111111-1111-4111-8111-111111111111"}]}
+            ).call_agents
         upload_ids = ["a013fb44-3e12-4f5d-8de2-000000000001", "a013fb44-3e12-4f5d-8de2-000000000002"]
         references = [build_file_reference(record_id=upload_id) for upload_id in upload_ids]
         # Cover both raw upload IDs and already-canonical references, with distinct filenames.
@@ -617,9 +674,9 @@ class TestAgentAppRuntimeRequestBuilder:
             model_profile_resolver=_model_profile("vision") if vision else _model_profile(),
             prompt_message_content_builder=image_content,
             knowledge_model_factory=model_factory,
-        ).build(_ctx(soul, query="Search knowledge using these images.", files=files))
+        ).build(_ctx(soul, query="Use the first image for this task.", files=files))
         layers = {layer.name: layer for layer in result.request.composition.layers}
-        assert "knowledge_fs" in layers
+        assert ("knowledge_fs" in layers) is knowledge_enabled
         config = DifyUserPromptLayerConfig.model_validate(layers["agent_app_user_prompt"].config)
         # Render the serialized request through the actual runtime module, not just the API DTO.
         http_client = httpx.AsyncClient()

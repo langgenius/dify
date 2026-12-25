@@ -5,12 +5,14 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import {
   createFileTabSkillDetail,
   createReferencePickerSkillDetail,
   createSkillDetail,
   createSkillVersion,
+  detailNavigation,
   getFileTabButton,
   getFileTreeButton,
   getLiveMarkdownEditor,
@@ -189,7 +191,8 @@ describe('SkillDetailPage navigation', () => {
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
     const { wrapper } = createNuqsTestWrapper()
-    const { rerender } = render(
+    const renderInRoute = createRouterTestRenderer(render, detailNavigation)
+    const { rerender } = renderInRoute(
       <QueryClientProvider client={queryClient}>
         <SkillDetailPageRoute />
       </QueryClientProvider>,
@@ -208,8 +211,10 @@ describe('SkillDetailPage navigation', () => {
     )
     expect(screen.queryByTestId('skill-detail-sidebar-header')).not.toBeInTheDocument()
 
-    mocks.routeSkillId = 'copied-skill'
     mocks.skillDetail = createSkillDetail({ id: 'copied-skill', display_name: 'Copied skill' })
+    act(() =>
+      detailNavigation.navigate('/skills/copied-skill', { params: { skillId: 'copied-skill' } }),
+    )
     rerender(
       <QueryClientProvider client={queryClient}>
         <SkillDetailPageRoute />

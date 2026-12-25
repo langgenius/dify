@@ -118,7 +118,7 @@ describe('IpPoliciesPage', () => {
 
       const dialog = screen.getByRole('dialog', { name: 'Internal Network' })
       expect(dialog).toHaveAccessibleDescription(
-        'Only the workspace owner and admins can edit IP policies.',
+        'You can view IP policies, but you don’t have permission to edit them.',
       )
       expect(within(dialog).getAllByText('Internal Network')).toHaveLength(1)
       expect(within(dialog).queryByText('Name')).not.toBeInTheDocument()
@@ -789,7 +789,9 @@ describe('IpPoliciesPage', () => {
     expect(
       screen.getByRole('heading', { name: 'No IP policies in this workspace yet' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('Ask a workspace owner or admin to create one.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Ask a workspace member who can manage IP policies to create one.'),
+    ).toBeInTheDocument()
     expect(
       screen.queryByText('A policy is the list of IP addresses allowed in.'),
     ).not.toBeInTheDocument()

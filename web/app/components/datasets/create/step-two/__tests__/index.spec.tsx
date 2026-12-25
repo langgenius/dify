@@ -11,7 +11,6 @@ import { assert } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -22,17 +21,18 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import StepTwo from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof import('@/service/console').consoleClient.datasets.init.post>(),
@@ -126,7 +126,7 @@ async function setup(
   const onSave = vi.fn()
   const onCancel = vi.fn()
   const tree = (
-    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+    <DatasetDetailContext value={{ dataset }}>
       <AppToaster timeout={0} />
       <StepTwo
         dataSourceType={DataSourceType.FILE}
@@ -139,7 +139,7 @@ async function setup(
         datasetId={dataset?.id}
         {...props}
       />
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
   const root = strictMode ? <StrictMode>{tree}</StrictMode> : tree
   const view = await act(async () =>

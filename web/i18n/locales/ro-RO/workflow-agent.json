@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Contactează persoana responsabilă de întreținerea agentului.",
+  "nodes.agent.checklist.incomplete": "Nu s-a putut finaliza verificarea referințelor la agenți. Încearcă din nou înainte de publicare.",
   "nodes.agent.clickToViewParameterSchema": "Click pentru a vizualiza schema parametrilor",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> conține {{original}} caractere și depășește limita de {{limit}} de caractere per variabilă. Agentul a primit doar primele {{sent}} de caractere.",
   "nodes.agent.installPlugin.cancel": "Anula",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "O configurare unică ce există doar în acest nod",
   "nodes.agent.roster.inlineSetup.name": "Configurare inline",
   "nodes.agent.roster.inlineSetup.type": "Doar în acest nod",
+  "nodes.agent.roster.loadFailed": "Nu s-au putut încărca detaliile agentului",
   "nodes.agent.roster.makeCopy": "Creează o copie",
   "nodes.agent.roster.openPanel": "Deschide detaliile {{name}}",
   "nodes.agent.roster.panelLabel": "Detaliile {{name}}",
+  "nodes.agent.roster.unavailable": "Agent indisponibil",
   "nodes.agent.sessionContinuity.description": "Când este activat, agentul își păstrează istoricul în acest chat. Când este dezactivat, începe o sesiune nouă pentru fiecare mesaj al utilizatorului.",
   "nodes.agent.sessionContinuity.title": "Continuă sesiunea agentului",
   "nodes.agent.strategy.configureTip": "Vă rugăm să configurați strategia agentică.",

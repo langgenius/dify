@@ -32,14 +32,10 @@ from tests.helpers.unit.config_override import apply_config_overrides
 
 
 @pytest.mark.parametrize("foreign_tenant", [False, True])
-@pytest.mark.parametrize("payload_type", list(ExecutionOffLoadType))
-@pytest.mark.parametrize("bulk", [False, True])
 def test_full_payloads_load_owned_files_after_closing_the_database_session(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    payload_type: ExecutionOffLoadType,
     foreign_tenant: bool,
-    bulk: bool,
 ) -> None:
     file = UploadFile(
         tenant_id="other-tenant" if foreign_tenant else "tenant",
@@ -57,37 +53,7 @@ def test_full_payloads_load_owned_files_after_closing_the_database_session(
     file_id = file.id
     with sqlite_session_factory.begin() as session:
         session.add(file)
-    execution = WorkflowNodeExecutionModel(
-        id="execution",
-        tenant_id="tenant",
-        inputs='{"truncated":true}',
-        outputs='{"truncated":true}',
-        process_data='{"truncated":true}',
-    )
-    execution.offload_data = []
     repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
-    load = {
-        ExecutionOffLoadType.INPUTS: repository.load_full_inputs,
-        ExecutionOffLoadType.OUTPUTS: repository.load_full_outputs,
-        ExecutionOffLoadType.PROCESS_DATA: repository.load_full_process_data,
-    }[payload_type]
-
-    def read_payload() -> Mapping[str, object] | None:
-        if bulk:
-            full = repository.load_full_payloads([execution])[execution.id]
-            return {
-                ExecutionOffLoadType.INPUTS: full.inputs,
-                ExecutionOffLoadType.OUTPUTS: full.outputs,
-                ExecutionOffLoadType.PROCESS_DATA: full.process_data,
-            }[payload_type]
-        return load(execution)
-
-    assert read_payload() == {"truncated": True}
-    execution.offload_data.append(
-        WorkflowNodeExecutionOffload(
-            tenant_id="tenant", app_id="app", node_execution_id="execution", type_=payload_type, file_id=file_id
-        )
-    )
     readers: list[Session] = []
 
     def track_reader(session: Session, *_args: object) -> None:
@@ -100,15 +66,58 @@ def test_full_payloads_load_owned_files_after_closing_the_database_session(
         return b'{"complete":"payload"}'
 
     monkeypatch.setattr(storage, "load", load_storage)
-    event.listen(sqlite_session_factory, "after_begin", track_reader)
-    try:
-        if foreign_tenant:
-            with pytest.raises(AssertionError, match="execution's tenant"):
-                read_payload()
-        else:
-            assert read_payload() == {"complete": "payload"}
-    finally:
-        event.remove(sqlite_session_factory, "after_begin", track_reader)
+    loaders = {
+        ExecutionOffLoadType.INPUTS: repository.load_full_inputs,
+        ExecutionOffLoadType.OUTPUTS: repository.load_full_outputs,
+        ExecutionOffLoadType.PROCESS_DATA: repository.load_full_process_data,
+    }
+
+    def read_payload(
+        current_execution: WorkflowNodeExecutionModel,
+        current_payload_type: ExecutionOffLoadType,
+        *,
+        current_bulk: bool,
+    ) -> Mapping[str, object] | None:
+        if current_bulk:
+            full = repository.load_full_payloads([current_execution])[current_execution.id]
+            return {
+                ExecutionOffLoadType.INPUTS: full.inputs,
+                ExecutionOffLoadType.OUTPUTS: full.outputs,
+                ExecutionOffLoadType.PROCESS_DATA: full.process_data,
+            }[current_payload_type]
+        return loaders[current_payload_type](current_execution)
+
+    for payload_type in ExecutionOffLoadType:
+        for bulk in (False, True):
+            execution = WorkflowNodeExecutionModel(
+                id="execution",
+                tenant_id="tenant",
+                inputs='{"truncated":true}',
+                outputs='{"truncated":true}',
+                process_data='{"truncated":true}',
+            )
+            execution.offload_data = []
+
+            assert read_payload(execution, payload_type, current_bulk=bulk) == {"truncated": True}
+            execution.offload_data.append(
+                WorkflowNodeExecutionOffload(
+                    tenant_id="tenant",
+                    app_id="app",
+                    node_execution_id="execution",
+                    type_=payload_type,
+                    file_id=file_id,
+                )
+            )
+            readers.clear()
+            event.listen(sqlite_session_factory, "after_begin", track_reader)
+            try:
+                if foreign_tenant:
+                    with pytest.raises(AssertionError, match="execution's tenant"):
+                        read_payload(execution, payload_type, current_bulk=bulk)
+                else:
+                    assert read_payload(execution, payload_type, current_bulk=bulk) == {"complete": "payload"}
+            finally:
+                event.remove(sqlite_session_factory, "after_begin", track_reader)
 
 
 @pytest.mark.parametrize("execution_count", [2, 1001])

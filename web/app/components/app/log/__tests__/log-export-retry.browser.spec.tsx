@@ -4,6 +4,7 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   logExportResultDismissHandlers,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
@@ -104,6 +105,10 @@ const fake = setupFakeApi(() => {
                   estimated_rows: latestTask?.estimated_rows ?? null,
                 }
               },
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('conversation', params.app_id, params.task_id),
+              },
             },
           },
         },
@@ -178,13 +183,16 @@ it('checks latest without creating another export when the retry response is los
   expect(post).toHaveBeenCalledTimes(2)
   await retryStatus.click()
 
-  const download = lastExport.getByRole('link', { name: 'common.operation.download' })
+  const download = lastExport.getByRole('button', { name: 'common.operation.download' })
+  await expect.element(download).toBeVisible()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retryTaskId}`,
+    .poll(
+      () =>
+        fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post.mock
+          .lastCall?.[0].params.task_id,
     )
+    .toBe(retryTaskId)
   await expect.element(progressAlert).not.toBeInTheDocument()
   expectRepeatedExportFilters(2)
 })

@@ -5,9 +5,19 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QualityPage } from '../page'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 // The evaluation panel and report have their own suite; this page only routes to them.
 vi.mock('../quality-evaluation-panel', () => ({
@@ -42,11 +52,6 @@ const serviceMock = vi.hoisted(() => ({
   updateGolden: vi.fn(),
 }))
 
-const routerMock = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
-
 const navigationMock = vi.hoisted(() => ({
   run: undefined as string | undefined,
   tab: undefined as string | undefined,
@@ -54,13 +59,6 @@ const navigationMock = vi.hoisted(() => ({
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_edit'] as KnowledgeFsProductPermission[],
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => routerMock,
-  })
-})
 
 vi.mock('@/app/notifications', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
@@ -933,7 +931,9 @@ describe('QualityPage', () => {
         params: { bad_case_id: 'bad-1', control_space_id: 'space-1' },
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/retrieval?trace=trace-42')
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
+      '/datasets/new/space-1/retrieval?trace=trace-42',
+    )
   })
 
   // spec: knowledge-quality/a-flagged-retrieval-appears-in-the-list
@@ -1106,7 +1106,7 @@ describe('QualityPage', () => {
     )
 
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith(
+      expect(testNavigation.router.push).toHaveBeenCalledWith(
         '/datasets/new/space-1/retrieval?retest=trace-42&trace=trace-42',
       ),
     )

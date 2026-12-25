@@ -6,16 +6,28 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import CreateFromPipeline from '../index'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents/create-from-pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const workspace = vi.hoisted(() => ({
   workspace_id: 'workspace-1',
@@ -33,7 +45,6 @@ const workspace = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   capacity: vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
-  replace: vi.fn(),
 }))
 // Virtualizer measurement is supplied by the browser in production.
 vi.mock('@tanstack/react-virtual')
@@ -72,17 +83,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ datasetId: 'dataset-1' }),
-    navigation: () => ({ push: vi.fn(), replace: api.replace, back: vi.fn() }),
-    pathname: () => '/datasets/dataset-1/documents/create-from-pipeline',
-  })
-})
 
 beforeEach(() => {
-  api.replace.mockReset()
+  navigation.router.replace.mockReset()
   api.upload.mockReset().mockResolvedValue({
     id: 'file-1',
     name: 'Guide.pdf',
@@ -156,8 +159,7 @@ function renderPage({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
+      <DatasetDetailContext
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -167,7 +169,7 @@ function renderPage({
         }}
       >
         <CreateFromPipeline />
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,
@@ -190,7 +192,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
-  await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
+  await waitFor(() =>
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'),
+  )
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).not.toBeInTheDocument()

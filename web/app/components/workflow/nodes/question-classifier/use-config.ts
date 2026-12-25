@@ -3,7 +3,7 @@ import type { QuestionClassifierNodeType } from './types'
 import type { Topic } from '@/app/components/workflow/nodes/_base/components/branch-list/types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { startTransition, useCallback, useEffect, useRef } from 'react'
+import { startTransition, useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { useUpdateNodeInternals } from 'reactflow'
 import { checkHasQueryBlock } from '@/app/components/base/prompt-editor/constants'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -44,7 +44,11 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     inputRef.current = inputs
   }, [inputs])
 
-  const isHandlingModelChangeRef = useRef(false)
+  const pendingVisionSyncModelRef = useRef<{
+    provider: string
+    name: string
+    mode?: string
+  } | null>(null)
   const { currentProvider, currentModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -53,15 +57,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
   const modelMode = inputs.model?.mode
   const isChatModel = modelMode === 'chat'
 
-  const handleVisionChange = useCallback(
-    (newPayload: QuestionClassifierNodeType['vision']) => {
-      const newInputs = produce(inputRef.current, (draft) => {
-        draft.vision = newPayload
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleVisionChange = (newPayload: QuestionClassifierNodeType['vision']) => {
+    const newInputs = produce(inputRef.current, (draft) => {
+      draft.vision = newPayload
+    })
+    setInputs(newInputs)
+  }
 
   const {
     isVisionModel,
@@ -80,8 +81,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
         draft.model.name = model.modelId
         draft.model.mode = model.mode!
       })
-      isHandlingModelChangeRef.current = true
       setInputs(newInputs)
+      pendingVisionSyncModelRef.current = {
+        provider: model.provider,
+        name: model.modelId,
+        mode: model.mode,
+      }
     },
     [setInputs],
   )
@@ -98,34 +103,39 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     }
   }, [model.provider, currentProvider, currentModel, handleModelChanged])
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: Record<string, unknown>) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.model.completion_params = newParams
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleCompletionParamsChange = (newParams: Record<string, unknown>) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.model.completion_params = newParams
+    })
+    setInputs(newInputs)
+  }
 
-  // change to vision model to set vision enabled, else disabled
-  useEffect(() => {
-    if (!isHandlingModelChangeRef.current) return
-    isHandlingModelChangeRef.current = false
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
     startTransition(() => {
       handleVisionConfigAfterModelChanged()
     })
-  }, [handleVisionConfigAfterModelChanged, isVisionModel])
+  })
 
-  const handleQueryVarChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.query_variable_selector = newVar as ValueSelector
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  // change to vision model to set vision enabled, else disabled
+  useEffect(() => {
+    const pendingModel = pendingVisionSyncModelRef.current
+    if (
+      !pendingModel ||
+      model.provider !== pendingModel.provider ||
+      model.name !== pendingModel.name ||
+      model.mode !== pendingModel.mode
+    )
+      return
+    pendingVisionSyncModelRef.current = null
+    syncVisionConfigAfterModelChanged()
+  }, [model.provider, model.name, model.mode])
+
+  const handleQueryVarChange = (newVar: ValueSelector | string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.query_variable_selector = newVar as ValueSelector
+    })
+    setInputs(newInputs)
+  }
 
   useEffect(() => {
     const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
@@ -169,31 +179,28 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     })
   }, [defaultConfig, isChatflow, isSnippetFlow, setInputs, startNodeId])
 
-  const handleClassesChange = useCallback(
-    (newClasses: Topic[]) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.classes = newClasses
-        draft._targetBranches = newClasses.map((item: Topic) => ({
-          id: item.id,
-          name: item.name,
-        }))
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleClassesChange = (newClasses: Topic[]) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.classes = newClasses
+      draft._targetBranches = newClasses.map((item: Topic) => ({
+        id: item.id,
+        name: item.name,
+      }))
+    })
+    setInputs(newInputs)
+  }
 
-  const filterInputVar = useCallback((varPayload: Var) => {
+  const filterInputVar = (varPayload: Var) => {
     const scalarVariableTypes: readonly VarType[] = [VarType.number, VarType.string]
 
     return scalarVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
-  const filterVisionInputVar = useCallback((varPayload: Var) => {
+  const filterVisionInputVar = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
 
     return fileVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -211,49 +218,40 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     context: false,
   }
 
-  const handleInstructionChange = useCallback(
-    (instruction: string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.instruction = instruction
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleInstructionChange = (instruction: string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.instruction = instruction
+    })
+    setInputs(newInputs)
+  }
 
-  const handleMemoryChange = useCallback(
-    (memory?: Memory) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.memory = memory
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleMemoryChange = (memory?: Memory) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.memory = memory
+    })
+    setInputs(newInputs)
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     return varPayload.type === VarType.string
-  }, [])
+  }
 
-  const handleSortTopic = useCallback(
-    (newTopics: (Topic & { id: string })[]) => {
-      const newInputs = produce(inputs, (draft) => {
-        const sortedTopics = newTopics.filter(Boolean)
-        draft.classes = sortedTopics.map((item) => ({
-          id: item.id,
-          name: item.name,
-          label: item.label,
-        }))
-        draft._targetBranches = sortedTopics.map((item) => ({
-          id: item.id,
-          name: item.name,
-        }))
-      })
-      setInputs(newInputs)
-      updateNodeInternals(id)
-    },
-    [id, inputs, setInputs, updateNodeInternals],
-  )
+  const handleSortTopic = (newTopics: (Topic & { id: string })[]) => {
+    const newInputs = produce(inputs, (draft) => {
+      const sortedTopics = newTopics.filter(Boolean)
+      draft.classes = sortedTopics.map((item) => ({
+        id: item.id,
+        name: item.name,
+        label: item.label,
+      }))
+      draft._targetBranches = sortedTopics.map((item) => ({
+        id: item.id,
+        name: item.name,
+      }))
+    })
+    setInputs(newInputs)
+    updateNodeInternals(id)
+  }
 
   return {
     readOnly,

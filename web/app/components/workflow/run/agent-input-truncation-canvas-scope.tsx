@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { CommonNodeType } from '../types'
-import { useCallback } from 'react'
 import { useReactFlow } from 'reactflow'
 import { AgentInputTruncationContext } from './agent-input-truncation-context'
 
@@ -12,7 +11,7 @@ export function AgentInputTruncationCanvasScope({
   enabled?: boolean
 }) {
   const { getNode } = useReactFlow<CommonNodeType>()
-  const resolveNodeTitle = useCallback((nodeId: string) => getNode(nodeId)?.data.title, [getNode])
+  const resolveNodeTitle = (nodeId: string) => getNode(nodeId)?.data.title
 
   return (
     <AgentInputTruncationContext value={enabled ? resolveNodeTitle : undefined}>

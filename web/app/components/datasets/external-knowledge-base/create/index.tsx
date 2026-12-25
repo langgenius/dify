@@ -2,7 +2,7 @@ import type { CreateKnowledgeBaseReq } from './declarations'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
@@ -34,9 +34,9 @@ const ExternalKnowledgeBaseCreate = ({ onConnect, loading }: ExternalKnowledgeBa
     provider: 'external',
   })
 
-  const navBackHandle = useCallback(() => {
+  const navBackHandle = () => {
     void navigate('/datasets', { replace: true })
-  }, [navigate])
+  }
 
   const handleFormChange = (newData: CreateKnowledgeBaseReq) => {
     setFormData(newData)

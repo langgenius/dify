@@ -10,7 +10,6 @@ import {
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -94,8 +93,7 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
     }, [])
     const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
     return (
-      <ContextSelectorProvider
-        context={DebugConfigurationContext}
+      <DebugConfigurationContext
         value={{
           ...initial,
           dataSets,
@@ -113,7 +111,7 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
         <output aria-label="Saved configuration">
           {JSON.stringify({ dataSets, modelConfig, datasetConfigs })}
         </output>
-      </ContextSelectorProvider>
+      </DebugConfigurationContext>
     )
   }
   return {

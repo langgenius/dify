@@ -14,13 +14,14 @@ import {
   submitHumanInputForm,
 } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import {
   checkedRevision,
@@ -31,6 +32,15 @@ import {
 import ChatWrapper from '../chat-wrapper'
 import { EmbeddedChatbotContext } from '../context'
 
+const navigation = createTestNavigation({
+  url: '/chat/share-code',
+  params: { token: 'share-code' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const { sseGet, ssePost } = vi.hoisted(() => ({
   sseGet: vi.fn<RecordedStreamCall>(),
   ssePost: vi.fn<RecordedStreamCall>(),
@@ -38,15 +48,7 @@ const { sseGet, ssePost } = vi.hoisted(() => ({
 
 const post = ssePost
 const get = sseGet
-const ContextProvider = EmbeddedChatbotContext.Provider
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ token: 'share-code' }),
-    pathname: () => '/chat/share-code',
-  })
-})
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
@@ -148,9 +150,9 @@ function renderSubject(
     withChatConnections({
       state: connections,
       children: (
-        <ContextProvider value={context}>
+        <EmbeddedChatbotContext value={context}>
           <ChatWrapper />
-        </ContextProvider>
+        </EmbeddedChatbotContext>
       ),
     })
   const view = renderWithConsoleQuery(tree())

@@ -14,7 +14,7 @@ import {
   PopoverTitle,
 } from '@langgenius/dify-ui/popover'
 import { useQueryState } from 'nuqs'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -105,43 +105,37 @@ function ModelSelectorRoot({
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { currentProvider, currentModel } = getCurrentProviderAndModel(models, value)
 
-  const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if ((disabled || loading) && newOpen) return
+  const handleOpenChange = (newOpen: boolean) => {
+    if ((disabled || loading) && newOpen) return
 
-      setOpen(newOpen)
-      if (!newOpen) setInputValue('')
-    },
-    [disabled, loading],
-  )
+    setOpen(newOpen)
+    if (!newOpen) setInputValue('')
+  }
 
-  const handleSelect = useCallback(
-    (provider: string, model: ModelSelectorModel) => {
-      setOpen(false)
-      setInputValue('')
+  const handleSelect = (provider: string, model: ModelSelectorModel) => {
+    setOpen(false)
+    setInputValue('')
 
-      if (onValueChange) {
-        onValueChange({
-          provider,
-          model: model.model,
-          plugin_id: getModelProviderPluginId(provider),
-        })
-      }
-    },
-    [onValueChange],
-  )
+    if (onValueChange) {
+      onValueChange({
+        provider,
+        model: model.model,
+        plugin_id: getModelProviderPluginId(provider),
+      })
+    }
+  }
 
-  const handleHide = useCallback(() => {
+  const handleHide = () => {
     setOpen(false)
     setInputValue('')
     onHide?.()
-  }, [onHide])
+  }
 
-  const handleOpenSettings = useCallback(() => {
+  const handleOpenSettings = () => {
     handleHide()
     onOpenProviderSettings?.()
     void setSettingsDestination('provider')
-  }, [handleHide, onOpenProviderSettings, setSettingsDestination])
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>

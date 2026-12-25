@@ -49,7 +49,7 @@
   "studio.accessControl.description": "تحكّم في الوصول إلى هذا التطبيق بتطبيق سياسة IP.",
   "studio.accessControl.downgradeDescription": "التحكّم في الوصول متاح ضمن خطتَي Professional وTeam.",
   "studio.accessControl.downgradeTitle": "لم يعد هذا التطبيق محميًا",
-  "studio.accessControl.emptyPoliciesReadOnly": "اطلب من مالك مساحة العمل أو أحد المسؤولين إنشاء سياسة IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "اطلب من أحد أعضاء مساحة العمل ممن يمكنهم إدارة سياسات IP إنشاء سياسة.",
   "studio.accessControl.emptyPoliciesTitle": "لا توجد سياسات IP في مساحة العمل هذه بعد",
   "studio.accessControl.entryLabel": "التحكّم في الوصول",
   "studio.accessControl.ipPolicy": "سياسة IP",

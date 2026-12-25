@@ -7,7 +7,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { createTheme } from '../embedded-chatbot/theme/theme'
@@ -191,57 +190,54 @@ const ChatWithHistoryWrap = ({
     appData?.mode === 'advanced-chat' &&
     address?.kind === 'default'
 
+  const contextValue = {
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatTree,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handlePinConversation,
+    handleUnpinConversation,
+    handleDeleteConversation,
+    conversationRenaming,
+    handleRenameConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    conversationSession:
+      supportsInstalledConnections || supportsWebAppConnections ? conversationSession : undefined,
+    isBelowSm,
+    isInstalledApp,
+    appId,
+    handleFeedback,
+    currentChatInstanceRef,
+    theme,
+    sidebarCollapseState,
+    handleSidebarCollapse,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+    isNewAgent,
+    renderAgentContent,
+  }
+
   return (
-    <ContextSelectorProvider
-      context={ChatWithHistoryContext}
-      value={{
-        appData,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatTree,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handlePinConversation,
-        handleUnpinConversation,
-        handleDeleteConversation,
-        conversationRenaming,
-        handleRenameConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        conversationSession:
-          supportsInstalledConnections || supportsWebAppConnections
-            ? conversationSession
-            : undefined,
-        isBelowSm,
-        isInstalledApp,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        theme,
-        sidebarCollapseState,
-        handleSidebarCollapse,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-        isNewAgent,
-        renderAgentContent,
-      }}
-    >
+    <ChatWithHistoryContext value={contextValue}>
       {supportsInstalledConnections ? (
         <InstalledAppConnectionsProvider
           key={installedAppInfo.id}
@@ -262,7 +258,7 @@ const ChatWithHistoryWrap = ({
       ) : (
         chat
       )}
-    </ContextSelectorProvider>
+    </ChatWithHistoryContext>
   )
 }
 

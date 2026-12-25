@@ -9,6 +9,7 @@ from io import StringIO
 from sqlite3 import Connection
 from tempfile import TemporaryFile
 from typing import TextIO
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from dify_agent.layers.prompt import Config as PromptConfig
@@ -25,9 +26,18 @@ from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observabi
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from fields.agent_fields import AgentLogListResponse, AgentLogMessageItemResponse, AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
-from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentIconType,
+    AgentScope,
+    AgentSource,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
+from models.agent_call import AgentCall, AgentCallContext
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
@@ -68,7 +78,14 @@ from services.agent.statistics_service import AgentStatisticsService
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
-from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
+from tests.helpers.unit.model_factories import (
+    make_account,
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
 
 
 def test_log_message_thoughts_are_page_scoped_batched_and_detached(
@@ -234,6 +251,42 @@ def test_log_message_page_loads_only_selected_messages_and_feedback(
     assert [row.feedbacks[0].content for row in page.data] == expected
 
 
+@pytest.mark.parametrize(
+    ("error", "metadata", "outcome", "description"),
+    [
+        (None, {"agent_stop_confirmed": True}, "stopped", "The Agent execution was stopped."),
+        ("native_run_stopped", {}, "stopped", "The Agent execution was stopped."),
+        (None, {"agent_stop_requested": True}, "success", "A stop was requested for this Agent run."),
+        (None, {"agent_stop_confirmed": "true"}, "success", None),
+        (None, {"agent_stop_requested": "false"}, "success", None),
+    ],
+)
+def test_paged_agent_log_preserves_stopped_outcome(
+    sqlite_session_factory: sessionmaker[Session],
+    error: str | None,
+    metadata: dict[str, bool | str],
+    outcome: str,
+    description: str | None,
+) -> None:
+    """Read a fresh page so a missing outcome column cannot be masked by a cached message."""
+    app = _agent_observability_service_app()
+    conversation = _agent_observability_service_conversation()
+    message = _agent_observability_service_message()
+    message.error = error
+    message.message_metadata = json.dumps(metadata)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([app, conversation, message])
+
+    with sqlite_session_factory() as session:
+        page = AgentObservabilityQueries(session).list_log_messages(
+            app=app, agent_id="agent-1", conversation_id=conversation.id, params=AgentLogQueryParams()
+        )
+    assert page.total == 1
+    assert page.data[0].status == outcome
+    assert page.data[0].error == description
+    assert page.data[0].answer == "hi"
+
+
 def _seed_agent_log_pages(
     sqlite_session_factory: sessionmaker[Session],
 ) -> tuple[RequestContext, AgentLogQuery, Conversation, Message]:
@@ -286,7 +339,9 @@ def test_only_an_explicit_read_of_a_webapp_page_marks_the_conversation(
 ) -> None:
     """A Workflow page and a WebApp query alone both leave the matching conversation unread."""
     context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
-    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    logs = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+    )
     commands = AgentLogCommandService(store=logs)
     workflow_page = logs.list_log_messages(context, "agent-1", conversation.id, query)
     assert AgentLogMessageListResponse.model_validate(workflow_page).data[0].id == conversation.id
@@ -320,7 +375,9 @@ def test_log_message_pages_include_a_workflow_execution_once(
                 )
             )
 
-    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    logs = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+    )
     query = replace(query, limit=2, sort_by="updated_at", sort_order="desc" if descending else "asc")
     pages = [logs.list_log_messages(context, "agent-1", conversation.id, replace(query, page=n)) for n in range(1, 5)]
     expected = ["a", "b", conversation.id, message.id, "z"]
@@ -335,7 +392,9 @@ def test_log_message_pages_include_a_workflow_execution_once(
 def test_log_detail_rejects_a_runtime_rebound_during_render(sqlite_session_factory: sessionmaker[Session]) -> None:
     """A valid WebApp page cannot mark a conversation read if its Agent switches runtime Apps during rendering."""
     context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
-    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    logs = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+    )
     page = logs.list_log_messages(context, "agent-1", conversation.id, replace(query, page=2))
     assert AgentLogMessageListResponse.model_validate(page).data[0].id == message.id
     with sqlite_session_factory.begin() as session:
@@ -516,6 +575,103 @@ def _agent_observability_service_workflow_binding(
     )
 
 
+# spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
+def test_caller_display_lookup_is_batched_scoped_and_fails_closed(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+) -> None:
+    """Resolve the same visible inline caller and its signed image only once for the page."""
+    context = RequestContext("request", None, "reader", "tenant-1")
+    ids = ("first", "second", "bad-icon", "hidden", "other-target", "other-tenant", "foreign-caller", "missing")
+    with sqlite_session_factory.begin() as session:
+        icon = make_upload_file(mime_type="image/png", extension="png")
+        session.add(icon)
+        inline = Agent(
+            tenant_id="tenant-1",
+            name="Inline",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            icon_type=AgentIconType.IMAGE,
+            icon=icon.id,
+        )
+        icon_id = icon.id
+        restricted = Agent(tenant_id="tenant-1", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        foreign = Agent(tenant_id="tenant-2", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        foreign_icon = make_upload_file(tenant_id="tenant-2", mime_type="image/png", extension="png")
+        bad_icon = Agent(
+            tenant_id="tenant-1",
+            name="Bad icon",
+            scope=AgentScope.ROSTER,
+            source=AgentSource.ROSTER,
+            icon_type=AgentIconType.IMAGE,
+            icon=foreign_icon.id,
+        )
+        session.add_all((inline, restricted, foreign, foreign_icon, bad_icon))
+        session.flush()
+        parent_ids = {
+            "hidden": restricted.id,
+            "foreign-caller": foreign.id,
+            "missing": "removed",
+            "bad-icon": bad_icon.id,
+        }
+        visible = {inline.id, foreign.id, bad_icon.id}
+        for key in (*ids, "off-page"):
+            session.add(
+                AgentCallContext(
+                    id=key,
+                    tenant_id="tenant-2" if key == "other-tenant" else "tenant-1",
+                    app_id="workflow-app",
+                    parent_agent_id=parent_ids.get(key, inline.id),
+                    principal_kind="account",
+                    principal_id="initiator",
+                    surface="workflow",
+                    target_kind="dify",
+                    target_id="other" if key == "other-target" else "target",
+                )
+            )
+
+    queries: list[str] = []
+
+    def capture(_connection: SQLAlchemyConnection, _cursor: object, sql: str, *_args: object) -> None:
+        if "FROM agent_call_contexts" in sql or "FROM upload_files" in sql:
+            queries.append(sql)
+
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: visible
+    )
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        callers = repository._caller_displays(context, "target", ids)
+        assert set(callers) == {"first", "second", "bad-icon"}
+        assert callers["bad-icon"].name == "Bad icon"
+        assert callers["bad-icon"].icon is None
+        assert callers["first"] == callers["second"]
+        assert callers["first"].name == "Inline"
+        url = callers["first"].icon
+        assert url is not None
+        parsed = urlsplit(url)
+        assert parsed.path == f"/files/{icon_id}/file-preview"
+        query = parse_qs(parsed.query)
+        assert file_helpers.verify_file_signature(
+            upload_file_id=icon_id,
+            timestamp=query["timestamp"][0],
+            nonce=query["nonce"][0],
+            sign=query["sign"][0],
+        )
+        visible.clear()
+        assert repository._caller_displays(context, "target", ids) == {}
+        assert len(queries) == 2
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+
+    def unavailable(_context: RequestContext) -> set[str]:
+        raise TimeoutError
+
+    denied = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=unavailable
+    )
+    assert denied._caller_displays(context, "target", ids) == {}
+
+
 class TestAgentObservabilityQueriesCases:
     @staticmethod
     def test_resolve_source_accepts_frontend_aliases() -> None:
@@ -651,8 +807,8 @@ class TestAgentObservabilityQueriesCases:
         service = AgentObservabilityQueries(sqlite_session)
         app = _agent_observability_service_app()
         rows = [
-            {"id": "old", "source": {"id": "webapp:app-1"}, "created_at": 10, "updated_at": 100},
-            {"id": "new", "source": {"id": "webapp:app-1"}, "created_at": 20, "updated_at": 50},
+            {"id": "old", "source": {"id": "webapp:app-1"}, "created_at": 10, "updated_at": 100, "is_sub_agent": False},
+            {"id": "new", "source": {"id": "webapp:app-1"}, "created_at": 20, "updated_at": 50, "is_sub_agent": False},
         ]
         monkeypatch.setattr(service, "_list_webapp_conversation_logs", lambda **kwargs: rows)
         monkeypatch.setattr(service, "_list_workflow_conversation_logs", lambda **kwargs: [])
@@ -746,7 +902,9 @@ class TestAgentObservabilityQueriesCases:
             collision.invoke_from = InvokeFrom.WEB_APP
             session.add_all([collision, _feedback(message_id=collision.id)])
 
-        logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+        logs = SQLAlchemyAgentObservabilityRepository(
+            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+        )
         page = logs.list_log_messages(context, "agent-1", conversation.id, replace(query, sources=sources))
         assert (page.page, page.limit, page.total, page.has_more) == (1, 1, 2, True)
         assert page.webapp_sources == ({InvokeFrom.WEB_APP.value} if webapp_wins else set())
@@ -872,7 +1030,9 @@ class TestAgentObservabilityQueriesCases:
                     account_execution,
                 ]
             )
-        logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+        logs = SQLAlchemyAgentObservabilityRepository(
+            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+        )
         context = RequestContext(
             request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"
         )
@@ -1092,6 +1252,40 @@ class TestAgentObservabilityQueriesCases:
         assert queries.search_log_identities(app=app, agent_id="agent-1", keyword="%") == ()
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "mismatch", ["tenant", "target", "temporary", "external", "context", "message", "app", "deleted", "debugger"]
+    )
+    # spec: agent-v2-conversation-runtime/reject-an-unrelated-delegation
+    def test_unverified_or_hidden_child_message_cannot_enter_default_logs(
+        sqlite_session: Session, mismatch: str
+    ) -> None:
+        """An untrusted association must grant neither a conversation nor access to its messages."""
+        app = _agent_observability_service_app()
+        conversation = _agent_observability_service_conversation()
+        conversation.is_deleted = mismatch == "deleted"
+        message = _agent_observability_service_message(app_id="other-app" if mismatch == "app" else app.id)
+        message.invoke_from = InvokeFrom.DEBUGGER if mismatch == "debugger" else None
+        call = AgentCall(
+            id="other-message" if mismatch == "message" else message.id,
+            tenant_id="other-tenant" if mismatch == "tenant" else app.tenant_id,
+            parent_run_id="parent",
+            root_run_id="root",
+            target_kind=mismatch if mismatch in {"temporary", "external"} else "dify",
+            target_id="other-agent" if mismatch == "target" else "agent-1",
+            context_id="other-context" if mismatch == "context" else conversation.id,
+            idempotency_digest="digest",
+            request_fingerprint="fingerprint",
+            status="succeeded",
+        )
+        sqlite_session.add_all([app, conversation, message, call])
+        sqlite_session.flush()
+        queries = AgentObservabilityQueries(sqlite_session)
+        params = AgentLogQueryParams()
+        assert queries.list_logs(app=app, agent_id="agent-1", params=params)["total"] == 0
+        detail = queries.list_log_messages(app=app, agent_id="agent-1", conversation_id=conversation.id, params=params)
+        assert detail.data == ()
+
+    @staticmethod
     def test_list_webapp_conversation_logs_includes_feedback_rates(sqlite_session: Session) -> None:
         timestamp = datetime(2026, 7, 23, 7, 0, 19)
         app = _agent_observability_service_app(name="Agent WebApp")
@@ -1117,11 +1311,13 @@ class TestAgentObservabilityQueriesCases:
 
         rows = service._list_webapp_conversation_logs(
             app=app,
+            agent_id="agent-1",
             params=AgentLogQueryParams(),
             source_filter=AgentObservabilityQueries.resolve_source_filter("webapp"),
         )
 
         assert rows[0]["user_rate"] == 0.5
+        assert rows[0]["is_sub_agent"] is False
         assert rows[0]["operation_rate"] == 1.0
         assert rows[0]["account_id"] == "account-1"
 
@@ -1614,7 +1810,12 @@ class TestAgentObservabilityQueriesCases:
             created_by=node_execution.created_by,
             created_at=node_execution.created_at,
             finished_at=node_execution.finished_at,
-            source={"id": "workflow:app-1:workflow-1:v1:node-1"},
+            source=AgentObservabilityQueries._serialize_workflow_source(
+                app=_agent_observability_service_app(),
+                workflow_id="workflow-1",
+                workflow_version="v1",
+                node_id="node-1",
+            ),
         )
 
         assert payload["id"] == "node-execution-1"
@@ -1645,7 +1846,11 @@ def _statistics_sql(sqlite_engine: Engine) -> Generator[None]:
 @pytest.fixture
 def statistics_service(_statistics_sql: None, sqlite_session_factory: sessionmaker[Session]) -> AgentStatisticsService:
     """Use the production store over the isolated UTC database."""
-    return AgentStatisticsService(store=SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory))
+    return AgentStatisticsService(
+        store=SQLAlchemyAgentObservabilityRepository(
+            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+        )
+    )
 
 
 def test_statistics_combine_sources_by_local_day_before_rendering(
@@ -1904,7 +2109,12 @@ class TestWorkflowToolAgentStatisticsCases:
             created_by="end-user-1",
             created_at=datetime(2026, 7, 23, 7, 0, 19),
             finished_at=datetime(2026, 7, 23, 7, 0, 20),
-            source={"id": "workflow:app-1"},
+            source=AgentObservabilityQueries._serialize_workflow_source(
+                app=_agent_observability_service_app(),
+                workflow_id="workflow-1",
+                workflow_version="v1",
+                node_id="node-1",
+            ),
         )
 
         assert item["end_user_id"] == "end-user-1"

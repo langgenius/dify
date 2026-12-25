@@ -84,11 +84,9 @@ const AgentStrategyPickerContent = ({
   const language = useGetLanguage()
   const { t } = useTranslation(['workflowAgent'])
   const [query, setQuery] = useState('')
-  const filteredProviders = useMemo(() => {
-    return (providers ?? []).filter((provider) =>
-      provider.declaration.identity.name.toLowerCase().includes(query.toLowerCase()),
-    )
-  }, [query, providers])
+  const filteredProviders = (providers ?? []).filter((provider) =>
+    provider.declaration.identity.name.toLowerCase().includes(query.toLowerCase()),
+  )
 
   const wrapElemRef = useRef<HTMLDivElement>(null)
 

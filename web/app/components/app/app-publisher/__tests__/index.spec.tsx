@@ -13,18 +13,19 @@ import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublisher } from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const api = vi.hoisted(() => ({
   // WorkflowPublishApi.get returns null when unpublished; its generated response omits that case.
@@ -141,7 +142,11 @@ function renderPublisher({
     {
       queryClient,
       workspacePermissionKeys,
-      systemFeatures: { webapp_auth: { enabled: true }, ...systemFeatures },
+      systemFeatures: {
+        webapp_auth: { enabled: true },
+        enable_app_deploy: true,
+        ...systemFeatures,
+      },
     },
   )
   return { queryClient, store, unmount }
@@ -237,7 +242,6 @@ it('offers environment deployment for a workflow app with deploy permission', as
   renderPublisher({
     app: { mode: 'workflow', permission_keys: [AppACLPermission.Deploy] },
     workspacePermissionKeys: [],
-    systemFeatures: { enable_app_deploy: false },
   })
   await user.click(trigger())
   await screen.findByText('Release 5')
@@ -249,16 +253,17 @@ it('offers environment deployment for a workflow app with deploy permission', as
 })
 
 it.each([
-  { mode: 'workflow' as const, permission_keys: [] },
-  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy] },
+  { mode: 'workflow' as const, permission_keys: [], enabled: true },
+  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy], enabled: true },
+  { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], enabled: false },
 ])(
-  'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
-  async ({ mode, permission_keys }) => {
+  'withholds environment deployment for $mode (enabled: $enabled, permissions: $permission_keys)',
+  async ({ mode, permission_keys, enabled }) => {
     const user = userEvent.setup()
     renderPublisher({
       app: { mode, permission_keys },
       workspacePermissionKeys: [],
-      systemFeatures: { enable_app_deploy: false },
+      systemFeatures: { enable_app_deploy: enabled },
     })
     await user.click(trigger())
     if (mode === 'workflow') await screen.findByText('Release 5')

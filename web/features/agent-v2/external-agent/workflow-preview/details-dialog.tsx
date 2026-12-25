@@ -17,7 +17,7 @@ import { ExternalAgentIdentity } from '../overview/identity'
 export function ExternalAgentDetailsDialogContent({ agentId }: { agentId: string }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   return (
-    <DialogContent className="max-h-[calc(100dvh-4rem)] w-320 overflow-hidden">
+    <DialogContent className="max-h-[calc(100dvh-4rem)] w-7xl overflow-hidden">
       <DialogHeader>
         <DialogTitle>{t(($) => $['external.connection.details'])}</DialogTitle>
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />

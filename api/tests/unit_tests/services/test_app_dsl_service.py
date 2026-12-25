@@ -884,6 +884,11 @@ def test_load_export_data_includes_site_presentation_settings(
     )
 
 
+@pytest.mark.parametrize("language", ["az-AZ", "fa-IR", "hi-IN", "lo-LA", "sl-SI", "uk-UA"])
+def test_site_dsl_import_replaces_removed_language_with_english(language: str) -> None:
+    assert SiteDsl.model_validate({"default_language": language}).default_language == "en-US"
+
+
 def test_site_dsl_import_rejects_unsupported_language() -> None:
     with pytest.raises(ValidationError, match="en is not a valid language"):
         SiteDsl.model_validate({"default_language": "en"})

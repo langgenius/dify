@@ -123,6 +123,11 @@ def test_redacts_secrets_file_bodies_and_download_tokens(parser: TraceabilityNor
                         "free_text": "contains sensitive",
                         "ordinary": "https://docs.example/help",
                         "total_tokens": 0,
+                        "headers": {
+                            "X-Api-Key": "independent-provider-key",
+                            "x-inner-api-key": "private-inner-key",
+                            "Set-Cookie": "server-cookie",
+                        },
                     },
                 }
             ],
@@ -136,6 +141,11 @@ def test_redacts_secrets_file_bodies_and_download_tokens(parser: TraceabilityNor
     assert raw["free_text"] == "contains [redacted]"
     assert raw["ordinary"] == "https://docs.example/help"
     assert raw["total_tokens"] == 0
+    assert raw["headers"] == {
+        "X-Api-Key": "[redacted]",
+        "x-inner-api-key": "[redacted]",
+        "Set-Cookie": "[redacted]",
+    }
 
 
 def test_hash_precedes_redaction_and_invalid_times_do_not_have_duration(parser: TraceabilityNormalizer) -> None:

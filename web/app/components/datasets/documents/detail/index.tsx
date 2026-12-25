@@ -34,20 +34,18 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -89,22 +87,10 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
-  const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canEditDocument = datasetACLCapabilities.canEdit
   const [isMetadataPanelOpen, setIsMetadataPanelOpen] = useState(true)
   const [isMetadataDrawerOpen, setIsMetadataDrawerOpen] = useState(false)
@@ -208,9 +194,9 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
     }),
   )
 
-  const backToPrev = useCallback(() => {
+  const backToPrev = () => {
     void navigate(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
-  }, [listQuery, datasetId, navigate])
+  }
 
   const isDetailLoading = !documentDetail && !error
 
@@ -220,51 +206,37 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const embedding = !!displayStatus && NON_TERMINAL_DISPLAY_STATUSES.has(displayStatus)
 
   const queryClient = useQueryClient()
-  const invalidDocumentList = useCallback(
-    () =>
-      invalidateQueryKeys(queryClient, [
-        consoleQuery.datasets.byDatasetId.documents.get.key({
-          input: { params: { dataset_id: datasetId } },
-        }),
-      ]),
-    [datasetId, queryClient],
-  )
+  const invalidDocumentList = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.get.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
 
   const [renameOpen, setRenameOpen] = useState(false)
-  const handleOperate = useCallback(
-    (operateName?: string) => {
-      // Syncs run through read endpoints, which the invalidation fallback skips.
-      if (operateName === 'sync') void invalidDocumentList()
-      if (operateName === 'delete') {
-        backToPrev()
-      } else {
-        detailMutate()
-        // If operation is not rename, refresh the chunk list after 5 seconds
-        if (operateName) {
-          refreshSegmentsTimeout.start(5000, () => {
-            const params = { dataset_id: datasetId, document_id: documentId }
-            void invalidateQueryKeys(queryClient, [
-              consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-                input: { params },
-              }),
-              consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-                { input: { params } },
-              ),
-            ])
-          })
-        }
+  const handleOperate = (operateName?: string) => {
+    // Syncs run through read endpoints, which the invalidation fallback skips.
+    if (operateName === 'sync') void invalidDocumentList()
+    if (operateName === 'delete') {
+      backToPrev()
+    } else {
+      detailMutate()
+      // If operation is not rename, refresh the chunk list after 5 seconds
+      if (operateName) {
+        refreshSegmentsTimeout.start(5000, () => {
+          const params = { dataset_id: datasetId, document_id: documentId }
+          void invalidateQueryKeys(queryClient, [
+            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+              input: { params },
+            }),
+            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+              { input: { params } },
+            ),
+          ])
+        })
       }
-    },
-    [
-      invalidDocumentList,
-      backToPrev,
-      detailMutate,
-      queryClient,
-      datasetId,
-      documentId,
-      refreshSegmentsTimeout,
-    ],
-  )
+    }
+  }
 
   const parentMode = useMemo(() => {
     return (
@@ -302,26 +274,15 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
     [documentDetail?.enabled, documentDetail?.archived, documentId],
   )
 
-  const operationsDetail = useMemo(
-    () => ({
-      name: documentDetail?.name || '',
-      enabled: documentDetail?.enabled || false,
-      archived: documentDetail?.archived || false,
-      id: documentId,
-      data_source_type: documentDetail?.data_source_type || '',
-      data_source_info: documentDetail?.data_source_info,
-      doc_form: documentDetail?.doc_form || '',
-    }),
-    [
-      documentDetail?.name,
-      documentDetail?.enabled,
-      documentDetail?.archived,
-      documentId,
-      documentDetail?.data_source_type,
-      documentDetail?.data_source_info,
-      documentDetail?.doc_form,
-    ],
-  )
+  const operationsDetail = {
+    name: documentDetail?.name || '',
+    enabled: documentDetail?.enabled || false,
+    archived: documentDetail?.archived || false,
+    id: documentId,
+    data_source_type: documentDetail?.data_source_type || '',
+    data_source_info: documentDetail?.data_source_info,
+    doc_form: documentDetail?.doc_form || '',
+  }
 
   const docDetail = useMemo((): DocumentDetailResponse | undefined => {
     if (!documentDetail) return undefined
@@ -350,7 +311,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   } ${t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}`
 
   return (
-    <ContextSelectorProvider context={DocumentContext} value={contextValue}>
+    <DocumentContext value={contextValue}>
       <div className="flex h-full flex-col bg-background-default">
         <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 ps-3 pe-4">
           <button
@@ -590,7 +551,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </ContextSelectorProvider>
+    </DocumentContext>
   )
 }
 

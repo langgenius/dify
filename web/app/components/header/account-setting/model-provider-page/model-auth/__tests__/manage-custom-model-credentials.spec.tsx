@@ -1,5 +1,7 @@
+import { zProviderResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createConsoleQueryClient } from '@/test/console/query-data'
 import {
   createCredentialProvider,
   credential,
@@ -7,6 +9,7 @@ import {
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
 import { ConfigurationMethodEnum } from '../../declarations'
+import { modelProviderDetailsQueryOptions } from '../../utils'
 import ManageCustomModelCredentials from '../manage-custom-model-credentials'
 
 const requests = vi.hoisted(() => ({ read: vi.fn(), remove: vi.fn() }))
@@ -32,6 +35,7 @@ beforeEach(() => {
 const unused = { credential_id: 'cred-2', credential_name: 'Unused key' }
 const model = {
   ...customModel,
+  credentials: {},
   available_model_credentials: [credential, unused],
   current_credential_id: credential.credential_id,
   current_credential_name: credential.credential_name,
@@ -41,9 +45,20 @@ const provider = createCredentialProvider({
   custom_configuration: { status: 'active', custom_models: [model] },
 })
 
+function renderManage(manageProvider = provider) {
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(modelProviderDetailsQueryOptions().queryKey, {
+    data: [zProviderResponse.parse({ ...manageProvider, tenant_id: 'tenant-1' })],
+  })
+  return renderCredentialComponent(
+    <ManageCustomModelCredentials providerName={manageProvider.provider} />,
+    { queryClient },
+  )
+}
+
 it('protects the current model credential and opens the chosen credential in the real editor', async () => {
   const user = userEvent.setup()
-  renderCredentialComponent(<ManageCustomModelCredentials provider={provider} />)
+  renderManage()
   await user.click(screen.getByRole('button', { name: /manageCredentials/ }))
   expect(screen.getByText('gpt-4')).toBeInTheDocument()
   const deleteButtons = screen.getAllByRole('button', { name: 'common.operation.delete' })
@@ -66,7 +81,7 @@ it('protects the current model credential and opens the chosen credential in the
 })
 it('removes an unused credential with its model identity after confirmation', async () => {
   const user = userEvent.setup()
-  renderCredentialComponent(<ManageCustomModelCredentials provider={provider} />)
+  renderManage()
   await user.click(screen.getByRole('button', { name: /manageCredentials/ }))
   await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
   await user.click(
@@ -83,6 +98,6 @@ it('removes an unused credential with its model identity after confirmation', as
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 })
 it('omits credential management without custom models', () => {
-  renderCredentialComponent(<ManageCustomModelCredentials provider={createCredentialProvider()} />)
+  renderManage(createCredentialProvider())
   expect(screen.queryByRole('button', { name: /manageCredentials/ })).not.toBeInTheDocument()
 })

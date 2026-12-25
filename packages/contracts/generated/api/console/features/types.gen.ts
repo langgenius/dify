@@ -12,7 +12,6 @@ export type ConsoleFeatureResponse = {
   apps: LimitationModel
   billing: BillingModel
   can_replace_logo: boolean
-  dify_builder_enabled: boolean
   documents_upload_quota: LimitationModel
   education: EducationModel
   enable_file_scan: boolean
@@ -37,6 +36,7 @@ export type ConsoleFeatureResponse = {
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
   workflow_max_tree_depth: number | null
+  workflow_point_and_talk_enabled: boolean
   workspace_members: LicenseLimitationModel
 }
 

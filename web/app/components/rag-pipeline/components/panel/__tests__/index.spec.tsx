@@ -14,7 +14,6 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -23,8 +22,15 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import RagPipelinePanel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
 
 const api = vi.hoisted(() => ({
   history:
@@ -40,12 +46,6 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete
     >(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ datasetId: 'dataset-1' }),
-  })
-})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -141,8 +141,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
     <NuqsTestingAdapter>
       <FeaturesProvider>
         <EventEmitterContextProvider>
-          <ContextSelectorProvider
-            context={DatasetDetailContext}
+          <DatasetDetailContext
             value={{
               dataset: createDatasetFixture({ id: 'dataset-1', pipeline_id: 'pipeline-1' }),
             }}
@@ -152,7 +151,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
               <RagPipelinePanel />
               <AppToaster timeout={0} />
             </DatasetsDetailProvider>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </EventEmitterContextProvider>
       </FeaturesProvider>
     </NuqsTestingAdapter>,

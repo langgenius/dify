@@ -625,8 +625,10 @@ def test_saved_im_test_rejects_provider_mismatch_as_bad_request(
     assert "private-provider-mismatch" not in response.get_data(as_text=True)
 
 
-@pytest.mark.parametrize("kind", ["im", "email"])
-@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "saved"),
+    [(kind, saved) for kind in ("im", "email") for saved in (False, True)],
+)
 @pytest.mark.parametrize("request_id", ["DT-Request:ABC/42", "  vendor\nrequest\x00  ", None])
 def test_provider_diagnostics_are_structured_test_results(
     wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str, saved: bool, request_id: str | None

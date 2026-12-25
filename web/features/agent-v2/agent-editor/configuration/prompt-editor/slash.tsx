@@ -401,10 +401,7 @@ function AgentPromptToolRows({
   const configuredCliTools = ENABLE_AGENT_CLI_TOOLS
     ? configuredTools.filter((tool) => tool.kind === 'cli')
     : []
-  const selectedTools = useMemo(
-    () => configuredTools.flatMap(toSelectedToolValue),
-    [configuredTools],
-  )
+  const selectedTools = configuredTools.flatMap(toSelectedToolValue)
   const availableProviders = useMemo(() => {
     let providers: ToolWithProvider[] = []
     if (activeTab === 'all')

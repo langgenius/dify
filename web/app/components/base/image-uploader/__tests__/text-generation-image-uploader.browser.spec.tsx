@@ -100,7 +100,7 @@ it('publishes actual local bytes as a completed, decoded preview', async () => {
       ]),
     )
   await screen.getByRole('button', { name: /imageGallery.previewImage/ }).click()
-  const image = page.getByRole('dialog').getByRole('presentation')
+  const image = page.getByRole('dialog').getByRole('img')
   await expect.element(image).toBeVisible()
   await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(1)
 })

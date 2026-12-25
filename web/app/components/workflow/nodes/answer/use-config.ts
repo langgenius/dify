@@ -1,7 +1,6 @@
 import type { Var } from '../../types'
 import type { AnswerNodeType } from './types'
 import { produce } from 'immer'
-import { useCallback } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { VarType } from '../../types'
@@ -16,19 +15,16 @@ const useConfig = (id: string, payload: AnswerNodeType) => {
     setInputs,
   })
 
-  const handleAnswerChange = useCallback(
-    (value: string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.answer = value
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleAnswerChange = (value: string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.answer = value
+    })
+    setInputs(newInputs)
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     return varPayload.type !== VarType.arrayObject
-  }, [])
+  }
   return {
     readOnly,
     inputs,

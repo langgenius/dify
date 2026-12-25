@@ -7,19 +7,28 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWrapper from '../chat-wrapper'
 import { EmbeddedChatbotContext } from '../context'
+
+const navigation = createTestNavigation({
+  url: '/chat/share-code',
+  params: { token: 'share-code' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { sseGet, ssePost } = vi.hoisted(() => ({
   sseGet: vi.fn<RecordedStreamCall>(),
@@ -32,13 +41,6 @@ vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ token: 'share-code' }),
-    pathname: () => '/chat/share-code',
-  })
-})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: sseGet })
@@ -119,9 +121,9 @@ const renderSubject = (
     ...overrides,
   })
   renderWithConsoleQuery(
-    <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
+    <EmbeddedChatbotContext value={context}>
       <ChatWrapper />
-    </ContextSelectorProvider>,
+    </EmbeddedChatbotContext>,
   )
   return userEvent.setup()
 }
@@ -252,23 +254,22 @@ describe('EmbeddedChatbot human-input submission', () => {
       appPrevChatList: cachedList,
     })
     const view = renderWithConsoleQuery(
-      <ContextSelectorProvider context={EmbeddedChatbotContext} value={baseContext}>
+      <EmbeddedChatbotContext value={baseContext}>
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </EmbeddedChatbotContext>,
     )
     expect(screen.getByText('Earlier answer')).toBeVisible()
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      <ContextSelectorProvider
-        context={EmbeddedChatbotContext}
+      <EmbeddedChatbotContext
         value={{
           ...baseContext,
           appPrevChatList: refreshedList,
         }}
       >
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </EmbeddedChatbotContext>,
     )
 
     const user = userEvent.setup()

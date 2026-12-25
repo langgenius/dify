@@ -588,7 +588,7 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
             </Tabs>
           </div>
         ),
-        fileListPanelClassName: 'w-[360px]',
+        fileListPanelClassName: 'w-90',
         fileListTreeClassName: 'px-0',
         fileListTreeListClassName: 'px-1',
         fileListTitle: t(($) => $['agentDetail.configure.workingDirectory.title']),

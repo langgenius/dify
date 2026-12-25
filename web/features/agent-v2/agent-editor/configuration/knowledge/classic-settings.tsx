@@ -16,7 +16,7 @@ import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQueries } from '@tanstack/react-query'
 import { intersectionBy, xorBy } from 'es-toolkit/compat'
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -209,7 +209,7 @@ function ClassicSettingsFields({
   const metadataModel = withModelDefaults(metadataModelConfig)
   const updateMetadataConditions = (patch: Partial<typeof metadataFilteringConditions>) =>
     onChange({ metadataFilteringConditions: { ...metadataFilteringConditions, ...patch } })
-  const metadataList = useMemo(() => getSharedMetadata(selectedDatasets), [selectedDatasets])
+  const metadataList = getSharedMetadata(selectedDatasets)
   const datasetsError = getValidationMessage(errors?.datasets)
   const queryError = getValidationMessage(errors?.query)
   const retrievalError = getValidationMessage(errors?.retrieval)

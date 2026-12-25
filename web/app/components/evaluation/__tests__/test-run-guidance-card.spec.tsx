@@ -1,10 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TestRunGuidanceCard } from '../test-run-guidance-card'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 it('points to Evaluation without offering a way to dismiss the guidance', () => {
   render(<TestRunGuidanceCard href="/app/app-1/evaluation" />)

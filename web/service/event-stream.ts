@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { MessageEnd, MessageReplace, ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { VisionFile } from '@/types/app'
 import type {
@@ -71,6 +72,12 @@ export type StreamCallbacks = {
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
   onThought?: (thought: AgentThoughtEvent) => void
+  onAgentCall?: (event: {
+    conversation_id: string
+    message_id: string
+    task_id: string
+    data: ConsoleCallLogDetail
+  }) => void
   onFile?: (file: VisionFile) => void
   onMessageEnd?: (messageEnd: MessageEnd) => void
   onMessageReplace?: IOnMessageReplace
@@ -120,6 +127,7 @@ type PayloadCallbackKey = {
 /** Frames whose whole payload is handed to one callback. */
 const payloadEvents = {
   agent_thought: 'onThought',
+  agent_call: 'onAgentCall',
   message_file: 'onFile',
   message_end: 'onMessageEnd',
   message_replace: 'onMessageReplace',
@@ -197,13 +205,14 @@ const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
 const toFrames = (value: unknown): AsyncIterable<unknown> | unknown[] =>
   isAsyncIterable(value) ? value : [value]
 
-const isAbortError = (error: unknown) => {
+export const isStreamAbortError = (error: unknown) => {
   if (typeof error === 'string') return error === 'AbortError' || error.startsWith('AbortError:')
   return isRecord(error) && error.name === 'AbortError'
 }
 
 const shouldNotifyStreamError = (error: unknown) =>
-  !isAbortError(error) && !String(error).includes('TypeError: Cannot assign to read only property')
+  !isStreamAbortError(error) &&
+  !String(error).includes('TypeError: Cannot assign to read only property')
 
 const unicodeToChar = (text: string) => {
   if (!text) return ''
@@ -433,6 +442,16 @@ const consumeFrames = async (
   await onCompleted?.()
 }
 
+// A caller that has already settled its UI can retire a stream without receiving a second,
+// synthetic failure. Ordinary aborts keep their existing error/completion callback contract.
+const stoppedStreams = new WeakSet<AbortController>()
+
+export function abortStoppedStream(controller: AbortController | null) {
+  if (!controller) return
+  stoppedStreams.add(controller)
+  controller.abort()
+}
+
 /**
  * Runs a streaming request made with a generated client and dispatches Dify's events to the
  * callbacks. Failures show a toast unless the caller passes `onNotifyError`.
@@ -446,7 +465,8 @@ export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks)
     ? AbortSignal.any([ownerSignal, abortController.signal])
     : abortController.signal
   const isSessionCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
-  const isRequestCurrent = () => !ownerSignal?.aborted && isSessionCurrent()
+  const isRequestCurrent = () =>
+    !ownerSignal?.aborted && !stoppedStreams.has(abortController) && isSessionCurrent()
   callbacks.getAbortController?.(abortController)
   request(streamRequestOptions(signal)).then(
     (output) => {
@@ -488,7 +508,7 @@ export function streamGeneratorEvents<TPlan, TResult>(
 
   const fail = (error: unknown) => {
     // Aborts are intentional (modal close / regenerate), so they are never surfaced.
-    if (isAbortError(error)) return
+    if (isStreamAbortError(error)) return
     onError?.(browserFailureText(error))
   }
 

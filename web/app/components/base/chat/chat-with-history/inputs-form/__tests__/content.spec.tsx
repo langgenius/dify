@@ -4,21 +4,19 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({}),
-    pathname: () => '/chat',
-  })
-})
+const navigation = createTestNavigation({ url: '/chat' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
@@ -47,8 +45,7 @@ function setup(options: Options = {}, showTip = false) {
     )
     const newInputsRef = useRef(newInputs)
     return (
-      <ContextSelectorProvider
-        context={ChatWithHistoryContext}
+      <ChatWithHistoryContext
         value={{
           ...defaults,
           ...options,
@@ -77,7 +74,7 @@ function setup(options: Options = {}, showTip = false) {
         <InputsFormContent showTip={showTip} />
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </ContextSelectorProvider>
+      </ChatWithHistoryContext>
     )
   }
   return renderWithConsoleQuery(<Caller />)

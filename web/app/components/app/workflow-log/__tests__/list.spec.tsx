@@ -10,20 +10,14 @@ import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import WorkflowAppLogList from '../list'
 import { createLogRun } from './run-fixture'
 
-const mockRouterPush = vi.fn()
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({
-      push: mockRouterPush,
-    }),
-  })
-})
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({
@@ -47,6 +41,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': () => ({ status: 'not_collected' }),
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get': () => ({
+        data: [],
+      }),
     }),
   }
 })
@@ -386,7 +383,7 @@ describe('WorkflowAppLogList', () => {
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
 
-      expect(mockRouterPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/app/test-app-id/workflow?replayRunId=run-to-replay',
       )
     })
@@ -413,7 +410,9 @@ describe('WorkflowAppLogList', () => {
 
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
-      expect(mockRouterPush).toHaveBeenCalledWith('/app/test-app-id/workflow?replayRunId=debug-run')
+      expect(navigation.router.push).toHaveBeenCalledWith(
+        '/app/test-app-id/workflow?replayRunId=debug-run',
+      )
     })
 
     it('should not show replay for webhook triggers', async () => {

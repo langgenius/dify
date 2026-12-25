@@ -2,7 +2,13 @@ import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
-import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as rtlRenderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
@@ -12,8 +18,15 @@ import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ChatInputArea from '../index'
+
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const rtlRender = createRouterTestRenderer(rtlRenderWithoutRouter, navigation)
 
 const render = (ui: ReactNode) => {
   const { wrapper: ConsoleWrapper } = createConsoleQueryWrapper()
@@ -83,18 +96,6 @@ vi.mock('@/app/notifications', () => ({
     info: (message: string) => mockNotify({ type: 'info', message }),
   },
 }))
-
-// ---------------------------------------------------------------------------
-// Router
-// ---------------------------------------------------------------------------
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ token: 'test-token' }),
-    navigation: () => ({ push: vi.fn() }),
-    pathname: () => '/test',
-  })
-})
 
 // ---------------------------------------------------------------------------
 // Shared fixture
@@ -262,7 +263,11 @@ describe('ChatInputArea', () => {
       const user = userEvent.setup()
       const onSend = vi.fn()
       initialFiles.value = [
-        makeFile({ supportFileType: SupportUploadFileTypes.image, progress: -1 }),
+        makeFile({
+          supportFileType: SupportUploadFileTypes.image,
+          progress: -1,
+          base64Url: 'data:image/png;base64,abc',
+        }),
         makeFile({
           id: 'report',
           name: 'report.pdf',

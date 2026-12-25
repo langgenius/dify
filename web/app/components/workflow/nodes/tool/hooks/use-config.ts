@@ -39,15 +39,11 @@ const useConfig = (id: string, payload: ToolNodeType) => {
   // Auth
   const isShowAuthBtn = isToolAuthorizationRequired(provider_type, currCollection)
 
-  const currTool = useMemo(() => {
-    return currCollection?.tools.find((tool) => tool.name === tool_name)
-  }, [currCollection, tool_name])
+  const currTool = currCollection?.tools.find((tool) => tool.name === tool_name)
   const formSchemas = useMemo(() => {
     return currTool ? toolParametersToFormSchemas(currTool.parameters) : []
   }, [currTool])
-  const toolInputVarSchema = useMemo(() => {
-    return formSchemas.filter((item) => item.form === 'llm')
-  }, [formSchemas])
+  const toolInputVarSchema = formSchemas.filter((item) => item.form === 'llm')
   // use setting
   const toolSettingSchema = useMemo(() => {
     return formSchemas.filter((item) => item.form !== 'llm')
@@ -88,16 +84,13 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     if (notSetDefaultValue) return tool_configurations
     return getConfiguredValue(tool_configurations, toolSettingSchema)
   }, [notSetDefaultValue, toolSettingSchema, tool_configurations])
-  const setToolSettingValue = useCallback(
-    (value: Record<string, any>) => {
-      setNotSetDefaultValue(true)
-      setInputs({
-        ...inputs,
-        tool_configurations: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setToolSettingValue = (value: Record<string, any>) => {
+    setNotSetDefaultValue(true)
+    setInputs({
+      ...inputs,
+      tool_configurations: value,
+    })
+  }
 
   const formattingParameters = useCallback(() => {
     const inputsWithDefaultValue = produce(inputs, (draft) => {
@@ -136,15 +129,12 @@ const useConfig = (id: string, payload: ToolNodeType) => {
   }, [currTool, formattingParameters, inputs, setInputs, workflowStore])
 
   // setting when call
-  const setInputVar = useCallback(
-    (value: ResourceVarInputs) => {
-      setInputs({
-        ...inputs,
-        tool_parameters: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setInputVar = (value: ResourceVarInputs) => {
+    setInputs({
+      ...inputs,
+      tool_parameters: value,
+    })
+  }
 
   const isLoading = currTool && (isBuiltIn ? !currCollection : false)
 
