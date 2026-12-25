@@ -1,12 +1,12 @@
 import type { Plugin, PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInstalledPlugin } from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
 import { usePluginTaskList } from '@/service/use-plugins'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
@@ -44,10 +44,12 @@ const Loaded = ({
   const { t } = useTranslation(['plugin'])
   const installButtonLabelId = useId()
   const toInstallVersion = payload.version
-  const { installedPlugin, isLoading } = useInstalledPlugin(uniqueIdentifier)
-  const installedVersion = installedPlugin?.installedVersion
-  const installedUniqueIdentifier = installedPlugin?.uniqueIdentifier
-  const hasInstalled = !!installedVersion
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
 
   const [isInstalling, setIsInstalling] = useState(false)
   const { mutateAsync: installPackageFromGitHub } = useMutation(
@@ -77,7 +79,7 @@ const Loaded = ({
       const originalIdentifier = updatePayload
         ? updatePayload.originalPackageInfo.id
         : hasInstalled
-          ? installedPlugin.uniqueIdentifier
+          ? installedPlugin.plugin_unique_identifier
           : undefined
       const response = originalIdentifier
         ? await consoleClient.workspaces.current.plugin.upgrade.github.post({

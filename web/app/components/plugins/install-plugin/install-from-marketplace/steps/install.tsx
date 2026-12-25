@@ -4,11 +4,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInstalledPlugin } from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
 import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
@@ -41,10 +41,12 @@ const Installed = ({
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version || payload.latest_version
-  const { installedPlugin, isLoading } = useInstalledPlugin(uniqueIdentifier)
-  const installedVersion = installedPlugin?.installedVersion
-  const installedUniqueIdentifier = installedPlugin?.uniqueIdentifier
-  const hasInstalled = !!installedVersion
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
 
   const { mutateAsync: installPackageFromMarketPlace } = useMutation(
     consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
@@ -93,7 +95,7 @@ const Installed = ({
       if (hasInstalled) {
         const response = await updatePackageFromMarketPlace({
           body: {
-            original_plugin_unique_identifier: installedPlugin.uniqueIdentifier,
+            original_plugin_unique_identifier: installedPlugin.plugin_unique_identifier,
             new_plugin_unique_identifier: uniqueIdentifier,
           },
         })
