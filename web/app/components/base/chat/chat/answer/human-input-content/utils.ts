@@ -117,7 +117,7 @@ export const hasInvalidRequiredHumanInput = (
 
     const value = values[input.output_variable_name]
 
-    if (isParagraphFormInput(input)) return typeof value !== 'string' || value.trim().length === 0
+    if (isParagraphFormInput(input)) return typeof value !== 'string'
 
     if (isSelectFormInput(input)) return typeof value !== 'string' || value.length === 0
 
