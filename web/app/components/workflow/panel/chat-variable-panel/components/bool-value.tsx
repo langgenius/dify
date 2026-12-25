@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import OptionCard from '../../../nodes/_base/components/option-card'
 
 type Props = {
@@ -9,14 +9,11 @@ type Props = {
 
 const BoolValue = ({ value, onChange, disabled }: Props) => {
   const booleanValue = value
-  const handleChange = useCallback(
-    (newValue: boolean) => {
-      return () => {
-        onChange(newValue)
-      }
-    },
-    [onChange],
-  )
+  const handleChange = (newValue: boolean) => {
+    return () => {
+      onChange(newValue)
+    }
+  }
 
   return (
     <div className="flex w-full space-x-1">

@@ -3,7 +3,7 @@ import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -62,10 +62,7 @@ export const useWorkflowInit = () => {
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
   const permissionContext = useAtomValue(permissionContextAtom)
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(appDetail, permissionContext),
-    [appDetail, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
   const setSyncWorkflowDraftHash = useStore((s) => s.setSyncWorkflowDraftHash)
   const [data, setData] = useState<FetchWorkflowDraftResponse>()

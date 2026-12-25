@@ -252,13 +252,10 @@ export default function ShortcutsPopupPlugin({
     return () => document.removeEventListener('mousedown', onMouseDown, false)
   }, [open, closePortal])
 
-  const handleInsert = useCallback(
-    <Payload,>(command: LexicalCommand<Payload>, params: Payload) => {
-      editor.dispatchCommand(command, params)
-      closePortal()
-    },
-    [editor, closePortal],
-  )
+  const handleInsert = <Payload,>(command: LexicalCommand<Payload>, params: Payload) => {
+    editor.dispatchCommand(command, params)
+    closePortal()
+  }
 
   if (!open) return null
 

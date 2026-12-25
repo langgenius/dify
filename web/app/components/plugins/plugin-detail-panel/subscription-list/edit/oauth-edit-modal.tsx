@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
@@ -78,10 +78,7 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
     updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
   )
 
-  const parametersSchema = useMemo<ParametersSchema[]>(
-    () => trigger?.subscription_constructor?.parameters || [],
-    [trigger?.subscription_constructor?.parameters],
-  )
+  const parametersSchema: ParametersSchema[] = trigger?.subscription_constructor?.parameters || []
 
   const formRef = useRef<FormRefObject>(null)
 
@@ -120,63 +117,51 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
     )
   }
 
-  const formSchemas: FormSchema[] = useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-        default: subscription.name,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: subscription.endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-      ...parametersSchema.map((schema: ParametersSchema) => {
-        const normalizedType = normalizeFormType(schema.type)
-        return {
-          ...schema,
-          type: normalizedType,
-          tooltip: schema.description,
-          default: subscription.parameters?.[schema.name] || schema.default,
-          dynamicSelectParams:
-            normalizedType === FormTypeEnum.dynamicSelect
-              ? {
-                  plugin_id: pluginDetail.plugin_id,
-                  provider: subscription.provider,
-                  action: 'provider',
-                  parameter: schema.name,
-                  credential_id: subscription.id,
-                }
-              : undefined,
-          fieldClassName:
-            schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
-          labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
-        }
+  const formSchemas: FormSchema[] = [
+    {
+      name: 'subscription_name',
+      label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+        ns: 'pluginTrigger',
       }),
-    ],
-    [
-      t,
-      subscription.name,
-      subscription.endpoint,
-      subscription.parameters,
-      subscription.id,
-      parametersSchema,
-      pluginDetail.plugin_id,
-      subscription.provider,
-    ],
-  )
+      type: FormTypeEnum.textInput,
+      required: true,
+      default: subscription.name,
+    },
+    {
+      name: 'callback_url',
+      label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+      type: FormTypeEnum.textInput,
+      required: false,
+      default: subscription.endpoint || '',
+      disabled: true,
+      tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+      showCopy: true,
+    },
+    ...parametersSchema.map((schema: ParametersSchema) => {
+      const normalizedType = normalizeFormType(schema.type)
+      return {
+        ...schema,
+        type: normalizedType,
+        tooltip: schema.description,
+        default: subscription.parameters?.[schema.name] || schema.default,
+        dynamicSelectParams:
+          normalizedType === FormTypeEnum.dynamicSelect
+            ? {
+                plugin_id: pluginDetail.plugin_id,
+                provider: subscription.provider,
+                action: 'provider',
+                parameter: schema.name,
+                credential_id: subscription.id,
+              }
+            : undefined,
+        fieldClassName:
+          schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
+        labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
+      }
+    }),
+  ]
 
   const title = t(($) => $['subscription.list.item.actions.edit.title'], { ns: 'pluginTrigger' })
   const confirmButtonText = isUpdating

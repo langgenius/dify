@@ -10,7 +10,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
@@ -41,7 +41,7 @@ export const TransferOwnershipContent = () => {
   const [time, setTime] = useState<number>(0)
   const [stepToken, setStepToken] = useState<string>('')
   const [newOwner, setNewOwner] = useState<string>('')
-  const excludedMemberIds = useMemo(() => [userProfile.id], [userProfile.id])
+  const excludedMemberIds = [userProfile.id]
   const timerIdRef = useRef<number | undefined>(undefined)
   const retimeCountdown = useCallback((timerId?: number) => {
     if (timerIdRef.current !== undefined) window.clearInterval(timerIdRef.current)

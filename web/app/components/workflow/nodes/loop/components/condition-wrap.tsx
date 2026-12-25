@@ -14,7 +14,7 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -65,9 +65,9 @@ const ConditionWrap = ({
 
   const getAvailableVars = useGetAvailableVars()
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
+  const filterNumberVar = (varPayload: Var) => {
     return varPayload.type === VarType.number
-  }, [])
+  }
 
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,

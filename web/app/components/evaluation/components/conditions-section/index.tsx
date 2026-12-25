@@ -10,9 +10,10 @@ import ConditionGroup from './condition-group'
 const ConditionsSection = ({ resourceType, resourceId }: EvaluationResourceProps) => {
   const { t } = useTranslation(['evaluation'])
   const resource = useEvaluationResource(resourceType, resourceId)
-  const conditionMetricOptions = useMemo(
-    () => buildConditionMetricOptions(resource.metrics, resourceType, resourceId),
-    [resource.metrics, resourceType, resourceId],
+  const conditionMetricOptions = buildConditionMetricOptions(
+    resource.metrics,
+    resourceType,
+    resourceId,
   )
   const groupedConditionMetricOptions = useMemo(
     () => groupConditionMetricOptions(conditionMetricOptions),

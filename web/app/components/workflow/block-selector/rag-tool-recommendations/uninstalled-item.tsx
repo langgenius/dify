@@ -1,6 +1,6 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -20,7 +20,7 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj?.[locale] || obj?.['en-US'] || obj?.en_US || ''
   const [isShowInstallModal, setIsShowInstallModal] = useState(false)
-  const hideInstallModal = useCallback(() => setIsShowInstallModal(false), [])
+  const hideInstallModal = () => setIsShowInstallModal(false)
   const { canInstall } = usePluginAccess()
 
   return (

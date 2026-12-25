@@ -4,7 +4,7 @@ import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type { AnswerActionPosition } from './operation'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal/edit-item'
 import AnswerIcon from '@/app/components/base/answer-icon'
@@ -142,16 +142,13 @@ const Answer = ({
     }
   }, [])
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
+  }
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
   const agentContentNode =

@@ -200,9 +200,9 @@ export function WorkflowToolForm({
   const [parameters, setParameters] = useState<WorkflowToolProviderParameter[]>(payload.parameters)
   const rawOutputParameters = payload.outputParameters
   const outputSchema = payload.tool?.output_schema
-  const outputParameters = useMemo<WorkflowToolProviderOutputParameter[]>(
-    () => getWorkflowOutputParameters(rawOutputParameters, outputSchema),
-    [rawOutputParameters, outputSchema],
+  const outputParameters: WorkflowToolProviderOutputParameter[] = getWorkflowOutputParameters(
+    rawOutputParameters,
+    outputSchema,
   )
   const reservedOutputParameters = useMemo(() => getReservedWorkflowOutputParameters(t), [t])
   const duplicateOutputSourceGroups = useMemo(() => {

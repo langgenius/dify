@@ -8,7 +8,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DeliveryMethodType } from '../../types'
@@ -80,10 +80,10 @@ const DeliveryMethodItem = ({
   const configureLabel = t(($) => $['common.configure'], { ns: 'workflow' })
   const removeLabel = t(($) => $['operation.remove'], { ns: 'common' })
 
-  const jumpToEmailConfigModal = useCallback(() => {
+  const jumpToEmailConfigModal = () => {
     setShowTestEmailModal(false)
     setShowEmailModal(true)
-  }, [])
+  }
 
   return (
     <>

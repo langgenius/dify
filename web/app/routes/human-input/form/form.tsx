@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/client'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { getProcessedHumanInputFormInputs } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
@@ -24,13 +24,10 @@ const FormContent = () => {
 
   const { token = '' } = useParams<{ token: string }>()
   const inheritedUploadContext = useFileUploadContext()
-  const uploadContext = useMemo(
-    () => ({
-      ...inheritedUploadContext,
-      uploadStrategy: createLegacyFormUploadStrategy(token),
-    }),
-    [inheritedUploadContext, token],
-  )
+  const uploadContext = {
+    ...inheritedUploadContext,
+    uploadStrategy: createLegacyFormUploadStrategy(token),
+  }
 
   const { data: formData, isLoading, error } = useQuery(humanInputFormQueryOptions(token))
   const { isSubmitting, submit, success } = useFormSubmit(token)

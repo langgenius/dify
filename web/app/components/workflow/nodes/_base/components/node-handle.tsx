@@ -4,7 +4,7 @@ import type { BlockDefaultValue } from '../../../block-selector/types'
 import type { Node } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Handle, Position } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
@@ -53,34 +53,28 @@ export const NodeTargetHandle = memo(
     )
     const isConnectable = !!availablePrevBlocks.length
 
-    const handleOpenChange = useCallback((v: boolean, details?: PopoverChangeEventDetails) => {
+    const handleOpenChange = (v: boolean, details?: PopoverChangeEventDetails) => {
       preserveOutsideFocusRef.current =
         details?.reason === 'outside-press' || details?.reason === 'focus-out'
       setOpen(v)
-    }, [])
-    const handleHandleClick = useCallback(
-      (e: MouseEvent) => {
-        e.stopPropagation()
-        preserveOutsideFocusRef.current = false
-        if (!connected) setOpen((v) => !v)
-      },
-      [connected],
-    )
-    const handleSelect = useCallback(
-      (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
-        handleNodeAdd(
-          {
-            nodeType: type,
-            pluginDefaultValue,
-          },
-          {
-            nextNodeId: id,
-            nextNodeTargetHandle: handleId,
-          },
-        )
-      },
-      [handleNodeAdd, id, handleId],
-    )
+    }
+    const handleHandleClick = (e: MouseEvent) => {
+      e.stopPropagation()
+      preserveOutsideFocusRef.current = false
+      if (!connected) setOpen((v) => !v)
+    }
+    const handleSelect = (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
+      handleNodeAdd(
+        {
+          nodeType: type,
+          pluginDefaultValue,
+        },
+        {
+          nextNodeId: id,
+          nextNodeTargetHandle: handleId,
+        },
+      )
+    }
 
     return (
       <>
@@ -180,32 +174,29 @@ export const NodeSourceHandle = memo(
       hasAgentV2OutputRoutes(data) ||
       data.type === BlockEnum.HumanInput ||
       data.error_strategy === ErrorHandleTypeEnum.failBranch
-    const handleOpenChange = useCallback((v: boolean, details?: PopoverChangeEventDetails) => {
+    const handleOpenChange = (v: boolean, details?: PopoverChangeEventDetails) => {
       preserveOutsideFocusRef.current =
         details?.reason === 'outside-press' || details?.reason === 'focus-out'
       setOpen(v)
-    }, [])
-    const handleHandleClick = useCallback((e: MouseEvent) => {
+    }
+    const handleHandleClick = (e: MouseEvent) => {
       e.stopPropagation()
       preserveOutsideFocusRef.current = false
       openedFromHandleRef.current = true
       setOpen((v) => !v)
-    }, [])
-    const handleSelect = useCallback(
-      (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
-        handleNodeAdd(
-          {
-            nodeType: type,
-            pluginDefaultValue,
-          },
-          {
-            prevNodeId: id,
-            prevNodeSourceHandle: handleId,
-          },
-        )
-      },
-      [handleNodeAdd, id, handleId],
-    )
+    }
+    const handleSelect = (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
+      handleNodeAdd(
+        {
+          nodeType: type,
+          pluginDefaultValue,
+        },
+        {
+          prevNodeId: id,
+          prevNodeSourceHandle: handleId,
+        },
+      )
+    }
 
     useEffect(() => {
       if (!shouldAutoOpenStartNodeSelector) return

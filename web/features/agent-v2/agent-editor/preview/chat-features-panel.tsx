@@ -4,7 +4,6 @@ import type {
   FileType,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
-import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -140,7 +139,7 @@ function AgentChatFeaturesPanelContent({
   const { t } = useTranslation(['agentV2'])
   const featuresStore = useFeaturesStore()
   const setAppFeatures = useSetAppFeatures()
-  const handleChange = useCallback(() => {
+  const handleChange = () => {
     if (disabled) return
 
     const features = featuresStore?.getState().features
@@ -149,7 +148,7 @@ function AgentChatFeaturesPanelContent({
     setAppFeatures((currentAppFeatures) =>
       toAppFeatures(features, currentAppFeatures ?? appFeatures),
     )
-  }, [appFeatures, disabled, featuresStore, setAppFeatures])
+  }
 
   return (
     <NewFeaturePanel
@@ -174,7 +173,7 @@ export function AgentChatFeaturesPanel({
 }: AgentChatFeaturesPanelProps) {
   const draftAppFeatures = useAppFeatures()
   const appFeatures = props.disabled ? snapshotAppFeatures : draftAppFeatures
-  const features = useMemo(() => toPanelFeatures(appFeatures), [appFeatures])
+  const features = toPanelFeatures(appFeatures)
   // Keep transient feature switches while editing, including an empty opener
   // that has been enabled but has not had its statement saved yet.
   const featuresKey = props.disabled ? JSON.stringify(appFeatures ?? {}) : 'draft'

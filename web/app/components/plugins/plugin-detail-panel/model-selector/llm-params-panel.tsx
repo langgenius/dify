@@ -5,7 +5,6 @@ import type {
 import type { ParameterValue } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ParameterItem from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item'
@@ -35,12 +34,8 @@ const LLMParamsPanel = ({
   )
   const isRulesLoading = !!provider && !!modelId && isLoading
 
-  const parameterRules: ModelParameterRule[] = useMemo(() => {
-    return parameterRulesData?.data || []
-  }, [parameterRulesData])
-  const supportedPresetParameterNames = useMemo(() => {
-    return parameterRules.map((parameterRule) => parameterRule.name)
-  }, [parameterRules])
+  const parameterRules: ModelParameterRule[] = parameterRulesData?.data || []
+  const supportedPresetParameterNames = parameterRules.map((parameterRule) => parameterRule.name)
 
   const handleSelectPresetParameter = (toneId: number) => {
     onCompletionParamsChange({

@@ -10,7 +10,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
@@ -60,30 +60,20 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
     }
     onSave(retrievalConfig)
   }
-  const showMultiModalTip = useMemo(() => {
-    return checkShowMultiModalTip({
-      embeddingModel: {
-        provider: embeddingModelProvider ?? '',
-        model: embeddingModel ?? '',
-      },
-      rerankingEnable: retrievalConfig.reranking_enable,
-      rerankModel: {
-        rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
-        rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
-      },
-      indexMethod: indexMethod as IndexingType,
-      embeddingModelList,
-      rerankModelList,
-    })
-  }, [
-    embeddingModelProvider,
-    embeddingModel,
-    retrievalConfig.reranking_enable,
-    retrievalConfig.reranking_model,
-    indexMethod,
+  const showMultiModalTip = checkShowMultiModalTip({
+    embeddingModel: {
+      provider: embeddingModelProvider ?? '',
+      model: embeddingModel ?? '',
+    },
+    rerankingEnable: retrievalConfig.reranking_enable,
+    rerankModel: {
+      rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
+      rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
+    },
+    indexMethod: indexMethod as IndexingType,
     embeddingModelList,
     rerankModelList,
-  ])
+  })
   return (
     <form
       className="flex min-h-0 flex-1 flex-col"

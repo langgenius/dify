@@ -132,7 +132,7 @@ export function DocumentReadingPane() {
   const multimodalItems = useAtomValueRawSync(documentDetailMultimodalItemsAtom)
   const selectedChunkId = useAtomValueRawSync(documentDetailSelectedChunkIdAtom)
   const contentScrollRef = useRef<HTMLDivElement>(null)
-  const contentChunks = useMemo(() => contentBlocks.map((block) => block.chunk), [contentBlocks])
+  const contentChunks = contentBlocks.map((block) => block.chunk)
   const multimodalPlacement = useMemo(
     () => placeDocumentMultimodalItems(contentChunks, multimodalItems),
     [contentChunks, multimodalItems],

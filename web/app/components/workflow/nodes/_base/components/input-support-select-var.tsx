@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { memo, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -43,8 +43,8 @@ const Editor = ({
   const { t } = useTranslation(['workflow'] as const)
 
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
 
   const notifyFocusChange = useEffectEvent((focused: boolean) => {
     onFocusChange?.(focused)

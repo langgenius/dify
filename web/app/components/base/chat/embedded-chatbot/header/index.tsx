@@ -76,7 +76,7 @@ const Header = ({
     return () => window.removeEventListener('message', listener)
   }, [isIframe, handleMessageReceived])
 
-  const handleToggleExpand = useCallback(() => {
+  const handleToggleExpand = () => {
     if (!isIframe || !showToggleExpandButton) return
     setExpanded(!expanded)
     window.parent.postMessage(
@@ -85,7 +85,7 @@ const Header = ({
       },
       parentOrigin,
     )
-  }, [isIframe, parentOrigin, showToggleExpandButton, expanded])
+  }
 
   if (!isBelowSm) {
     return (

@@ -3,7 +3,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
@@ -25,23 +25,17 @@ const Card = ({ apiEnabled }: CardProps) => {
     consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),
   )
 
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(dataset, permissionContext),
-    [dataset, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canManageApiAccess = datasetACLCapabilities.canEdit
 
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
-  const onToggle = useCallback(
-    async (state: boolean) => {
-      const { result } = await updateDatasetServiceApiStatus({
-        params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
-      })
-      if (result === 'success') mutateDatasetRes?.()
-    },
-    [datasetId, updateDatasetServiceApiStatus, mutateDatasetRes],
-  )
+  const onToggle = async (state: boolean) => {
+    const { result } = await updateDatasetServiceApiStatus({
+      params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
+    })
+    if (result === 'success') mutateDatasetRes?.()
+  }
 
   return (
     <div className="w-52 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">

@@ -52,9 +52,8 @@ const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, is
   const language = useGetLanguage()
   const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
-  const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
-    return normalizeProviderIcon(provider.icon) ?? provider.icon
-  }, [provider.icon])
+  const normalizedIcon: ToolWithProvider['icon'] =
+    normalizeProviderIcon(provider.icon) ?? provider.icon
   const normalizedIconDark = useMemo(() => {
     if (!provider.icon_dark) return undefined
     return normalizeProviderIcon(provider.icon_dark) ?? provider.icon_dark

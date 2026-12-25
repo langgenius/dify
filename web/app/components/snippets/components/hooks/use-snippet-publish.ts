@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-checklist'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -21,7 +20,7 @@ export const useSnippetPublish = ({ snippetId }: UseSnippetPublishOptions) => {
   )
   const { handleCheckBeforePublish } = useChecklistBeforePublish()
 
-  const handlePublish = useCallback(async () => {
+  const handlePublish = async () => {
     try {
       const canPublish = await handleCheckBeforePublish()
       if (!canPublish) return
@@ -37,7 +36,7 @@ export const useSnippetPublish = ({ snippetId }: UseSnippetPublishOptions) => {
       toast.error(getErrorMessage(error) ?? t(($) => $.publishFailed))
       return false
     }
-  }, [handleCheckBeforePublish, publishSnippet, snippetId, t, workflowStore])
+  }
 
   return {
     handlePublish,

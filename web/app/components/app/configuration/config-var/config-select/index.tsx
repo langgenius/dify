@@ -1,7 +1,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -24,7 +24,7 @@ const ConfigSelect = ({ options, onChange, errorMessage, errorId }: IConfigSelec
     onChange,
     getItemLabel: (item) => item,
   })
-  const optionList = useMemo(() => items.map((name, index) => ({ id: index, name })), [items])
+  const optionList = items.map((name, index) => ({ id: index, name }))
 
   return (
     <div>

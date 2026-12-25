@@ -6,7 +6,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   pricingQueryParamName,
@@ -47,10 +47,7 @@ export const MemberMenu = memo(
     const showTransferOwnership = isOwner && canTransferOwnership
     const allowMultipleRoles = roleAssignment === 'multiple'
 
-    const selectedRoles = useMemo(
-      () => (member.roles ?? []).map(createSelectedRolePlaceholder),
-      [member.roles],
-    )
+    const selectedRoles = (member.roles ?? []).map(createSelectedRolePlaceholder)
     const memberName = member.name || member.email
     const assignRolesLabel = allowMultipleRoles
       ? t(($) => $['members.assignRoles'], { ns: 'workspaceMembers', defaultValue: 'Assign Roles' })

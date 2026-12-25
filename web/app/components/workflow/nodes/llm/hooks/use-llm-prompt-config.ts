@@ -9,7 +9,7 @@ import type {
   Variable,
 } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   checkHasContextBlock,
   checkHasHistoryBlock,
@@ -125,7 +125,7 @@ const useLLMPromptConfig = ({ inputs, inputRef, isChatflow, isChatModel, setInpu
     return (inputs.prompt_template as PromptItem).edition_type === EditionType.jinja2
   }, [inputs.prompt_template, isChatModel])
 
-  const handleAddEmptyVariable = useCallback(() => {
+  const handleAddEmptyVariable = () => {
     const nextInputs = produce(inputRef.current, (draft) => {
       const promptConfig = ensurePromptConfig(draft)
       promptConfig.jinja2_variables.push({
@@ -134,113 +134,92 @@ const useLLMPromptConfig = ({ inputs, inputRef, isChatflow, isChatModel, setInpu
       })
     })
     setInputs(nextInputs)
-  }, [inputRef, setInputs])
+  }
 
-  const handleAddVariable = useCallback(
-    (payload: Variable) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        const promptConfig = ensurePromptConfig(draft)
-        promptConfig.jinja2_variables.push(payload)
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
+  const handleAddVariable = (payload: Variable) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      const promptConfig = ensurePromptConfig(draft)
+      promptConfig.jinja2_variables.push(payload)
+    })
+    setInputs(nextInputs)
+  }
 
-  const handleVarListChange = useCallback(
-    (newList: Variable[]) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        const promptConfig = ensurePromptConfig(draft)
-        promptConfig.jinja2_variables = newList
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
+  const handleVarListChange = (newList: Variable[]) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      const promptConfig = ensurePromptConfig(draft)
+      promptConfig.jinja2_variables = newList
+    })
+    setInputs(nextInputs)
+  }
 
-  const handleVarNameChange = useCallback(
-    (oldName: string, newName: string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        if (isChatModel) {
-          const promptTemplate = draft.prompt_template as PromptItem[]
-          promptTemplate
-            .filter((item) => item.edition_type === EditionType.jinja2)
-            .forEach((item) => {
-              item.jinja2_text = (item.jinja2_text || '').replaceAll(
-                `{{ ${oldName} }}`,
-                `{{ ${newName} }}`,
-              )
-            })
-          return
+  const handleVarNameChange = (oldName: string, newName: string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      if (isChatModel) {
+        const promptTemplate = draft.prompt_template as PromptItem[]
+        promptTemplate
+          .filter((item) => item.edition_type === EditionType.jinja2)
+          .forEach((item) => {
+            item.jinja2_text = (item.jinja2_text || '').replaceAll(
+              `{{ ${oldName} }}`,
+              `{{ ${newName} }}`,
+            )
+          })
+        return
+      }
+
+      const promptTemplate = draft.prompt_template as PromptItem
+      if (promptTemplate.edition_type !== EditionType.jinja2) return
+
+      promptTemplate.jinja2_text = (promptTemplate.jinja2_text || '').replaceAll(
+        `{{ ${oldName} }}`,
+        `{{ ${newName} }}`,
+      )
+    })
+    setInputs(nextInputs)
+  }
+
+  const handleContextVarChange = (newVar: ValueSelector | string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.context.variable_selector = (newVar as ValueSelector) || []
+      draft.context.enabled = !!(newVar && newVar.length > 0)
+    })
+    setInputs(nextInputs)
+  }
+
+  const handlePromptChange = (change: SetStateAction<LLMNodeType['prompt_template']>) => {
+    const current = inputRef.current
+    const newPrompt = typeof change === 'function' ? change(current.prompt_template) : change
+    if (newPrompt === current.prompt_template) return
+    const nextInputs = produce(current, (draft) => {
+      draft.prompt_template = newPrompt
+    })
+    setInputs(nextInputs)
+  }
+
+  const handleMemoryChange = (newMemory?: Memory) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.memory = newMemory
+    })
+    setInputs(nextInputs)
+  }
+
+  const handleSyeQueryChange = (newQuery: string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      if (!draft.memory) {
+        draft.memory = {
+          window: {
+            enabled: false,
+            size: 10,
+          },
+          query_prompt_template: newQuery,
         }
+        return
+      }
 
-        const promptTemplate = draft.prompt_template as PromptItem
-        if (promptTemplate.edition_type !== EditionType.jinja2) return
-
-        promptTemplate.jinja2_text = (promptTemplate.jinja2_text || '').replaceAll(
-          `{{ ${oldName} }}`,
-          `{{ ${newName} }}`,
-        )
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, isChatModel, setInputs],
-  )
-
-  const handleContextVarChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.context.variable_selector = (newVar as ValueSelector) || []
-        draft.context.enabled = !!(newVar && newVar.length > 0)
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
-
-  const handlePromptChange = useCallback(
-    (change: SetStateAction<LLMNodeType['prompt_template']>) => {
-      const current = inputRef.current
-      const newPrompt = typeof change === 'function' ? change(current.prompt_template) : change
-      if (newPrompt === current.prompt_template) return
-      const nextInputs = produce(current, (draft) => {
-        draft.prompt_template = newPrompt
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
-
-  const handleMemoryChange = useCallback(
-    (newMemory?: Memory) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.memory = newMemory
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
-
-  const handleSyeQueryChange = useCallback(
-    (newQuery: string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        if (!draft.memory) {
-          draft.memory = {
-            window: {
-              enabled: false,
-              size: 10,
-            },
-            query_prompt_template: newQuery,
-          }
-          return
-        }
-
-        draft.memory.query_prompt_template = newQuery
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
+      draft.memory.query_prompt_template = newQuery
+    })
+    setInputs(nextInputs)
+  }
 
   return {
     hasSetBlockStatus,

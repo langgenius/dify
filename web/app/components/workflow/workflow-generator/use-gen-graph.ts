@@ -1,6 +1,6 @@
 import type { WorkflowGenerateResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
 import { useSessionStorage } from 'foxact/use-session-storage'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 const KEY_PREFIX = 'workflow-gen-'
 
@@ -47,17 +47,14 @@ const useGenGraph = ({ storageKey }: Params) => {
     versionCountRef.current = versions.length
   }, [versions])
 
-  const addVersion = useCallback(
-    (version: WorkflowGenerateResponse) => {
-      const nextCount = Math.min(versionCountRef.current + 1, MAX_VERSIONS)
-      versionCountRef.current = nextCount
-      // Functional update so batched adds append instead of clobbering each
-      // other; the slice keeps the retained history under the cap.
-      setVersions((prev) => [...(prev ?? []), version].slice(-MAX_VERSIONS))
-      setCurrentVersionIndex(nextCount - 1)
-    },
-    [setVersions, setCurrentVersionIndex],
-  )
+  const addVersion = (version: WorkflowGenerateResponse) => {
+    const nextCount = Math.min(versionCountRef.current + 1, MAX_VERSIONS)
+    versionCountRef.current = nextCount
+    // Functional update so batched adds append instead of clobbering each
+    // other; the slice keeps the retained history under the cap.
+    setVersions((prev) => [...(prev ?? []), version].slice(-MAX_VERSIONS))
+    setCurrentVersionIndex(nextCount - 1)
+  }
 
   return {
     versions,

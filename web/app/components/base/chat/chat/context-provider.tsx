@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
-import { useMemo } from 'react'
 import { ChatContext, ChatRespondingContext } from './context'
 import { useStableCallback } from './use-stable-callback'
 
@@ -33,38 +32,21 @@ export const ChatContextProvider = ({
   const stableOnAnnotationRemoved = useStableCallback(onAnnotationRemoved)
   const stableOnFeedback = useStableCallback(onFeedback)
 
-  const configContextValue = useMemo<ChatConfigContextValue>(
-    () => ({
-      config,
-      readonly,
-      onOpenLog: stableOnOpenLog,
-      canOpenLog,
-      onSend: stableOnSend,
-      onRegenerate: stableOnRegenerate,
-      showRegenerate,
-      onAnnotationEdited: stableOnAnnotationEdited,
-      onAnnotationAdded: stableOnAnnotationAdded,
-      onAnnotationRemoved: stableOnAnnotationRemoved,
-      disableFeedback,
-      onFeedback: stableOnFeedback,
-      getHumanInputNodeData,
-    }),
-    [
-      config,
-      readonly,
-      stableOnOpenLog,
-      canOpenLog,
-      stableOnSend,
-      stableOnRegenerate,
-      showRegenerate,
-      stableOnAnnotationEdited,
-      stableOnAnnotationAdded,
-      stableOnAnnotationRemoved,
-      disableFeedback,
-      stableOnFeedback,
-      getHumanInputNodeData,
-    ],
-  )
+  const configContextValue: ChatConfigContextValue = {
+    config,
+    readonly,
+    onOpenLog: stableOnOpenLog,
+    canOpenLog,
+    onSend: stableOnSend,
+    onRegenerate: stableOnRegenerate,
+    showRegenerate,
+    onAnnotationEdited: stableOnAnnotationEdited,
+    onAnnotationAdded: stableOnAnnotationAdded,
+    onAnnotationRemoved: stableOnAnnotationRemoved,
+    disableFeedback,
+    onFeedback: stableOnFeedback,
+    getHumanInputNodeData,
+  }
 
   return (
     <ChatContext value={configContextValue}>
