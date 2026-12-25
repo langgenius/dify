@@ -195,7 +195,6 @@ catalog:
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0
-  scheduler: 0.28.0
   sharp: 0.35.6
   socket.io-client: 4.8.4
   sortablejs: 1.15.7

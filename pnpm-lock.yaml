@@ -708,9 +708,6 @@ catalogs:
     remark-directive:
       specifier: 4.0.0
       version: 4.0.0
-    scheduler:
-      specifier: 0.28.0
-      version: 0.28.0
     sharp:
       specifier: 0.35.6
       version: 0.35.6
@@ -1701,9 +1698,6 @@ importers:
       remark-directive:
         specifier: 'catalog:'
         version: 4.0.0(supports-color@11.0.0)
-      scheduler:
-        specifier: 'catalog:'
-        version: 0.28.0
       socket.io-client:
         specifier: 'catalog:'
         version: 4.8.4(supports-color@11.0.0)
@@ -16039,7 +16033,6 @@ time:
   reactflow@11.11.4: '2024-06-20T11:31:29.797Z'
   remark-breaks@4.0.0: '2023-09-22T16:45:41.061Z'
   remark-directive@4.0.0: '2025-02-27T15:15:20.630Z'
-  scheduler@0.28.0: '2026-09-09T17:17:30.281Z'
   sharp@0.35.6: '2026-11-28T19:02:33.435Z'
   socket.io-client@4.8.4: '2026-09-25T08:35:02.910Z'
   sortablejs@1.15.7: '2026-02-11T22:42:31.720Z'

@@ -5,13 +5,13 @@ import type {
 import { noop } from 'es-toolkit/function'
 import { createContext, use } from 'react'
 
-export type CurrSegmentType = {
+type CurrSegmentType = {
   segInfo?: SegmentResponse
   showModal: boolean
   isEditMode?: boolean
 }
 
-export type CurrChildChunkType = {
+type CurrChildChunkType = {
   childChunkInfo?: ChildChunkResponse
   showModal: boolean
 }
