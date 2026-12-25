@@ -59,6 +59,9 @@ it.each(['object', 'serialized'] as const)(
                         }
                         return execution
                       },
+                      byNodeExecutionId: {
+                        agentCalls: { get: () => ({ page: { items: [] } }) },
+                      },
                     },
                   },
                 },
@@ -151,6 +154,10 @@ it.each(['object', 'serialized'] as const)(
       `/console/api/apps/${appIds.first}/external-agent-invocations/${invocations[appIds.first]}/trace-capture`,
       `/console/api/apps/${appIds.second}/external-agent-invocations/${invocations[appIds.second]}/trace-capture`,
     ])
+    expect(
+      fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+        .get,
+    ).not.toHaveBeenCalled()
 
     await screen.rerender(view(appIds.native))
     await expect

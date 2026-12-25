@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "ຕິດຕໍ່ຜູ້ດູແລຕົວແທນ.",
+  "nodes.agent.checklist.incomplete": "ບໍ່ສາມາດກວດສອບການອ້າງອີງເຖິງຕົວແທນໃຫ້ສຳເລັດໄດ້. ລອງອີກຄັ້ງກ່ອນເຜີຍແຜ່.",
   "nodes.agent.clickToViewParameterSchema": "ຄລິກເພື່ອເບິ່ງ Parameter Schema",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> ມີ {{original}} ຕົວອັກສອນ ເຊິ່ງເກີນຂີດຈຳກັດ {{limit}} ຕົວອັກສອນຕໍ່ຕົວແປ. Agent ໄດ້ຮັບພຽງ {{sent}} ຕົວອັກສອນທຳອິດເທົ່ານັ້ນ.",
   "nodes.agent.installPlugin.cancel": "ຍົກເລີກ",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "ການຕັ້ງຄ່າຄັ້ງດຽວທີ່ມີຜົນສະເພາະໃນໂນດນີ້",
   "nodes.agent.roster.inlineSetup.name": "ການຕັ້ງຄ່າພາຍໃນ (Inline)",
   "nodes.agent.roster.inlineSetup.type": "ສະເພາະໃນໂນດນີ້ເທົ່ານັ້ນ",
+  "nodes.agent.roster.loadFailed": "ໂຫຼດລາຍລະອຽດຕົວແທນບໍ່ສຳເລັດ",
   "nodes.agent.roster.makeCopy": "ສ້າງສຳເນົາ",
   "nodes.agent.roster.openPanel": "ເປີດລາຍລະອຽດ {{name}}",
   "nodes.agent.roster.panelLabel": "ລາຍລະອຽດ {{name}}",
+  "nodes.agent.roster.unavailable": "ຕົວແທນບໍ່ພ້ອມໃຊ້ງານ",
   "nodes.agent.sessionContinuity.description": "ເມື່ອເປີດ, Agent ຈະເກັບປະຫວັດໄວ້ພາຍໃນແຊັດນີ້. ເມື່ອປິດ, ຈະເລີ່ມເຊດຊັນໃໝ່ສຳລັບແຕ່ລະຂໍ້ຄວາມຂອງຜູ້ໃຊ້.",
   "nodes.agent.sessionContinuity.title": "ສືບຕໍ່ເຊດຊັນ Agent",
   "nodes.agent.strategy.configureTip": "ກະລຸນາຕັ້ງຄ່າກົນລະຍຸດ Agentic.",

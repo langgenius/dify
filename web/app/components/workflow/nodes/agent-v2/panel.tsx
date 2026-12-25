@@ -24,6 +24,7 @@ import {
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
+import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
@@ -45,6 +46,7 @@ import { SaveInlineAgentToRosterDialog } from './components/save-inline-agent-to
 import {
   useAgentRosterDetail,
   useCreateInlineAgentBinding,
+  useRosterAgentError,
   useWorkflowInlineAgentDetail,
 } from './hooks'
 import {
@@ -69,12 +71,13 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const inputsRef = useRef(inputs)
   const promptOutputNamesRef = useRefWithInit(extractAgentOutputNames, inputs.agent_task || '')
   const [isRosterAgentPanelOpen, setIsRosterAgentPanelOpen] = useState(false)
-  const [isSaveToRosterDialogOpen, setIsSaveToRosterDialogOpen] = useState(false)
+  const [rosterSave, setRosterSave] = useState<{ agentId: string; revision?: string }>()
   const [isOutputVariablesCollapsed, setIsOutputVariablesCollapsed] = useState(true)
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
-  const { nodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const [rosterDetailDialogHandle] = useState(() => createDialogHandle())
   const [inlineConfigureDialogHandle] = useState(() => createDialogHandle())
   const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
@@ -137,9 +140,16 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const canStartFromScratch = inputs.agent_binding?.binding_type !== 'inline_agent'
   const inlineAgentResource =
     resource.kind === 'app' || resource.kind === 'snippet' ? resource : null
-  const canSaveInlineToRoster = isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
+  const canSaveInlineToRoster =
+    !nodesReadOnly && isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
   const inlineComposerStateForPanel = inlineAgentQuery.data
-  const rosterAgent = rosterAgentQuery.data
+  const rosterError = useRosterAgentError(rosterAgentQuery.error)
+  const rosterAgent = rosterError ? undefined : rosterAgentQuery.data
+  const failedDetailQuery = isInlineAgentLoadError
+    ? inlineAgentQuery
+    : rosterError
+      ? rosterAgentQuery
+      : undefined
   const inlineAgentName =
     inlineAgent?.name || t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
   const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!rosterAgent
@@ -359,9 +369,14 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     rosterAgentId,
   ])
 
-  const handleSaveInlineToRosterOpen = useCallback(() => {
-    setIsSaveToRosterDialogOpen(true)
-  }, [])
+  const handleSaveInlineToRosterOpen = useCallback(
+    (revision?: string) => {
+      if (getNodesReadOnly() || !inlineAgentId) return
+      // Keep the revision the editor reviewed, even if a background read lands mid-form.
+      setRosterSave({ agentId: inlineAgentId, revision })
+    },
+    [getNodesReadOnly, inlineAgentId],
+  )
 
   const handleInlineSavedToRoster = useCallback(
     (agentId: string) => {
@@ -488,7 +503,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
       setOpenInlineAgentPanelNodeId(open ? id : undefined)
       if (open && isInlineAgentReady) void inlineAgentQuery.refetch()
 
-      if (open && isInlineAgentPending && !isCreatingInlineAgent) {
+      if (open && isInlineAgentPending && !isCreatingInlineAgent && !getNodesReadOnly()) {
         createInlineAgentBinding(id, {
           onSuccess: handleInlineAgentBindingCreated,
         })
@@ -497,6 +512,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     [
       createInlineAgentBinding,
       handleInlineAgentBindingCreated,
+      getNodesReadOnly,
       id,
       inlineAgentQuery,
       isCreatingInlineAgent,
@@ -587,20 +603,28 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         <AgentRosterField
           agent={!isInlineAgent ? rosterAgent : undefined}
           agentId={rosterAgentId ?? inlineAgentId ?? (isInlineAgentPending ? id : undefined)}
-          canOpenPanel={!isInlineAgentWaitingForCreation}
-          errorMessage={
+          readOnly={nodesReadOnly}
+          canOpenPanel={
+            !isInlineAgentWaitingForCreation && !(nodesReadOnly && isInlineAgentPending)
+          }
+          error={
             isInlineAgentLoadError
-              ? t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' })
-              : undefined
+              ? {
+                  kind: 'loadFailed',
+                  message: t(($) => $['roster.nodeSelector.createInlineFailed'], {
+                    ns: 'agentRoster',
+                  }),
+                }
+              : rosterError
           }
           isInlineSetup={isInlineAgentCreated || isInlineAgentPending}
           isLoading={isInlineAgentLoading}
           isPending={isAgentBindingPending}
-          isRetrying={isInlineAgentLoadError && inlineAgentQuery.isFetching}
+          isRetrying={failedDetailQuery?.isFetching}
           panelHandle={isInlineAgent ? inlineConfigureDialogHandle : rosterDetailDialogHandle}
           onChange={handleRosterChange}
           onSelectExternal={resource.kind === 'app' ? handleExternalChange : undefined}
-          onRetry={isInlineAgentLoadError ? () => void inlineAgentQuery.refetch() : undefined}
+          onRetry={failedDetailQuery ? () => void failedDetailQuery.refetch() : undefined}
           onStartFromScratch={canStartFromScratch ? handleStartFromScratch : undefined}
         />
         <div
@@ -650,9 +674,14 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             agent={rosterAgent}
             container={drawerPortalContainerRef}
             isCopyPending={isCopyingFromRoster}
-            onMakeCopy={rosterAgentId ? handleMakeRosterCopy : undefined}
+            onMakeCopy={!nodesReadOnly && rosterAgentId ? handleMakeRosterCopy : undefined}
           >
-            <AgentRosterConfigurationPanel agentId={rosterAgentId} nodeId={id} open />
+            <AgentRosterConfigurationPanel
+              agentId={rosterAgentId}
+              appId={resource.kind === 'app' ? resource.appId : undefined}
+              nodeId={id}
+              open
+            />
           </AgentRosterDetailDialogContent>
         )}
       </Dialog>
@@ -662,26 +691,34 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         disablePointerDismissal
         onOpenChange={handleInlineAgentPanelOpenChange}
       >
-        <InlineAgentConfigureDialogContent agentName={inlineAgentName}>
+        <InlineAgentConfigureDialogContent
+          agentName={inlineAgentName}
+          className={nodesReadOnly ? 'w-140' : undefined}
+        >
           <WorkflowInlineAgentEditor
             metadataFilter={WorkflowAgentMetadataFilter}
             agentId={inlineAgentId ?? undefined}
             resource={inlineAgentResource ?? undefined}
             inlineComposerState={inlineComposerStateForPanel}
+            readOnly={nodesReadOnly}
             nodeId={id}
             onSaved={handleInlineAgentSaved}
+            syncWorkflowDraft={async () => (await doSyncWorkflowDraft()) !== null}
             onSaveInlineToRoster={canSaveInlineToRoster ? handleSaveInlineToRosterOpen : undefined}
             open={isInlineDialogOpen}
           />
         </InlineAgentConfigureDialogContent>
       </Dialog>
-      {inlineAgentResource && inlineAgent && (
+      {!nodesReadOnly && inlineAgentResource && inlineAgent && (
         <SaveInlineAgentToRosterDialog
           resource={inlineAgentResource}
           initialAgent={inlineAgent}
           nodeId={id}
-          open={isSaveToRosterDialogOpen}
-          onOpenChange={setIsSaveToRosterDialogOpen}
+          expectedConfigRevision={rosterSave?.revision}
+          open={rosterSave?.agentId === inlineAgent.id}
+          onOpenChange={(open) => {
+            if (!open) setRosterSave(undefined)
+          }}
           onSaved={handleInlineSavedToRoster}
         />
       )}
