@@ -688,7 +688,15 @@ class TestAdmissionPoints:
         )
         mocker.patch.object(suspension_module, "supports_built_in_suspension", return_value=True)
         mocker.patch.object(suspension_module, "sleep")
-        client, requests = _make_mock_http_client(mocker.Mock(side_effect=responses))
+        outcomes = iter(responses)
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            outcome = next(outcomes)
+            if isinstance(outcome, httpx.HTTPError):
+                raise outcome
+            return outcome
+
+        client, requests = _make_mock_http_client(respond)
         mocker.patch.object(suspension_module, "_get_client", return_value=client)
 
         service.execute("sched-1")
