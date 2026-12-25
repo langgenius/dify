@@ -298,11 +298,16 @@ class TestVectorizeSummary:
         dataset, document, segment = _graph(sqlite_session)
         summary = _persist_summary(sqlite_session, dataset, document, segment)
         _install_vector_dependencies(monkeypatch)
+        with sqlite_session_factory.begin() as writer:
+            writer.get_one(Dataset, dataset.id).embedding_model = "changed-model"
+        assert dataset.embedding_model != "changed-model"
 
         knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
             summary, segment, dataset
         )
 
+        assert isinstance(adapters.Vector, MagicMock)
+        assert adapters.Vector.call_args.args[0].embedding_model == "changed-model"
         with sqlite_session_factory() as observer:
             stored = observer.get(DocumentSegmentSummary, summary.id)
             assert stored is not None
@@ -717,7 +722,7 @@ class TestEnableDisableDelete:
         )
         attempts: list[str] = []
 
-        def fail_publish(_self: SummaryIndexAdapter, _command: SummaryVectorInput, _dataset: Dataset) -> None:
+        def fail_publish(_self: SummaryIndexAdapter, _command: SummaryVectorInput) -> None:
             attempts.append(_command.snapshot.id)
             raise RuntimeError("boom")
 
@@ -736,7 +741,8 @@ class TestEnableDisableDelete:
         summary_id = _persist_summary(sqlite_session, dataset, document, segment, node_id="node-1").id
         attempts: list[list[str]] = []
 
-        def delete_vectors(_dataset: Dataset, nodes: list[str], *, vector_type: str) -> None:
+        def delete_vectors(_dataset: Dataset, nodes: list[str], *, vector_type: str, runtime: object) -> None:
+            del runtime
             attempts.append(nodes)
             if len(attempts) == 1:
                 raise RuntimeError("provider unavailable")

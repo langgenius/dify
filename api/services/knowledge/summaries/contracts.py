@@ -22,6 +22,7 @@ class SummarySnapshot(BaseModel, frozen=True, from_attributes=True):
     status: str
     enabled: bool
     disabled_at: datetime | None
+    updated_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,6 +27,7 @@ from services.knowledge.datasets.contracts import (
 from services.knowledge.entities.document import Document as Chunk
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexDataset
+from services.knowledge.indexing.dataset_update import DatasetIndexBusyError
 from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
 from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
 from tests.helpers.unit.model_factories import make_dataset, make_document
@@ -231,7 +232,8 @@ def test_update_does_not_clear_another_workers_in_progress_batch(
     index_contents[None] = {"node-1"}
 
     task = deal_dataset_index_update_task if pipeline else deal_dataset_vector_index_task
-    task.run(dataset.id, "update")
+    with pytest.raises(DatasetIndexBusyError):
+        task.run(dataset.id, "update")
 
     assert index_events == []
     assert index_contents[None] == {"node-1"}
@@ -297,6 +299,13 @@ def test_update_marks_only_claimed_documents_failed_on_cleanup_error(sqlite_sess
     task = deal_dataset_index_update_task if pipeline else deal_dataset_vector_index_task
     with patch("services.knowledge.indexing.adapters.index_processor.IndexProcessorFactory") as factory:
         processor = factory.return_value.init_index_processor.return_value
+        with pytest.raises(DatasetIndexBusyError):
+            task.run(dataset.id, "update")
+        processor.clean.assert_not_called()
+        sqlite_session.expire_all()
+        assert sqlite_session.get_one(Document, "doc-1").indexing_status == IndexingStatus.COMPLETED
+        other.enabled = False
+        sqlite_session.commit()
         processor.clean.side_effect = RuntimeError("provider failure")
         task.run(dataset.id, "update")
     processor.clean.assert_called_once()

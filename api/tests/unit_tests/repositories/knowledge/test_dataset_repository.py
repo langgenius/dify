@@ -291,3 +291,37 @@ def test_list_detail_members_and_upgrade_visibility_excludes_foreign_and_disable
         )
         assert snapshot is not None
         assert snapshot.actor_has_partial_access == (key in visible)
+
+
+def test_recoverable_upgrade_requires_membership_and_respects_private_visibility(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                make_account(account_id="operator", email="operator@example.com"),
+                make_account(account_id="account-1", email="editor@example.com"),
+                _dataset("maintained", "workspace", permission="partial_members"),
+                _dataset("private", "workspace"),
+                DatasetPermission(tenant_id="workspace", dataset_id="private", account_id="operator"),
+                TenantAccountJoin(
+                    tenant_id="workspace", account_id="operator", role=TenantAccountRole.DATASET_OPERATOR
+                ),
+                TenantAccountJoin(tenant_id="workspace", account_id="account-1", role=TenantAccountRole.EDITOR),
+            ]
+        )
+    repository = _repository(sqlite_session_factory)
+
+    def visible(actor_id: str) -> set[str]:
+        return repository.visible_upgrade_ids(
+            workspace_id="workspace",
+            actor_id=actor_id,
+            dataset_ids=["maintained", "private"],
+            accessible_ids=None,
+            include_own=False,
+            rbac_enabled=False,
+        )
+
+    assert visible("operator") == set()
+    assert visible("account-1") == {"maintained", "private"}
+    assert visible("outsider") == set()

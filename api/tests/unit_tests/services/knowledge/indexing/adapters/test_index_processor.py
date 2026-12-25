@@ -319,6 +319,49 @@ class TestIndexProcessor:
             )
         assert sqlite_session.scalar(select(DocumentSegment)) is None
 
+    @pytest.mark.parametrize("change", ["pause", "disable", "archive", "pause_during_count"])
+    def test_invalid_replacement_preserves_segments_and_vector_points(
+        self, sqlite_session: Session, processor: IndexProcessor, monkeypatch: pytest.MonkeyPatch, change: str
+    ) -> None:
+        dataset, document = _persist_dataset_and_document(sqlite_session)
+        document.is_paused = change == "pause"
+        document.enabled = change != "disable"
+        document.archived = change == "archive"
+        segment = DocumentSegment(
+            tenant_id=dataset.tenant_id,
+            dataset_id=dataset.id,
+            document_id=document.id,
+            position=1,
+            content="old",
+            word_count=1,
+            tokens=1,
+            created_by=dataset.created_by,
+            index_node_id="old-node",
+            status=SegmentStatus.COMPLETED,
+        )
+        sqlite_session.add(segment)
+        sqlite_session.commit()
+
+        def count(**_kwargs: object) -> list[int]:
+            assert change == "pause_during_count"
+            document.is_paused = True
+            sqlite_session.commit()
+            return [1]
+
+        monkeypatch.setattr(paragraph, "calculate_segment_token_counts", count)
+        with patch.object(index_processor_module, "delete_index_entries") as delete_entries:
+            with pytest.raises(DocumentIsPausedError if change.startswith("pause") else DocumentIsDeletedPausedError):
+                processor.index_and_clean(
+                    dataset_id=dataset.id,
+                    document_id=document.id,
+                    original_document_id=document.id,
+                    chunks=["replacement"],
+                    batch="batch",
+                )
+            delete_entries.assert_not_called()
+        sqlite_session.expire_all()
+        assert sqlite_session.scalars(select(DocumentSegment)).one().content == "old"
+
     def test_index_and_clean_skips_admission_for_replacement_without_existing_vector_points(
         self, sqlite_session: Session, processor: IndexProcessor, admission: Mock
     ) -> None:

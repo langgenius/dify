@@ -462,7 +462,7 @@ def test_dataset_id_reads_enforce_tenant_and_resolved_scope(sqlite_session: Sess
             True,
             {"all-team", "only-own", "only-other", "partial-member", "partial-hidden"},
         ),
-        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-other"}),
+        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-own"}),
         (None, None, False, {"all-team"}),
     ],
 )

@@ -143,6 +143,7 @@ class TestDatasetDocumentStore:
         segment = sqlite_session.scalar(select(DocumentSegment))
         assert segment is not None
         assert segment.answer == "Test answer"
+        assert "answer" not in document.metadata
 
     def test_add_documents_with_invalid_document_type(self, sqlite_session: Session) -> None:
         """Test that non-Document raises ValueError."""
@@ -274,4 +275,5 @@ class TestDatasetDocumentStore:
         updated_segment = sqlite_session.get(DocumentSegment, existing_segment.id)
         assert updated_segment is not None
         assert updated_segment.answer == "Updated answer"
+        assert "answer" not in document.metadata
         assert updated_segment.tokens == 0

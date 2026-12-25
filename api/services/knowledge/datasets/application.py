@@ -527,7 +527,7 @@ class DatasetApplicationService:
                         index_action=index_action,
                         partial_member_ids=(
                             partial_member_ids
-                            if requested_permission == "partial_members" or snapshot.permission == "partial_members"
+                            if (requested_permission or snapshot.permission) == "partial_members"
                             else None
                         ),
                         clear_partial_members=requested_permission in {"only_me", "all_team_members"},

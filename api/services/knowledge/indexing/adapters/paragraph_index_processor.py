@@ -183,7 +183,14 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
 
     @override
     def index(
-        self, dataset: Dataset, document: DatasetDocument, chunks: Any, store: PipelineSegments, *, uploads: IndexFiles
+        self,
+        dataset: Dataset,
+        document: DatasetDocument,
+        chunks: Any,
+        store: PipelineSegments,
+        *,
+        uploads: IndexFiles,
+        replace_existing: bool = False,
     ) -> None:
         documents: list[Any] = []
         all_multimodal_documents: list[Any] = []
@@ -240,9 +247,13 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                     if doc.attachments:
                         all_multimodal_documents.extend(doc.attachments)
                 documents.append(doc)
+        if replace_existing and not documents:
+            raise ValueError("Cannot replace a document with empty chunks")
         if documents:
             token_counts = calculate_segment_token_counts(dataset=dataset, documents=documents)
-            store.save_pipeline_chunks(dataset, document, chunks=documents, token_counts=token_counts)
+            store.save_pipeline_chunks(
+                dataset, document, chunks=documents, token_counts=token_counts, replace_existing=replace_existing
+            )
             if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
                 vector = Vector(dataset, vector_type=store.vector_route(dataset))
                 vector.create(documents)

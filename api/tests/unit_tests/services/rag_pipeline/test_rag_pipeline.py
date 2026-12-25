@@ -9,6 +9,7 @@ from unittest.mock import create_autospec
 
 import pytest
 from pytest_mock import MockerFixture
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
@@ -50,6 +51,7 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.file_service import FileService
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.rag_pipeline.adapters.execution import _datasource_error_message
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
 from services.workflow.persistence import WorkflowNodeExecutionRepository
@@ -684,7 +686,16 @@ class TestRagPipelineServiceCases:
         assert "Datasource node data not found" in events[0]["error"]
 
     @staticmethod
-    def test_stream_datasource_node_online_document_exception(mocker: MockerFixture) -> None:
+    @pytest.mark.parametrize(
+        ("error", "message"),
+        [
+            (RuntimeError("doc failed"), "doc failed"),
+            (SQLAlchemyError("private SQL parameters"), "Failed to load datasource configuration"),
+        ],
+    )
+    def test_stream_datasource_node_online_document_exception(
+        mocker: MockerFixture, error: Exception, message: str
+    ) -> None:
         workflow = _make_workflow(
             graph={
                 "nodes": [
@@ -708,7 +719,7 @@ class TestRagPipelineServiceCases:
                 return self
 
             def __next__(self) -> Never:
-                raise RuntimeError("doc failed")
+                raise error
 
         runtime.get_online_document_pages.return_value = _FailingIterator()
         runtime.datasource_provider_type.return_value = "online_document"
@@ -726,12 +737,13 @@ class TestRagPipelineServiceCases:
                 actor_id="account-1",
                 datasource_type="online_document",
                 credentials=lambda *_: {},
+                error_message=_datasource_error_message,
             )
         )
 
         assert len(events) == 2
         assert events[0]["event"] == "datasource_processing"
-        assert "doc failed" in events[1]["error"]
+        assert events[1]["error"] == message
 
     @staticmethod
     def test_handle_node_run_result_raises_when_no_terminal_event(node_engine: NodeEngineContext) -> None:

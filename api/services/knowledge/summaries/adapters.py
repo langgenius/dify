@@ -16,7 +16,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import Dataset, DocumentSegment, DocumentSegmentSummary
 from models.dataset import Document as DatasetDocument
-from services.knowledge.embedding.vector import Vector
+from services.knowledge.embedding.vector import Vector, VectorRuntime
 from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef, SegmentRef
 from services.knowledge.summaries.application import SummaryIndexService, SummaryPersistence
@@ -32,8 +32,10 @@ from services.knowledge.summaries.contracts import (
 logger = logging.getLogger(__name__)
 
 
-def _delete_summary_vectors(dataset: Dataset | SummaryDataset, node_ids: list[str], *, vector_type: str) -> None:
-    Vector(dataset, vector_type=vector_type).delete_by_ids(node_ids)
+def _delete_summary_vectors(
+    dataset: SummaryDataset, node_ids: list[str], *, vector_type: str, runtime: VectorRuntime | None
+) -> None:
+    Vector(dataset, vector_type=vector_type, runtime=runtime).delete_by_ids(node_ids)
 
 
 class SummaryIndexAdapter:
@@ -43,10 +45,12 @@ class SummaryIndexAdapter:
         self,
         *,
         store: SummaryPersistence,
+        runtime: VectorRuntime | None = None,
         service_for: Callable[[Dataset | SummaryDataset, Callable[[], Vector]], SummaryIndexService],
     ) -> None:
         self._store = store
         self._service_for = service_for
+        self._runtime = runtime
 
     def generate_document(self, dataset_id: str, document_id: str, segment_ids: list[str] | None) -> int:
         target = self._store.task_target(dataset_id, document_id)
@@ -94,7 +98,7 @@ class SummaryIndexAdapter:
         for segment, command in self._store.regeneration_inputs(ref, vectors_only=vectors_only):
             try:
                 if vectors_only:
-                    published = self._publish(command, dataset)
+                    published = self._publish(command)
                 else:
                     published = self.generate_and_vectorize_summary(
                         segment, dataset, setting, expected=command.snapshot
@@ -110,8 +114,8 @@ class SummaryIndexAdapter:
             raise ValueError("Segment does not belong to the dataset")
         return DatasetRef(dataset.tenant_id, dataset.id).document(segment.document_id).segment(segment.id)
 
-    def _vector_type(self, ref: DatasetRef) -> str:
-        return self._store.vector_type(
+    def _vector_target(self, ref: DatasetRef) -> tuple[SummaryDataset, str]:
+        return self._store.vector_target(
             ref,
             vector_store=dify_config.VECTOR_STORE,
             whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
@@ -161,8 +165,6 @@ class SummaryIndexAdapter:
         summary_record: DocumentSegmentSummary | SummarySnapshot,
         segment: DocumentSegment | SummarySegment,
         dataset: Dataset | SummaryDataset,
-        *,
-        vector_factory: Callable[[], Vector] | None = None,
     ) -> bool:
         if dataset.indexing_technique != IndexTechniqueType.HIGH_QUALITY:
             return False
@@ -176,25 +178,23 @@ class SummaryIndexAdapter:
         command = SummaryVectorInput(
             ref, SummarySnapshot.model_validate(summary_record), segment.content, enable_on_success=True
         )
-        return self._publish(command, dataset, vector_factory) is not None
+        return self._publish(command) is not None
 
-    def _publish(
-        self,
-        command: SummaryVectorInput,
-        dataset: Dataset | SummaryDataset,
-        vector_factory: Callable[[], Vector] | None = None,
-    ) -> SummaryVectorResult | None:
+    def _publish(self, command: SummaryVectorInput) -> SummaryVectorResult | None:
+        """Resolve the current route and embedding model together after generation has finished."""
         if not command.content.strip():
             raise ValueError(f"Summary content is empty for segment {command.ref.segment_id}, cannot vectorize")
         try:
-            if vector_factory is None:
-                route = self._vector_type(command.ref.document.dataset)
-
-                def vector_factory() -> Vector:
-                    return Vector(dataset, vector_type=route)
+            dataset, route = self._vector_target(command.ref.document.dataset)
+            if dataset.indexing_technique != IndexTechniqueType.HIGH_QUALITY:
+                raise ValueError("Summary vector indexing is no longer enabled")
         except Exception as error:
             self._store.failed(command, f"Vectorization failed: {error}")
             raise
+
+        def vector_factory() -> Vector:
+            return Vector(dataset, vector_type=route, runtime=self._runtime)
+
         return self._service_for(dataset, vector_factory).vectorize(command)
 
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
@@ -228,7 +228,7 @@ class SummaryIndexAdapter:
             raise
         if generated is None:
             return None
-        return self._publish(replace(generated, enable_on_success=enable_on_success), dataset)
+        return self._publish(replace(generated, enable_on_success=enable_on_success))
 
     def generate_summaries_for_document(
         self,
@@ -263,7 +263,8 @@ class SummaryIndexAdapter:
         nodes = self._store.disable(ref, segment_ids, disabled_by=disabled_by)
         if nodes and dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
             try:
-                _delete_summary_vectors(dataset, nodes, vector_type=self._vector_type(ref))
+                target, route = self._vector_target(ref)
+                _delete_summary_vectors(target, nodes, vector_type=route, runtime=self._runtime)
             except Exception:
                 logger.warning("Failed to remove summary vectors", exc_info=True)
 
@@ -274,7 +275,7 @@ class SummaryIndexAdapter:
             return
         for command in self._store.disabled(DatasetRef(dataset.tenant_id, dataset.id), segment_ids):
             try:
-                self._publish(command, dataset)
+                self._publish(command)
             except Exception:
                 logger.exception("Failed to re-vectorize summary %s", command.snapshot.id)
 
@@ -288,7 +289,8 @@ class SummaryIndexAdapter:
             return
         nodes = [row.summary_index_node_id for row in pending if row.summary_index_node_id]
         if nodes and dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            _delete_summary_vectors(dataset, nodes, vector_type=self._vector_type(ref))
+            target, route = self._vector_target(ref)
+            _delete_summary_vectors(target, nodes, vector_type=route, runtime=self._runtime)
         self._store.confirm_deletion(document, pending)
 
 

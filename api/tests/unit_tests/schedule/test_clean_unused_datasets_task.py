@@ -51,14 +51,17 @@ def test_disable_failure_rolls_back_log_and_keyword_removal(
     held = False
 
     class Locks:
+        def reacquire(self) -> bool:
+            return True
+
         @contextmanager
-        def lock(self, name: str, *, timeout: int) -> Generator[None]:
+        def lock(self, name: str, *, timeout: int) -> Generator[jieba.KeywordLease]:
             nonlocal held
             assert timeout == 600
             assert name == f"keyword_indexing_lock_{dataset.id}"
             held = True
             try:
-                yield
+                yield self
             finally:
                 held = False
 
@@ -118,11 +121,14 @@ def keyword_cleanup(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     deleted: list[str] = []
 
     class Locks:
+        def reacquire(self) -> bool:
+            return True
+
         @contextmanager
-        def lock(self, name: str, *, timeout: int) -> Generator[None]:
+        def lock(self, name: str, *, timeout: int) -> Generator[jieba.KeywordLease]:
             assert name.startswith("keyword_indexing_lock_")
             assert timeout == 600
-            yield
+            yield self
 
     class Files:
         def delete(self, name: str) -> None:

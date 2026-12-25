@@ -55,6 +55,7 @@ class PipelineSegments(HasKeywordStore, Protocol):
         *,
         chunks: list[Document],
         token_counts: list[int],
+        replace_existing: bool = False,
         parent_mode: str | None = None,
     ) -> None: ...
 
@@ -188,7 +189,14 @@ class BaseIndexProcessor(ABC):
 
     @abstractmethod
     def index(
-        self, dataset: Dataset, document: DatasetDocument, chunks: Any, store: PipelineSegments, *, uploads: IndexFiles
+        self,
+        dataset: Dataset,
+        document: DatasetDocument,
+        chunks: Any,
+        store: PipelineSegments,
+        *,
+        uploads: IndexFiles,
+        replace_existing: bool = False,
     ) -> None:
         raise NotImplementedError
 

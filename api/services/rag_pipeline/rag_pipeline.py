@@ -36,6 +36,7 @@ def stream_datasource_node(
     user_inputs: dict[str, Any],
     datasource_type: str,
     credentials: Callable[[str, str, str | None], Mapping[str, Any]],
+    error_message: Callable[[Exception], str] = str,
 ) -> Generator[Mapping[str, Any]]:
     """Stream a selected workflow snapshot without retaining its database session."""
     try:
@@ -97,7 +98,7 @@ def stream_datasource_node(
                         yield online_document_event.model_dump()
                 except Exception as e:
                     logger.exception("Error during online document.")
-                    yield DatasourceErrorEvent(error=str(e)).model_dump()
+                    yield DatasourceErrorEvent(error=error_message(e)).model_dump()
             case DatasourceProviderType.ONLINE_DRIVE:
                 datasource_runtime = cast(OnlineDriveDatasourcePlugin, datasource_runtime)
                 navigation = {**variables_map, **user_inputs}
@@ -152,9 +153,9 @@ def stream_datasource_node(
                         yield crawl_event.model_dump()
                 except Exception as e:
                     logger.exception("Error during website crawl.")
-                    yield DatasourceErrorEvent(error=str(e)).model_dump()
+                    yield DatasourceErrorEvent(error=error_message(e)).model_dump()
             case _:
                 raise ValueError(f"Unsupported datasource provider: {datasource_runtime.datasource_provider_type}")
     except Exception as e:
         logger.exception("Datasource node execution failed")
-        yield DatasourceErrorEvent(error=str(e)).model_dump()
+        yield DatasourceErrorEvent(error=error_message(e)).model_dump()

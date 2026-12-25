@@ -184,8 +184,11 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
         store: PipelineSegments,
         *,
         uploads: IndexFiles,
+        replace_existing: bool = False,
     ) -> None:
-        BaseIndexProcessor.index(self, dataset, document, chunks, store, uploads=uploads)
+        BaseIndexProcessor.index(
+            self, dataset, document, chunks, store, uploads=uploads, replace_existing=replace_existing
+        )
 
     @override
     def format_preview(self, chunks: object) -> Mapping[str, object]:

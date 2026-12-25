@@ -173,12 +173,24 @@ class IndexProcessor:
                 include_summaries=bool(summary_index_setting and summary_index_setting.get("enable")),
                 vector_route=self._segments.vector_route,
             )
+        high_quality = dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY
+        hierarchical = dataset.chunk_structure == IndexStructureType.PARENT_CHILD_INDEX
+        child_ids = (
+            self._documents.pipeline_child_ids(dataset, index_node_ids)
+            if index_node_ids and hierarchical and high_quality
+            else []
+        )
+        initializing = not dataset.index_struct
+        index_processor.index(
+            dataset,
+            document,
+            chunks,
+            self._segments,
+            uploads=self._uploads,
+            replace_existing=original_document_id == document_id,
+        )
+        # Retain the old index until the replacement passed validation and was published.
         if index_node_ids:
-            high_quality = dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY
-            hierarchical = dataset.chunk_structure == IndexStructureType.PARENT_CHILD_INDEX
-            child_ids = (
-                self._documents.pipeline_child_ids(dataset, index_node_ids) if hierarchical and high_quality else []
-            )
             delete_index_entries(
                 IndexDataset.model_validate(dataset),
                 vector_node_ids=child_ids if hierarchical else index_node_ids,
@@ -186,9 +198,9 @@ class IndexProcessor:
                 keyword_node_ids=[] if hierarchical else index_node_ids,
                 store=self._segments,
             )
-            self._documents.remove_pipeline_segments(scope.document(original_document_id), child_ids=child_ids)
-        initializing = not dataset.index_struct
-        index_processor.index(dataset, document, chunks, self._segments, uploads=self._uploads)
+
+            if original_document_id != document_id:
+                self._documents.remove_pipeline_segments(scope.document(original_document_id), child_ids=child_ids)
 
         self._documents.complete_pipeline_index(
             scope.document(document_id),

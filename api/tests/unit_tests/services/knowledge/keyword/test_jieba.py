@@ -52,15 +52,19 @@ class KeywordStorage:
 class KeywordLocks:
     acquired: list[str] = field(default_factory=list)
     held: bool = False
+    valid: bool = True
+
+    def reacquire(self) -> bool:
+        return self.held and self.valid
 
     @contextmanager
-    def lock(self, name: str, *, timeout: int) -> Generator[None]:
+    def lock(self, name: str, *, timeout: int) -> Generator[jieba.KeywordLease]:
         assert timeout == 600
         assert not self.held
         self.acquired.append(name)
         self.held = True
         try:
-            yield
+            yield self
         finally:
             self.held = False
 
@@ -72,8 +76,11 @@ class BlockingKeywordLocks:
     guard: Lock = field(default_factory=Lock)
     second_attempt: Event = field(default_factory=Event)
 
+    def reacquire(self) -> bool:
+        return True
+
     @contextmanager
-    def lock(self, name: str, *, timeout: int) -> Generator[None]:
+    def lock(self, name: str, *, timeout: int) -> Generator[jieba.KeywordLease]:
         assert timeout == 600
         with self.guard:
             lock = self.locks.setdefault(name, Lock())
@@ -82,7 +89,7 @@ class BlockingKeywordLocks:
                 self.second_attempt.set()
         lock.acquire()
         try:
-            yield
+            yield self
         finally:
             lock.release()
 
@@ -861,3 +868,37 @@ def test_deleted_dataset_retries_file_cleanup_after_sql_commit(
     _clean_index(dataset, IndexStructureType.PARAGRAPH_INDEX)
     assert calls == [key, key]
     _clean_index(dataset, IndexStructureType.PARAGRAPH_INDEX)
+
+
+def test_expired_lease_cannot_publish_postings(runtime: KeywordRuntime) -> None:
+    runtime.locks.valid = False
+    with pytest.raises(jieba.KnowledgeIndexingLeaseLostError):
+        Jieba(runtime.dataset, locks=runtime.locks).update_texts(
+            [Document(page_content="text", metadata={"doc_id": "node"})],
+            KeywordTableWriter(runtime.session),
+            keywords_list=[["text"]],
+        )
+    assert not runtime.storage.files
+    assert runtime.session.scalar(select(DatasetKeywordTable)) is None
+
+
+def test_lost_lease_before_commit_rolls_back_keyword_postings(sqlite_session_factory: sessionmaker[Session]) -> None:
+    dataset = make_dataset()
+    with sqlite_session_factory.begin() as session:
+        session.add_all([dataset, segment("node")])
+
+    def expired() -> None:
+        raise jieba.KnowledgeIndexingLeaseLostError("replaced")
+
+    store = KeywordTableRepository(sqlite_session_factory)
+    with pytest.raises(jieba.KnowledgeIndexingLeaseLostError):
+        store.save_keyword_table(
+            jieba.DatasetRef(dataset.tenant_id, dataset.id),
+            storage_type="database",
+            data="{}",
+            keywords={"node": ["text"]},
+            verify_lease=expired,
+        )
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(DatasetKeywordTable)) is None
+        assert not session.scalars(select(DocumentSegment)).one().keywords

@@ -14,6 +14,7 @@ from models.dataset import Dataset
 from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexDataset
+from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError
 from services.knowledge.keyword.extraction import JiebaKeywordTableHandler
 from services.knowledge.retrieval.retrieval import KeywordReader
 
@@ -97,7 +98,13 @@ class KeywordStore(Protocol):
 
     def get_keyword_table(self, dataset_ref: DatasetRef) -> tuple[str, str | None]: ...
     def save_keyword_table(
-        self, dataset_ref: DatasetRef, *, storage_type: str, data: str, keywords: Mapping[str, Sequence[str]]
+        self,
+        dataset_ref: DatasetRef,
+        *,
+        storage_type: str,
+        data: str,
+        keywords: Mapping[str, Sequence[str]],
+        verify_lease: Callable[[], None] | None = None,
     ) -> None: ...
 
 
@@ -112,10 +119,20 @@ class KeywordMaintenance(KeywordStore, Protocol):
     def delete_keyword_table(self, dataset: Dataset | IndexDataset) -> bool: ...
 
 
+class KeywordLease(Protocol):
+    def reacquire(self) -> bool: ...
+
+
+def _renew(lease: KeywordLease) -> None:
+    """Atomically verify the Redis owner token and extend the lease before publishing."""
+    if not lease.reacquire():
+        raise KnowledgeIndexingLeaseLostError("Keyword index lease expired")
+
+
 class KeywordLocks(Protocol):
     """Provide a context manager for a dataset's exclusive keyword mutation."""
 
-    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[object]: ...
+    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[KeywordLease]: ...
 
 
 class Jieba:
@@ -125,7 +142,7 @@ class Jieba:
         self.dataset = dataset
         self._locks = locks
 
-    def _write_lock(self) -> AbstractContextManager[object]:
+    def _write_lock(self) -> AbstractContextManager[KeywordLease]:
         """Serialize additions, removals and whole-table deletion on the same dataset key."""
         locks = redis_client if self._locks is None else self._locks
         return locks.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600)
@@ -141,7 +158,7 @@ class Jieba:
     ) -> None:
         """Apply additions and removals under one dataset lock."""
         ref = DatasetRef(self.dataset.tenant_id, self.dataset.id)
-        with self._write_lock():
+        with self._write_lock() as lease:
             storage_type, data = store.get_keyword_table(ref)
             # A missing SQL row means a new index. Never resurrect an orphaned file
             # left by a failed post-commit deletion.
@@ -174,6 +191,7 @@ class Jieba:
                 node_id = text.metadata["doc_id"]
                 selected[node_id] = list(keywords)
                 table = self._add_text_to_keyword_table(table, node_id, list(keywords))
+            _renew(lease)
             encoded = save_keyword_table(
                 storage=storage,
                 tenant_id=self.dataset.tenant_id,
@@ -181,7 +199,9 @@ class Jieba:
                 storage_type=storage_type,
                 table=table,
             )
-            store.save_keyword_table(ref, storage_type=storage_type, data=encoded, keywords=selected)
+            store.save_keyword_table(
+                ref, storage_type=storage_type, data=encoded, keywords=selected, verify_lease=lambda: _renew(lease)
+            )
 
     def search(
         self,
@@ -216,8 +236,9 @@ class Jieba:
         The callback returns whether a file needs deletion. SQL failure leaves the file untouched.
         Storage failures propagate and the missing SQL row keeps any orphan out of subsequent updates.
         """
-        with self._write_lock():
+        with self._write_lock() as lease:
             if commit_deletion():
+                _renew(lease)
                 with suppress(FileNotFoundError):
                     storage.delete(keyword_file_key(self.dataset.tenant_id, self.dataset.id))
 

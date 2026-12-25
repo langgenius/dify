@@ -121,6 +121,7 @@ def _seed_summary(factory: sessionmaker[Session]) -> SummaryVectorInput:
         )
         summary.id = "summary-1"
         session.add_all([dataset, document, segment, summary])
+        session.flush()
         snapshot = SummarySnapshot.model_validate(summary)
 
     return SummaryVectorInput(
@@ -372,3 +373,44 @@ def test_stale_enable_reclaims_unpublished_vector(sqlite_session_factory: sessio
         summary = session.get_one(DocumentSegmentSummary, seed.snapshot.id)
         assert not summary.enabled
         assert summary.summary_index_node_id == "old-node"
+
+
+def test_same_text_regeneration_fences_the_first_attempt(sqlite_session_factory: sessionmaker[Session]) -> None:
+    seed = _seed_summary(sqlite_session_factory)
+    store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+    first = store.begin_generation(seed.ref, segment_content=seed.segment_content)
+    second = store.begin_generation(seed.ref, segment_content=seed.segment_content)
+    assert first
+    assert second
+    assert store.save_generated(first, "obsolete") is None
+    assert not store.failed(first, "obsolete error")
+    assert store.save_generated(second, "latest") is not None
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_manual_summary_on_inactive_document_waits_for_reenable(
+    sqlite_session_factory: sessionmaker[Session], archived: bool
+) -> None:
+    seed = _seed_summary(sqlite_session_factory)
+    store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+    ref = seed.ref.document.dataset
+    store.disable(ref, None, disabled_by="first")
+    store.disable(ref, None, disabled_by="second")
+    with sqlite_session_factory.begin() as session:
+        assert session.get_one(DocumentSegmentSummary, seed.snapshot.id).disabled_by == "first"
+        owner = session.get_one(Document, seed.ref.document.document_id)
+        owner.enabled = archived
+        owner.archived = archived
+    segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    saved = segments.save_summary(seed.ref, "manual")
+    assert saved
+    assert not saved.enabled
+    assert saved.status == SummaryStatus.COMPLETED
+    assert not store.disabled(ref, None)
+    with sqlite_session_factory.begin() as session:
+        owner = session.get_one(Document, seed.ref.document.document_id)
+        owner.enabled = True
+        owner.archived = False
+    [pending] = store.disabled(ref, None)
+    assert pending.content == "manual"
+    assert _service(sqlite_session_factory, _VectorProbe()).vectorize(pending) is not None

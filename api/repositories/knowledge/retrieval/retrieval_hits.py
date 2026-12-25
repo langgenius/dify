@@ -175,7 +175,7 @@ def format_retrieval_documents(session: Session, documents: list[Document]) -> l
         attachment_candidate = attachment_candidate_map.get(candidate_key)
         if attachment_candidate is None:
             continue
-        attachment_score = attachment_candidate.metadata.get("score", 0.0)
+        attachment_score = attachment_candidate.metadata.get("score") or 0.0
         with suppress(TypeError, ValueError):
             attachment_score_map[attachment["segment_id"]] = max(
                 attachment_score_map.get(attachment["segment_id"], 0.0),
@@ -218,7 +218,7 @@ def format_retrieval_documents(session: Session, documents: list[Document]) -> l
                     index_node_id=child.index_node_id,
                     content=child.content,
                     position=child.position,
-                    score=candidate.metadata.get("score", 0.0),
+                    score=candidate.metadata.get("score") or 0.0,
                 )
             )
         direct = None

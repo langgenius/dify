@@ -15,7 +15,7 @@ from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Dataset, Document, DocumentSegment
+from models.dataset import ChildChunk, Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -253,13 +253,21 @@ def _run_duplicate_document_indexing_task(
                             dataset,
                             index_node_ids,
                             with_keywords=True,
-                            delete_child_chunks=True,
+                            delete_child_chunks=False,
                             maintenance=build_index_maintenance(session_factory.get_session_maker()),
                         )
                     lease.assert_owned()
 
                     segment_ids = [segment.id for segment in segments]
                     if segment_ids:
+                        session.execute(
+                            delete(ChildChunk).where(
+                                ChildChunk.tenant_id == document.tenant_id,
+                                ChildChunk.dataset_id == dataset_id,
+                                ChildChunk.document_id == document.id,
+                                ChildChunk.segment_id.in_(segment_ids),
+                            )
+                        )
                         segment_delete_stmt = delete(DocumentSegment).where(DocumentSegment.id.in_(segment_ids))
                         session.execute(segment_delete_stmt)
                     lease.assert_owned()

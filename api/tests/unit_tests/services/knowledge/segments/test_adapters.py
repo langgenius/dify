@@ -1027,9 +1027,12 @@ class IndexRedisStub:
         del name, time, value
         return True
 
-    def lock(self, name: str, timeout: int) -> nullcontext[None]:
+    def lock(self, name: str, timeout: int) -> nullcontext["IndexRedisStub"]:
         del name, timeout
-        return nullcontext()
+        return nullcontext(self)
+
+    def reacquire(self) -> bool:
+        return True
 
 
 @dataclass
@@ -1099,7 +1102,8 @@ def indexing_probe(
     event.listen(engine, "rollback", finish)
     probe = VectorProbe(active)
 
-    def vector(dataset: Dataset, *, vector_type: str) -> VectorProbe:
+    def vector(dataset: Dataset, *, vector_type: str, runtime: object = None) -> VectorProbe:
+        del runtime
         assert dataset.tenant_id == "workspace-1"
         assert vector_type == "qdrant"
         assert not active or probe.child_publication_depth > 0

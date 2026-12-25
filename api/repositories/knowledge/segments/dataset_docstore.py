@@ -98,7 +98,7 @@ class DatasetDocumentStore:
                 segment.index_node_hash = doc.metadata.get("doc_hash")
                 segment.word_count = len(doc.page_content)
                 segment.tokens = tokens
-            if answer := doc.metadata.get("answer"):
+            if answer := doc.metadata.pop("answer", None):
                 segment.answer = answer
             if save_child and doc.children:
                 children_by_segment[node_id] = doc.children

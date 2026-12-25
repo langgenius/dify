@@ -170,7 +170,14 @@ class QAIndexProcessor(BaseIndexProcessor):
 
     @override
     def index(
-        self, dataset: Dataset, document: DatasetDocument, chunks: Any, store: PipelineSegments, *, uploads: IndexFiles
+        self,
+        dataset: Dataset,
+        document: DatasetDocument,
+        chunks: Any,
+        store: PipelineSegments,
+        *,
+        uploads: IndexFiles,
+        replace_existing: bool = False,
     ) -> None:
         qa_chunks = QAStructureChunk.model_validate(chunks)
         documents = []
@@ -184,9 +191,13 @@ class QAIndexProcessor(BaseIndexProcessor):
             }
             doc = Document(page_content=qa_chunk.question, metadata=metadata)
             documents.append(doc)
+        if replace_existing and not documents:
+            raise ValueError("Cannot replace a document with empty chunks")
         if documents:
             token_counts = calculate_segment_token_counts(dataset=dataset, documents=documents)
-            store.save_pipeline_chunks(dataset, document, chunks=documents, token_counts=token_counts)
+            store.save_pipeline_chunks(
+                dataset, document, chunks=documents, token_counts=token_counts, replace_existing=replace_existing
+            )
             if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
                 vector = Vector(dataset, vector_type=store.vector_route(dataset))
                 vector.create(documents)

@@ -239,7 +239,9 @@ def build_index_vector(
     return Vector(dataset, attributes, vector_type=route, collection_name=collection, embeddings=embeddings)
 
 
-def build_summary_index_adapter(new_session: Callable[[], Session]) -> SummaryIndexAdapter:
+def build_summary_index_adapter(
+    new_session: Callable[[], Session], *, runtime: VectorRuntime | None = None
+) -> SummaryIndexAdapter:
     """Share one summary store across request and background indexing operations."""
     store = SQLAlchemySummaryRepository(new_session=new_session)
 
@@ -252,7 +254,7 @@ def build_summary_index_adapter(new_session: Callable[[], Session]) -> SummaryIn
             sleep=sleep,
         )
 
-    return SummaryIndexAdapter(store=store, service_for=service_for)
+    return SummaryIndexAdapter(store=store, service_for=service_for, runtime=runtime)
 
 
 def build_dataset_api_key_service(
@@ -313,7 +315,12 @@ def build_knowledge_services(
     segments = SQLAlchemySegmentRepository(
         session_factory=database_client,
     )
-    summaries = build_summary_index_adapter(database_client)
+    vectors = VectorRuntime(
+        tidb=TidbBindingService(SQLAlchemyTidbBindingRepository(database_client)),
+        embedding=partial(CacheEmbedding, cache=SQLAlchemyEmbeddingCache(database_client)),
+        collection_name=datasets.collection_name,
+    )
+    summaries = build_summary_index_adapter(database_client, runtime=vectors)
     segment_index = SegmentIndexingGateway(
         segments=segments,
         uploads=files,
@@ -399,11 +406,7 @@ def build_knowledge_services(
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
     )
     return KnowledgeServices(
-        vectors=VectorRuntime(
-            tidb=TidbBindingService(SQLAlchemyTidbBindingRepository(database_client)),
-            embedding=partial(CacheEmbedding, cache=SQLAlchemyEmbeddingCache(database_client)),
-            collection_name=datasets.collection_name,
-        ),
+        vectors=vectors,
         summaries=summaries,
         check_rate_limit=limits.check_rate_limit,
         inner_retrieval=InnerKnowledgeRetrievalService(

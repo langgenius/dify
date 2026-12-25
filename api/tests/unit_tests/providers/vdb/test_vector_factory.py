@@ -188,8 +188,7 @@ def test_qdrant_requires_current_binding_even_with_saved_index_settings(
     datasets = SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
     )
-    app = Flask(__name__)
-    app.extensions["knowledge_vectors"] = vector_factory_module.VectorRuntime(
+    runtime = vector_factory_module.VectorRuntime(
         embedding=lambda _: pytest.fail("Resolving a collection should not load an embedding model"),
         collection_name=datasets.collection_name,
         tidb=TidbBindingService(SQLAlchemyTidbBindingRepository(sqlite_session_factory)),
@@ -200,10 +199,9 @@ def test_qdrant_requires_current_binding_even_with_saved_index_settings(
             with sqlite_session_factory() as session:
                 knowledge.build_index_vector(dataset, session)
         else:
-            vector_factory_module.Vector(dataset, vector_type=VectorType.QDRANT)
+            vector_factory_module.Vector(dataset, vector_type=VectorType.QDRANT, runtime=runtime)
 
     with (
-        app.app_context(),
         patch.object(knowledge, "Vector", vector_factory_module.Vector),
         patch.object(vector_factory_module.Vector, "get_vector_factory") as factory,
     ):
@@ -352,8 +350,9 @@ def test_vector_with_resolved_type_passes_only_provider_data(vector_factory_modu
     assert vector._vector_processor is factory.return_value.init_vector.return_value
 
 
+@pytest.mark.parametrize("use_default", [False, True])
 def test_lazy_embeddings_defer_real_load_until_first_embed_call(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, use_default: bool
 ) -> None:
     """``Vector(dataset, vector_type=...)`` must not transitively call ``ModelManager`` during
     construction. The real embedding model should only be materialized on the
@@ -364,6 +363,9 @@ def test_lazy_embeddings_defer_real_load_until_first_embed_call(
     monkeypatch.setattr(vector_factory_module.ModelManager, "for_tenant", for_tenant_mock)
 
     dataset = _dataset()
+    if use_default:
+        dataset.embedding_model_provider = None
+        dataset.embedding_model = None
 
     proxy = vector_factory_module._LazyEmbeddings(dataset)
 
@@ -382,6 +384,7 @@ def test_lazy_embeddings_defer_real_load_until_first_embed_call(
     result = proxy.embed_documents(["hello"])
 
     assert result == [[0.1, 0.2]]
+    assert real_for_tenant.get_model_instance.call_args.kwargs["provider"] == (dataset.embedding_model_provider or "")
     cached_embedding_mock.assert_called_once_with("embedding-model-instance")
     inner_model.embed_documents.assert_called_once_with(["hello"])
 

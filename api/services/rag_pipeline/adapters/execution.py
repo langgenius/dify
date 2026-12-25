@@ -38,6 +38,13 @@ from services.rag_pipeline.entity.workflow import PipelineScope
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
 
 
+def _datasource_error_message(error: Exception) -> str:
+    """Keep SQL and bound values out of every datasource event, including lazy plugin failures."""
+    if isinstance(error, SQLAlchemyError):
+        return "Failed to load datasource configuration"
+    return str(error)
+
+
 def _require_workflow(pipeline: Pipeline, session: Session, *, published: bool) -> Workflow:
     workflow = get_pipeline_workflow(pipeline, session, published=published)
     if workflow is None:
@@ -153,16 +160,13 @@ class PipelineExecutionGateway:
         workflow = self._workflow(scope, published=published)
 
         def credentials(provider: str, plugin_id: str, saved_id: str | None) -> dict[str, object]:
-            try:
-                return self._credentials.resolve_pipeline_node(
-                    scope.dataset.tenant_id,
-                    provider,
-                    plugin_id,
-                    credential_id or saved_id,
-                    actor_id=credential_actor_id,
-                )
-            except SQLAlchemyError as error:
-                raise ValueError("Failed to load datasource configuration") from error
+            return self._credentials.resolve_pipeline_node(
+                scope.dataset.tenant_id,
+                provider,
+                plugin_id,
+                credential_id or saved_id,
+                actor_id=credential_actor_id,
+            )
 
         return PipelineGenerator.convert_to_event_stream(
             stream_datasource_node(
@@ -173,6 +177,7 @@ class PipelineExecutionGateway:
                 user_inputs=inputs,
                 datasource_type=datasource_type,
                 credentials=credentials,
+                error_message=_datasource_error_message,
             )
         )
 

@@ -25,8 +25,8 @@ class DatasetIndexRepository:
                 return None
             return IndexDataset.model_validate(dataset), get_dataset_doc_form(dataset, session=session)
 
-    def start_documents(self, ref: DatasetRef) -> tuple[str, ...] | None:
-        """Claim completed documents under row locks. Return None for a busy empty batch and () for an idle one."""
+    def start_documents(self, ref: DatasetRef, *, claim: bool = True) -> tuple[str, ...] | None:
+        """Claim completed documents under row locks. Return None if any active writer still needs the collection."""
         with self._sessions.begin() as session:
             scope = (Document.tenant_id == ref.tenant_id, Document.dataset_id == ref.dataset_id)
             rows = session.execute(
@@ -40,8 +40,10 @@ class DatasetIndexRepository:
                 .with_for_update()
             ).all()
             ids = tuple(doc_id for doc_id, status in rows if status == IndexingStatus.COMPLETED)
-            if rows and not ids:
+            if len(ids) != len(rows):
                 return None
+            if not claim:
+                return ()
             if ids:
                 session.execute(
                     update(Document).where(*scope, Document.id.in_(ids)).values(indexing_status=IndexingStatus.INDEXING)

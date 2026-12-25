@@ -254,10 +254,10 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
     locked = False
 
     @contextmanager
-    def dataset_lock() -> Generator[None]:
+    def dataset_lock() -> Generator[object]:
         nonlocal locked
         locked = True
-        yield
+        yield redis
         assert not active_transactions
         with sqlite_session_factory() as session:
             segment = session.scalar(select(DocumentSegment))
@@ -1030,3 +1030,19 @@ def test_extract_stops_before_reading_a_file_the_malware_scan_rejects(backend: B
     assert adapter.describe_error(error.value) == (
         '"report.docx" was blocked by the malware scan: Win.Trojan.Agent-123 detected. The original file was deleted.'
     )
+
+
+def test_chunk_checks_database_pause_even_when_redis_is_clear(
+    backend: BackendFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    adapter, _, _, _, job, redis = backend
+    redis.get.return_value = None
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Document, job.ref.document_id).is_paused = True
+        dataset = IndexDataset.model_validate(session.get_one(Dataset, job.ref.dataset.dataset_id))
+    chunks = [IndexDocument(page_content="text", metadata={"doc_id": "node", "doc_hash": "hash"})]
+    with patch(f"{MODULE}.Vector") as vector, patch(f"{MODULE}.update_index_keywords") as keywords:
+        with pytest.raises(DocumentIsPausedError):
+            adapter._process_chunk(Flask(__name__), job, chunks, dataset)
+        vector.assert_not_called()
+        keywords.assert_not_called()

@@ -340,6 +340,7 @@ class IndexingExecutionAdapter:
         ref = document.ref
         with app.app_context():
             self.check_paused(ref)
+            self._documents.get_indexing_models(ref)
             initial_index_struct = None
             if dataset.indexing_technique == IndexTechniqueType.ECONOMY:
                 update_index_keywords(dataset, chunks, self._segments)

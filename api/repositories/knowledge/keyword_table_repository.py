@@ -1,6 +1,6 @@
 """Keyword table tenant-scoped SQL persistence."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select, update
@@ -39,7 +39,13 @@ class KeywordTableWriter:
         )
 
     def save_keyword_table(
-        self, dataset_ref: DatasetRef, *, storage_type: str, data: str, keywords: Mapping[str, Sequence[str]]
+        self,
+        dataset_ref: DatasetRef,
+        *,
+        storage_type: str,
+        data: str,
+        keywords: Mapping[str, Sequence[str]],
+        verify_lease: Callable[[], None] | None = None,
     ) -> None:
         persist_keyword_table(
             self.session,
@@ -49,6 +55,8 @@ class KeywordTableWriter:
             data=data,
             keywords=keywords,
         )
+        if verify_lease is not None:
+            verify_lease()
 
     def delete_keyword_table(self, dataset: Dataset | VectorTarget) -> bool:
         """Stage a current row deletion and return whether its file needs cleanup after caller commit.
@@ -81,12 +89,18 @@ class KeywordTableRepository:
             return KeywordTableWriter(session).get_keyword_table(dataset_ref)
 
     def save_keyword_table(
-        self, dataset_ref: DatasetRef, *, storage_type: str, data: str, keywords: Mapping[str, Sequence[str]]
+        self,
+        dataset_ref: DatasetRef,
+        *,
+        storage_type: str,
+        data: str,
+        keywords: Mapping[str, Sequence[str]],
+        verify_lease: Callable[[], None] | None = None,
     ) -> None:
         """Commit postings and segment keywords together while the worker still owns the lock."""
         with self.sessions.begin() as session:
             KeywordTableWriter(session).save_keyword_table(
-                dataset_ref, storage_type=storage_type, data=data, keywords=keywords
+                dataset_ref, storage_type=storage_type, data=data, keywords=keywords, verify_lease=verify_lease
             )
 
     def delete_keyword_table(self, dataset: Dataset | VectorTarget) -> bool:

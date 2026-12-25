@@ -1006,8 +1006,13 @@ class TestDatasetCandidateRetriever:
 
         assert retrieval_hits.format_retrieval_documents(unbound_session, documents) == []
 
+    @pytest.mark.parametrize(("child_score", "image_score"), [(0.7, 0.8), (None, None)])
     def test_format_retrieval_documents_with_parent_child_summary_and_attachments(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        child_score: float | None,
+        image_score: float | None,
     ):
         dataset_doc_parent = _dataset_document(document_id="doc-parent", doc_form=IndexStructureType.PARENT_CHILD_INDEX)
         dataset_doc_text = _dataset_document(document_id="doc-text", doc_form=IndexStructureType.PARAGRAPH_INDEX)
@@ -1018,7 +1023,7 @@ class TestDatasetCandidateRetriever:
         input_documents = [
             Document(
                 page_content="child node content",
-                metadata={"document_id": "doc-parent", "doc_id": "child-node-1", "score": 0.7},
+                metadata={"document_id": "doc-parent", "doc_id": "child-node-1", "score": child_score},
                 provider="dify",
             ),
             Document(
@@ -1028,7 +1033,7 @@ class TestDatasetCandidateRetriever:
                     "doc_id": "attach-node-1",
                     "doc_type": DocType.IMAGE,
                     "_retrieval_source_dataset_id": "dataset-id",
-                    "score": 0.8,
+                    "score": image_score,
                 },
                 provider="dify",
             ),
@@ -1209,13 +1214,14 @@ class TestDatasetCandidateRetriever:
         assert result_by_segment_id["segment-summary"].summary_score == pytest.approx(0.95)
         assert result_by_segment_id["segment-summary"].summary_hit.content == "summary for text"
         parent = result_by_segment_id["segment-parent"]
-        assert parent.child_chunks[0].score == pytest.approx(0.7)
+        assert parent.child_chunks[0].score == pytest.approx(child_score or 0.0)
+        assert parent.attachment_score == pytest.approx(image_score or 0.0)
         assert segment_score(
             summary=parent.summary_score,
             direct=parent.direct_score,
             attachment=parent.attachment_score,
             children=parent.child_chunks,
-        ) == pytest.approx(0.8)
+        ) == pytest.approx(image_score or 0.0)
         assert result_by_segment_id["segment-parent"].files is not None
         assert len(result_by_segment_id["segment-parent"].child_chunks or []) == 1
         text = result_by_segment_id["segment-text"]

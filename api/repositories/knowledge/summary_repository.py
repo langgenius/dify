@@ -1,6 +1,7 @@
 """Persist summary indexing outcomes using one owned session per attempt."""
 
 from collections.abc import Callable, Iterator, Sequence
+from datetime import timedelta
 from typing import TypedDict, cast
 
 from sqlalchemy import Select, select, tuple_, update
@@ -216,6 +217,17 @@ def get_segment_summary(
     return session.scalar(statement)
 
 
+def advance_summary_revision(session: Session, row: DocumentSegmentSummary) -> None:
+    """Advance the locked row by at least one tick at the database column's precision."""
+    now = naive_utc_now()
+    tick = timedelta(microseconds=1)
+    if session.get_bind().dialect.name == "mysql":
+        # DATETIME without fractional precision must round-trip exactly in the command snapshot.
+        now = now.replace(microsecond=0)
+        tick = timedelta(seconds=1)
+    row.updated_at = max(now, row.updated_at + tick) if row.updated_at else now
+
+
 def create_segment_summary(session: Session, segment: DocumentSegment) -> DocumentSegmentSummary:
     """Call only while holding the parent segment lock, after checking for an existing row."""
     row = DocumentSegmentSummary(dataset_id=segment.dataset_id, document_id=segment.document_id, chunk_id=segment.id)
@@ -243,14 +255,16 @@ class SQLAlchemySummaryRepository:
             )
         )
 
-    def vector_type(self, ref: DatasetRef, *, vector_store: str | None, whitelist_enabled: bool) -> str:
+    def vector_target(
+        self, ref: DatasetRef, *, vector_store: str | None, whitelist_enabled: bool
+    ) -> tuple[SummaryDataset, str]:
         with self._new_session() as session:
             dataset = session.scalar(
                 select(Dataset).where(Dataset.tenant_id == ref.tenant_id, Dataset.id == ref.dataset_id)
             )
             if dataset is None:
                 raise SummaryTargetNotFoundError("Summary dataset no longer exists")
-            return resolve_dataset_vector_type(
+            return SummaryDataset.model_validate(dataset), resolve_dataset_vector_type(
                 dataset, session=session, vector_store=vector_store, whitelist_enabled=whitelist_enabled
             )
 
@@ -492,6 +506,7 @@ class SQLAlchemySummaryRepository:
                 row = create_segment_summary(session, segment)
             row.status = SummaryStatus.GENERATING
             row.error = None
+            advance_summary_revision(session, row)
             session.flush()
             return SummaryVectorInput(ref, SummarySnapshot.model_validate(row), segment.content)
 
@@ -502,6 +517,7 @@ class SQLAlchemySummaryRepository:
             if row is None or SummarySnapshot.model_validate(row) != command.snapshot:
                 return None
             row.summary_content = content
+            advance_summary_revision(session, row)
             session.flush()
             return SummaryVectorInput(command.ref, SummarySnapshot.model_validate(row), command.segment_content)
 
@@ -556,11 +572,14 @@ class SQLAlchemySummaryRepository:
                     of=DocumentSegmentSummary
                 )
             ):
-                if row.enabled and row.summary_index_node_id:
-                    node_ids.append(row.summary_index_node_id)
-                row.enabled = False
-                row.disabled_at = naive_utc_now()
-                row.disabled_by = disabled_by
+                if row.enabled:
+                    if row.summary_index_node_id:
+                        node_ids.append(row.summary_index_node_id)
+                    row.enabled = False
+                    row.disabled_at = naive_utc_now()
+                    row.disabled_by = disabled_by
+                # Invalidate an in-flight re-enable without rewriting the original disable audit.
+                advance_summary_revision(session, row)
             return node_ids
 
     def pending_deletion(self, ref: DocumentRef, segment_ids: list[str]) -> list[SummarySnapshot]:
@@ -608,7 +627,7 @@ class SQLAlchemySummaryRepository:
         if lock:
             owner = owner.where(
                 Document.enabled.is_(True), Document.archived.is_(False), DocumentSegment.enabled.is_(True)
-            ).with_for_update(read=True)
+            ).with_for_update(read=True, of=(Document, DocumentSegment))
             if not command.snapshot.enabled:
                 owner = owner.where(DocumentSegment.status == SegmentStatus.COMPLETED)
         segment = session.scalar(owner)
@@ -662,7 +681,7 @@ class SQLAlchemySummaryRepository:
                 row.disabled_at = row.disabled_by = None
             row.status = SummaryStatus.COMPLETED
             row.error = None
-            row.updated_at = naive_utc_now()
+            advance_summary_revision(session, row)
             return True
 
     def failed(self, command: SummaryVectorInput, error: str) -> bool:
@@ -674,7 +693,7 @@ class SQLAlchemySummaryRepository:
                 return False
             row.status = SummaryStatus.ERROR
             row.error = error
-            row.updated_at = naive_utc_now()
+            advance_summary_revision(session, row)
             return True
 
     def is_published(self, command: SummaryVectorInput, result: SummaryVectorResult) -> bool:

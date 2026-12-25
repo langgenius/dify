@@ -5,11 +5,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, override
 
-from flask import current_app
-
 from core.model_manager import ModelInstance, ModelManager
 from enums.knowledge import DocType
 from enums.vector_store import VectorType
+from extensions.ext_knowledge_vectors import current_vector_runtime
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from extensions.otel import trace_span
@@ -35,26 +34,27 @@ class VectorRuntime:
     tidb: TidbBindingService
 
 
-def resolve_tidb_auth_binding(tenant_id: str, *, allow_create: bool) -> TidbBinding:
-    runtime: VectorRuntime = current_app.extensions["knowledge_vectors"]
-    return runtime.tidb.resolve(tenant_id, allow_create=allow_create)
+def resolve_tidb_auth_binding(
+    tenant_id: str, *, allow_create: bool, runtime: VectorRuntime | None = None
+) -> TidbBinding:
+    return (runtime or current_vector_runtime()).tidb.resolve(tenant_id, allow_create=allow_create)
 
 
 def build_cached_embedding(model_instance: ModelInstance) -> CacheEmbedding:
     """Resolve the configured embedding factory only for operations requiring a model."""
-    runtime: VectorRuntime = current_app.extensions["knowledge_vectors"]
-    return runtime.embedding(model_instance)
+    return current_vector_runtime().embedding(model_instance)
 
 
-def _collection_name(dataset: Dataset | VectorTarget, vector_type: str, collection_name: str | None) -> str:
+def _collection_name(
+    dataset: Dataset | VectorTarget, vector_type: str, collection_name: str | None, runtime: VectorRuntime | None
+) -> str:
     """Use caller-visible annotation bindings before falling back to committed bindings."""
 
     if vector_type == VectorType.QDRANT:
         if dataset.collection_binding_id:
             if collection_name is not None:
                 return collection_name
-            runtime: VectorRuntime = current_app.extensions["knowledge_vectors"]
-            return runtime.collection_name(dataset.collection_binding_id)
+            return (runtime or current_vector_runtime()).collection_name(dataset.collection_binding_id)
         prefix = (dataset.index_struct_dict or {}).get("vector_store", {}).get("class_prefix")
         if prefix:
             return prefix
@@ -78,22 +78,24 @@ class _LazyEmbeddings(Embeddings):
     behavior is identical from that point on.
     """
 
-    def __init__(self, dataset: Dataset | VectorTarget):
+    def __init__(self, dataset: Dataset | VectorTarget, runtime: VectorRuntime | None = None):
         self._dataset = dataset
+        self._runtime = runtime
         self._real: Embeddings | None = None
 
     def _ensure(self) -> Embeddings:
         if self._real is None:
-            if not self._dataset.embedding_model_provider or not self._dataset.embedding_model:
+            if self._dataset.embedding_model_provider and not self._dataset.embedding_model:
                 raise ValueError("Embedding model is not configured.")
             model_manager = ModelManager.for_tenant(tenant_id=self._dataset.tenant_id)
             embedding_model = model_manager.get_model_instance(
                 tenant_id=self._dataset.tenant_id,
-                provider=self._dataset.embedding_model_provider,
+                provider=self._dataset.embedding_model_provider or "",
                 model_type=ModelType.TEXT_EMBEDDING,
-                model=self._dataset.embedding_model,
+                model=self._dataset.embedding_model or "",
             )
-            self._real = build_cached_embedding(embedding_model)
+            factory = self._runtime.embedding if self._runtime else build_cached_embedding
+            self._real = factory(embedding_model)
         return self._real
 
     @override
@@ -136,6 +138,7 @@ class Vector:
         vector_type: str | None,
         collection_name: str | None = None,
         embeddings: Embeddings | None = None,
+        runtime: VectorRuntime | None = None,
     ) -> None:
         """Open a resolved backend without retaining a database session or loading an embedding model."""
         if not vector_type:
@@ -162,23 +165,22 @@ class Vector:
         # Use a lazy proxy by default so cleanup paths (delete_by_ids / delete / text_exists)
         # never transitively trigger billing API calls during ``Vector(dataset, vector_type=...)``
         # construction. An explicitly supplied adapter is retained without materializing a model.
-        self._embeddings: Embeddings = embeddings if embeddings is not None else _LazyEmbeddings(dataset)
+        self._embeddings: Embeddings = embeddings if embeddings is not None else _LazyEmbeddings(dataset, runtime)
         self._attributes = attributes
-        self._vector_processor = self._open_backend(vector_type, collection_name)
+        self._vector_processor = self._open_backend(vector_type, collection_name, runtime)
 
-    def _open_backend(self, vector_type: str, collection_name: str | None) -> BaseVector:
+    def _open_backend(self, vector_type: str, collection_name: str | None, runtime: VectorRuntime | None) -> BaseVector:
         """Pass only resolved data to a provider. Publish new index settings on successful initialization."""
         dataset = self._dataset
         target = VectorDataset(
             id=dataset.id,
             tenant_id=dataset.tenant_id,
             index_struct=dataset.index_struct,
-            collection_name=_collection_name(dataset, vector_type, collection_name),
+            collection_name=_collection_name(dataset, vector_type, collection_name, runtime),
         )
         factory = self.get_vector_factory(vector_type)()
         if vector_type == VectorType.TIDB_ON_QDRANT:
-            runtime: VectorRuntime = current_app.extensions["knowledge_vectors"]
-            target.connection = runtime.tidb.vector_connection(dataset.tenant_id)
+            target.connection = (runtime or current_vector_runtime()).tidb.vector_connection(dataset.tenant_id)
         backend = factory.init_vector(target, self._attributes, self._embeddings)
         self.initial_index_struct = target.index_struct if not dataset.index_struct else None
         if isinstance(dataset, Dataset) and target.index_struct != dataset.index_struct:

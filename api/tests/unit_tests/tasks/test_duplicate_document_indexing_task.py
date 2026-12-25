@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 import tasks.duplicate_document_indexing_task as task_module
 from enums import DeploymentEdition
 from enums.knowledge import IndexStructureType, IndexTechniqueType
-from models.dataset import Dataset, Document, DocumentSegment
+from models.dataset import ChildChunk, Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.locks import (
@@ -114,7 +114,7 @@ class _LostAfterCleanupLease(_OwnedLease):
     @override
     def assert_owned(self) -> None:
         self._checks += 1
-        if self._checks == 2:
+        if self._checks == 3:
             raise KnowledgeIndexingLeaseLostError("ownership changed after cleanup")
 
 
@@ -145,6 +145,7 @@ class _IndexProcessorStub:
     on_clean: Callable[[], None] | None = None
 
     def clean(self, *_args: object, **_kwargs: object) -> None:
+        assert _kwargs["delete_child_chunks"] is False
         self.clean_calls += 1
         if self.on_clean is not None:
             self.on_clean()
@@ -461,6 +462,21 @@ def test_duplicate_core_marks_documents_parsing_and_uses_owner_scoped_refs(
             index_node_id="old-node",
         )
     )
+    sqlite_session.flush()
+    parent = sqlite_session.scalars(select(DocumentSegment)).one()
+    sqlite_session.add(
+        ChildChunk(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            document_id=document.id,
+            segment_id=parent.id,
+            position=1,
+            content="child",
+            word_count=1,
+            created_by=document.created_by,
+            index_node_id="child-node",
+        )
+    )
     sqlite_session.commit()
     expected_lock_names = {document_index_lock_name(document_id) for document_id in document_ids}
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
@@ -487,6 +503,7 @@ def test_duplicate_core_marks_documents_parsing_and_uses_owner_scoped_refs(
     assert document is not None
     assert document.indexing_status == IndexingStatus.PARSING
     assert document.processing_started_at is not None
+    assert sqlite_session.scalar(select(ChildChunk)) is None
 
 
 def test_duplicate_lease_loss_after_cleanup_preserves_retryable_state(
@@ -517,6 +534,21 @@ def test_duplicate_lease_loss_after_cleanup_preserves_retryable_state(
             index_node_id="old-node",
         )
     )
+    sqlite_session.flush()
+    parent = sqlite_session.scalars(select(DocumentSegment)).one()
+    sqlite_session.add(
+        ChildChunk(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            document_id=document.id,
+            segment_id=parent.id,
+            position=1,
+            content="child",
+            word_count=1,
+            created_by=document.created_by,
+            index_node_id="child-node",
+        )
+    )
     sqlite_session.commit()
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     processor = _IndexProcessorStub()
@@ -541,4 +573,5 @@ def test_duplicate_lease_loss_after_cleanup_preserves_retryable_state(
     persisted = sqlite_session.get_one(Document, document_id)
     assert persisted.indexing_status == IndexingStatus.WAITING
     assert persisted.error is None
+    assert sqlite_session.scalars(select(ChildChunk)).one().segment_id == parent.id
     assert sqlite_session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document_id)).all()

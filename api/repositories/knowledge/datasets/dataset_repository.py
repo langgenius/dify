@@ -1094,7 +1094,7 @@ class SQLAlchemyDatasetRepository:
         with self._session_factory() as session:
             role = get_dataset_list_actor_role(session, tenant_id=workspace_id, actor_id=actor_id)
             if role is None:
-                raise DatasetAccessDeniedError()
+                return set()
             rows, _ = list_visible_datasets_by_ids(
                 session,
                 tenant_id=workspace_id,

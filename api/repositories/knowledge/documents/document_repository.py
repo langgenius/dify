@@ -258,6 +258,11 @@ def lock_index_target(session: Session, ref: DocumentRef, initial_index_struct: 
     dataset = lock_dataset_for_child_write(session, ref.dataset)
     if dataset is None:
         raise DocumentPersistenceDatasetNotFoundError()
+    set_initial_index_struct(dataset, initial_index_struct)
+
+
+def set_initial_index_struct(dataset: Dataset, initial_index_struct: str | None) -> None:
+    """Under the dataset lock, publish the first route or verify the existing route is equivalent."""
     if initial_index_struct:
         if not dataset.index_struct:
             dataset.index_struct = initial_index_struct
@@ -1062,9 +1067,7 @@ class SQLAlchemyDocumentRepository:
 
     def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None:
         """Mark the document waiting in the caller's transaction if it belongs to the admitted dataset."""
-        document = _get_document(session, ref)
-        if document is None:
-            raise ValueError("Pipeline document not found")
+        document = require_indexing_document(session, ref, lock=True)
         document.indexing_status = IndexingStatus.WAITING
 
     def next_document_position(self, session: Session, *, workspace_id: str, dataset_id: str) -> int:
@@ -1289,18 +1292,19 @@ class SQLAlchemyDocumentRepository:
             if dataset is None or not document_id:
                 return dataset, None, []
             scope = DatasetRef(dataset.tenant_id, dataset.id)
-            document = _get_document(session, scope.document(document_id))
-            nodes: list[str] = []
-            if document and original_document_id:
-                ids = session.scalars(
-                    select(DocumentSegment.index_node_id).where(
-                        DocumentSegment.tenant_id == scope.tenant_id,
-                        DocumentSegment.dataset_id == scope.dataset_id,
-                        DocumentSegment.document_id == original_document_id,
-                    )
+            if not original_document_id:
+                return dataset, _get_document(session, scope.document(document_id)), []
+            document = require_indexing_document(session, scope.document(document_id))
+            if original_document_id != document_id:
+                require_indexing_document(session, scope.document(original_document_id))
+            ids = session.scalars(
+                select(DocumentSegment.index_node_id).where(
+                    DocumentSegment.tenant_id == scope.tenant_id,
+                    DocumentSegment.dataset_id == scope.dataset_id,
+                    DocumentSegment.document_id == original_document_id,
                 )
-                nodes = [node for node in ids if node]
-            return dataset, document, nodes
+            )
+            return dataset, document, [node for node in ids if node]
 
     def pipeline_child_ids(self, dataset: Dataset, node_ids: Sequence[str]) -> list[str]:
         with self._session_factory() as session:
@@ -1308,6 +1312,7 @@ class SQLAlchemyDocumentRepository:
 
     def remove_pipeline_segments(self, ref: DocumentRef, *, child_ids: Sequence[str]) -> None:
         with self._session_factory.begin() as session:
+            require_indexing_document(session, ref, lock=True)
             if child_ids:
                 session.execute(
                     delete(ChildChunk).where(
@@ -1342,6 +1347,9 @@ class SQLAlchemyDocumentRepository:
             document.completed_at = naive_utc_now()
             document.indexing_latency = latency
             document.indexing_status = IndexingStatus.COMPLETED
+            document.is_paused = False
+            document.paused_by = None
+            document.paused_at = None
             document.need_summary = need_summary
             session.execute(
                 update(DocumentSegment)

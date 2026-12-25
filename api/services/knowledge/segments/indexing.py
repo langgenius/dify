@@ -11,12 +11,13 @@ from core.model_manager import ModelManager
 from enums.knowledge import DocType, IndexStructureType, IndexTechniqueType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
-from models.enums import SegmentType
+from models.enums import SegmentType, SummaryStatus
 from services.knowledge.embedding.vector import Vector
 from services.knowledge.entities.document import Document
 from services.knowledge.entities.processing import Rule
 from services.knowledge.entities.resource_scope import DocumentRef, SegmentRef
 from services.knowledge.entities.segments import ChildChunkRecord
+from services.knowledge.indexing.adapters.cleanup import delete_index_entries
 from services.knowledge.indexing.adapters.index_processor_base import PreviewFiles, publish_index_vectors
 from services.knowledge.indexing.adapters.parent_child_index_processor import ParentChildIndexProcessor
 from services.knowledge.indexing.locks import KnowledgeIndexingLease, KnowledgeIndexingLeaseLostError
@@ -140,8 +141,10 @@ class SegmentIndexingGateway:
         if lease:
             lease.assert_owned()
         initial_index_struct = None
+        vector_type = None
         if chunks and dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset, vector_type=self._segments.vector_route(dataset))
+            vector_type = self._segments.vector_route(dataset)
+            vector = Vector(dataset, vector_type=vector_type)
             initial_index_struct = vector.initial_index_struct
             publish_index_vectors(
                 vector,
@@ -158,6 +161,20 @@ class SegmentIndexingGateway:
         if not self._segments.confirm_enabled(
             batch.ref, whole_document=whole_document, initial_index_struct=initial_index_struct
         ):
+            # A concurrent disable or archive invalidates publication without failing the document.
+            try:
+                ids = [chunk.metadata["doc_id"] for chunk in chunks]
+                if batch.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
+                    ids = [child.metadata["doc_id"] for chunk in chunks for child in chunk.children or []]
+                delete_index_entries(
+                    dataset,
+                    vector_node_ids=ids,
+                    vector_type=vector_type,
+                    keyword_node_ids=ids if batch.doc_form == IndexStructureType.PARAGRAPH_INDEX else [],
+                    store=self._segments,
+                )
+            except Exception:
+                logger.warning("Could not discard stale index for %s", batch.ref.document_id, exc_info=True)
             return
         if batch.segment_ids:
             if lease:
@@ -434,13 +451,12 @@ class SegmentIndexingGateway:
                     logger.exception("Failed to delete summary vector for %s", segment_ref.segment_id)
             return
         record = self._segments.save_summary(segment_ref, summary, expected=previous)
-        if record is None:
+        if record is None or record.status == SummaryStatus.COMPLETED:
             return
         self._summaries.vectorize_summary(
             record,
             snapshot.segment,
             snapshot.dataset,
-            vector_factory=lambda: self._vector(snapshot),
         )
 
     def _update_keywords(

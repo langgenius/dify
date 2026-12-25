@@ -333,7 +333,9 @@ def test_creation_uses_requested_permission_when_rbac_is_disabled(
     assert values == {"name": "name", "permission": requested_permission}
 
 
+@pytest.mark.parametrize("permission", ["partial_members", "only_me", "all_team_members"])
 def test_update_normalizes_console_partial_member_objects(
+    permission: str,
     operations: Mock,
     mutations: Mock,
     models: Mock,
@@ -363,13 +365,14 @@ def test_update_normalizes_console_partial_member_objects(
         CONTEXT,
         dataset_id="dataset",
         values={
-            "permission": "partial_members",
+            "permission": permission,
             "partial_member_list": [{"user_id": "member"}, {"user_id": "member"}],
         },
     )
 
     mutation = mutations.update_dataset.call_args.args[0]
-    assert mutation.partial_member_ids == ("member",)
+    assert mutation.partial_member_ids == (("member",) if permission == "partial_members" else None)
+    assert mutation.clear_partial_members == (permission != "partial_members")
     assert mutation.permission_expected.current_member_ids == ("old",)
 
 

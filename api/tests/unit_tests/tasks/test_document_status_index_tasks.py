@@ -398,3 +398,35 @@ def _wire_summary_services(
     app: Flask, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(app.extensions, "application_services", account_application_services)
+
+
+@pytest.mark.parametrize("disable_during_write", [True, False])
+def test_completed_document_enable_checks_current_availability_and_discards_stale_writes(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, disable_during_write: bool
+) -> None:
+    document, segment = _persist_document(sqlite_session, enabled=True, archived=False, segment_enabled=False)
+    document.is_paused = True
+    sqlite_session.commit()
+    monkeypatch.setattr(add_task_module, "RedisKnowledgeIndexingLock", lambda **_kwargs: RecordingLocks())
+    monkeypatch.setattr(add_task_module, "redis_client", RecordingRedis())
+
+    def publish(*_args: object, **_kwargs: object) -> None:
+        if disable_during_write:
+            document.enabled = False
+            sqlite_session.commit()
+
+    with (
+        patch("services.knowledge.segments.indexing.SegmentIndexingGateway._write_keywords", side_effect=publish),
+        patch("services.knowledge.segments.indexing.delete_index_entries") as cleanup,
+        patch.object(SummaryIndexAdapter, "enable_summaries_for_segments") as summaries,
+    ):
+        add_task_module.add_document_to_index_task(document.id)
+    sqlite_session.expire_all()
+    assert document.indexing_status == IndexingStatus.COMPLETED
+    assert segment.enabled is not disable_during_write
+    if disable_during_write:
+        assert cleanup.call_args.kwargs["keyword_node_ids"] == ["node-1"]
+        summaries.assert_not_called()
+    else:
+        cleanup.assert_not_called()
+        summaries.assert_called_once()

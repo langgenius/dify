@@ -229,7 +229,14 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
 
     @override
     def index(
-        self, dataset: Dataset, document: DatasetDocument, chunks: Any, store: PipelineSegments, *, uploads: IndexFiles
+        self,
+        dataset: Dataset,
+        document: DatasetDocument,
+        chunks: Any,
+        store: PipelineSegments,
+        *,
+        uploads: IndexFiles,
+        replace_existing: bool = False,
     ) -> None:
         parent_childs = ParentChildStructureChunk.model_validate(chunks)
         documents = []
@@ -274,10 +281,17 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                     uploads=uploads,
                 )
             documents.append(doc)
+        if replace_existing and not documents:
+            raise ValueError("Cannot replace a document with empty chunks")
         if documents:
             token_counts = calculate_segment_token_counts(dataset=dataset, documents=documents)
             store.save_pipeline_chunks(
-                dataset, document, chunks=documents, token_counts=token_counts, parent_mode=parent_childs.parent_mode
+                dataset,
+                document,
+                chunks=documents,
+                token_counts=token_counts,
+                replace_existing=replace_existing,
+                parent_mode=parent_childs.parent_mode,
             )
             if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
                 all_child_documents = []

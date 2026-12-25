@@ -33,11 +33,14 @@ from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_for_tenant,
     resolve_dataset_vector_type,
 )
+from repositories.knowledge.datasets.dataset_repository import lock_dataset_for_child_write
 from repositories.knowledge.documents.document_query_repository import get_document_process_rule
 from repositories.knowledge.documents.document_repository import (
     _lock_document,
+    _lock_document_row,
     lock_index_target,
     require_indexing_document,
+    set_initial_index_struct,
 )
 from repositories.knowledge.keyword_table_repository import KeywordTableRepository
 from repositories.knowledge.segments.dataset_docstore import DatasetDocumentStore, save_parent_mode
@@ -58,6 +61,7 @@ from repositories.knowledge.segments.segment_query_repository import (
     retrieved_segment_statement,
 )
 from repositories.knowledge.summary_repository import (
+    advance_summary_revision,
     create_segment_summary,
     get_segment_summary,
 )
@@ -284,6 +288,7 @@ class SQLAlchemySegmentRepository:
         *,
         chunks: list[IndexDocument],
         token_counts: list[int],
+        replace_existing: bool = False,
         parent_mode: str | None = None,
     ) -> None:
         """Lock the current owner after chunk preparation and commit chunks with their optional parent rule.
@@ -293,6 +298,15 @@ class SQLAlchemySegmentRepository:
         ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
         with self._session_factory.begin() as session:
             document = require_indexing_document(session, ref, lock=True)
+            if replace_existing:
+                session.execute(
+                    delete(ChildChunk).where(
+                        ChildChunk.tenant_id == ref.dataset.tenant_id,
+                        ChildChunk.dataset_id == ref.dataset.dataset_id,
+                        ChildChunk.document_id == ref.document_id,
+                    )
+                )
+                session.execute(delete(DocumentSegment).where(*self._indexing_scope(ref)))
             if parent_mode is not None:
                 save_parent_mode(session, document, parent_mode)
             DatasetDocumentStore(dataset=dataset, user_id=document.created_by, document_id=document.id).add_documents(
@@ -499,11 +513,15 @@ class SQLAlchemySegmentRepository:
             )
 
     def confirm_enabled(self, ref: DocumentRef, *, whole_document: bool, initial_index_struct: str | None) -> bool:
+        """Confirm publication only for a still-active completed document, ignoring legacy pause flags."""
         with self._session_factory.begin() as session:
-            lock_index_target(session, ref, initial_index_struct)
-            owner = require_indexing_document(session, ref, lock=True)
-            if owner.indexing_status != IndexingStatus.COMPLETED:
+            dataset = lock_dataset_for_child_write(session, ref.dataset)
+            if dataset is None:
                 return False
+            owner = _lock_document_row(session, ref)
+            if not owner or not owner.enabled or owner.archived or owner.indexing_status != IndexingStatus.COMPLETED:
+                return False
+            set_initial_index_struct(dataset, initial_index_struct)
             if whole_document:
                 session.execute(
                     delete(DatasetAutoDisableLog).where(
@@ -1179,7 +1197,7 @@ class SQLAlchemySegmentRepository:
         expected: SummarySnapshot | None = None,
     ) -> SummarySnapshot | None:
         with self._session_factory.begin() as session:
-            _require_scope_models(session, segment_ref.document, lock=True)
+            _, owner = _require_scope_models(session, segment_ref.document, lock=True)
             segment = _get_segment(session, segment_ref, lock=True)
             if segment is None:
                 raise LookupError("Segment no longer exists")
@@ -1195,7 +1213,14 @@ class SQLAlchemySegmentRepository:
             summary.summary_content = content
             summary.status = SummaryStatus.GENERATING
             summary.error = None
-            summary.updated_at = naive_utc_now()
+            if not owner.enabled or owner.archived or not segment.enabled:
+                # Keep the manual text for the ordinary re-enable path, without publishing it.
+                summary.enabled = False
+                summary.status = SummaryStatus.COMPLETED
+                summary.summary_index_node_id = None
+                summary.summary_index_node_hash = None
+                summary.tokens = None
+            advance_summary_revision(session, summary)
             session.flush()
             return SummarySnapshot.model_validate(summary)
 
