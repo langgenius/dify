@@ -26,8 +26,8 @@ from pydantic import TypeAdapter, ValidationError
 
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
-from core.tools.errors import ToolSSRFError
 from graphon.http.response import HttpResponse
+from libs.ssrf_errors import ToolSSRFError
 
 logger = logging.getLogger(__name__)
 
