@@ -1,6 +1,7 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Invitee } from './invited-row'
+import type { RoleAssignmentMode } from './role-assignment'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -239,13 +240,13 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   const isMemberFull =
     features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
   const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  const openPricing = () => {
-    if (pricing !== 'open') void setPricing('open')
-  }
   const isCloudSandbox =
     systemFeatures.deployment_edition === 'CLOUD' && features.plan === 'sandbox'
-  const rbacManagementEnabled = systemFeatures.rbac_enabled && !isCloudSandbox
-  const requiresUpgradeForRoleAssignment = systemFeatures.rbac_enabled && isCloudSandbox
+  const roleAssignment: RoleAssignmentMode = !systemFeatures.rbac_enabled
+    ? 'single'
+    : isCloudSandbox
+      ? 'upgrade'
+      : 'multiple'
   const shouldRedirectInviteToUpgrade = isCloudSandbox && isMemberFull
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
   const revocation = useMutation(
@@ -369,7 +370,11 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 {canManageMembers && (
                   <div className="shrink-0">
                     {shouldRedirectInviteToUpgrade ? (
-                      <InviteButton onClick={openPricing} />
+                      <InviteButton
+                        onClick={() => {
+                          if (pricing !== 'open') void setPricing('open')
+                        }}
+                      />
                     ) : (
                       <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
                     )}
@@ -384,7 +389,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <MembersTable canManage={canManageMembers} allowMultipleRoles={rbacManagementEnabled}>
+              <MembersTable
+                canManage={canManageMembers}
+                roleHeader={roleAssignment === 'multiple' ? 'multiple' : 'single'}
+              >
                 <tbody
                   aria-busy={isPaging || undefined}
                   className={cn(isPaging && 'opacity-60 transition-opacity')}
@@ -411,10 +419,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                       canTransferOwnership={
                         isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
                       }
-                      allowMultipleRoles={rbacManagementEnabled}
-                      onUpgradeForRoleAssignment={
-                        requiresUpgradeForRoleAssignment ? openPricing : undefined
-                      }
+                      roleAssignment={roleAssignment}
                     />
                   ))}
                   {invitees.map((invitee) => (
@@ -656,7 +661,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   event.preventDefault()
                   if (
                     !canAssignRoles(member) ||
-                    requiresUpgradeForRoleAssignment ||
+                    roleAssignment === 'upgrade' ||
                     roleUpdate.isPending
                   )
                     return
@@ -672,10 +677,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     member={member}
                     canAssignRoles={canAssignRoles(member)}
                     saving={roleUpdate.isPending}
-                    allowMultipleRoles={rbacManagementEnabled}
-                    onUpgradeForRoleAssignment={
-                      requiresUpgradeForRoleAssignment ? openPricing : undefined
-                    }
+                    roleAssignment={roleAssignment}
                   />
                 </Fieldset>
                 {roleUpdate.isError && (

@@ -4,7 +4,7 @@ from flask import request
 from flask_restx import Resource
 
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACCheck, Workspace, rbac_language
+from controllers.common.rbac import RBACCheck, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
@@ -15,7 +15,6 @@ from controllers.console.workspace.rbac.schemas import (
     _AccessPolicyList,
     _AccessPolicyUpdateRequest,
     pagination_options,
-    require_cloud_paid_plan,
 )
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -42,8 +41,8 @@ class RBACAccessPoliciesApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.expect(console_ns.models[_AccessPolicyCreateRequest.__name__])
     @console_ns.response(201, "Policy created", console_ns.models[dto.AccessPolicy.__name__])
-    @require_cloud_paid_plan
     def post(self, context: RequestContext):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         request = _AccessPolicyCreateRequest.model_validate(console_ns.payload or {})
         policy = application_services().rbac.policies.create(
             context,
@@ -72,8 +71,8 @@ class RBACAccessPolicyItemApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.expect(console_ns.models[_AccessPolicyUpdateRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[dto.AccessPolicy.__name__])
-    @require_cloud_paid_plan
     def put(self, context: RequestContext, policy_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         request = _AccessPolicyUpdateRequest.model_validate(console_ns.payload or {})
         policy = application_services().rbac.policies.update(
             context,
@@ -88,8 +87,8 @@ class RBACAccessPolicyItemApi(Resource):
     @error_responses(PaidPlanRequiredError)
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @require_cloud_paid_plan
     def delete(self, context: RequestContext, policy_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         application_services().rbac.policies.delete(context, str(policy_id), language=rbac_language())
         return dump_response(SimpleResultResponse, {"result": "success"})
 
@@ -100,9 +99,9 @@ class RBACAccessPolicyCopyApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.response(201, "Policy copied", console_ns.models[dto.AccessPolicy.__name__])
-    @require_cloud_paid_plan
     def post(self, context: RequestContext, policy_id):
         """Copy a permission set. A built-in's name and description are saved in `language`, or English if omitted."""
+        enforce_cloud_paid_plan(context.active_workspace_id)
         policy = application_services().rbac.policies.copy(context, str(policy_id), language=rbac_language())
         return (dump_response(dto.AccessPolicy, policy), 201)
 
@@ -112,8 +111,8 @@ class RBACAccessPolicyBindingLockApi(Resource):
     @error_responses(PaidPlanRequiredError)
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.response(200, "Success", console_ns.models[dto.AccessPolicyBindingState.__name__])
-    @require_cloud_paid_plan
     def put(self, context: RequestContext, binding_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         return dump_response(
             dto.AccessPolicyBindingState,
             application_services().rbac.policies.lock(context, str(binding_id), language=rbac_language()),
@@ -125,8 +124,8 @@ class RBACAccessPolicyBindingUnlockApi(Resource):
     @error_responses(PaidPlanRequiredError)
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.response(200, "Success", console_ns.models[dto.AccessPolicyBindingState.__name__])
-    @require_cloud_paid_plan
     def put(self, context: RequestContext, binding_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         return dump_response(
             dto.AccessPolicyBindingState,
             application_services().rbac.policies.unlock(context, str(binding_id), language=rbac_language()),

@@ -24,7 +24,6 @@ export function PermissionSetList({
   editorHandle,
   viewerHandle,
   savedId,
-  readOnly = false,
   onDuplicate,
   onDelete,
 }: {
@@ -33,7 +32,6 @@ export function PermissionSetList({
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
   savedId?: string
-  readOnly?: boolean
   onDuplicate: (policy: AccessPolicy) => void
   onDelete: (policy: AccessPolicy) => void
 }) {
@@ -56,7 +54,6 @@ export function PermissionSetList({
               editorHandle={editorHandle}
               viewerHandle={viewerHandle}
               isLastSaved={policy.id === savedId}
-              readOnly={readOnly}
               onDuplicate={() => onDuplicate(policy)}
               onDelete={() => onDelete(policy)}
             />
@@ -71,7 +68,6 @@ function PermissionSetRow({
   roles,
   resourceType,
   isLastSaved,
-  readOnly,
   editorHandle,
   viewerHandle,
   onDuplicate,
@@ -82,7 +78,6 @@ function PermissionSetRow({
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
   isLastSaved: boolean
-  readOnly: boolean
   onDuplicate: () => void
   onDelete: () => void
 }) {
@@ -90,14 +85,13 @@ function PermissionSetRow({
   const locale = useLocale()
   const nameId = useId()
   const target = { resourceType, policy }
-  const openAsViewer = (policy.is_builtin ?? false) || readOnly
 
   return (
     <li
       ref={isLastSaved ? scrollIntoView : undefined}
       className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle"
     >
-      {openAsViewer ? (
+      {policy.is_builtin ? (
         <SheetTrigger<PermissionSetViewerTarget>
           handle={viewerHandle}
           payload={target}
@@ -140,8 +134,7 @@ function PermissionSetRow({
         <ItemMenu
           name={policy.name}
           isBuiltin={policy.is_builtin ?? false}
-          readOnly={readOnly}
-          onOpen={() => (openAsViewer ? viewerHandle : editorHandle).openWithPayload(target)}
+          onOpen={() => (policy.is_builtin ? viewerHandle : editorHandle).openWithPayload(target)}
           onDuplicate={onDuplicate}
           onDelete={onDelete}
         />

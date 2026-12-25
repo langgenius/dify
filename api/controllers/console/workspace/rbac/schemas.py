@@ -1,16 +1,12 @@
 """HTTP payloads, pagination aliases and response schemas for workspace RBAC."""
 
-from collections.abc import Callable
-from functools import wraps
 from typing import Any, Literal
 
 from flask import request
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
-from controllers.common.rbac import enforce_cloud_paid_plan
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from libs.login import current_account_with_tenant
 from services.rbac import contracts as dto
 
 
@@ -169,20 +165,3 @@ register_schema_models(console_ns, _ReplaceMemberRolesRequest, _RoleUpsertReques
 
 def pagination_options() -> dto.ListOption:
     return _PaginationQuery.model_validate(request.args.to_dict(flat=True)).to_inner_options()
-
-
-def require_cloud_paid_plan[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """Gate a workspace RBAC mutation on Cloud paid plans while preserving non-Cloud behavior.
-
-    Preconditions: the caller has authenticated and initialized an active workspace.
-    Postconditions: enforces ``enforce_cloud_paid_plan`` for the active workspace before
-    delegating to ``view``.
-    """
-
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-        _, tenant_id = current_account_with_tenant()
-        enforce_cloud_paid_plan(tenant_id)
-        return view(*args, **kwargs)
-
-    return decorated

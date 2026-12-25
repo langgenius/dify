@@ -1,21 +1,15 @@
 import type { ReactNode } from 'react'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
 type MembersTableProps = {
   canManage: boolean
-  allowMultipleRoles?: boolean
+  roleHeader: 'multiple' | 'single' | 'loading'
   children: ReactNode
 }
 
-export function MembersTable({ canManage, allowMultipleRoles, children }: MembersTableProps) {
+export function MembersTable({ canManage, roleHeader, children }: MembersTableProps) {
   const { t } = useTranslation(['workspaceMembers'])
-  const { data: rbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ rbac_enabled }) => rbac_enabled,
-  })
-  const showMultipleRoles = allowMultipleRoles ?? rbacEnabled
 
   return (
     <table className="w-full min-w-150 table-fixed">
@@ -34,9 +28,13 @@ export function MembersTable({ canManage, allowMultipleRoles, children }: Member
             {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
           </th>
           <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-            {showMultipleRoles
-              ? t(($) => $['members.roles'], { ns: 'workspaceMembers' })
-              : t(($) => $['members.role'], { ns: 'workspaceMembers' })}
+            {roleHeader === 'loading' ? (
+              <SkeletonText className="w-12 system-xs-medium-uppercase" />
+            ) : roleHeader === 'multiple' ? (
+              t(($) => $['members.roles'], { ns: 'workspaceMembers' })
+            ) : (
+              t(($) => $['members.role'], { ns: 'workspaceMembers' })
+            )}
           </th>
           {canManage && <td />}
         </tr>

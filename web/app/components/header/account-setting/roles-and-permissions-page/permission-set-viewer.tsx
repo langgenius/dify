@@ -14,29 +14,16 @@ export type PermissionSetViewerTarget = { resourceType: RbacResourceType; policy
 export function PermissionSetViewer({
   resourceType,
   policy,
-  requiresUpgrade = false,
-  duplicateDisabled = false,
   onDuplicate,
-}: PermissionSetViewerTarget & {
-  requiresUpgrade?: boolean
-  duplicateDisabled?: boolean
-  onDuplicate: () => void
-}) {
+}: PermissionSetViewerTarget & { onDuplicate: () => void }) {
   const { t } = useTranslation(['permission'])
 
   return (
     <ViewerContent
       title={policy.name}
       description={policy.description}
-      hint={
-        requiresUpgrade
-          ? t(($) => $['role.upgradeTip.description'])
-          : policy.is_builtin
-            ? t(($) => $['permissionSet.builtinHint'])
-            : undefined
-      }
+      hint={t(($) => $['permissionSet.builtinHint'])}
       duplicationFilter={permissionSetDuplicationFilter(policy.id)}
-      duplicateDisabled={duplicateDisabled}
       onDuplicate={onDuplicate}
     >
       <SettingsBoundary key={resourceType} fallback={<LoadingPlaceholder className="py-10" />}>

@@ -4,7 +4,7 @@ from flask import request
 from flask_restx import Resource
 
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACCheck, Workspace, rbac_language
+from controllers.common.rbac import RBACCheck, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
@@ -18,7 +18,6 @@ from controllers.console.workspace.rbac.schemas import (
     _RolesListQuery,
     _RoleUpsertRequest,
     pagination_options,
-    require_cloud_paid_plan,
 )
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -60,8 +59,8 @@ class RBACRolesApi(Resource):
     @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.expect(console_ns.models[_RoleUpsertRequest.__name__])
     @console_ns.response(201, "Role created", console_ns.models[dto.RBACRole.__name__])
-    @require_cloud_paid_plan
     def post(self, context: RequestContext):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         request = _RoleUpsertRequest.model_validate(console_ns.payload or {})
         role = application_services().rbac.roles.create(context, request.to_mutation(), language=rbac_language())
         return (dump_response(dto.RBACRole, role), 201)
@@ -82,8 +81,8 @@ class RBACRoleItemApi(Resource):
     @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.expect(console_ns.models[_RoleUpsertRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[dto.RBACRole.__name__])
-    @require_cloud_paid_plan
     def put(self, context: RequestContext, role_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         request = _RoleUpsertRequest.model_validate(console_ns.payload or {})
         role = application_services().rbac.roles.update(
             context, str(role_id), request.to_mutation(), language=rbac_language()
@@ -93,8 +92,8 @@ class RBACRoleItemApi(Resource):
     @error_responses(PaidPlanRequiredError)
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @require_cloud_paid_plan
     def delete(self, context: RequestContext, role_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         application_services().rbac.roles.delete(context, str(role_id), language=rbac_language())
         return dump_response(SimpleResultResponse, {"result": "success"})
 
@@ -106,8 +105,8 @@ class RBACRoleCopyApi(Resource):
     @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.expect(console_ns.models[CopyRoleParam.__name__])
     @console_ns.response(201, "Role copied", console_ns.models[dto.RBACRole.__name__])
-    @require_cloud_paid_plan
     def post(self, context: RequestContext, role_id):
+        enforce_cloud_paid_plan(context.active_workspace_id)
         request = CopyRoleParam.model_validate(console_ns.payload or {})
         role = application_services().rbac.roles.copy(
             context, str(role_id), copy_member=request.copy_member, language=rbac_language()

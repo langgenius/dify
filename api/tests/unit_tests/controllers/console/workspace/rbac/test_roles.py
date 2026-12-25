@@ -31,6 +31,7 @@ from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
 
 CONTEXT = RequestContext("request", "trace", "actor", "tenant")
+_REAL_GET_WORKSPACE_PLAN = FeatureService.get_workspace_plan
 
 
 @pytest.fixture
@@ -40,6 +41,7 @@ def domain(
     config_overrides: Callable[..., None],
 ) -> RBACDomain:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True, LOGIN_DISABLED=True)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
     domain = build_rbac_domain(sqlite_session_factory, monkeypatch)
     for module in (roles, policies, members, resources):
         monkeypatch.setattr(module, "application_services", lambda: domain)
@@ -326,7 +328,6 @@ def _stub_authenticated_rbac_actor(monkeypatch: pytest.MonkeyPatch, domain: RBAC
     identity = AccountWithTenant(account, "tenant")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
-    monkeypatch.setattr(schemas, "current_account_with_tenant", lambda: identity)
     domain.transport.responses["/rbac/check-access"] = {"allowed": True}
 
 
@@ -362,7 +363,6 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_authenticated_rbac_actor(monkeypatch, domain)
-    original_get_workspace_plan = FeatureService.get_workspace_plan
     monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
     empty_items: list[JsonValue] = []
     domain.transport.responses["/rbac/roles"] = {"data": empty_items}
@@ -394,7 +394,7 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
         "services.feature_service.BillingService.get_info",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Enterprise must not consult billing")),
     )
-    monkeypatch.setattr(FeatureService, "get_workspace_plan", original_get_workspace_plan)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", _REAL_GET_WORKSPACE_PLAN)
     with app.test_request_context("/", method="POST", json={"name": "Enterprise Role"}):
         created_ee_response: object = roles.RBACRolesApi().post()
     assert isinstance(created_ee_response, tuple)

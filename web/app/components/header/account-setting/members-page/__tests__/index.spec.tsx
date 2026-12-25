@@ -652,4 +652,44 @@ describe('MembersPage', () => {
       screen.getByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
     ).toBeInTheDocument()
   })
+
+  it('renders a placeholder role column header in the skeleton while members are loading', async () => {
+    const pendingMembers = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    membersRequest.mockReturnValueOnce(pendingMembers.promise)
+    const { wrapper: UrlProvider } = createNuqsTestWrapper()
+    renderWithConsoleQuery(
+      <UrlProvider>
+        <MembersPage />
+      </UrlProvider>,
+      {
+        accountProfile: { id: '1', email: 'owner@example.com' },
+        currentWorkspace: { name: 'Test Workspace', role: 'owner' },
+        workspacePermissionKeys: ['workspace.member.manage'],
+        features: { billing: { subscription: { plan: 'sandbox' } } },
+        systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, rbac_enabled: true },
+      },
+    )
+
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.roles' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingMembers.resolve({
+        accounts,
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+    expect(
+      await screen.findByRole('columnheader', { name: 'workspaceMembers.members.role' }),
+    ).toBeInTheDocument()
+  })
 })

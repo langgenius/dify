@@ -7,7 +7,7 @@ from flask_restx import Resource
 from pydantic import BaseModel
 
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import rbac_language
+from controllers.common.rbac import enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
@@ -20,7 +20,6 @@ from controllers.console.workspace.rbac.schemas import (
     _ResourceUserAccessPoliciesQuery,
     _WorkspaceMatrixQuery,
     pagination_options,
-    require_cloud_paid_plan,
 )
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -115,8 +114,8 @@ def _build_resource_access_apis(spec: _ResourceAccessRoutes) -> _ResourceAccessA
         @console_account_admission()
         @console_ns.expect(console_ns.models[_ResourceAccessScopeRequest.__name__])
         @console_ns.response(200, "Success", console_ns.models[dto.ResourceWhitelist.__name__])
-        @require_cloud_paid_plan
         def put(self, context: RequestContext, **path_params):
+            enforce_cloud_paid_plan(context.active_workspace_id)
             target_id = resource_id(path_params)
             scope = _ResourceAccessScopeRequest.model_validate(console_ns.payload or {})
             result = application_services().rbac.resources.replace_whitelist(
@@ -158,8 +157,8 @@ def _build_resource_access_apis(spec: _ResourceAccessRoutes) -> _ResourceAccessA
         @console_account_admission()
         @console_ns.expect(console_ns.models[dto.ReplaceUserAccessPolicies.__name__])
         @console_ns.response(200, "Success", console_ns.models[dto.ReplaceUserAccessPoliciesResponse.__name__])
-        @require_cloud_paid_plan
         def put(self, context: RequestContext, target_account_id, **path_params):
+            enforce_cloud_paid_plan(context.active_workspace_id)
             payload = dto.ReplaceUserAccessPolicies.model_validate(console_ns.payload or {})
             return dump_response(
                 dto.ReplaceUserAccessPoliciesResponse,
@@ -199,8 +198,8 @@ def _build_resource_access_apis(spec: _ResourceAccessRoutes) -> _ResourceAccessA
         @console_account_admission()
         @console_ns.expect(console_ns.models[_DeleteMemberBindingsRequest.__name__])
         @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-        @require_cloud_paid_plan
         def delete(self, context: RequestContext, policy_id, **path_params):
+            enforce_cloud_paid_plan(context.active_workspace_id)
             body = _DeleteMemberBindingsRequest.model_validate(console_ns.payload or {})
             application_services().rbac.resources.delete_member_bindings(
                 context,
@@ -238,8 +237,8 @@ def _build_resource_access_apis(spec: _ResourceAccessRoutes) -> _ResourceAccessA
         @console_account_admission()
         @console_ns.expect(console_ns.models[_ReplaceBindingsRequest.__name__])
         @console_ns.response(200, "Success", console_ns.models[dto.AccessMatrixItem.__name__])
-        @require_cloud_paid_plan
         def put(self, context: RequestContext, policy_id):
+            enforce_cloud_paid_plan(context.active_workspace_id)
             body = _ReplaceBindingsRequest.model_validate(console_ns.payload or {})
             return dump_response(
                 dto.AccessMatrixItem,

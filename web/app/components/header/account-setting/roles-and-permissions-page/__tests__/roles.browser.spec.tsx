@@ -429,18 +429,18 @@ it('shows the upgrade banner, disables mutations, and keeps roles read-only on C
   expect(roles().byRoleId.copy.post).not.toHaveBeenCalled()
 })
 
-it('does not show the system-role hint when opening a custom role while features are still loading on Cloud', async () => {
-  const pending = hold(fake.console.features.get)
+it('recovers from a failed workspace plan check on Cloud', async () => {
+  fake.console.features.get.mockRejectedValueOnce(apiError({ status: 500, message: 'Unavailable' }))
   const { screen } = await renderPage({
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
     features: null,
   })
-  await pending.arrived
-
-  const sheet = await openRole(screen, 'Support')
-  await expect.element(sheet.getByText(/permission\.role\.builtinHint/)).not.toBeInTheDocument()
+  const retry = screen.getByRole('button', { name: 'common.operation.retry' })
+  await expect.element(retry).toBeVisible()
+  await retry.click()
   await expect
-    .element(sheet.getByRole('button', { name: 'permission.common.duplicateAction' }))
-    .toBeDisabled()
-  pending.release()
+    .element(screen.getByRole('button', { name: 'permission.role.addRole' }))
+    .toBeEnabled()
+  const sheet = await openRole(screen, 'Support')
+  await expect.element(sheet.getByRole('button', { name: 'common.operation.save' })).toBeVisible()
 })

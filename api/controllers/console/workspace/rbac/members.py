@@ -6,7 +6,7 @@ from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
 from controllers.common.errors import InvalidArgumentError
-from controllers.common.rbac import RBACCheck, Workspace, rbac_language
+from controllers.common.rbac import RBACCheck, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
@@ -14,7 +14,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.rbac.schemas import (
     _AccessControlLanguageQuery,
     _ReplaceMemberRolesRequest,
-    enforce_cloud_paid_plan,
 )
 from core.rbac import RBACPermission
 from extensions.ext_application_services import application_services

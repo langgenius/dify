@@ -1,12 +1,21 @@
 import type { RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { Ref } from 'react'
 import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { createSheetHandle } from '@langgenius/dify-ui/sheet'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQueries,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { UpgradeBanner } from '@/app/components/billing/upgrade-banner'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { DeleteDialog } from './delete-dialog'
@@ -14,21 +23,66 @@ import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { EditorSheet } from './editor-sheet'
 import { PermissionReferenceLink } from './permission-reference-link'
 import { getRoleMembers, memberListOptions, roleDuplicationFilter } from './queries'
-import { RbacUpgradeBanner } from './rbac-upgrade-banner'
 import { RoleEditor } from './role-editor'
 import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
 import { RoleViewer } from './role-viewer'
 import { SettingsBoundary } from './settings-boundary'
-import { useRbacManagementAccess } from './use-rbac-management-access'
 import { useViewerCoversList } from './use-viewer-covers-list'
 import { ViewerSheet } from './viewer-sheet'
 
-export function RolesPanel() {
+function RolesPanelHeader({
+  addRoleRef,
+  disabled,
+  onAddRole,
+}: {
+  addRoleRef?: Ref<HTMLButtonElement>
+  disabled: boolean
+  onAddRole?: () => void
+}) {
+  const { t } = useTranslation(['permission'])
+
+  return (
+    <div className="mb-2 flex items-start justify-between gap-4">
+      <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
+        {t(($) => $['role.workspaceRoles.description'])} <PermissionReferenceLink />
+      </p>
+      <Button
+        ref={addRoleRef}
+        variant="primary"
+        className="shrink-0"
+        disabled={disabled}
+        onClick={onAddRole}
+      >
+        <span aria-hidden className="i-ri-add-line size-4" />
+        {t(($) => $['role.addRole'])}
+      </Button>
+    </div>
+  )
+}
+
+function RolesPanelFallback() {
+  return (
+    <>
+      <RolesPanelHeader disabled />
+      <RoleTableSkeleton />
+    </>
+  )
+}
+
+function RolesPanelContent() {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
-  const { canManage, requiresUpgrade, openPricing } = useRbacManagementAccess()
-  const readOnly = !canManage
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+  const cloudFeatureQueries: Array<ReturnType<typeof consoleQuery.features.get.queryOptions>> =
+    deploymentEdition === 'CLOUD' ? [consoleQuery.features.get.queryOptions()] : []
+  const requiresUpgrade = useSuspenseQueries({
+    queries: cloudFeatureQueries,
+    combine: (results) => results[0]?.data.billing.subscription.plan === 'sandbox',
+  })
   const [editorHandle] = useState(() => createSheetHandle<RoleEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<RbacRole>())
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
@@ -41,7 +95,6 @@ export function RolesPanel() {
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   const duplicateRole = (role: RbacRole) => {
-    if (!canManage) return
     if (client.isMutating(roleDuplicationFilter(role.id))) return
     const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
     if (hasNoMembers)
@@ -56,28 +109,24 @@ export function RolesPanel() {
 
   return (
     <>
-      {requiresUpgrade && <RbacUpgradeBanner onUpgrade={openPricing} />}
-      <div className="mb-2 flex items-start justify-between gap-4">
-        <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
-          {t(($) => $['role.workspaceRoles.description'])} <PermissionReferenceLink />
-        </p>
-        <Button
-          ref={addRoleRef}
-          variant="primary"
-          className="shrink-0"
-          disabled={!canManage}
-          onClick={() => editorHandle.openWithPayload({})}
-        >
-          <span aria-hidden className="i-ri-add-line size-4" />
-          {t(($) => $['role.addRole'])}
-        </Button>
-      </div>
+      {requiresUpgrade && (
+        <UpgradeBanner
+          title={t(($) => $['role.upgradeTip.title'])}
+          description={t(($) => $['role.upgradeTip.description'])}
+          className="mb-4"
+        />
+      )}
+      <RolesPanelHeader
+        addRoleRef={addRoleRef}
+        disabled={requiresUpgrade}
+        onAddRole={() => editorHandle.openWithPayload({})}
+      />
       <SettingsBoundary fallback={<RoleTableSkeleton />}>
         <RoleList
           editorHandle={editorHandle}
           viewerHandle={viewerHandle}
           savedId={savedId}
-          readOnly={readOnly}
+          readOnly={requiresUpgrade}
           onDuplicate={duplicateRole}
           onDelete={(role) => deleteHandle.openWithPayload(role)}
         />
@@ -87,7 +136,6 @@ export function RolesPanel() {
           <RoleViewer
             role={role}
             requiresUpgrade={requiresUpgrade}
-            duplicateDisabled={readOnly}
             onDuplicate={() => {
               // The copy shows up in the list.
               if (viewerCoversList) viewerHandle.close()
@@ -122,5 +170,13 @@ export function RolesPanel() {
         )}
       </EditorSheet>
     </>
+  )
+}
+
+export function RolesPanel() {
+  return (
+    <SettingsBoundary fallback={<RolesPanelFallback />}>
+      <RolesPanelContent />
+    </SettingsBoundary>
   )
 }

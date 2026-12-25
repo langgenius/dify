@@ -24,17 +24,13 @@ import {
   permissionSetDuplicationFilter,
   permissionSetListOptions,
 } from './queries'
-import { RbacUpgradeBanner } from './rbac-upgrade-banner'
 import { LoadError } from './settings-boundary'
-import { useRbacManagementAccess } from './use-rbac-management-access'
 import { useViewerCoversList } from './use-viewer-covers-list'
 import { ViewerSheet } from './viewer-sheet'
 
 export function PermissionSetsPanel() {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
-  const { canManage, requiresUpgrade, openPricing } = useRbacManagementAccess()
-  const readOnly = !canManage
   const [editorHandle] = useState(() => createSheetHandle<PermissionSetEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<PermissionSetViewerTarget>())
   // A new item can land below the fold, and saving moves one to the end, so its row scrolls into view.
@@ -45,7 +41,6 @@ export function PermissionSetsPanel() {
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   const duplicateSet = (policy: AccessPolicy) => {
-    if (!canManage) return
     if (client.isMutating(permissionSetDuplicationFilter(policy.id))) return
     duplication.mutate(
       { params: { policy_id: policy.id }, query: { language } },
@@ -70,35 +65,27 @@ export function PermissionSetsPanel() {
 
   return (
     <>
-      {requiresUpgrade && <RbacUpgradeBanner onUpgrade={openPricing} />}
       <div className="flex items-start justify-between gap-4">
         <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
           {t(($) => $['permissionSet.description'])} <PermissionReferenceLink />
         </p>
-        {canManage ? (
-          <Menu>
-            <MenuTrigger render={<Button ref={addSetRef} variant="primary" className="shrink-0" />}>
-              <span aria-hidden className="i-ri-add-line size-4" />
-              {t(($) => $['accessRule.newPermissionSet'])}
-            </MenuTrigger>
-            <MenuContent align="end">
-              {RESOURCE_TYPES.map((resourceType) => (
-                <MenuItem
-                  key={resourceType}
-                  onClick={() => editorHandle.openWithPayload({ resourceType })}
-                >
-                  <GroupIcon groupKey={resourceType} />
-                  {t(($) => $[`group.${resourceType}`])}
-                </MenuItem>
-              ))}
-            </MenuContent>
-          </Menu>
-        ) : (
-          <Button ref={addSetRef} variant="primary" className="shrink-0" disabled>
+        <Menu>
+          <MenuTrigger render={<Button ref={addSetRef} variant="primary" className="shrink-0" />}>
             <span aria-hidden className="i-ri-add-line size-4" />
             {t(($) => $['accessRule.newPermissionSet'])}
-          </Button>
-        )}
+          </MenuTrigger>
+          <MenuContent align="end">
+            {RESOURCE_TYPES.map((resourceType) => (
+              <MenuItem
+                key={resourceType}
+                onClick={() => editorHandle.openWithPayload({ resourceType })}
+              >
+                <GroupIcon groupKey={resourceType} />
+                {t(($) => $[`group.${resourceType}`])}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
       </div>
       {lists.map((list, index) => {
         const resourceType = RESOURCE_TYPES[index]!
@@ -118,7 +105,6 @@ export function PermissionSetsPanel() {
                 editorHandle={editorHandle}
                 viewerHandle={viewerHandle}
                 savedId={savedId}
-                readOnly={readOnly}
                 onDuplicate={duplicateSet}
                 onDelete={(policy) => deleteHandle.openWithPayload(policy)}
               />
@@ -134,8 +120,6 @@ export function PermissionSetsPanel() {
         {(target) => (
           <PermissionSetViewer
             {...target}
-            requiresUpgrade={requiresUpgrade}
-            duplicateDisabled={readOnly}
             onDuplicate={() => {
               // The copy shows up in the list.
               if (viewerCoversList) viewerHandle.close()
