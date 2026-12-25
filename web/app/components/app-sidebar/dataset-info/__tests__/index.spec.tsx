@@ -35,12 +35,7 @@ const mockCheckIsUsedInApp = vi.fn()
 const mockDeleteDataset = vi.fn()
 const mockUpdateDataset = vi.fn()
 let mockIsRbacEnabled = true
-const mockConsoleState = vi.hoisted(() => ({
-  current: {
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: [] as string[],
-  },
-}))
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -58,7 +53,12 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     </ContextSelectorProvider>,
     {
       queryClient,
-      systemFeatures: { rbac_enabled: mockIsRbacEnabled },
+      accountProfile: { id: 'user-1' },
+      workspacePermissionKeys: [],
+      systemFeatures: {
+        rbac_enabled: mockIsRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
+      },
     },
   )
 }
@@ -124,11 +124,6 @@ const createDataset = (overrides: Partial<DatasetDetailWithPartialMembersRespons
     ...overrides,
   })
 
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState.current)
-})
-
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -152,6 +147,7 @@ describe('DatasetInfo', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockDataset = createDataset()
   })
 
@@ -196,6 +192,7 @@ describe('ActionsMenu', () => {
     vi.clearAllMocks()
     mockDataset = createDataset({ pipeline_id: 'pipeline-1', runtime_mode: 'rag_pipeline' })
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockExportPipeline.mockResolvedValue({ data: 'pipeline-content' })
     mockCheckIsUsedInApp.mockResolvedValue({ is_using: false })
     mockDeleteDataset.mockResolvedValue({})
@@ -265,6 +262,21 @@ describe('ActionsMenu', () => {
       await openMenu(user)
 
       // Assert
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+      expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+    })
+
+    it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+      const user = userEvent.setup()
+      mockDeploymentEdition = 'CLOUD'
+      mockDataset = createDataset({
+        runtime_mode: 'general',
+        permission_keys: [DatasetACLPermission.AccessConfig, DatasetACLPermission.Delete],
+      })
+      render(<ActionsMenu expand />)
+
+      await openMenu(user)
+
       expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
       expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
     })

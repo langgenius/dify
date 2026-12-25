@@ -146,11 +146,10 @@ registered implementation is not scanned for translation usage. Optional
 same module; other functions remain analyzed. Keep contract tests for registered
 wrappers and update the configuration if their behavior changes.
 
-Dify's registrations live in `web/vite.config.ts`, including the server hook's
-private `getI18nConfig` and the `getTranslation` helper. The plugin
-contains no Dify wrapper paths or names. Dynamic namespace arguments are diagnosed
-at call sites and fail opted-in strict validation. Runtime route Providers are not
-registered as adapters. This does not infer arbitrary wrapper implementations.
+Dify's registrations live in `web/vite.config.ts`. The plugin contains no Dify
+wrapper paths or names. Dynamic namespace arguments are diagnosed at call sites
+and fail opted-in strict validation. Runtime route Providers are not registered as
+adapters. This does not infer arbitrary wrapper implementations.
 
 ## Key matching
 
@@ -219,7 +218,7 @@ Explicit, statically resolved `useTranslation` / `getTranslation` namespace
 arguments are included even when no translation key is consumed.
 
 Dify does not currently enable this optional validation. Components load their
-namespaces through the next-i18next Provider at render time, so there is no
+namespaces through `useTranslation` at render time, so there is no
 exhaustive route allowlist. Route reports remain available for diagnostics and
 preload investigations.
 

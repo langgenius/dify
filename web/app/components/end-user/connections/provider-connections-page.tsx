@@ -1,12 +1,12 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { getErrorMessage } from '@/utils/error-message'
 import ProviderConnections from './provider-connections'
 import ProviderHeader from './provider-header'
@@ -16,11 +16,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
   const { t } = useTranslation(['app', 'common'])
   const navigate = useNavigate()
   const hasRedirectedRef = useRef(false)
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const input = (cursor: string | undefined) => ({
     params: { provider: providerId },
     query: { limit: 100, cursor },

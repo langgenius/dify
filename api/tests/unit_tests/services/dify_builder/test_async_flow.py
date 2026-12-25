@@ -337,12 +337,6 @@ def test_historical_empty_locale_native_verify_uses_real_guarded_agent_while_dis
 
     service, _, events = _wire(monkeypatch, repo)
 
-    class PolicyDatabase:
-        engine = repo._session_factory.kw["bind"]
-
-    # Use the real guarded agent/proxy and the persisted disabled policy; only
-    # point the composition adapter at this test's actual SQL engine.
-    monkeypatch.setattr(policy_wiring, "db", PolicyDatabase())
     monkeypatch.setattr(task_mod, "build_dify_builder_agent", lambda **kwargs: LlmBuilderAgent(**kwargs))
     session = Session(
         app_id=APP_ID,

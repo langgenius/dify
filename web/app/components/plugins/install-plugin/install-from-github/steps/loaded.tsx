@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
 import { usePluginTaskList } from '@/service/use-plugins'
@@ -59,6 +60,7 @@ const Loaded = ({
   )
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
   const { check } = checkTaskStatus()
+  const { canUpdateFromGitHub } = usePluginAccess()
 
   const notifyInstalled = useEffectEvent(() => {
     void onInstalled()
@@ -155,7 +157,7 @@ const Loaded = ({
           variant="primary"
           className="min-w-18"
           onClick={handleInstall}
-          disabled={isLoading}
+          disabled={isLoading || ((!!updatePayload || hasInstalled) && !canUpdateFromGitHub)}
           loading={isInstalling}
           aria-labelledby={installButtonLabelId}
         >

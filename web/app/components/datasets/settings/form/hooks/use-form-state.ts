@@ -4,7 +4,7 @@ import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { IconInfo, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -15,8 +15,7 @@ import {
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -35,24 +34,10 @@ const DEFAULT_APP_ICON: IconInfo = {
 export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResponse) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const mutateDatasets = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(currentDataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: currentDataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [
-      currentDataset?.maintainer,
-      currentDataset?.permission_keys,
-      currentUserId,
-      workspacePermissionKeys,
-    ],
+    () => getDatasetACLCapabilities(currentDataset, permissionContext),
+    [currentDataset, permissionContext],
   )
   const canEditSettings = datasetACLCapabilities.canEdit
 

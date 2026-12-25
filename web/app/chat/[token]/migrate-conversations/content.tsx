@@ -1,7 +1,7 @@
 import type { MigrationDataChoice } from '@/app/components/share/signin-confirmation'
 import { Button } from '@langgenius/dify-ui/button'
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -10,12 +10,11 @@ import SignInConfirmation from '@/app/components/share/signin-confirmation'
 import { PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
 import { getHttpErrorStatus, isUnauthorizedError } from '@/service/http-error'
 import { webAppInfoQueryOptions } from '@/service/share-queries'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppClient, webAppQuery } from '@/service/webapp'
 import {
   getAnonymousWebAppPassport,
-  getWebAppAuthSessionSnapshot,
   removeAnonymousWebAppPassport,
-  subscribeWebAppAuthSession,
   webAppLogout,
 } from '@/service/webapp-auth'
 import { beginWebAppAccountLogin, resolveWebAppAccountReturn } from '@/service/webapp/login'
@@ -43,11 +42,7 @@ export default function MigrateConversationsContent() {
   const { data: appInfo, error } = useQuery(webAppInfoQueryOptions())
   const supportsMigration =
     appInfo?.mode === 'workflow' || appInfo?.mode === 'advanced-chat' || appInfo?.mode === 'chat'
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

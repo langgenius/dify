@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Al usar solo conocimiento externo, el usuario puede elegir si desea habilitar el modelo Rerank. Si no se habilita, los fragmentos recuperados se ordenarán en función de las puntuaciones. Cuando las estrategias de recuperación de diferentes bases de conocimiento son inconsistentes, serán inexactas.",
   "allKnowledge": "Todo el conocimiento",
-  "allKnowledgeDescription": "Seleccione esta opción para mostrar todos los conocimientos de este espacio de trabajo. Solo el propietario del espacio de trabajo puede administrar todo el conocimiento.",
+  "allKnowledgeDescription": "Seleccione esta opción para mostrar todas las bases de conocimiento de este espacio de trabajo. Las acciones de administración dependen de su acceso a cada base de conocimiento.",
   "appCount": " aplicaciones vinculadas",
   "batchAction.archive": "Archivo",
   "batchAction.cancel": "Cancelar",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "¿Ya tienes una base de conocimiento? Conéctala mediante API sin migrar datos.",
   "firstEmpty.createDescription": "La forma más rápida de empezar. Puedes cambiar a personalizado en cualquier momento.",
   "firstEmpty.createTitle": "Crear una base de conocimiento lista para usar",
-  "firstEmpty.noCreatePermission": "No hay bases de conocimiento accesibles.\nContacta con el mantenedor del recurso o el propietario del espacio de trabajo para solicitar acceso.",
+  "firstEmpty.noCreatePermission": "No hay bases de conocimiento disponibles para ti.\nSolicita acceso a la persona que administra la base de conocimiento que necesitas.",
   "firstEmpty.or": "O",
   "firstEmpty.pipelineDescription": "Define tu propio flujo de fragmentación, limpieza e indexación para datos especializados.",
   "firstEmpty.pipelineTitle": "Crear una base de conocimiento personalizada",

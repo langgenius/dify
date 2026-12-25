@@ -376,7 +376,7 @@ const rootChildren: RouteObject[] = [
     children: withConsoleErrorBoundary([
       {
         index: true,
-        ...pageDataLoader('/'),
+        ...pageDataLoader('/', { waitAtStartup: true }),
         ...lazyPage(() => import('./(console)/page')),
       },
       {
@@ -472,7 +472,7 @@ const rootChildren: RouteObject[] = [
               },
               {
                 path: '*',
-                ...pageDataLoader('/integrations/*'),
+                ...pageDataLoader('/integrations/*', { waitAtStartup: true }),
                 ...lazyPage(() => import('./(console)/integrations/[[...slug]]/page')),
               },
             ],

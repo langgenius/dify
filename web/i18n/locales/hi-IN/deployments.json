@@ -45,7 +45,7 @@
   "studio.accessControl.description": "IP नीति लागू करके इस ऐप तक पहुँच नियंत्रित करें।",
   "studio.accessControl.downgradeDescription": "ऐक्सेस कंट्रोल Professional और Team प्लान में उपलब्ध है।",
   "studio.accessControl.downgradeTitle": "यह ऐप अब सुरक्षित नहीं है",
-  "studio.accessControl.emptyPoliciesReadOnly": "वर्कस्पेस के मालिक या एडमिन से IP नीति बनाने के लिए कहें।",
+  "studio.accessControl.emptyPoliciesReadOnly": "नीति बनाने के लिए वर्कस्पेस के ऐसे सदस्य से कहें जो IP नीतियाँ प्रबंधित कर सकता हो।",
   "studio.accessControl.emptyPoliciesTitle": "इस कार्यक्षेत्र में अभी कोई IP नीति नहीं है",
   "studio.accessControl.entryLabel": "पहुँच नियंत्रण",
   "studio.accessControl.ipPolicy": "IP नीति",

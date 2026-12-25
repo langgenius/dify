@@ -16,7 +16,6 @@ export const consoleErrorAllowlist: readonly string[] = [
   'app/components/main-nav/__tests__/mobile-nav.browser.spec.tsx',
   'app/components/plugins/marketplace/list/__tests__/card-wrapper.browser.spec.tsx',
   'app/components/plugins/marketplace/templates/__tests__/template-card.browser.spec.tsx',
-  'app/components/provider/__tests__/i18n-hydration.browser.spec.tsx',
   'app/components/snippet-list/components/__tests__/snippet-card.browser.spec.tsx',
   'app/components/tools/marketplace/__tests__/index.browser.spec.tsx',
   'app/components/workflow/comment/__tests__/workflow-comment-layer-reading.browser.spec.tsx',

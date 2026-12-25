@@ -254,7 +254,7 @@
   "newApp.noTemplateFound": "Không tìm thấy mẫu",
   "newApp.noTemplateFoundTip": "Hãy thử tìm kiếm bằng các từ khóa khác nhau.",
   "newApp.optimizeFailed": "Không thể tối ưu câu lệnh. Vui lòng thử lại.",
-  "newApp.optimizeModelContactAdmin": "Hãy nhờ quản trị viên không gian làm việc hoàn tất cấu hình.",
+  "newApp.optimizeModelContactAdmin": "Hãy nhờ thành viên không gian làm việc có quyền cấu hình mô hình thiết lập mô hình ngôn ngữ mặc định.",
   "newApp.optimizeModelRequired": "Trước khi tối ưu câu lệnh, hãy cấu hình một mô hình ngôn ngữ mặc định của hệ thống có thể sử dụng trong phần cài đặt mô hình.",
   "newApp.optimizeNoChange": "Câu lệnh của bạn không bị thay đổi.",
   "newApp.optimizeWithAI": "Tối ưu bằng AI",

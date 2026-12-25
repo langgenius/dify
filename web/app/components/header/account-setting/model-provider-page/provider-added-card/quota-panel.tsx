@@ -10,9 +10,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { RetryButton } from '@/app/components/base/retry-button'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   fetchMarketplacePluginByIdentifier,
@@ -109,13 +109,16 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     usedCredits,
     totalCredits,
     isUnlimited,
+    isKnown,
     isExhausted,
     isLoading,
+    isFetching,
+    refetch,
     exhaustedAt,
     nextCreditResetDate,
   } = useTrialCredits()
   const isCloud = deploymentEdition === 'CLOUD'
-  const { data: trialModels = [], isPending: isTrialModelsPending } = useQuery(
+  const { data: trialModels = [], isLoading: isTrialModelsLoading } = useQuery(
     consoleQuery.trialModels.get.queryOptions({
       enabled: isCloud,
       select: (data) => data.trial_models,
@@ -137,8 +140,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const hideInstallFromMarketplace = useCallback(() => {
     setInstallingPluginId(null)
   }, [])
-  const { canInstallPlugin, canUpdatePlugin, currentDifyVersion } =
-    useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const isInstallingPluginInstalled =
     installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
@@ -192,7 +194,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       .join(', '),
   })
 
-  if (isLoading || (isCloud && isTrialModelsPending)) {
+  if (isLoading || isTrialModelsLoading) {
     return (
       <QuotaPanelFrame role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
         <SkeletonText className="w-48 system-xl-semibold" />
@@ -207,7 +209,12 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       <QuotaPanelFrame exhausted={isExhausted} tip={<QuotaInfotip tipText={tipText} />}>
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex shrink-0 items-baseline gap-1">
-            {isUnlimited ? (
+            {!isKnown ? (
+              <span className="flex items-center gap-2 system-sm-regular text-text-tertiary">
+                <span role="alert">{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
+                <RetryButton size="sm" isRetrying={isFetching} onRetry={() => void refetch()} />
+              </span>
+            ) : isUnlimited ? (
               <span className="system-xl-semibold text-text-secondary">
                 {t(($) => $['license.unlimited'], { ns: 'common' })}
               </span>
@@ -309,19 +316,13 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
         </div>
       </QuotaPanelFrame>
       {selectedPlugin && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          canUpdatePlugin={canUpdatePlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isShowInstallModal}
-            manifest={selectedPlugin.manifest}
-            uniqueIdentifier={selectedPlugin.uniqueIdentifier}
-            onClose={hideInstallFromMarketplace}
-            onSuccess={hideInstallFromMarketplace}
-          />
-        </PluginInstallPermissionProvider>
+        <InstallFromMarketplace
+          open={isShowInstallModal}
+          manifest={selectedPlugin.manifest}
+          uniqueIdentifier={selectedPlugin.uniqueIdentifier}
+          onClose={hideInstallFromMarketplace}
+          onSuccess={hideInstallFromMarketplace}
+        />
       )}
     </>
   )

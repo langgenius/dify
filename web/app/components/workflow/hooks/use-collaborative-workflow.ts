@@ -78,6 +78,18 @@ export const useCollaborativeWorkflow = () => {
     return {
       nodes: state.getNodes(),
       edges: state.edges,
+      applyGraphEdit(nodes: Node[], edges: Edge[]) {
+        const accepted = collaborationManager.applyGraphEdit(
+          state.getNodes().map(sanitizeNodeForBroadcast),
+          nodes.map(sanitizeNodeForBroadcast),
+          state.edges.map(sanitizeEdgeForBroadcast),
+          edges.map(sanitizeEdgeForBroadcast),
+        )
+        if (!accepted) return false
+        state.setNodes(nodes)
+        state.setEdges(edges)
+        return true
+      },
 
       setNodes,
       setEdges,

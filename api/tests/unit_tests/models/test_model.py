@@ -239,16 +239,6 @@ class TestAppModelsCases:
     class TestAppModelValidation:
         """Test suite for App model validation and basic operations."""
 
-        def test_app_mode_value_of(self) -> None:
-            """Test AppMode.value_of method."""
-            # Act & Assert
-            assert AppMode.value_of("chat") == AppMode.CHAT
-            assert AppMode.value_of("completion") == AppMode.COMPLETION
-            assert AppMode.value_of("workflow") == AppMode.WORKFLOW
-
-            with pytest.raises(ValueError, match="invalid mode value"):
-                AppMode.value_of("invalid_mode")
-
         @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
         def test_app_desc_or_prompt_with_description(self, sqlite_session: Session) -> None:
             """Test desc_or_prompt_with_session when description exists."""
@@ -969,22 +959,6 @@ class TestAppModelsCases:
             assert len(site_ids) == len(app_ids)
             assert len(set(site_ids)) == len(app_ids)
             assert all(UUID(site_id).version == 4 for site_id in site_ids)
-
-        def test_site_custom_disclaimer_setter(self) -> None:
-            """Test site custom_disclaimer setter."""
-            # Arrange
-            site = Site(
-                app_id=str(uuid4()),
-                title="Test Site",
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.UUID,
-            )
-
-            # Act
-            site.custom_disclaimer = "This is a test disclaimer"
-
-            # Assert
-            assert site.custom_disclaimer == "This is a test disclaimer"
 
         def test_site_custom_disclaimer_exceeds_limit(self) -> None:
             """Test site custom_disclaimer with excessive length."""

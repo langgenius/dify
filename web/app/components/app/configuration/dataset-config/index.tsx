@@ -7,7 +7,6 @@ import type {
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { intersectionBy } from 'es-toolkit/compat'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -27,8 +26,7 @@ import {
   getSelectedDatasetsMode,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import FeaturePanel from '../base/feature-panel'
 import { OperationButton } from '../base/operation-button'
@@ -43,11 +41,7 @@ type Props = {
 }
 const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
   const { t } = useTranslation(['appDebug'])
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const {
     mode,
     dataSets: dataSet,
@@ -157,17 +151,13 @@ const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
 
   const formattedDataset = useMemo(() => {
     return dataSet.map((item) => {
-      const datasetACLCapabilities = getDatasetACLCapabilities(item.permission_keys, {
-        currentUserId,
-        resourceMaintainer: item.maintainer,
-        workspacePermissionKeys,
-      })
+      const datasetACLCapabilities = getDatasetACLCapabilities(item, permissionContext)
       return {
         ...item,
         editable: datasetACLCapabilities.canEdit,
       }
     })
-  }, [currentUserId, dataSet, workspacePermissionKeys])
+  }, [dataSet, permissionContext])
 
   const metadataList = useMemo(() => {
     return intersectionBy(

@@ -277,7 +277,6 @@ class TestHandleError:
 
 
 @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP])
-@pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
 @pytest.mark.parametrize(
     ("error", "code", "status", "message"),
     [
@@ -307,7 +306,6 @@ class TestHandleError:
 def test_moderation_error_reaches_every_client_format(
     sqlite_session: Session,
     invoke_from: InvokeFrom,
-    app_mode: AppMode,
     error: Exception,
     code: str,
     status: int,
@@ -323,50 +321,51 @@ def test_moderation_error_reaches_every_client_format(
     assert _message_state(sqlite_session, "message-1") == (MessageStatus.ERROR, message)
     stream_response = pipeline.error_to_stream_response(handled)
 
-    if app_mode == AppMode.CHAT:
-        payloads = list(
-            ChatAppGenerateResponseConverter.convert(
-                (
-                    response
-                    for response in [
-                        ChatbotAppStreamResponse(
-                            conversation_id="conversation-1",
-                            message_id="message-1",
-                            created_at=1,
-                            stream_response=stream_response,
-                        )
-                    ]
-                ),
-                invoke_from,
+    for app_mode in (AppMode.CHAT, AppMode.COMPLETION):
+        if app_mode == AppMode.CHAT:
+            payloads = list(
+                ChatAppGenerateResponseConverter.convert(
+                    (
+                        response
+                        for response in [
+                            ChatbotAppStreamResponse(
+                                conversation_id="conversation-1",
+                                message_id="message-1",
+                                created_at=1,
+                                stream_response=stream_response,
+                            )
+                        ]
+                    ),
+                    invoke_from,
+                )
             )
-        )
-    else:
-        payloads = list(
-            CompletionAppGenerateResponseConverter.convert(
-                (
-                    response
-                    for response in [
-                        CompletionAppStreamResponse(
-                            message_id="message-1", created_at=1, stream_response=stream_response
-                        )
-                    ]
-                ),
-                invoke_from,
+        else:
+            payloads = list(
+                CompletionAppGenerateResponseConverter.convert(
+                    (
+                        response
+                        for response in [
+                            CompletionAppStreamResponse(
+                                message_id="message-1", created_at=1, stream_response=stream_response
+                            )
+                        ]
+                    ),
+                    invoke_from,
+                )
             )
-        )
 
-    conversation = {"conversation_id": "conversation-1"} if app_mode == AppMode.CHAT else {}
-    assert payloads == [
-        {
-            "event": "error",
-            **conversation,
-            "message_id": "message-1",
-            "created_at": 1,
-            "code": code,
-            "status": status,
-            "message": message,
-        }
-    ]
+        conversation = {"conversation_id": "conversation-1"} if app_mode == AppMode.CHAT else {}
+        assert payloads == [
+            {
+                "event": "error",
+                **conversation,
+                "message_id": "message-1",
+                "created_at": 1,
+                "code": code,
+                "status": status,
+                "message": message,
+            }
+        ]
 
 
 def test_ping_stream_response() -> None:

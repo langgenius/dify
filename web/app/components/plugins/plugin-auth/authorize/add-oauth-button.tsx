@@ -5,18 +5,21 @@ import type { CredentialPermission } from '@/models/permission'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
+import { useQuery } from '@tanstack/react-query'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/base/form/types'
+import { LoadError } from '@/app/components/base/load-error'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
-import {
-  useGetPluginOAuthClientSchemaHook,
-  useGetPluginOAuthUrlHook,
-} from '../hooks/use-credential'
+import { pluginOAuthClientSchemaQueryOptions } from '@/service/plugin-credential-queries'
+import { useGetPluginOAuthUrlHook } from '../hooks/use-credential'
+import { useIsSavingOAuthClient } from '../hooks/use-credential-saving'
 import { AuthCategory } from '../types'
-import OAuthClientSettings from './oauth-client-settings'
+import { OAuthClientSettingsDialogContent } from './oauth-client-settings'
 import OAuthVisibilityDialog from './oauth-visibility-dialog'
 
 export type AddOAuthButtonProps = {
@@ -29,12 +32,7 @@ export type AddOAuthButtonProps = {
   dividerClassName?: string
   disabled?: boolean
   onUpdate?: () => void
-  renderTrigger?: (props: {
-    disabled?: boolean
-    isConfigured: boolean
-    onClick: () => void
-    trigger: React.ReactNode
-  }) => React.ReactNode
+  renderTrigger?: (props: { trigger: React.ReactNode }) => React.ReactNode
   oAuthData?: {
     schema?: FormSchema[]
     is_oauth_custom_client_enabled?: boolean
@@ -44,6 +42,8 @@ export type AddOAuthButtonProps = {
   }
 }
 type OAuthData = NonNullable<AddOAuthButtonProps['oAuthData']>
+
+const renderOwnTrigger: NonNullable<AddOAuthButtonProps['renderTrigger']> = ({ trigger }) => trigger
 
 const AddOAuthButton = ({
   pluginPayload,
@@ -55,12 +55,12 @@ const AddOAuthButton = ({
   dividerClassName,
   disabled,
   onUpdate,
-  renderTrigger,
+  renderTrigger = renderOwnTrigger,
   oAuthData,
 }: AddOAuthButtonProps) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const [isOAuthSettingsOpen, setIsOAuthSettingsOpen] = useState(false)
-  const [isOAuthSettingsMounted, setIsOAuthSettingsMounted] = useState(false)
+  const [settingsDialog] = useState(() => createDialogHandle())
+  const isSavingOAuthClient = useIsSavingOAuthClient(pluginPayload)
   // Only expose the picker where the OAuth callback persists the selection.
   const isVisibilityPickerSupported =
     pluginPayload.category === AuthCategory.tool ||
@@ -71,199 +71,163 @@ const AddOAuthButton = ({
   )
   const { mutateAsync: getPluginOAuthUrl, isPending: isGettingOAuthUrl } =
     useGetPluginOAuthUrlHook(pluginPayload)
-  const { data, isLoading } = useGetPluginOAuthClientSchemaHook(pluginPayload, !oAuthData)
-  const mergedOAuthData = useMemo<OAuthData>(() => {
-    if (oAuthData) return oAuthData
-
-    return data || {}
-  }, [oAuthData, data])
+  const clientQuery = useQuery(pluginOAuthClientSchemaQueryOptions(pluginPayload, !oAuthData))
+  const client: OAuthData | undefined = oAuthData ?? clientQuery.data
   const {
     schema = [],
     is_oauth_custom_client_enabled = false,
     is_system_oauth_params_exists = false,
     client_params = {},
     redirect_uri,
-  } = mergedOAuthData
+  } = client ?? {}
   const isConfigured = is_system_oauth_params_exists || is_oauth_custom_client_enabled
-  const openOAuthSettings = useCallback(() => {
-    setIsOAuthSettingsMounted(true)
-    setIsOAuthSettingsOpen(true)
-  }, [])
-  const handleOAuth = useCallback(async () => {
+  const handleOAuth = async () => {
     try {
       const { authorization_url } = await getPluginOAuthUrl(
         isVisibilityPickerSupported ? { visibility: pendingVisibility } : undefined,
       )
-
-      if (!authorization_url) return false
+      if (!authorization_url) return
 
       openOAuthPopup(authorization_url, () => onUpdate?.())
-      return true
+      setIsVisibilityModalOpen(false)
     } catch {
       // The mutation cache reports the error. Keep the current UI state so the
       // user can retry without losing their visibility selection.
-      return false
     }
-  }, [getPluginOAuthUrl, onUpdate, pendingVisibility, isVisibilityPickerSupported])
-  // Providers without a usable OAuth client first open settings. Once those
-  // settings are saved, authorization continues through the same visibility
-  // dialog used by configured providers.
-  const openVisibilityModal = useCallback(() => {
+  }
+  const requestAuthorization = () => {
     if (!isVisibilityPickerSupported) {
-      if (isConfigured) void handleOAuth()
-      else openOAuthSettings()
+      void handleOAuth()
       return
     }
-    if (isConfigured) {
-      setPendingVisibility(PermissionLevel.onlyMe)
-      setIsVisibilityModalOpen(true)
-    } else {
-      openOAuthSettings()
-    }
-  }, [isConfigured, isVisibilityPickerSupported, openOAuthSettings, handleOAuth])
-  const handleAuthorizationRequest = useCallback(async () => {
-    if (!isVisibilityPickerSupported) {
-      await handleOAuth()
-      return
-    }
-
     setPendingVisibility(PermissionLevel.onlyMe)
     setIsVisibilityModalOpen(true)
-  }, [handleOAuth, isVisibilityPickerSupported])
-  const handleVisibilityConfirm = useCallback(async () => {
-    const didOpenOAuthPopup = await handleOAuth()
-    if (didOpenOAuthPopup) setIsVisibilityModalOpen(false)
-  }, [handleOAuth])
-
-  const memorizedSchemas = useMemo(() => {
-    const result = schema.map((item) => ({ ...item }))
-    if (is_system_oauth_params_exists) {
-      result.unshift({
-        name: '__oauth_client__',
-        label: t(($) => $['auth.oauthClient'], { ns: 'plugin' }),
-        type: FormTypeEnum.radio,
-        options: [
-          {
-            label: t(($) => $['auth.default'], { ns: 'plugin' }),
-            value: 'default',
-          },
-          {
-            label: t(($) => $['auth.custom'], { ns: 'plugin' }),
-            value: 'custom',
-          },
-        ],
-        required: false,
-        default: is_oauth_custom_client_enabled ? 'custom' : 'default',
-      })
-      result.forEach((item, index) => {
-        if (index > 0) {
-          item.show_on = [
+  }
+  const settingsSchemas: FormSchema[] = is_system_oauth_params_exists
+    ? [
+        {
+          name: '__oauth_client__',
+          label: t(($) => $['auth.oauthClient'], { ns: 'plugin' }),
+          type: FormTypeEnum.radio,
+          options: [
             {
-              variable: '__oauth_client__',
+              label: t(($) => $['auth.default'], { ns: 'plugin' }),
+              value: 'default',
+            },
+            {
+              label: t(($) => $['auth.custom'], { ns: 'plugin' }),
               value: 'custom',
             },
-          ]
-          if (client_params) item.default = client_params[item.name] || item.default
-        }
-      })
-    }
-
-    return result
-  }, [schema, t, is_system_oauth_params_exists, is_oauth_custom_client_enabled, client_params])
-
-  const __auth_client__ = useMemo(() => {
-    if (isConfigured) {
-      if (is_oauth_custom_client_enabled) return 'custom'
-      return 'default'
-    } else {
-      if (is_system_oauth_params_exists) return 'default'
-      return 'custom'
-    }
-  }, [isConfigured, is_oauth_custom_client_enabled, is_system_oauth_params_exists])
-
-  const trigger = isConfigured ? (
-    <div className={cn('flex w-full', className)}>
-      <Button
-        variant={buttonVariant}
-        className={cn(
-          'h-8 min-w-0 flex-1 rounded-e-none p-0 hover:bg-components-button-primary-bg-hover',
-          buttonLeftClassName,
-        )}
-        disabled={disabled}
-        onClick={openVisibilityModal}
-      >
-        <div className="truncate">{buttonText}</div>
-        {is_oauth_custom_client_enabled && (
-          <Badge className="me-0.5" tone={buttonVariant === 'primary' ? 'on-surface' : 'neutral'}>
-            {t(($) => $['auth.custom'], { ns: 'plugin' })}
-          </Badge>
-        )}
-      </Button>
-      <div
-        className={cn(
-          'h-4 w-px shrink-0 self-center bg-text-primary-on-surface opacity-[0.15]',
-          dividerClassName,
-        )}
-      ></div>
-      <IconButton
-        variant={buttonVariant}
-        aria-label={t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}
-        size="lg"
-        className={cn(
-          'shrink-0 rounded-s-none hover:bg-components-button-primary-bg-hover',
-          buttonRightClassName,
-        )}
-        disabled={disabled}
-        onClick={openOAuthSettings}
-      >
-        <span className="i-ri-equalizer-2-line size-4" aria-hidden="true" />
-      </IconButton>
-    </div>
-  ) : (
-    <Button
-      variant={buttonVariant}
-      onClick={openVisibilityModal}
-      disabled={disabled}
-      className="w-full"
-    >
-      {t(($) => $['auth.common.configureClient'], { ns: 'plugin' })}
-    </Button>
-  )
+          ],
+          required: false,
+        },
+        ...schema.map((field) => ({
+          ...field,
+          show_on: [{ variable: '__oauth_client__', value: 'custom' }],
+        })),
+      ]
+    : schema
 
   return (
     <>
-      {renderTrigger
-        ? renderTrigger({
-            disabled,
-            isConfigured,
-            onClick: openVisibilityModal,
-            trigger,
-          })
-        : trigger}
-      {isOAuthSettingsMounted && (
-        <OAuthClientSettings
-          open={isOAuthSettingsOpen}
-          onOpenChange={setIsOAuthSettingsOpen}
+      {renderTrigger({
+        trigger: !client ? (
+          clientQuery.errorUpdateCount > 0 ? (
+            <LoadError
+              variant="inline"
+              isRetrying={clientQuery.isFetching}
+              onRetry={() => void clientQuery.refetch()}
+            />
+          ) : (
+            <Skeleton className="h-8 w-full rounded-lg" />
+          )
+        ) : isConfigured ? (
+          <div className={cn('flex w-full', className)}>
+            <Button
+              variant={buttonVariant}
+              className={cn(
+                'h-8 min-w-0 flex-1 rounded-e-none p-0 hover:bg-components-button-primary-bg-hover',
+                buttonLeftClassName,
+              )}
+              disabled={disabled}
+              onClick={requestAuthorization}
+            >
+              <div className="truncate">{buttonText}</div>
+              {is_oauth_custom_client_enabled && (
+                <Badge
+                  className="me-0.5"
+                  tone={buttonVariant === 'primary' ? 'on-surface' : 'neutral'}
+                >
+                  {t(($) => $['auth.custom'], { ns: 'plugin' })}
+                </Badge>
+              )}
+            </Button>
+            <div
+              className={cn(
+                'h-4 w-px shrink-0 self-center bg-text-primary-on-surface opacity-[0.15]',
+                dividerClassName,
+              )}
+            ></div>
+            <DialogTrigger
+              handle={settingsDialog}
+              disabled={disabled}
+              render={
+                <IconButton
+                  variant={buttonVariant}
+                  aria-label={t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}
+                  size="lg"
+                  className={cn(
+                    'shrink-0 rounded-s-none hover:bg-components-button-primary-bg-hover',
+                    buttonRightClassName,
+                  )}
+                >
+                  <span className="i-ri-equalizer-2-line size-4" aria-hidden="true" />
+                </IconButton>
+              }
+            />
+          </div>
+        ) : (
+          <DialogTrigger
+            handle={settingsDialog}
+            disabled={disabled}
+            render={<Button variant={buttonVariant} className="w-full" />}
+          >
+            {t(($) => $['auth.common.configureClient'], { ns: 'plugin' })}
+          </DialogTrigger>
+        ),
+      })}
+      <Dialog
+        handle={settingsDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingOAuthClient && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+      >
+        <OAuthClientSettingsDialogContent
           pluginPayload={pluginPayload}
-          onClose={() => setIsOAuthSettingsOpen(false)}
-          disabled={disabled || isLoading}
-          schemas={memorizedSchemas}
+          disabled={disabled}
+          schemas={settingsSchemas}
           redirectUri={redirect_uri}
-          onRequestAuthorization={handleAuthorizationRequest}
           editValues={{
             ...client_params,
-            __oauth_client__: __auth_client__,
+            __oauth_client__:
+              is_system_oauth_params_exists && !is_oauth_custom_client_enabled
+                ? 'default'
+                : 'custom',
           }}
-          hasOriginalClientParams={Object.keys(client_params || {}).length > 0}
+          hasOriginalClientParams={Object.keys(client_params).length > 0}
+          onClose={() => settingsDialog.close()}
+          onRequestAuthorization={requestAuthorization}
           onUpdate={onUpdate}
         />
-      )}
+      </Dialog>
       <OAuthVisibilityDialog
         open={isVisibilityModalOpen}
         onOpenChange={setIsVisibilityModalOpen}
         permission={pendingVisibility}
         onPermissionChange={setPendingVisibility}
-        onConfirm={handleVisibilityConfirm}
+        onConfirm={handleOAuth}
         loading={isGettingOAuthUrl}
       />
     </>

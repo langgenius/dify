@@ -323,26 +323,40 @@ def test_queries_return_detached_configuration_and_history_without_changing_call
 
 @pytest.mark.parametrize("invoke_from", ["explore", "service-api"])
 @pytest.mark.parametrize("entity", ["message", "conversation"])
-@pytest.mark.parametrize("change", ["id", "app_id", "from_account_id", "from_end_user_id", "from_source"])
 def test_message_and_conversation_ownership_are_enforced(
     harness: _Harness,
     invoke_from: Literal["explore", "service-api"],
     entity: Literal["message", "conversation"],
-    change: Literal["id", "app_id", "from_account_id", "from_end_user_id", "from_source"],
 ) -> None:
     actor = harness.actor(invoke_from)
     model = Message if entity == "message" else Conversation
     record_id = harness.message.id if entity == "message" else harness.conversation.id
-    if change == "from_source":
-        value = ConversationFromSource.API if invoke_from == "explore" else ConversationFromSource.CONSOLE
-    else:
-        value = str(uuid4())
-    with harness.factory.begin() as session:
-        session.execute(update(model).where(model.id == record_id).values({change: value}))
+    with harness.factory() as session:
+        row = session.get(model, record_id)
+        assert row is not None
+        originals: dict[str, object] = {
+            "id": row.id,
+            "app_id": row.app_id,
+            "from_account_id": row.from_account_id,
+            "from_end_user_id": row.from_end_user_id,
+            "from_source": row.from_source,
+        }
     error_type = MessageNotExistsError if entity == "message" else ConversationNotExistsError
-    with harness.flask_app.app_context(), pytest.raises(error_type):
-        harness.get(actor, invoke_from=invoke_from)
-    harness.assert_closed()
+    for change in ("id", "app_id", "from_account_id", "from_end_user_id", "from_source"):
+        if change == "from_source":
+            value: object = ConversationFromSource.API if invoke_from == "explore" else ConversationFromSource.CONSOLE
+        else:
+            value = str(uuid4())
+        with harness.factory.begin() as session:
+            session.execute(update(model).where(model.id == record_id).values({change: value}))
+        try:
+            with harness.flask_app.app_context(), pytest.raises(error_type):
+                harness.get(actor, invoke_from=invoke_from)
+            harness.assert_closed()
+        finally:
+            lookup_id = value if change == "id" else record_id
+            with harness.factory.begin() as session:
+                session.execute(update(model).where(model.id == lookup_id).values({change: originals[change]}))
 
 
 @pytest.mark.parametrize("invoke_from", ["explore", "web-app"])

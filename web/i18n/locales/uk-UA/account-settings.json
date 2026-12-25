@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Від'єднати {{name}}?",
   "mcpServer.endsIfUnused": "Спливає без використання",
   "mcpServer.noAgents": "Немає підключених агентів",
-  "mcpServer.offDescription": "Агенти не зможуть під’єднатися, доки адміністратор його не ввімкне. Поки він вимкнений, наявні підключення теж не працюють.",
+  "mcpServer.offDescription": "Поки MCP-сервер вимкнено, агенти не можуть під’єднатися, а наявні підключення не працюють.",
   "mcpServer.offTitle": "MCP-сервер вимкнено в цьому розгортанні",
   "mcpServer.statusOff": "MCP: вимкнено",
   "mcpServer.statusOn": "MCP: увімкнено",

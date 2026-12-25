@@ -10,7 +10,7 @@
   "end.unavailable.description": "返回工作区继续搭建应用。",
   "end.unavailable.title": "当前工作区暂不支持团队协作",
   "end.upgrade.action": "查看升级选项",
-  "end.upgrade.contactAdmin": "请联系工作区管理员升级。",
+  "end.upgrade.contactAdmin": "如需升级套餐，请联系有权更改套餐的工作空间成员。",
   "end.upgrade.description": "升级到 Professional 或 Team，即可与队友共同编辑和评论。",
   "end.upgrade.title": "升级以体验团队协作",
   "exit": "退出演示",

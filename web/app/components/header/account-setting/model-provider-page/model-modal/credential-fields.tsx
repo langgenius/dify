@@ -6,23 +6,28 @@ import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 
 type CredentialFieldsProps = ReturnType<typeof useCredentialFields> & {
   id: string
+  savedCredentials?: Record<string, unknown> | null
   onSubmit: (credential: ParserCredentialCreate) => void
 }
 
 /** The credential form. `onSubmit` receives a request body once every visible field is valid. */
-export function CredentialFields({ onSubmit, ...formProps }: CredentialFieldsProps) {
+export function CredentialFields({
+  savedCredentials,
+  onSubmit,
+  ...formProps
+}: CredentialFieldsProps) {
   const formRef = useRef<FormRefObject>(null)
 
   return (
     <AuthForm
       {...formProps}
       ref={formRef}
+      savedValues={savedCredentials}
       inputClassName="justify-start"
       preventDefaultSubmit
       onSubmit={() => {
         const result = formRef.current?.getFormValues({
           needCheckValidatedValues: true,
-          needTransformWhenSecretFieldIsPristine: true,
         })
         if (!result?.isCheckValidated) return
 

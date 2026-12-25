@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vite-plus/test'
 import { createHitTestingRecordFixture } from '@/test/fixtures/hit-testing'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import { ResultItem } from '../result-item'
 
 function makePayload(
@@ -134,5 +133,3 @@ it('opens attachments independently and closes a nested preview without closing 
   )
   expect(screen.getByRole('dialog', { name: dialogName })).toBeVisible()
 })
-
-beforeEach(() => mockFixtureImageFetch())
