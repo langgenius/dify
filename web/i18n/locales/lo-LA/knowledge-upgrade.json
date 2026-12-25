@@ -20,6 +20,6 @@
   "upgrade.statusFailed": "ອັບເກຣດບໍ່ສຳເລັດ",
   "upgrade.statusUpgrading": "ກຳລັງອັບເກຣດ",
   "upgrade.summary": "ຖານຄວາມຮູ້: {{name}}",
-  "upgrade.unsupportedDocumentSource": "ຖານຄວາມຮູ້ນີ້ມີແຫຼ່ງເອກະສານທີ່ຍັງບໍ່ຮອງຮັບການອັບເກຣດເປັນຖານຄວາມຮູ້ Agent ({{sources}}). ທ່ານຍັງສາມາດໃຊ້ຖານຄວາມຮູ້ແບບຄລາສສິກໄດ້.",
+  "upgrade.unsupportedDocumentSource": "ຖານຄວາມຮູ້ນີ້ມີແຫຼ່ງເອກະສານທີ່ຍັງບໍ່ຮອງຮັບການອັບເກຣດເປັນຖານຄວາມຮູ້ Agent ({{sources}}). ທ່ານຍັງສາມາດໃຊ້ຖານຄວາມຮູ້ແບບດັ້ງເດີມໄດ້.",
   "upgrade.upgradedJustNow": "ຫາກໍອັບເກຣດ"
 }

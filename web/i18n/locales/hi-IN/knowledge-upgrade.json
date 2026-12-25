@@ -20,6 +20,6 @@
   "upgrade.statusFailed": "अपग्रेड विफल",
   "upgrade.statusUpgrading": "अपग्रेड हो रहा है",
   "upgrade.summary": "नॉलेज बेस: {{name}}",
-  "upgrade.unsupportedDocumentSource": "इस ज्ञान आधार में ऐसे दस्तावेज़ स्रोत हैं जिनका एजेंट ज्ञान आधार में अपग्रेड अभी समर्थित नहीं है ({{sources}})। आप क्लासिक ज्ञान आधार का उपयोग जारी रख सकते हैं।",
+  "upgrade.unsupportedDocumentSource": "इस ज्ञान आधार में ऐसे दस्तावेज़ स्रोत हैं जिनका Agent ज्ञान आधार में अपग्रेड अभी समर्थित नहीं है ({{sources}})। आप पारंपरिक ज्ञान आधार का उपयोग जारी रख सकते हैं।",
   "upgrade.upgradedJustNow": "अभी अपग्रेड हुआ"
 }

@@ -20,6 +20,6 @@
   "upgrade.statusFailed": "ارتقا ناموفق بود",
   "upgrade.statusUpgrading": "در حال ارتقا",
   "upgrade.summary": "پایگاه دانش: {{name}}",
-  "upgrade.unsupportedDocumentSource": "این پایگاه دانش شامل منابع سندی است که در حال حاضر برای ارتقا به پایگاه دانش عامل پشتیبانی نمی‌شوند ({{sources}}). همچنان می‌توانید از پایگاه دانش کلاسیک استفاده کنید.",
+  "upgrade.unsupportedDocumentSource": "این پایگاه دانش شامل منابع سندی است که در حال حاضر برای ارتقا به پایگاه دانش Agent پشتیبانی نمی‌شوند ({{sources}}). همچنان می‌توانید از پایگاه دانش کلاسیک استفاده کنید.",
   "upgrade.upgradedJustNow": "همین حالا ارتقا یافت"
 }

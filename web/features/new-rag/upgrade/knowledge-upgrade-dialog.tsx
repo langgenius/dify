@@ -99,9 +99,9 @@ export function KnowledgeUpgradeDialog({
     onCancel()
   }
 
-  const sourceBlocked = unsupportedSources !== undefined
+  const startUnavailable = discoveryQuery.isError || !canUpgrade || !models.payload
   useLayoutEffect(() => {
-    if (!dataset || !sourceBlocked || !startMutation.isError) return
+    if (!dataset || !startUnavailable || discoveryQuery.isFetching || !startMutation.isError) return
     const cancel = cancelRef.current
     if (!cancel) return
     const activeElement = cancel.ownerDocument.activeElement
@@ -109,7 +109,7 @@ export function KnowledgeUpgradeDialog({
     // Restore focus inside the dialog without taking it from another active control.
     if (activeElement === startRef.current || activeElement === cancel.ownerDocument.body)
       cancel.focus()
-  }, [dataset, sourceBlocked, startMutation.isError])
+  }, [dataset, startUnavailable, discoveryQuery.isFetching, startMutation.isError])
 
   const startUpgrade = () => {
     if (
@@ -274,7 +274,7 @@ export function KnowledgeUpgradeDialog({
             tone="default"
             aria-describedby={modelCostNoticeId}
             loading={discoveryQuery.isFetching || startMutation.isPending}
-            disabled={discoveryQuery.isError || !canUpgrade || !models.payload}
+            disabled={startUnavailable}
             onClick={startUpgrade}
           >
             {t(($) => $['upgrade.start'], { ns: 'knowledgeUpgrade' })}
