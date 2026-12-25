@@ -40,30 +40,6 @@ vi.mock('../install-from-marketplace', () => ({
   default: () => <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
-  useCanSetPluginSettings: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  usePluginSettingsAccess: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  default: () => ({
-    referenceSetting: {
-      permission: {},
-      auto_upgrade: {
-        strategy_setting: 'latest',
-        upgrade_time_of_day: 0,
-        upgrade_mode: 'all',
-        exclude_plugins: [],
-        include_plugins: [],
-      },
-    },
-    setReferenceSettings: vi.fn(),
-  }),
-}))
-
 vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({
     data: { plugins: [] },
@@ -105,7 +81,7 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
     plugins: {},
   })
   return renderWithConsoleQuery(ui, {
-    workspacePermissionKeys: ['plugin.model_config'],
+    workspacePermissionKeys: ['plugin.model_config', 'plugin.plugin_preferences'],
     ...options,
     queryClient,
   })
@@ -113,9 +89,19 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
 
 describe('ModelProviderPage non-cloud branch', () => {
   it('should skip the quota panel when cloud edition is disabled', () => {
-    renderPage(<ModelProviderPage searchText="" />, {
-      systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' },
-    })
+    renderPage(
+      <ModelProviderPage
+        searchText=""
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />,
+      { systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' } },
+    )
 
     expect(
       screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),

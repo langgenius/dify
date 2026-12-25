@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field
 
 from machinery.context import RequestContext
+from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.traceability import (
     ExternalTraceStep,
     NormalizedExternalTrace,
@@ -233,7 +234,11 @@ def aggregate_metrics(rows: Sequence[InvocationMetric]) -> MetricValues:
     scope. Postconditions: each dispatched Invocation counts once; known zero
     usage increases coverage; active/invalid times do not enter the duration mean.
     """
-    dispatched = {row.id: row for row in rows if row.origin == "production" and row.dispatched_at is not None}
+    dispatched = {
+        row.id: row
+        for row in rows
+        if row.origin in {"production", ExternalOrigin.AGENT_CALL} and row.dispatched_at is not None
+    }
     durations = [
         (aware_utc(row.ended_at) - aware_utc(row.started_at)).total_seconds()
         for row in dispatched.values()

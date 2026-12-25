@@ -1,7 +1,7 @@
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { NavigationProgress } from '../navigation-progress'
+import { NavigationProgress } from '../routes/navigation-progress'
 
 it('appears only after the delay and leaves when the next page is ready', async () => {
   let finishLoading = () => {}

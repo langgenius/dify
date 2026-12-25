@@ -1,6 +1,6 @@
 {
   "name": "dify-web",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "private": true,
   "type": "module",
   "imports": {
@@ -67,7 +67,6 @@
     "class-variance-authority": "catalog:",
     "copy-to-clipboard": "catalog:",
     "cron-parser": "catalog:",
-    "date-fns": "catalog:",
     "dayjs": "catalog:",
     "decimal.js": "catalog:",
     "dompurify": "catalog:",
@@ -115,7 +114,6 @@
     "react-pdf-highlighter": "catalog:",
     "react-router": "catalog:",
     "react-sortablejs": "catalog:",
-    "react-textarea-autosize": "catalog:",
     "reactflow": "catalog:",
     "remark-breaks": "catalog:",
     "remark-directive": "catalog:",

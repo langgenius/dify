@@ -110,6 +110,7 @@ function renderSettings(
         'workspace.member.manage',
         'workspace.role.manage',
         'customization.manage',
+        'billing.view',
       ],
       features: {
         billing: { subscription: { plan: 'sandbox' } },
@@ -146,6 +147,23 @@ it('exposes the Members content title as a heading', async () => {
   expect(
     within(dialog).getByRole('heading', { name: 'navigation.settings.members', level: 3 }),
   ).toBeVisible()
+})
+
+it('places Roles & Permissions directly below Members in the settings sidebar', async () => {
+  renderSettings(TAB.MEMBERS, {
+    workspacePermissionKeys: ['workspace.member.manage', 'workspace.role.manage', 'channel.manage'],
+  })
+  const dialog = await findSettings()
+  const membersButton = within(dialog).getByRole('button', { name: 'navigation.settings.members' })
+  const rolesButton = within(dialog).getByRole('button', {
+    name: 'navigation.settings.rolesAndPermissions',
+  })
+  const ipPoliciesButton = within(dialog).getByRole('button', {
+    name: 'common.settings.ipPolicies',
+  })
+
+  expect(membersButton.nextElementSibling).toBe(rolesButton)
+  expect(rolesButton.nextElementSibling).toBe(ipPoliciesButton)
 })
 
 beforeEach(() => {
@@ -219,7 +237,9 @@ it('opens preferences from the URL control, switches real pages, and closes with
 
 it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {
   const user = userEvent.setup()
-  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET)
+  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'ENTERPRISE' },
+  })
   const dialog = await findSettings()
   expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
     'navigation.settings.rolesAndPermissions',
@@ -233,6 +253,23 @@ it('opens a permission set link on its tab of the roles page and links the roles
       TAB.ROLES_AND_PERMISSIONS,
     ),
   )
+})
+
+it('hides the permission set tab and falls back to roles on Cloud', async () => {
+  renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+  })
+  const dialog = await findSettings()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'navigation.settings.rolesAndPermissions',
+  )
+  expect(
+    await within(dialog).findByText('permission.role.workspaceRoles.description'),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('tab', { name: 'navigation.settings.permissionSet' }),
+  ).not.toBeInTheDocument()
+  expect(within(dialog).queryByRole('tab', { name: 'permission.role.tab' })).not.toBeInTheDocument()
 })
 
 it.each([
@@ -287,8 +324,18 @@ it.each([
     options: { systemFeatures: { deployment_edition: 'COMMUNITY' as const } },
   },
   {
-    reason: 'a regular member with role-management permission',
-    options: { currentWorkspace: { role: 'normal' as const } },
+    reason: 'an admin without role-management permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'admin' as const },
+      workspacePermissionKeys: [],
+    },
+  },
+  {
+    reason: 'a regular member when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'normal' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
   },
 ])('hides archives and rejects their direct destination for $reason', async ({ options }) => {
   renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, options)
@@ -300,8 +347,23 @@ it.each([
   expect(within(dialog).queryByText('appLog.archives.upgradeTip.title')).not.toBeInTheDocument()
 })
 
+it('opens archives for a member with role-management permission under RBAC regardless of legacy role', async () => {
+  renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['workspace.role.manage'],
+  })
+  const dialog = await findSettings()
+  expect(await within(dialog).findByText('appLog.archives.upgradeTip.title')).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('button', { name: 'appLog.archives.title', current: 'page' }),
+  ).toBeInTheDocument()
+})
+
 it('allows regular members to read billing without management permissions', async () => {
-  renderSettings(TAB.BILLING, { currentWorkspace: { role: 'normal' }, workspacePermissionKeys: [] })
+  renderSettings(TAB.BILLING, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['billing.view'],
+  })
   const dialog = await findSettings()
   expect(await within(dialog).findByText('billing.plans.sandbox.name')).toBeInTheDocument()
   expect(
@@ -329,8 +391,18 @@ it('exposes the customization page and preview through heading navigation', asyn
 
 it.each([
   {
-    reason: 'dataset operators',
-    options: { currentWorkspace: { role: 'dataset_operator' as const } },
+    reason: 'dataset operators when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'dataset_operator' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
+  },
+  {
+    reason: 'members without billing view permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'owner' as const },
+      workspacePermissionKeys: [],
+    },
   },
   {
     reason: 'Community edition',

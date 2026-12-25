@@ -91,7 +91,7 @@ function SignedResultFile({
     },
   })
   const url = link.data?.file_id === fileId ? link.data.url : ''
-  const protocol = URL.parse(url, globalThis.location?.href)?.protocol
+  const protocol = URL.parse(url, window.location.href)?.protocol
   const available =
     !link.isError &&
     !link.isFetching &&

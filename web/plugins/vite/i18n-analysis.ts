@@ -3,6 +3,7 @@ import type { TranslationAdapter } from './i18n-analysis/api'
 import type { createImportBindingReader, ModuleResolutions } from './i18n-analysis/compiler'
 import type { AnalysisEvidence } from './i18n-analysis/graph'
 import type {
+  AnalyzedRoute,
   EnvironmentUsage,
   ModuleDependencies,
   ModuleLocation,
@@ -44,6 +45,7 @@ export type AnalysisReport = {
 export function i18nAnalysisPlugin(
   options: {
     adapters?: readonly TranslationAdapter[]
+    routes?: readonly AnalyzedRoute[] | (() => readonly AnalyzedRoute[])
     onAnalysis?: (report: AnalysisReport) => void
     strictNamespaces?: boolean
     getDeclaredNamespaces?: (route: string) => readonly string[] | undefined
@@ -127,7 +129,13 @@ export function i18nAnalysisPlugin(
             )
     }
     const routesStarted = performance.now()
-    const { routes, modules, paths } = analyzeEnvironmentRoutes(normalizePath(root), environments)
+    const configuredRoutes =
+      typeof options.routes === 'function' ? options.routes() : (options.routes ?? [])
+    const { routes, modules, paths } = analyzeEnvironmentRoutes(
+      normalizePath(root),
+      environments,
+      configuredRoutes,
+    )
     metrics.routesMs = performance.now() - routesStarted
     metrics.totalMs =
       performance.now() -

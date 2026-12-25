@@ -527,6 +527,7 @@ def redact_for_agent_backend_log(value: object) -> object:
             key_text = str(key).lower()
             if (
                 any(part in key_text for part in _SENSITIVE_KEY_PARTS)
+                or key_text == "capability"
                 or (is_multimodal_file and key_text == "url")
                 or (key_text == "tracing" and item is not None)
             ):
@@ -545,10 +546,19 @@ def redact_for_agent_backend_log(value: object) -> object:
 def redact_run_request_for_log(request: CreateRunRequest) -> dict[str, JsonValue]:
     """Return a fresh diagnostic copy of the current request without modifying it.
 
-    A run request must serialize to a JSON object. Propagate serialization errors
-    and reject any other shape instead of exposing the original request.
+    Keep delegation capabilities and the private roster out of diagnostics even
+    though their layers are attached after request assembly. Propagate serialization
+    errors and reject any other shape instead of exposing the original request.
     """
-    redacted = redact_for_agent_backend_log(request)
+    private_layers = {
+        index
+        for index, layer in enumerate(request.composition.layers)
+        if layer.name in {"agent_call", "agent_call_child"}
+    }
+    payload = request.model_dump(
+        mode="json", warnings=False, exclude={"composition": {"layers": private_layers}} if private_layers else None
+    )
+    redacted = redact_for_agent_backend_log(payload)
     if not isinstance(redacted, dict):
         raise TypeError("Expected an Agent run request to serialize to a JSON object")
     return redacted

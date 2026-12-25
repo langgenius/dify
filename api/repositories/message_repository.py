@@ -23,6 +23,7 @@ from core.memory.token_buffer_memory import PreparedHistory, TokenBufferMemory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageFile
 from models.enums import FeedbackFromSource, FeedbackRating
 from models.model import AppMode, InstalledApp, MessageFeedback, load_annotation_reply_config
+from repositories.agent_calls.history import with_direct_calls
 from repositories.conversation_access import (
     conversation_actor_scope,
     message_actor_scope,
@@ -80,7 +81,7 @@ class MessageRepository:
     ) -> MessagePage[MessageSource[MessageRecord]]:
         """Read an actor's live conversation as detached database snapshots."""
         with self._session_factory() as session:
-            self._require_page_app(
+            app = self._require_page_app(
                 session, app_id=app_id, app_owner_tenant_id=app_owner_tenant_id, installed_app=installed_app
             )
             self._require_page_actor(session, app_id=app_id, tenant_id=app_owner_tenant_id, actor=actor)
@@ -99,8 +100,14 @@ class MessageRepository:
             return MessagePage(
                 limit=limit,
                 has_more=has_more,
-                data=tuple(
-                    snapshot_message(message=message, session=session) for message in reversed(messages[:limit])
+                data=with_direct_calls(
+                    session,
+                    app=app,
+                    actor=actor,
+                    conversation_id=conversation_id,
+                    page=tuple(
+                        snapshot_message(message=message, session=session) for message in reversed(messages[:limit])
+                    ),
                 ),
             )
 
@@ -145,8 +152,14 @@ class MessageRepository:
             return MessagePage(
                 limit=limit,
                 has_more=has_more,
-                data=tuple(
-                    snapshot_console_message(message=message, session=session) for message in reversed(messages)
+                data=with_direct_calls(
+                    session,
+                    app=app,
+                    actor=actor,
+                    conversation_id=conversation_id,
+                    page=tuple(
+                        snapshot_console_message(message=message, session=session) for message in reversed(messages)
+                    ),
                 ),
             )
 
@@ -157,18 +170,24 @@ class MessageRepository:
         app_owner_tenant_id: str,
         account_id: str,
         message_id: str,
+        require_owner: bool = False,
     ) -> MessageSource[ConsoleMessageRecord]:
-        """Read an admitted Console app's message, including other users' history.
+        """Read one admitted detail. Preview-only readers must own the live Console conversation.
 
-        Detail access is app-wide even for Agent apps and deleted conversations;
-        only the Agent list endpoint limits reads to the caller's conversation.
+        Callers holding the app-wide log grant can still inspect other accounts' messages.
+        Unknown and inaccessible messages produce the same error before metadata or files are loaded.
         """
         with self._session_factory() as session:
             self._require_page_app(session, app_id=app_id, app_owner_tenant_id=app_owner_tenant_id, installed_app=None)
             self._require_page_actor(
                 session, app_id=app_id, tenant_id=app_owner_tenant_id, actor=MessageAccount(account_id=account_id)
             )
-            message = session.scalar(select(Message).where(Message.id == message_id, Message.app_id == app_id))
+            statement = select(Message).where(Message.id == message_id, Message.app_id == app_id)
+            if require_owner:
+                statement = statement.join(Conversation, Conversation.id == Message.conversation_id).where(
+                    *conversation_actor_scope(app_id, account_id=account_id, end_user_id=None)
+                )
+            message = session.scalar(statement)
             if message is None:
                 raise MessageNotExistsError(f"Message {message_id} is unavailable for app {app_id}")
             return snapshot_console_message(message=message, session=session)

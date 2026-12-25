@@ -22,7 +22,8 @@ from werkzeug.exceptions import BadRequest, NotFound
 from configs import dify_config
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
+from controllers.common.errors import PaidPlanRequiredError
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded
@@ -51,6 +52,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.base import NoPermissionError
@@ -273,6 +275,7 @@ class WorkspaceMemberApi(Resource):
 
         return MemberActionResponse()
 
+    @error_responses(PaidPlanRequiredError)
     @endpoint(
         op="set.workspace.member_role",
         kind=Kind.OBJECT,
@@ -293,6 +296,8 @@ class WorkspaceMemberApi(Resource):
     )
     def patch(self, ctx: Context, workspace_id: str, member_id: str, *, body: MemberRoleUpdatePayload):
         member_id = _parse_member_id(member_id)
+        if dify_config.RBAC_ENABLED:
+            enforce_cloud_paid_plan(workspace_id)
         try:
             application_services().workspaces.members.update_role(
                 workspace_id, member_id, body.role, str(ctx.subject.account_id)

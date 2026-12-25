@@ -180,7 +180,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
             })}
           </div>
           <ModelParameterModal
-            popupClassName="w-[520px]!"
+            popupClassName="w-130!"
             isAdvancedMode
             provider={selectedModel.provider}
             completionParams={selectedModel.completion_params}

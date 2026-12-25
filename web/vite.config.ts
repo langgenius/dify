@@ -1,4 +1,3 @@
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
@@ -7,8 +6,10 @@ import { partialNamespaceLocales } from './i18n/partial-namespaces.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
+import { routesFromManifest } from './plugins/vite/i18n-analysis/routes.ts'
 import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
+import { extractRouteManifest, routeManifestPlugin } from './plugins/vite/route-manifest.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
 
@@ -50,7 +51,9 @@ const forceRerunTriggers = [
   '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.client.ts',
-  '**/web/app/route-metadata.ts',
+  '**/web/app/routes/title.ts',
+  '**/web/app/routes/*.routes.ts',
+  '**/web/app/routes/router.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
   '**/api/services/knowledge_rate_limit_service.py',
@@ -115,7 +118,12 @@ export default defineConfig(({ mode }) => {
     plugins: lazyPlugins(async () => {
       const { default: react } = await import('@vitejs/plugin-react')
 
-      if (isTest) return [localeBundles(), react({ compiler: true, exclude: compilerTestExclude })]
+      if (isTest)
+        return [
+          localeBundles(),
+          routeManifestPlugin(projectRoot),
+          react({ compiler: true, exclude: compilerTestExclude }),
+        ]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
         import('@tailwindcss/vite'),
@@ -124,14 +132,17 @@ export default defineConfig(({ mode }) => {
 
       return [
         localeBundles(),
+        routeManifestPlugin(projectRoot),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({
+            routes: () =>
+              routesFromManifest(extractRouteManifest(projectRoot).routes, ['app/routes/root.tsx']),
             adapters: [
               { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-              { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 0 },
+              { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 0 },
               {
-                module: 'app/route-metadata.ts',
-                exportName: 'getRouteMetadata',
+                module: 'app/routes/title.ts',
+                exportName: 'routeTitle',
                 namespaceArgument: 0,
                 selectorArgument: 1,
               },
@@ -141,7 +152,7 @@ export default defineConfig(({ mode }) => {
         tailwindcss(),
         react({ compiler: true }),
         spaDevPlugin(projectRoot),
-        documentPlugin(path.join(projectRoot, 'app')),
+        documentPlugin(projectRoot),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
       ]
     }),
@@ -256,7 +267,6 @@ export default defineConfig(({ mode }) => {
               'react-dom/client',
               'react-i18next/initReactI18next',
               'react-router',
-              'react-textarea-autosize',
               'vite-plus/test/browser',
             ],
           },

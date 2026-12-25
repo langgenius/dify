@@ -6,6 +6,7 @@ import { zToolProviderListResponse } from '@dify/contracts/api/console/workspace
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { createStore, Provider as JotaiProvider } from 'jotai'
+import { queryClientAtom } from 'jotai-tanstack-query'
 import { Suspense } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
@@ -20,6 +21,7 @@ import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/stor
 import { agentComposerSkillsAtom } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred as createDeferredPromise } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { useAgentConfigureSync } from '../use-agent-configure-sync'
@@ -176,6 +178,9 @@ vi.mock('@/service/console', async () => {
       agent: { byAgentId: { composer: { validate: { post: validateToolConfig } } } },
     },
     consoleQuery: {
+      systemFeatures: {
+        get: consoleOperationStub('systemFeatures.get'),
+      },
       workspaces: {
         current: {
           tools: {
@@ -235,6 +240,10 @@ function renderUseAgentConfigureSync({
     },
   })
   queryClient.setQueryData(
+    consoleQuery.systemFeatures.get.queryKey(),
+    createSystemFeaturesFixture(),
+  )
+  queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
     createAgentFixture(),
   )
@@ -249,6 +258,7 @@ function renderUseAgentConfigureSync({
     if (data) queryClient.setQueryData(operation.queryKey(), zToolProviderListResponse.parse(data))
   }
   const store = createStore()
+  store.set(queryClientAtom, queryClient)
   const initialDraft = currentModel
     ? { ...defaultAgentSoulConfigFormState, model: currentModel }
     : defaultAgentSoulConfigFormState

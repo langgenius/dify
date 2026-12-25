@@ -103,7 +103,7 @@ const JsonImporter = ({ onSubmit, updateBtnWidth }: JsonImporterProps) => {
           <div className="px-4 py-2">
             <CodeEditor
               className="rounded-lg"
-              editorWrapperClassName="h-[340px]"
+              editorWrapperClassName="h-85"
               value={json}
               onUpdate={setJson}
               showFormatButton={false}

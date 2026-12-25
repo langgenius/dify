@@ -33,7 +33,7 @@ const Options = ({ className = '', payload, onChange }: Props) => {
         label={t(($) => $[`${I18N_PREFIX}.crawlSubPage`], { ns: 'datasetCreation' })}
         isChecked={payload.crawl_sub_pages}
         onChange={handleChange('crawl_sub_pages')}
-        labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
+        labelClassName="text-[13px] leading-4 font-medium text-text-secondary"
       />
       <div className="flex justify-between space-x-4">
         <Field
@@ -74,7 +74,7 @@ const Options = ({ className = '', payload, onChange }: Props) => {
         label={t(($) => $[`${I18N_PREFIX}.extractOnlyMainContent`], { ns: 'datasetCreation' })}
         isChecked={payload.only_main_content}
         onChange={handleChange('only_main_content')}
-        labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
+        labelClassName="text-[13px] leading-4 font-medium text-text-secondary"
       />
     </div>
   )

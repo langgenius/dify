@@ -1,32 +1,22 @@
 import type { Mock } from 'vite-plus/test'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
-import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
+import { createStore, Provider, useAtomValue } from 'jotai'
+import Cookies from 'js-cookie'
 import { DatasetDetailSidebar } from '@/app/components/app-sidebar/dataset-detail-sidebar'
-import {
-  detailSidebarModeAtom,
-  setDetailSidebarModeAtom,
-} from '@/app/components/detail-sidebar/state'
+import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
+import { detailSidebarModeAtom } from '@/app/components/detail-sidebar/state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { render as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MainNavLayout from '../main-nav-layout'
 
 const testNavigation = createTestNavigation()
-const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, testNavigation)
 const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 function DetailSidebarModeProbe() {
   const mode = useAtomValue(detailSidebarModeAtom)
-  const setMode = useSetAtom(setDetailSidebarModeAtom)
-  return (
-    <aside data-mode={mode}>
-      <button type="button" onClick={() => setMode('collapse')}>
-        Collapse sidebar
-      </button>
-    </aside>
-  )
+  return <aside aria-label="Detail sidebar" data-mode={mode} />
 }
 
 const mockConsoleState = vi.hoisted(() => ({
@@ -84,7 +74,7 @@ describe('MainNavLayout', () => {
     const user = userEvent.setup()
     testNavigation.navigate(from)
     const renderLayout = () => (
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>content</div>
       </MainNavLayout>
     )
@@ -97,46 +87,20 @@ describe('MainNavLayout', () => {
     expect(screen.getByRole('link', { name })).toHaveFocus()
   })
 
-  it('uses the request preference in server-rendered sidebar markup', () => {
+  it('opens the detail sidebar in the mode saved in the cookie', () => {
+    Cookies.set(DETAIL_SIDEBAR_COOKIE_NAME, 'collapse')
+    onTestFinished(() => Cookies.remove(DETAIL_SIDEBAR_COOKIE_NAME))
     testNavigation.navigate('/datasets/dataset-1/documents')
 
-    const html = renderToString(
+    render(
       <Provider store={createStore()}>
-        <MainNavLayout
-          initialDetailSidebarMode="collapse"
-          detailSidebar={<DetailSidebarModeProbe />}
-        >
+        <MainNavLayout detailSidebar={<DetailSidebarModeProbe />}>
           <div>dataset detail</div>
         </MainNavLayout>
       </Provider>,
     )
 
-    expect(html).toContain('data-mode="collapse"')
-  })
-
-  it('keeps an interactive change when a cached layout supplies the earlier initial value', async () => {
-    const user = userEvent.setup()
-    testNavigation.navigate('/datasets/dataset-1/documents')
-
-    const { rerender } = render(
-      <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<DetailSidebarModeProbe />}>
-        <div>dataset detail</div>
-      </MainNavLayout>,
-    )
-
-    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
-    expect(screen.getByText('Collapse sidebar').parentElement).toHaveAttribute(
-      'data-mode',
-      'collapse',
-    )
-
-    rerender(
-      <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<DetailSidebarModeProbe />}>
-        <div>dataset detail</div>
-      </MainNavLayout>,
-    )
-
-    expect(screen.getByText('Collapse sidebar').parentElement).toHaveAttribute(
+    expect(screen.getByRole('complementary', { name: 'Detail sidebar' })).toHaveAttribute(
       'data-mode',
       'collapse',
     )
@@ -144,7 +108,7 @@ describe('MainNavLayout', () => {
 
   it('renders a single main landmark paired with the skip link target without capturing pointer focus', () => {
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>content</div>
       </MainNavLayout>,
     )
@@ -169,10 +133,7 @@ describe('MainNavLayout', () => {
       testNavigation.navigate(pathname)
 
       render(
-        <MainNavLayout
-          initialDetailSidebarMode="expand"
-          detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}
-        >
+        <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}>
           <div>dataset detail</div>
         </MainNavLayout>,
       )
@@ -197,7 +158,6 @@ describe('MainNavLayout', () => {
 
       render(
         <MainNavLayout
-          initialDetailSidebarMode="expand"
           detailSidebar={<aside aria-label="Legacy dataset sidebar">Legacy dataset sidebar</aside>}
         >
           <div>new knowledge detail</div>
@@ -218,7 +178,7 @@ describe('MainNavLayout', () => {
     testNavigation.navigate('/skills/skill-1')
 
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>skill detail</div>
       </MainNavLayout>,
     )
@@ -233,7 +193,7 @@ describe('MainNavLayout', () => {
     testNavigation.navigate('/skills')
 
     render(
-      <MainNavLayout initialDetailSidebarMode="expand">
+      <MainNavLayout>
         <div>skills collection</div>
       </MainNavLayout>,
     )
@@ -252,7 +212,7 @@ describe('MainNavLayout', () => {
       testNavigation.navigate(pathname)
 
       render(
-        <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<SidebarSlot />}>
+        <MainNavLayout detailSidebar={<SidebarSlot />}>
           <div>document upload</div>
         </MainNavLayout>,
       )
@@ -273,10 +233,7 @@ describe('MainNavLayout', () => {
     testNavigation.navigate(pathname)
 
     render(
-      <MainNavLayout
-        initialDetailSidebarMode="expand"
-        detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}
-      >
+      <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar">Detail sidebar</aside>}>
         <div>content</div>
       </MainNavLayout>,
     )
@@ -312,10 +269,7 @@ describe('MainNavLayout', () => {
       vi.mocked(isAgentV2Enabled).mockReturnValue(agentV2Enabled)
       mockConsoleState.current = { isCurrentWorkspaceDatasetOperator: datasetOperator }
       render(
-        <MainNavLayout
-          initialDetailSidebarMode="expand"
-          detailSidebar={<aside aria-label="Detail sidebar" />}
-        >
+        <MainNavLayout detailSidebar={<aside aria-label="Detail sidebar" />}>
           <div>detail route content</div>
         </MainNavLayout>,
       )

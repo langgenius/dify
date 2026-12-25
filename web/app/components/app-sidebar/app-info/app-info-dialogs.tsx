@@ -7,7 +7,8 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -19,7 +20,7 @@ import { useSwitchAppMutation } from '@/app/components/app/switch-app-dialog/use
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import UpdateDSLModal from '@/app/components/workflow/update-dsl-modal'
 import { toast } from '@/app/notifications'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
@@ -37,10 +38,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const duplicatePreparingRef = useRef(false)
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const permissionContext = useAtomValue(permissionContextAtom)
   const edit = useMutation(
     consoleQuery.apps.byAppId.put.mutationOptions({
       meta: { errorToast: false },
@@ -179,7 +177,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                       return
                     }
                     handles.duplicate.close()
-                    void navigate(getRedirectionPath(app, { isRbacEnabled }), { replace: true })
+                    void navigate(getRedirectionPath(app, permissionContext), { replace: true })
                   },
                 },
               )

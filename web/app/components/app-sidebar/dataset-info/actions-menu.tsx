@@ -3,7 +3,7 @@ import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialo
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,9 +12,7 @@ import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-data
 import RenameDatasetModal from '@/app/components/datasets/rename-modal'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
@@ -40,28 +38,10 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const dataset = useDatasetDetailContextWithSelector(
     (state) => state.dataset,
   ) as DatasetDetailWithPartialMembersResponse
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      dataset?.maintainer,
-      dataset?.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
   const canShowOperations =
     datasetACLCapabilities.canEdit ||

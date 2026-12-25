@@ -1,10 +1,11 @@
 import type { ConvertToWorkflowPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SwitchAppSource } from './index'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
@@ -18,10 +19,7 @@ type SwitchAppVariables = {
 export function useSwitchAppMutation() {
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const permissionContext = useAtomValue(permissionContextAtom)
   const conversion = useMutation(
     consoleQuery.apps.byAppId.convertToWorkflow.post.mutationOptions({
       meta: { errorToast: false },
@@ -59,7 +57,7 @@ export function useSwitchAppMutation() {
                   mode: sourceApp.mode === 'completion' ? 'workflow' : 'advanced-chat',
                   permission_keys,
                 },
-                { isRbacEnabled },
+                permissionContext,
               )
               void navigate(path, { replace: removed })
             }

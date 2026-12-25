@@ -17,6 +17,7 @@ from typing import Any, Literal, Protocol, cast
 
 from dify_agent.layers.config import DifyConfigSkillConfig
 from dify_agent.layers.execution_context import (
+    ApplicationTracingContext,
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
@@ -31,6 +32,8 @@ from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_temporary_plan import capture_temporary_configuration
 from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
@@ -42,7 +45,7 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
-from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
+from core.workflow.file_reference import build_file_reference, is_canonical_file_reference, resolve_file_record_id
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
@@ -67,13 +70,19 @@ from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
     PromptMessageContentUnionTypes,
 )
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
+from models.agent_config_entities import (
+    AgentCallCandidateKind,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulToolsConfig,
+)
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import (
     KnowledgeModelFactoryProvider,
     build_knowledge_fs_layer_config,
 )
 from services.agent.prompt_mentions import expand_prompt_mentions
+from services.agent_calls.contracts import TemporaryCallConfiguration
 
 
 class AgentAppRuntimeRequestBuildError(ValueError):
@@ -104,6 +113,11 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
+    prepare_child_delegation: Callable[[TemporaryCallConfiguration | None], AgentCallLaunch | None] | None = field(
+        default=None, repr=False
+    )
+    child_tracing: ApplicationTracingContext | None = field(default=None, repr=False)
+    app_task_id: str | None = None
     difyctl_pat_encrypted: str | None = None
 
 
@@ -118,11 +132,13 @@ class AgentAppRuntimeRequest:
     native-only requests and retain compatibility with internal constructors.
     """
 
-    request: CreateRunRequest
+    request: CreateRunRequest = field(repr=False)
     metadata: dict[str, Any]
     binding_id: str
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    delegation: AgentCallLaunch | None = None
+    temporary_configuration: TemporaryCallConfiguration | None = field(default=None, repr=False)
 
     @property
     def redacted_request(self) -> dict[str, Any]:
@@ -174,6 +190,7 @@ class AgentAppRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+        call_launch: AgentCallLaunchGateway | None = None,
         skill_configs_loader: RuntimeAgentSkillConfigsLoader | None = None,
         model_profile_resolver: ModelRuntimeProfileResolver | None = None,
         prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
@@ -191,6 +208,7 @@ class AgentAppRuntimeRequestBuilder:
         """
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
+        self._call_launch = call_launch
         self._skill_configs_loader = skill_configs_loader
         self._model_profile_resolver = model_profile_resolver
         self._prompt_message_content_builder = prompt_message_content_builder
@@ -201,6 +219,9 @@ class AgentAppRuntimeRequestBuilder:
         """Prepare one admitted turn's native input and detached display labels.
 
         Tool/provider resolution keeps its existing validation and error paths.
+        Local images stay visible to vision models. When native delegation is
+        configured, the Parent also gets the file reference for explicit selection.
+        The child still receives only the materials authorized for its own Call.
         Successful results freeze labels by exposed name for the API recorder;
         those labels never enter SDK configuration or request metadata.
         """
@@ -268,30 +289,74 @@ class AgentAppRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        user_files = self._build_user_files(
+        user_files = self.build_user_files(
             files=context.files,
             supports_vision="vision" in model_profile.supported_modalities,
             image_detail_config=context.image_detail_config,
-            include_image_references=knowledge_fs_config is not None,
+            prompt_message_content_builder=self._prompt_message_content_builder,
+            include_image_references=(
+                knowledge_fs_config is not None
+                or agent_soul.allow_temporary_agents
+                or any(candidate.kind == AgentCallCandidateKind.DIFY for candidate in agent_soul.call_agents)
+            ),
         )
 
-        tracing_hooks = application_tracing_hooks()
         shell_config = build_shell_layer_config(
             agent_soul,
             tenant_id=context.dify_context.tenant_id,
             difyctl_pat_encrypted=context.difyctl_pat_encrypted,
             token_decryptor=self._token_decryptor,
         )
+        model_config = AgentBackendModelConfig(
+            plugin_id=model_plugin_id,
+            model_provider=model_provider,
+            model=agent_soul.model.model,
+            model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
+            context_window_tokens=model_profile.context_window_tokens,
+            supported_modalities=model_profile.supported_modalities,
+        )
+        knowledge = build_knowledge_layer_config(agent_soul)
+        temporary_configuration = capture_temporary_configuration(
+            configuration_id=context.agent_config_snapshot_id,
+            configuration_kind=context.agent_config_version_kind,
+            soul=agent_soul,
+            model=model_config,
+            invoke_from=context.dify_context.invoke_from,
+            agent_mode="agent_app",
+            connection_context=context.dify_context.connection_context,
+            tools=tool_layers.inherited_tool_grants,
+            knowledge=knowledge,
+            knowledge_fs=knowledge_fs_config,
+            shell=shell_config,
+            config=config_layer_config,
+            runtime_skills=runtime_config_skills,
+        )
+        delegation = None
+        if context.prepare_child_delegation is not None:
+            delegation = context.prepare_child_delegation(temporary_configuration)
+        elif self._call_launch is not None:
+            delegation = self._call_launch.agent_app(
+                context,
+                temporary_configuration=temporary_configuration,
+                granted_upload_ids=frozenset(
+                    record_id
+                    for file in context.files
+                    if file.transfer_method == FileTransferMethod.LOCAL_FILE
+                    and (record_id := resolve_file_record_id(file.reference)) is not None
+                ),
+            )
+        if delegation is not None:
+            soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
+        if context.prepare_child_delegation is not None:
+            tracing = context.child_tracing
+        else:
+            tracing_hooks = application_tracing_hooks()
+            tracing = tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None
+        if delegation is not None:
+            delegation.bind_tracing(tracing)
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
-                model=AgentBackendModelConfig(
-                    plugin_id=model_plugin_id,
-                    model_provider=model_provider,
-                    model=agent_soul.model.model,
-                    model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
-                    context_window_tokens=model_profile.context_window_tokens,
-                    supported_modalities=model_profile.supported_modalities,
-                ),
+                model=model_config,
                 execution_context=DifyExecutionContextLayerConfig(
                     tenant_id=context.dify_context.tenant_id,
                     user_id=context.dify_context.user_id,
@@ -305,7 +370,7 @@ class AgentAppRuntimeRequestBuilder:
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     agent_mode="agent_app",
                     trace_id=context.dify_context.trace_session_id,
-                    tracing=tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None,
+                    tracing=tracing,
                 ),
                 backend_binding_ref=context.backend_binding_ref,
                 # ENG-616: expand slash-menu mention tokens to canonical names so
@@ -317,7 +382,7 @@ class AgentAppRuntimeRequestBuilder:
                 user_files=user_files,
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=build_knowledge_layer_config(agent_soul),
+                knowledge=knowledge,
                 knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
@@ -327,10 +392,14 @@ class AgentAppRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
+        if delegation is not None:
+            request.composition.layers.append(delegation.layer)
         return AgentAppRuntimeRequest(
             request=request,
             metadata=metadata,
             binding_id=context.binding_id,
+            delegation=delegation,
+            temporary_configuration=temporary_configuration,
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
             available_tools=(
                 build_runtime_tool_definitions(
@@ -342,13 +411,14 @@ class AgentAppRuntimeRequestBuilder:
             ),
         )
 
-    def _build_user_files(
-        self,
+    @staticmethod
+    def build_user_files(
         *,
         files: tuple[File, ...],
         supports_vision: bool,
         image_detail_config: ImagePromptMessageContent.DETAIL | None,
         include_image_references: bool,
+        prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
     ) -> list[DifyUserPromptFileConfig]:
         """Use the resolved model capabilities for vision content and file locators.
 
@@ -362,11 +432,11 @@ class AgentAppRuntimeRequestBuilder:
                     _build_user_image(
                         file,
                         image_detail_config=image_detail_config,
-                        prompt_message_content_builder=self._prompt_message_content_builder,
+                        prompt_message_content_builder=prompt_message_content_builder,
                     )
                 )
-                # KnowledgeFS image search needs the upload reference even when
-                # the model also receives the image as native vision content.
+                # KnowledgeFS and native delegation both need an opaque locator.
+                # Never duplicate a remote URL or an unrelated tool file here.
                 if not include_image_references or file.transfer_method != FileTransferMethod.LOCAL_FILE:
                     continue
             user_files.append(_build_user_download(file))

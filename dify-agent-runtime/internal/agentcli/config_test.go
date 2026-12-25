@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -412,6 +414,7 @@ func TestConfigFilesPullLimitsActiveRequestsAndRunsQueuedTarget(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"filename":     request.Config.Name,
+				"size":         len(request.Config.Name),
 				"download_url": server.URL + "/files/config-asset?name=" + url.QueryEscape(request.Config.Name),
 			})
 		case "/files/config-asset":
@@ -528,7 +531,10 @@ func TestConfigFilesPullReturnsAllFailuresInInputOrderAfterLaterFailureCompletes
 		}
 		errorText := err.Error()
 		earlierWrapper := `download config file "earlier-failure.txt"`
-		earlierMessage := "earlier input failed later"
+		earlierMessage := "config file download failed with status 502"
+		if strings.Contains(errorText, "earlier input failed later") {
+			t.Fatal("a file-service response body leaked into the error")
+		}
 		laterWrapper := `request config file "later-failure.txt" download URL`
 		laterMessage := "later input failed first"
 		earlierWrapperIndex := strings.Index(errorText, earlierWrapper)
@@ -923,4 +929,72 @@ func captureConfigStdout(t *testing.T, run func() error) (string, error) {
 		t.Fatalf("read stdout capture: %v", err)
 	}
 	return string(output), runErr
+}
+
+// spec: agent-v2-agent-stub/reject-an-invalid-configuration-file-download
+func TestConfigDownloadValidatesBeforeWriting(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	valid := encoded.Bytes()
+	page := []byte("<!doctype html><title>Sign in</title>private-marker")
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      []byte
+		size      int
+		wantError string
+	}{
+		{"png", 200, valid, len(valid), ""},
+		{"access redirect", 302, page, len(page), "status 302"},
+		{"partial content", 206, valid, len(valid), "status 206"},
+		{"login page matching size", 200, page, len(page), "unexpected HTML"},
+		{"truncated", 200, valid[:32], len(valid), "size mismatch"},
+		{"oversized", 200, page, 1, "size mismatch"},
+		{"wrong image type", 200, []byte("GIF89a"), 6, "media type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/agent-stub/files/download-request":
+					_ = json.NewEncoder(w).Encode(map[string]any{"filename": "input.png", "mime_type": "image/png", "size": tc.size, "download_url": server.URL + "/signed?private-marker"})
+				case "/signed":
+					requests.Add(1)
+					if tc.status == 302 {
+						w.Header().Set("Location", server.URL+"/interactive?private-marker")
+					}
+					w.Header().Set("Content-Type", "image/png")
+					w.WriteHeader(tc.status)
+					_, _ = w.Write(tc.body)
+				default:
+					t.Error("unexpected request or redirect")
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			dir := t.TempDir()
+			dest := filepath.Join(dir, "input.png")
+			prior := []byte("prior")
+			if err := os.WriteFile(dest, prior, 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := RunConfigFilesPull(&Environment{URL: server.URL + "/agent-stub", AuthJWE: "token"}, []string{"input.png"}, dir, true)
+			expected := prior
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected = valid
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) || strings.Contains(err.Error(), "private-marker") {
+				t.Fatal("missing or unsafe download error")
+			}
+			got, err := os.ReadFile(dest)
+			if err != nil || !bytes.Equal(got, expected) || requests.Load() != 1 {
+				t.Fatalf("unexpected file or number of requests: %v, %d", err, requests.Load())
+			}
+		})
+	}
 }

@@ -132,7 +132,7 @@ const expectGraph = async () => {
 
 describe('RagPipeline', () => {
   it('offers conversion when the dataset has no pipeline', () => {
-    renderPipeline(null, { systemFeatures: null })
+    renderPipeline(null)
     expect(
       screen.getByRole('button', { name: 'datasetPipeline.operations.convert' }),
     ).toBeInTheDocument()

@@ -5,6 +5,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
+import { consoleQuery } from '@/service/console'
 import {
   createExternalAgentAsset,
   createExternalAgentReferences,
@@ -59,7 +60,11 @@ async function setup({
       </NavigationProvider>
     </QueryProvider>,
   )
-  return { navigation, trigger: page.getByRole('button', { name: 'Manage agent', exact: true }) }
+  return {
+    navigation,
+    queryClient,
+    trigger: page.getByRole('button', { name: 'Manage agent', exact: true }),
+  }
 }
 
 beforeEach(() => {
@@ -91,6 +96,68 @@ it('owns a disabling confirmation, blocks dismissal while saving and restores fo
   })
   expect(fake.console.externalAgents.byAgentId.delete).not.toHaveBeenCalled()
   expect(navigation.router.replace).not.toHaveBeenCalled()
+})
+
+// spec: agent-v2-access/count-direct-agent-app-callers-once
+it('waits for direct Agent App references before disabling', async () => {
+  const refs = hold(fake.console.externalAgents.byAgentId.references.get)
+  await setup()
+  await chooseAction('Disable agent')
+  const dialog = page.getByRole('alertdialog', { name: 'Disable agent?', exact: true })
+  const disable = dialog.getByRole('button', { name: 'Disable agent', exact: true })
+  await refs.arrived
+  await expect.element(disable).toBeDisabled()
+  refs.resolve(
+    createExternalAgentReferences({
+      apps: [
+        {
+          app_id: '33333333-3333-4333-8333-333333333333',
+          agent_id: '44444444-4444-4444-8444-444444444444',
+          name: 'Calling Agent',
+          mode: 'agent',
+          node_ids: [],
+          icon: null,
+          icon_background: null,
+          icon_type: null,
+          icon_url: null,
+        },
+      ],
+    }),
+  )
+  await expect.element(dialog).toMatchTextContent('Calling Agent')
+  await expect.element(disable).toBeEnabled()
+  expect(fake.console.externalAgents.byAgentId.enabled.put).not.toHaveBeenCalled()
+})
+
+it('keeps keyboard focus and blocks confirmation while refreshing an existing impact result', async () => {
+  const { queryClient } = await setup()
+  await chooseAction('Disable agent')
+  const dialog = page.getByRole('alertdialog', { name: 'Disable agent?', exact: true })
+  const disable = dialog.getByRole('button', { name: 'Disable agent', exact: true })
+  await expect.element(disable).toBeEnabled()
+  await expect.element(dialog.getByRole('button', { name: 'Cancel', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(disable).toHaveFocus()
+
+  const refresh = hold(fake.console.externalAgents.byAgentId.references.get)
+  const request = queryClient.refetchQueries({
+    queryKey: consoleQuery.externalAgents.byAgentId.references.get.queryOptions({
+      input: { params: { agent_id: asset.id } },
+    }).queryKey,
+  })
+  await refresh.arrived
+  await expect.element(disable).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(disable).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(fake.console.externalAgents.byAgentId.enabled.put).not.toHaveBeenCalled()
+
+  refresh.release()
+  await request
+  await expect.element(disable).toBeEnabled()
+  await expect.element(disable).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(fake.console.externalAgents.byAgentId.enabled.put).toHaveBeenCalledTimes(1)
 })
 
 it('enables a disabled Agent through the compact sidebar Manage button', async () => {
