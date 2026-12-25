@@ -18,6 +18,7 @@ import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { getAgentLogTitle } from '../log-title'
 
 export function AgentLogDetailPanel({
   agentId,
@@ -79,7 +80,9 @@ export function AgentLogDetailPanel({
   }
 
   const panelTitle =
-    log.title || log.conversation_id || tAgentV2(($) => $['agentDetail.logs.title'])
+    getAgentLogTitle(log, tAgentV2) ||
+    log.conversation_id ||
+    tAgentV2(($) => $['agentDetail.logs.title'])
 
   return (
     <>

@@ -938,3 +938,35 @@ def test_end_user_email_login_creates_account_without_builder_resources(
     assert sqlite_session.scalar(select(TenantAccountJoin)) is None
     assert sqlite_session.scalar(select(Tenant)) is None
     account_domain.policy.try_join_default_workspace.assert_not_called()
+
+
+def test_cloud_password_login_recovers_uninitialized_account_already_in_workspace(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    dependencies, _, _, _ = _invited_world(
+        sqlite_session_factory,
+        redis_transport,
+        password=True,
+        status=AccountStatus.UNINITIALIZED,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(TenantAccountJoin(tenant_id="workspace-1", account_id="account-1", role=TenantAccountRole.NORMAL))
+
+    result = dependencies.service(defer_workspace_creation=True).login_with_password(
+        PasswordLoginCommand(
+            email="invitee@example.com",
+            password="password",
+            invite_token=None,
+            ip_address="127.0.0.1",
+        )
+    )
+
+    assert result.workspace_found is True
+    assert result.tokens is not None
+    assert dependencies.workspaces_provisioning.account_ids == []
+    with sqlite_session_factory() as session:
+        account = session.get(Account, "account-1")
+        assert account is not None
+        assert account.status == AccountStatus.ACTIVE
+        assert account.initialized_at is not None

@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "اضغط مطولاً للتحدث",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "رُفض التعديل. تحقق من قفل التحرير وأعد المحاولة.",
+  "pointAndTalk.maxLength": "استخدم {{limit}} أحرف كحد أقصى.",
   "pointAndTalk.readOnly": "اللوحة للقراءة فقط. فعّل التحرير وأعد المحاولة.",
   "pointAndTalk.renderFailed": "تعذّر عرض تغييرات المسودة.",
   "pointAndTalk.repair": "إرسال الخطأ إلى الوكيل لإصلاحه",

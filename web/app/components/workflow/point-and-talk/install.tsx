@@ -42,7 +42,7 @@ export default function Install({
         if (!open) close()
       }}
     >
-      <DialogContent className="w-112">
+      <DialogContent className="w-md">
         <DialogHeader>
           <DialogTitle>{t(($) => $['installModal.installPlugin'], { ns: 'plugin' })}</DialogTitle>
           <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />

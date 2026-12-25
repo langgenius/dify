@@ -29,6 +29,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console import console_ns
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.audio import (
@@ -41,6 +42,15 @@ from controllers.console.agent.build_session import (
     AgentBuildDraftApplyApi,
     AgentBuildDraftCheckoutApi,
     AgentDebugConversationRefreshApi,
+)
+from controllers.console.agent.call_agent_checklist import WorkflowCallAgentChecklistApi
+from controllers.console.agent.call_targets import (
+    AgentCallTargetCardApi,
+    AgentCallTargetListApi,
+    AgentCallTargetReferencesApi,
+    WorkflowCallTargetCardApi,
+    WorkflowCallTargetListApi,
+    WorkflowCallTargetReferencesApi,
 )
 from controllers.console.agent.composer import (
     AgentComposerApi,
@@ -82,6 +92,19 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from controllers.console.agent_call_files import (
+    AgentLogCallFileApi,
+    NativeTargetCallFileApi,
+    WorkflowLastRunCallFileApi,
+    WorkflowLogCallFileApi,
+)
+from controllers.console.agent_call_logs import (
+    AgentAppCallLogsApi,
+    NativeTargetCallLogsApi,
+    PreviewCallStatusesApi,
+    WorkflowLastRunCallLogsApi,
+    WorkflowNodeCallLogsApi,
+)
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
@@ -99,6 +122,9 @@ from controllers.console.app.completion import (
 )
 from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.app.webapp_access import AppWebAppAccessApi, AppWebAppAccessSubjectsApi
+from controllers.console.app.workflow import PublishedWorkflowApi
+from controllers.console.app.workflow_app_log import WorkflowAppLogAgentCallNodesApi
+from controllers.console.app.workflow_run import WorkflowRunNodeExecutionListApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -272,6 +298,16 @@ def _agent_console_app() -> Flask:
     api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
     api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
     api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
+    api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
+    api.add_resource(PublishedWorkflowApi, "/apps/<uuid:app_id>/workflows/publish")
+    api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
+    api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
+    api.add_resource(WorkflowCallTargetCardApi, f"{workflow_composer}/call-agents/<string:kind>/<uuid:target_id>/card")
+    api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
+    api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
+    api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
+    api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
+    api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
     api.add_resource(SnippetAgentComposerApi, snippet_composer)
     api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
     api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
@@ -295,6 +331,12 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
     api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
     api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+    agent_targets = "/agent/<uuid:agent_id>/composer/call-agents"
+    api.add_resource(AgentCallTargetListApi, agent_targets)
+    api.add_resource(AgentCallTargetReferencesApi, f"{agent_targets}/references")
+    api.add_resource(AgentCallTargetCardApi, f"{agent_targets}/<string:kind>/<uuid:target_id>/card")
+    api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
+    api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
     api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
     api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
     api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
@@ -313,6 +355,22 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
     api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
     api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+    call_log_routes = {
+        AgentLogCallFileApi,
+        AgentAppCallLogsApi,
+        NativeTargetCallLogsApi,
+        NativeTargetCallFileApi,
+        WorkflowAppLogAgentCallNodesApi,
+        WorkflowLastRunCallFileApi,
+        PreviewCallStatusesApi,
+        WorkflowLastRunCallLogsApi,
+        WorkflowLogCallFileApi,
+        WorkflowNodeCallLogsApi,
+        WorkflowRunNodeExecutionListApi,
+    }
+    for resource in console_ns.resources:
+        if resource.resource in call_log_routes:
+            api.add_resource(resource.resource, *resource.urls, **resource.kwargs)
     api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
     api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
     api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")

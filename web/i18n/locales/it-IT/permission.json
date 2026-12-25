@@ -109,6 +109,8 @@
   "role.ownerOnly": "Solo il proprietario può trasferire lo spazio di lavoro.",
   "role.searchPlaceholder": "Cerca ruoli...",
   "role.tab": "Ruoli",
+  "role.upgradeTip.description": "Esegui l’upgrade del piano per creare ruoli personalizzati e configurare le autorizzazioni dell’area di lavoro.",
+  "role.upgradeTip.title": "Esegui l’upgrade per gestire ruoli e autorizzazioni",
   "role.workspaceRoles.description": "Crea ruoli e definisci cosa può fare ciascun ruolo in questo workspace.",
   "role.workspaceRoles.title": "Ruoli del workspace",
   "startFrom.permissionSet": "Parti da un set esistente",

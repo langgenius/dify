@@ -317,6 +317,7 @@ describe('CreateFromDSLDialog', () => {
       {
         currentUserId: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
+        appDeployEnabled: false,
         resourceAccessConfigAvailable: false,
       },
     )
@@ -346,6 +347,7 @@ describe('CreateFromDSLDialog', () => {
       {
         currentUserId: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
+        appDeployEnabled: false,
         resourceAccessConfigAvailable: false,
       },
     )
@@ -519,6 +521,7 @@ describe('CreateFromDSLDialog', () => {
       {
         currentUserId: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
+        appDeployEnabled: false,
         resourceAccessConfigAvailable: false,
       },
     )

@@ -109,6 +109,8 @@
   "role.ownerOnly": "Alleen de eigenaar kan de werkruimte overdragen.",
   "role.searchPlaceholder": "Rollen zoeken...",
   "role.tab": "Rollen",
+  "role.upgradeTip.description": "Upgrade uw abonnement om aangepaste rollen aan te maken en werkruimterechten te configureren.",
+  "role.upgradeTip.title": "Upgrade om rollen en rechten te beheren",
   "role.workspaceRoles.description": "Maak rollen en bepaal wat elke rol in deze werkruimte kan doen.",
   "role.workspaceRoles.title": "Werkruimterollen",
   "startFrom.permissionSet": "Beginnen met een bestaande set",

@@ -16,7 +16,9 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_ids
+from repositories.agent.composer_candidate_repository import advance_composer_revision, agent_composer_scope
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.agent.prompt_mentions import agent_mention_ids
 from services.agent.version_store import (
     AgentVersionDetail,
     AgentVersionRestored,
@@ -28,13 +30,14 @@ from services.agent.version_store import (
 from services.file_reference_parser import added_trusted_upload_file_ids
 
 
-def _agent(session: Session, tenant_id: str, agent_id: str) -> Agent:
+def _agent(session: Session, tenant_id: str, agent_id: str, *, lock: bool = False) -> Agent:
     """Load a tenant-owned roster Agent, preserving the legacy archived-Agent behavior."""
-    agent = session.scalar(
+    query = (
         select(Agent)
         .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.scope == AgentScope.ROSTER)
         .limit(1)
     )
+    agent = session.scalar(query.with_for_update() if lock else query)
     if agent is None:
         raise VersionAgentNotFoundError
     return agent
@@ -128,7 +131,7 @@ class SQLAlchemyAgentVersionRepository:
         unavailable snapshot or upload leaves the previous draft unchanged.
         """
         with self._session_factory.begin() as session:
-            agent = _agent(session, tenant_id, agent_id)
+            agent = _agent(session, tenant_id, agent_id, lock=True)
             snapshot = find_visible_agent_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=version_id)
             if snapshot is None:
                 raise AgentVersionUnavailableError
@@ -171,7 +174,16 @@ class SQLAlchemyAgentVersionRepository:
             draft.updated_by = account_id
             agent.active_config_is_published = snapshot.id == agent.active_config_snapshot_id
             agent.updated_by = account_id
-            session.flush()
+            advance_composer_revision(
+                session,
+                tenant_id=tenant_id,
+                scope=agent_composer_scope(agent_id),
+                managed=bool(
+                    config.call_agents
+                    or config.allow_temporary_agents
+                    or agent_mention_ids(config.prompt.system_prompt)
+                ),
+            )
             return AgentVersionRestored(
                 result="success",
                 active_config_snapshot_id=agent.active_config_snapshot_id or snapshot.id,

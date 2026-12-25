@@ -6,6 +6,7 @@ import type { CodeTheme } from './code-highlight'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import {
   lazy,
   memo,
@@ -227,8 +228,8 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
   const echartsRef = useRef<EChartsReact | null>(null)
   const isInitialRenderRef = useRef<boolean>(true) // Track if this is initial render
   const chartInstanceRef = useRef<EChartsType | null>(null) // Direct reference to ECharts instance
-  const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null) // For debounce handling
-  const chartReadyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const resizeTimeout = useTimeout() // For debounce handling
+  const chartReadyTimeout = useTimeout()
   const finishedEventsRef = useRef<{ option: EChartsOption | null; count: number }>({
     option: null,
     count: 0,
@@ -240,20 +241,6 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
   const [chart, setChart] = useState(() => getNextChart(initialChart, language, children))
   if (chart.language !== language || (language === 'echarts' && chart.children !== children))
     setChart(getNextChart(chart, language, children))
-
-  const clearResizeTimer = useCallback(() => {
-    if (!resizeTimerRef.current) return
-
-    clearTimeout(resizeTimerRef.current)
-    resizeTimerRef.current = null
-  }, [])
-
-  const clearChartReadyTimer = useCallback(() => {
-    if (!chartReadyTimerRef.current) return
-
-    clearTimeout(chartReadyTimerRef.current)
-    chartReadyTimerRef.current = null
-  }, [])
 
   const echartsStyle = useMemo(
     () => ({
@@ -273,13 +260,10 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
 
   // Debounce resize operations
   const debouncedResize = useCallback(() => {
-    clearResizeTimer()
-
-    resizeTimerRef.current = setTimeout(() => {
+    resizeTimeout.start(200, () => {
       if (chartInstanceRef.current) chartInstanceRef.current.resize()
-      resizeTimerRef.current = null
-    }, 200)
-  }, [clearResizeTimer])
+    })
+  }, [resizeTimeout])
 
   // Handle ECharts instance initialization
   const handleChartReady = useCallback(
@@ -287,13 +271,11 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       chartInstanceRef.current = instance
 
       // Force resize to ensure timeline displays correctly
-      clearChartReadyTimer()
-      chartReadyTimerRef.current = setTimeout(() => {
+      chartReadyTimeout.start(200, () => {
         if (chartInstanceRef.current) chartInstanceRef.current.resize()
-        chartReadyTimerRef.current = null
-      }, 200)
+      })
     },
-    [clearChartReadyTimer],
+    [chartReadyTimeout],
   )
 
   // Store event handlers in useMemo to avoid recreating them
@@ -333,20 +315,18 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
 
     return () => {
       window.removeEventListener('resize', handleResize)
-      clearResizeTimer()
-      clearChartReadyTimer()
+      resizeTimeout.clear()
+      chartReadyTimeout.clear()
       chartInstanceRef.current = null
     }
-  }, [language, debouncedResize, clearResizeTimer, clearChartReadyTimer])
+  }, [language, debouncedResize, resizeTimeout, chartReadyTimeout])
 
   useEffect(() => {
     return () => {
-      clearResizeTimer()
-      clearChartReadyTimer()
       chartInstanceRef.current = null
       echartsRef.current = null
     }
-  }, [clearResizeTimer, clearChartReadyTimer])
+  }, [])
 
   // Cache rendered content to avoid unnecessary re-renders
   const renderCodeContent = useMemo(() => {

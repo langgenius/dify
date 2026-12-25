@@ -109,6 +109,8 @@
   "role.ownerOnly": "ワークスペースを譲渡できるのは所有者だけです。",
   "role.searchPlaceholder": "ロールを検索...",
   "role.tab": "ロール",
+  "role.upgradeTip.description": "プランをアップグレードすると、カスタムロールの作成やワークスペース権限の設定ができます。",
+  "role.upgradeTip.title": "アップグレードしてロールと権限を管理",
   "role.workspaceRoles.description": "ロールを作成し、このワークスペースで各ロールが実行できる操作を定義します。",
   "role.workspaceRoles.title": "ワークスペースロール",
   "startFrom.permissionSet": "既存の権限セットから始める",

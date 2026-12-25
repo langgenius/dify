@@ -19,7 +19,7 @@ function KeyValueItem({
   labelWidthClassName = 'w-10',
   value,
   maskedValue,
-  valueMaxWidthClassName = 'max-w-[162px]',
+  valueMaxWidthClassName = 'max-w-40.5',
 }: Props) {
   const { t } = useTranslation(['common'])
   const [isCopied, setIsCopied] = useState(false)

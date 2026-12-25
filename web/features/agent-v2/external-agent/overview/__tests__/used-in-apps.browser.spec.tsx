@@ -80,6 +80,34 @@ it('retries a failed first read and shows the newly loaded app', async () => {
   expect(references()).toHaveBeenCalledTimes(2)
 })
 
+// spec: agent-v2-access/count-direct-agent-app-callers-once
+it('opens an Agent App caller by its Agent ID and keeps existing Workflow links', async () => {
+  const parent = '33333333-3333-4333-8333-333333333333'
+  references().mockResolvedValue(
+    createExternalAgentReferences({
+      apps: [
+        appReference(),
+        appReference({
+          agent_id: parent,
+          app_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          mode: 'agent',
+          node_ids: [],
+          name: 'Billing Agent',
+        }),
+      ],
+    }),
+  )
+  await setup()
+
+  await expect.element(page.getByRole('heading', { name: /Used in apps.*2/ })).toBeVisible()
+  await expect
+    .element(page.getByRole('link', { name: /Billing Agent/ }))
+    .toHaveAttribute('href', `/agents/${parent}/configure`)
+  await expect
+    .element(page.getByRole('link', { name: /Approvals/ }))
+    .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/workflow')
+})
+
 it('uses the referenced App emoji and background instead of its workflow mode icon', async () => {
   references().mockResolvedValue(
     createExternalAgentReferences({

@@ -5,17 +5,20 @@ import { useTranslation } from 'react-i18next'
 export function ItemMenu({
   name,
   isBuiltin,
+  readOnly = false,
   onOpen,
   onDuplicate,
   onDelete,
 }: {
   name: string
   isBuiltin: boolean
+  readOnly?: boolean
   onOpen: () => void
   onDuplicate: () => void
   onDelete: () => void
 }) {
   const { t } = useTranslation(['common', 'permission'])
+  const isReadOnly = isBuiltin || readOnly
 
   return (
     <Menu>
@@ -32,14 +35,14 @@ export function ItemMenu({
       />
       <MenuContent align="end" className="min-w-40">
         <MenuItem onClick={onOpen}>
-          {isBuiltin
+          {isReadOnly
             ? t(($) => $['operation.view'], { ns: 'common' })
             : t(($) => $['operation.edit'], { ns: 'common' })}
         </MenuItem>
-        <MenuItem onClick={onDuplicate}>
+        <MenuItem disabled={readOnly} onClick={onDuplicate}>
           {t(($) => $['common.duplicateAction'], { ns: 'permission' })}
         </MenuItem>
-        {!isBuiltin && (
+        {!isReadOnly && (
           <>
             <MenuSeparator />
             <MenuItem variant="destructive" onClick={onDelete}>

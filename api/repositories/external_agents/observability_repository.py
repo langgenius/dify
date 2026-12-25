@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import starmap
 from sqlite3 import Connection as SQLiteConnection
@@ -23,12 +24,14 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, defer, sessionmaker
+from sqlalchemy.orm import Session, aliased, defer, sessionmaker
 
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
+from models.enums import InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -55,12 +58,21 @@ from models.external_agent_trace import (
     ExternalAgentTraceStep as StepRow,
 )
 from models.model import App, Message, TraceAppConfig, UploadFile
+from models.workflow import Workflow, WorkflowRun
+from repositories.agent_calls.repository import _call, _matching_external_invocation
 from repositories.app.tracing_config_repository import trace_settings_from_column
+from services.agent_calls.contracts import CallNotFoundError, ParentScope, ParentSurface, TargetKind
+from services.external_agents.agent_call_trace import (
+    CALL_TRACE_CONTENT_KEY,
+    CallTraceAnchor,
+    ExternalCallExecutionFacts,
+)
 from services.external_agents.contracts import (
     ExternalAgentForbiddenError,
     ExternalAgentNotFoundError,
     ExternalAssetAccess,
     ExternalAuthType,
+    ExternalOrigin,
     ExternalSecretCodec,
 )
 from services.external_agents.io_contracts import JsonObject
@@ -216,7 +228,22 @@ class DatabaseExternalObservationAccess:
             raise ExternalAgentForbiddenError("The workspace role does not allow App reference details.")
         return scope.app_ids
 
+    def call_internal_trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
+        """Check current External target log access independently of the parent log and third-party export."""
+        if owner.origin != ExternalOrigin.AGENT_CALL or owner.tenant_id != context.active_workspace_id:
+            raise ObservationAccessDeniedError("trace_permission_denied")
+        if self._asset(context, owner.agent_id) not in {"owner", "admin", "editor"}:
+            raise ObservationAccessDeniedError("trace_permission_denied")
+        permissions = self._permissions.permissions(
+            context.active_workspace_id, context.account_id, agent_id=owner.agent_id
+        )
+        keys = permissions.agent.permission_keys_by_resource_ids([owner.agent_id]).get(owner.agent_id, ())
+        if "agent.acl.log_manage" not in keys:
+            raise ObservationAccessDeniedError("trace_permission_denied")
+
     def trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
+        if owner.origin == ExternalOrigin.AGENT_CALL:
+            raise ObservationAccessDeniedError("agent_call_trace_read_unavailable")
         role = self._assets.role(context)
         if owner.tenant_id != context.active_workspace_id or role not in {"owner", "admin", "editor"}:
             raise ObservationAccessDeniedError("run_read_permission_required")
@@ -299,8 +326,9 @@ class ExternalObservabilityRepository:
             is not None
         )
 
+    @classmethod
     def _owned(
-        self,
+        cls,
         session: Session,
         *,
         tenant_id: str,
@@ -334,7 +362,7 @@ class ExternalObservabilityRepository:
                 )
             )
         row = session.scalar(stmt.with_for_update() if lock else stmt)
-        if row is None or row.deleted_at is not None or self._tombstoned(session, row):
+        if row is None or row.deleted_at is not None or cls._tombstoned(session, row):
             raise ObservationNotFoundError("external_invocation_not_found")
         if (
             row.app_id is not None
@@ -607,6 +635,66 @@ class ExternalObservabilityRepository:
             usage.revision if usage else 0,
         )
 
+    def _call_trace_anchor(
+        self, session: Session, scope: ParentScope, call_id: str, *, now: datetime
+    ) -> CallTraceAnchor:
+        """Resolve the exact settled or live Call's original and retained external Invocation."""
+        try:
+            _, call, _ = _call(session, scope, call_id, lock=False)
+        except CallNotFoundError as error:
+            raise ObservationNotFoundError("trace_invocation_unavailable") from error
+        invocation_id = call.execution_ref
+        if invocation_id is None or _matching_external_invocation(session, scope, call, invocation_id) is None:
+            raise ObservationNotFoundError("trace_invocation_unavailable")
+        invocation = self._owned(session, tenant_id=scope.tenant_id, invocation_id=invocation_id, now=now)
+        return CallTraceAnchor(
+            self._owner_value(invocation), (invocation.job_config or {}).get(CALL_TRACE_CONTENT_KEY) is True
+        )
+
+    def call_trace_anchor(self, scope: ParentScope, call_id: str, *, now: datetime) -> CallTraceAnchor:
+        """Expose only durable identity and capture evidence before the current viewer is admitted."""
+        with self._sessions() as session:
+            return self._call_trace_anchor(session, scope, call_id, now=now)
+
+    def call_execution_facts(
+        self, scope: ParentScope, call_id: str, *, now: datetime
+    ) -> ExternalCallExecutionFacts | None:
+        """Read proved totals and sanitized steps for one server-resolved original execution."""
+        try:
+            with self._sessions() as session:
+                anchor = self._call_trace_anchor(session, scope, call_id, now=now)
+                owner = anchor.owner
+                snapshot = self._snapshot(session, tenant_id=owner.tenant_id, invocation_id=owner.id)
+        except (ObservationNotFoundError, ObservationExpiredError):
+            return None
+        steps = snapshot.steps if owner.tracing_enabled and snapshot is not None else ()
+        if not anchor.capture_content:
+            steps = tuple(replace(step, error=None, raw_data={}) for step in steps)
+        return ExternalCallExecutionFacts(
+            execution_id=owner.id,
+            reported_total_tokens=snapshot.call_total_tokens if snapshot is not None else None,
+            steps=steps,
+            capture_enabled=owner.tracing_enabled,
+            capture_content=owner.tracing_enabled and anchor.capture_content,
+            ended_at=owner.ended_at,
+        )
+
+    def call_trace_snapshot(
+        self, scope: ParentScope, call_id: str, *, anchor: CallTraceAnchor, now: datetime
+    ) -> TraceSnapshot | None:
+        """Recheck association and retention before loading a previously admitted trace."""
+        with self._sessions() as session:
+            latest = self._call_trace_anchor(session, scope, call_id, now=now)
+            if (
+                latest.owner.id != anchor.owner.id
+                or latest.owner.agent_id != anchor.owner.agent_id
+                or latest.owner.connection_revision_id != anchor.owner.connection_revision_id
+                or latest.capture_content != anchor.capture_content
+                or not latest.owner.tracing_enabled
+            ):
+                raise ObservationNotFoundError("trace_invocation_unavailable")
+            return self._snapshot(session, tenant_id=latest.owner.tenant_id, invocation_id=latest.owner.id)
+
     def snapshot(self, *, tenant_id: str, invocation_id: str) -> TraceSnapshot | None:
         with self._sessions() as session:
             return self._snapshot(session, tenant_id=tenant_id, invocation_id=invocation_id)
@@ -620,6 +708,11 @@ class ExternalObservabilityRepository:
             )
             if not invocation.tracing_enabled or invocation.connection_revision_id != owner.connection_revision_id:
                 raise ObservationConflictError("trace_owner_changed")
+            if (
+                invocation.origin == ExternalOrigin.AGENT_CALL
+                and (invocation.job_config or {}).get(CALL_TRACE_CONTENT_KEY) is not True
+            ):
+                trace = replace(trace, steps=tuple(replace(step, error=None, raw_data={}) for step in trace.steps))
             record = session.scalar(
                 select(ExternalAgentTraceRecord).where(
                     ExternalAgentTraceRecord.tenant_id == owner.tenant_id,
@@ -743,56 +836,176 @@ class ExternalObservabilityRepository:
         if type(revision) is not int or revision < 0:
             raise ValueError("invalid_usage_revision")
         with self._sessions.begin() as session:
-            self._owned(session, tenant_id=owner.tenant_id, invocation_id=owner.id, now=now, lock=True, ingest=True)
-            current = session.scalar(
-                select(ExternalAgentTraceUsageSummary).where(
-                    ExternalAgentTraceUsageSummary.tenant_id == owner.tenant_id,
-                    ExternalAgentTraceUsageSummary.invocation_id == owner.id,
+            invocation = self._owned(
+                session, tenant_id=owner.tenant_id, invocation_id=owner.id, now=now, lock=True, ingest=True
+            )
+            self._persist_reported_usage(session, invocation, usage, revision=revision, now=now)
+
+    @classmethod
+    def record_agent_call_receipt_usage(
+        cls,
+        session: Session,
+        *,
+        invocation: ExternalAgentInvocation,
+        usage: ReportedCallUsage,
+        revision: int,
+        now: datetime,
+    ) -> None:
+        """Persist proved cumulative usage while the Call receipt owns this Invocation's write lock."""
+        if invocation.origin != ExternalOrigin.AGENT_CALL:
+            raise ObservationConflictError("trace_owner_changed")
+        cls._owned(session, tenant_id=invocation.tenant_id, invocation_id=invocation.id, now=now, ingest=True)
+        cls._persist_reported_usage(session, invocation, usage, revision=revision, now=now)
+
+    @staticmethod
+    def _persist_reported_usage(
+        session: Session, invocation: ExternalAgentInvocation, usage: ReportedCallUsage, *, revision: int, now: datetime
+    ) -> None:
+        """Apply one invocation-owned CAS without creating another execution or token charge."""
+        current = session.scalar(
+            select(ExternalAgentTraceUsageSummary).where(
+                ExternalAgentTraceUsageSummary.tenant_id == invocation.tenant_id,
+                ExternalAgentTraceUsageSummary.invocation_id == invocation.id,
+            )
+        )
+        changed = current is None or revision > current.revision
+        if current is None:
+            session.add(
+                ExternalAgentTraceUsageSummary(
+                    invocation_id=invocation.id,
+                    tenant_id=invocation.tenant_id,
+                    total_tokens=usage.total_tokens,
+                    source_path=usage.source_path,
+                    adapter=usage.adapter,
+                    revision=revision,
+                    updated_at=_db_time(now),
                 )
             )
-            changed = current is None or revision > current.revision
-            if current is None:
-                session.add(
-                    ExternalAgentTraceUsageSummary(
-                        invocation_id=owner.id,
-                        tenant_id=owner.tenant_id,
-                        total_tokens=usage.total_tokens,
-                        source_path=usage.source_path,
-                        adapter=usage.adapter,
-                        revision=revision,
-                        updated_at=_db_time(now),
-                    )
-                )
-            elif revision == current.revision and (current.total_tokens, current.source_path, current.adapter) != (
+        elif revision == current.revision and (current.total_tokens, current.source_path, current.adapter) != (
+            usage.total_tokens,
+            usage.source_path,
+            usage.adapter,
+        ):
+            raise ObservationConflictError("call_usage_revision_conflict")
+        elif revision > current.revision:
+            current.total_tokens, current.source_path, current.adapter = (
                 usage.total_tokens,
                 usage.source_path,
                 usage.adapter,
-            ):
-                raise ObservationConflictError("call_usage_revision_conflict")
-            elif revision > current.revision:
-                current.total_tokens, current.source_path, current.adapter = (
-                    usage.total_tokens,
-                    usage.source_path,
-                    usage.adapter,
+            )
+            current.revision, current.updated_at = revision, _db_time(now)
+        if changed:
+            record = session.scalar(
+                select(ExternalAgentTraceRecord).where(
+                    ExternalAgentTraceRecord.tenant_id == invocation.tenant_id,
+                    ExternalAgentTraceRecord.invocation_id == invocation.id,
                 )
-                current.revision, current.updated_at = revision, _db_time(now)
-            if changed:
-                record = session.scalar(
-                    select(ExternalAgentTraceRecord).where(
-                        ExternalAgentTraceRecord.tenant_id == owner.tenant_id,
-                        ExternalAgentTraceRecord.invocation_id == owner.id,
-                    )
+            )
+            if record is None:
+                record = ExternalAgentTraceRecord(
+                    invocation_id=invocation.id,
+                    tenant_id=invocation.tenant_id,
+                    agent_id=invocation.agent_id,
+                    state=TraceState.COLLECTING if invocation.tracing_enabled else TraceState.NOT_REQUESTED,
                 )
-                if record is None:
-                    record = ExternalAgentTraceRecord(
-                        invocation_id=owner.id,
-                        tenant_id=owner.tenant_id,
-                        agent_id=owner.agent_id,
-                        state=TraceState.COLLECTING if owner.tracing_enabled else TraceState.NOT_REQUESTED,
+                session.add(record)
+            record.revision += 1
+            record.updated_at = _db_time(now)
+
+    @staticmethod
+    def _production_invocation() -> sa.ColumnElement[bool]:
+        """Filter the scoped Invocation query by the original run, preserving one row per dispatch.
+
+        Delegation is an ownership marker, not an execution mode. A nested Parent
+        can have a different app and no Workflow ID. Require a matching root in
+        the same tenant and principal, and omit calls whose origin is lost.
+        """
+        invocation, call, parent = ExternalAgentInvocation, AgentCall, AgentCallParentRun
+        root = aliased(AgentCallParentRun)
+        # Explore and scheduled runs can have an account principal, just like Preview.
+        app_run = (
+            select(Message.id)
+            .where(
+                Message.id == root.source_message_id,
+                Message.app_id == root.app_id,
+                Message.conversation_id == root.conversation_id,
+                Message.invoke_from.in_(
+                    (
+                        InvokeFrom.WEB_APP,
+                        InvokeFrom.SERVICE_API,
+                        InvokeFrom.OPENAPI,
+                        InvokeFrom.EXPLORE,
+                        InvokeFrom.TRIGGER,
                     )
-                    session.add(record)
-                record.revision += 1
-                record.updated_at = _db_time(now)
+                ),
+            )
+            .correlate(root)
+            .exists()
+        )
+        workflow_run = (
+            select(WorkflowRun.id)
+            .where(
+                WorkflowRun.id == root.workflow_run_id,
+                WorkflowRun.tenant_id == root.tenant_id,
+                WorkflowRun.app_id == root.app_id,
+                WorkflowRun.version != Workflow.VERSION_DRAFT,
+                WorkflowRun.triggered_from.in_(
+                    (
+                        WorkflowRunTriggeredFrom.APP_RUN,
+                        WorkflowRunTriggeredFrom.SCHEDULE,
+                        WorkflowRunTriggeredFrom.WEBHOOK,
+                        WorkflowRunTriggeredFrom.PLUGIN,
+                    )
+                ),
+            )
+            .correlate(root)
+            .exists()
+        )
+        # Multiple Agent nodes can share a Workflow root. EXISTS never multiplies dispatches.
+        delegated = (
+            select(call.id)
+            .join(
+                parent,
+                sa.and_(
+                    parent.id == call.parent_run_id,
+                    parent.tenant_id == call.tenant_id,
+                    parent.root_run_id == call.root_run_id,
+                ),
+            )
+            .join(
+                root,
+                sa.and_(
+                    root.tenant_id == parent.tenant_id,
+                    root.root_run_id == parent.root_run_id,
+                    root.principal_kind == parent.principal_kind,
+                    root.principal_id == parent.principal_id,
+                    root.parent_call_id.is_(None),
+                ),
+            )
+            .where(
+                call.id == invocation.id,
+                call.tenant_id == invocation.tenant_id,
+                call.target_kind == TargetKind.EXTERNAL,
+                call.target_id == invocation.agent_id,
+                parent.app_id == invocation.app_id,
+                parent.principal_id == invocation.initiator_id,
+                # The context and revision keys each have one UUID and one text representation.
+                sa.cast(call.context_id, sa.String) == invocation.binding_epoch,
+                sa.cast(invocation.connection_revision_id, sa.String) == call.snapshot_id,
+                or_(
+                    sa.and_(root.surface == ParentSurface.AGENT_APP, root.id == root.root_run_id, app_run),
+                    sa.and_(
+                        root.surface == ParentSurface.WORKFLOW, root.workflow_run_id == root.root_run_id, workflow_run
+                    ),
+                ),
+            )
+            .correlate(invocation)
+            .exists()
+        )
+        return or_(
+            invocation.origin == ExternalOrigin.PRODUCTION,
+            sa.and_(invocation.origin == ExternalOrigin.AGENT_CALL, delegated),
+        )
 
     def metrics(
         self, *, tenant_id: str, agent_id: str, scope: MonitoringScope, query: MonitoringQuery, now: datetime
@@ -804,7 +1017,7 @@ class ExternalObservabilityRepository:
             .where(
                 invocation.tenant_id == tenant_id,
                 invocation.agent_id == agent_id,
-                invocation.origin == "production",
+                self._production_invocation(),
                 invocation.dispatched_at >= _db_time(query.start),
                 invocation.dispatched_at < _db_time(query.end),
                 invocation.deleted_at.is_(None),
@@ -911,7 +1124,7 @@ class ExternalObservabilityRepository:
                 .where(
                     invocation.tenant_id == tenant_id,
                     invocation.agent_id == agent_id,
-                    invocation.origin == "production",
+                    self._production_invocation(),
                     invocation.dispatched_at >= _db_time(query.start),
                     invocation.dispatched_at < _db_time(query.end),
                     invocation.deleted_at.is_(None),
@@ -1117,6 +1330,8 @@ class ExternalObservabilityRepository:
         """
         with self._sessions.begin() as session:
             invocation = self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, lock=True)
+            if invocation.origin == ExternalOrigin.AGENT_CALL:
+                return ()
             record = session.scalar(
                 select(ExternalAgentTraceRecord).where(
                     ExternalAgentTraceRecord.tenant_id == tenant_id,
@@ -1211,6 +1426,8 @@ class ExternalObservabilityRepository:
             # Trace/usage writers take this same lock. Revision, steps, usage
             # and local terminal facts therefore form one coherent snapshot.
             row = self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, lock=True)
+            if row.origin == ExternalOrigin.AGENT_CALL:
+                raise ObservationAccessDeniedError("agent_call_uses_root_trace")
             owner = self._owner_value(row)
             snapshot = self._snapshot(session, tenant_id=tenant_id, invocation_id=invocation_id)
             targets = self._targets(session, tenant_id, invocation_id)
@@ -1305,6 +1522,7 @@ class ExternalObservabilityRepository:
                         ),
                     )
                     .where(
+                        invocation.origin != ExternalOrigin.AGENT_CALL,
                         record.targets_frozen.is_(True),
                         missing_target,
                         invocation.local_state.in_(("succeeded", "failed", "ended", "stopped")),
@@ -1332,7 +1550,11 @@ class ExternalObservabilityRepository:
             ).encode()
         ).hexdigest()
         with self._sessions.begin() as session:
-            self._owned(session, tenant_id=target.tenant_id, invocation_id=target.invocation_id, now=now, lock=True)
+            invocation = self._owned(
+                session, tenant_id=target.tenant_id, invocation_id=target.invocation_id, now=now, lock=True
+            )
+            if invocation.origin == ExternalOrigin.AGENT_CALL:
+                raise ObservationAccessDeniedError("agent_call_uses_root_trace")
             admitted = session.scalar(
                 select(ExternalAgentTraceTarget.id).where(
                     ExternalAgentTraceTarget.tenant_id == target.tenant_id,

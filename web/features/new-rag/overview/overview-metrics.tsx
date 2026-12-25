@@ -45,7 +45,7 @@ function MetricCard({
         {help && (
           <Infotip>
             <InfotipTrigger aria-label={help} />
-            <InfotipContent className="max-w-[260px]">{help}</InfotipContent>
+            <InfotipContent className="max-w-65">{help}</InfotipContent>
           </Infotip>
         )}
       </div>
@@ -194,7 +194,7 @@ export function QueryOutcomesChart() {
                 aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
                 className="ms-1 align-middle"
               />
-              <InfotipContent className="max-w-[260px]">
+              <InfotipContent className="max-w-65">
                 {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
               </InfotipContent>
             </Infotip>
@@ -222,7 +222,7 @@ export function QueryOutcomesChart() {
               aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
               className="ms-1 align-middle"
             />
-            <InfotipContent className="max-w-[260px]">
+            <InfotipContent className="max-w-65">
               {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
             </InfotipContent>
           </Infotip>
