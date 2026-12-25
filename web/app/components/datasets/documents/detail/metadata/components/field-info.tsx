@@ -119,7 +119,7 @@ const FieldInfo = ({
       >
         {label}
       </div>
-      <div className="flex grow items-center gap-1 text-text-secondary">
+      <div className="flex min-w-0 grow items-center gap-1 text-text-secondary">
         {valueIcon}
         {renderContent()}
       </div>

@@ -1,6 +1,6 @@
 import axe from 'axe-core'
 import { useState } from 'react'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import FieldInfo from '../field-info'
 
@@ -76,3 +76,32 @@ it('grows the editable metadata textarea with content and scrolls past its max h
   expect(cappedEl.getBoundingClientRect().height).toBeGreaterThanOrEqual(multiLineHeight)
   expect(cappedEl.scrollHeight).toBeGreaterThan(cappedEl.clientHeight)
 })
+
+it.each([
+  { label: 'desktop', width: 800, height: 600 },
+  { label: 'narrow', width: 414, height: 896 },
+])(
+  'keeps a long unbroken URL inside the metadata textarea column at $label width',
+  async ({ width, height }) => {
+    await page.viewport(width, height)
+    const longUrl = `https://example.com/${'segment'.repeat(30)}`
+    const screen = await render(
+      <div className="w-full p-4">
+        <FieldInfo label="Reference URL" value={longUrl} showEdit inputType="textarea" />
+      </div>,
+    )
+
+    const textarea = screen.getByRole('textbox', { name: 'Reference URL' })
+    await expect.element(textarea).toBeVisible()
+
+    const containerEl = screen.container.firstElementChild!
+    const containerRect = containerEl.getBoundingClientRect()
+    const rowRect = containerEl.firstElementChild!.getBoundingClientRect()
+    const textareaEl = textarea.element()
+    const textareaRect = textareaEl.getBoundingClientRect()
+
+    expect(rowRect.width).toBeLessThanOrEqual(containerRect.width)
+    expect(textareaRect.right).toBeLessThanOrEqual(containerRect.right)
+    expect(textareaEl.scrollWidth).toBeLessThanOrEqual(textareaEl.clientWidth)
+  },
+)
