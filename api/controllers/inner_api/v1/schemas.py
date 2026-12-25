@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -10,24 +11,53 @@ from pydantic import BaseModel, Field
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from services.account.inner_query_service import AccountSortField, InnerAccountRecord
+from services.app.inner_end_user_service import InnerEndUserRecord
 from services.app.inner_query_service import (
     AppSortField,
     InnerApiTokenRecord,
     InnerAppRecord,
     InnerSiteRecord,
 )
+from services.authorization_server.inner_token_service import InnerOAuthAccessTokenRecord
 from services.inner_query_types import SortOrder
 from services.knowledge.inner_query_service import (
     InnerDatasetRecord,
     InnerDocumentRecord,
     InnerPipelineRecord,
 )
+from services.workspace.inner_command_service import InnerMemberResourceTransferResult
 from services.workspace.inner_query_service import (
     InnerWorkspaceMemberRecord,
     InnerWorkspaceRecord,
     WorkspaceMemberSortField,
     WorkspaceSortField,
 )
+
+
+class InnerAccountStatus(StrEnum):
+    PENDING = "pending"
+    UNINITIALIZED = "uninitialized"
+    ACTIVE = "active"
+    BANNED = "banned"
+    CLOSED = "closed"
+
+
+class InnerWorkspaceStatus(StrEnum):
+    NORMAL = "normal"
+    ARCHIVE = "archive"
+
+
+class InnerWorkspaceMemberRole(StrEnum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    EDITOR = "editor"
+    NORMAL = "normal"
+    DATASET_OPERATOR = "dataset_operator"
+
+
+class InnerEndUserType(StrEnum):
+    SERVICE_API = "service_api"
+    BROWSER = "browser"
 
 
 def _opt_timestamp(value: datetime | None) -> int | None:
@@ -527,3 +557,209 @@ class InnerDocumentResponse(ResponseModel):
             created_at=to_timestamp(record.created_at),
             updated_at=to_timestamp(record.updated_at),
         )
+
+
+class InnerAccountCreatePayload(BaseModel):
+    """Request payload for creating an account via ``POST /inner/api/v1/accounts``."""
+
+    name: str = Field(min_length=1, max_length=255)
+    email: str = Field(min_length=1, max_length=255)
+    status: InnerAccountStatus = Field(default=InnerAccountStatus.ACTIVE)
+    password: str | None = Field(default=None, max_length=255, repr=False)
+    password_salt: str | None = Field(default=None, max_length=255, repr=False)
+    interface_language: str = Field(default="en-US", max_length=255)
+    interface_theme: str = Field(default="light", max_length=255)
+    timezone: str = Field(default="UTC", max_length=255)
+
+
+class InnerAccountUpdatePayload(BaseModel):
+    """Request payload for partially updating an account via ``PATCH /inner/api/v1/accounts/{id}``."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    email: str | None = Field(default=None, min_length=1, max_length=255)
+    status: InnerAccountStatus | None = Field(default=None)
+    password: str | None = Field(default=None, max_length=255, repr=False)
+    password_salt: str | None = Field(default=None, max_length=255, repr=False)
+    interface_language: str | None = Field(default=None, max_length=255)
+    timezone: str | None = Field(default=None, max_length=255)
+
+
+class InnerWorkspaceUpdatePayload(BaseModel):
+    """Request payload for partially updating a workspace."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    status: InnerWorkspaceStatus | None = Field(default=None)
+
+
+class InnerWorkspaceMemberAddPayload(BaseModel):
+    """Request payload for idempotently adding a member to a workspace."""
+
+    workspace_id: UUID
+    account_id: UUID
+    role: InnerWorkspaceMemberRole = Field(default=InnerWorkspaceMemberRole.NORMAL)
+    current: bool = Field(default=False)
+    invited_by: UUID | None = Field(default=None)
+
+
+class InnerWorkspaceMemberUpdatePayload(BaseModel):
+    """Request payload for updating a workspace membership with optional CAS role check."""
+
+    role: InnerWorkspaceMemberRole | None = Field(default=None)
+    current: bool | None = Field(default=None)
+    expected_role: InnerWorkspaceMemberRole | None = Field(default=None)
+
+
+class InnerWorkspaceMemberBatchDeletePayload(BaseModel):
+    """Constrained batch-delete payload for workspace memberships."""
+
+    workspace_id: UUID | None = Field(default=None)
+    account_id: UUID | None = Field(default=None)
+    join_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+    role_neq: InnerWorkspaceMemberRole | None = Field(default=None)
+
+
+class InnerBatchDeleteResponse(ResponseModel):
+    """Generic batch-delete count response."""
+
+    deleted: int
+
+
+class InnerWorkspaceOwnershipTransferPayload(BaseModel):
+    """Request payload for atomically transferring workspace ownership."""
+
+    from_account_id: UUID
+    to_account_id: UUID
+    from_new_role: InnerWorkspaceMemberRole = Field(default=InnerWorkspaceMemberRole.ADMIN)
+
+
+class InnerWorkspaceOwnershipTransferResponse(ResponseModel):
+    """Response for an atomic workspace ownership transfer."""
+
+    former_owner: InnerWorkspaceMemberResponse
+    new_owner: InnerWorkspaceMemberResponse
+
+
+class InnerMemberResourceTransferPayload(BaseModel):
+    """Request payload for transferring a member's workspace resources."""
+
+    target_account_id: UUID | None = Field(
+        default=None,
+        description="Target account UUID; defaults to the current workspace owner when omitted",
+    )
+
+
+class InnerMemberResourceTransferResponse(ResponseModel):
+    """Summary response for transferring a member's workspace resources."""
+
+    workspace_id: str
+    member_account_id: str
+    target_account_id: str
+    updated_rows: int
+    deleted_permissions: int
+
+    @classmethod
+    def from_result(cls, result: InnerMemberResourceTransferResult) -> InnerMemberResourceTransferResponse:
+        return cls(
+            workspace_id=result.workspace_id,
+            member_account_id=result.member_account_id,
+            target_account_id=result.target_account_id,
+            updated_rows=result.updated_rows,
+            deleted_permissions=result.deleted_permissions,
+        )
+
+
+class InnerEndUserGetOrCreatePayload(BaseModel):
+    """Request payload for idempotently resolving or creating an app-scoped end user."""
+
+    tenant_id: UUID
+    app_id: UUID
+    type: InnerEndUserType = Field(default=InnerEndUserType.BROWSER)
+    session_id: str = Field(min_length=1, max_length=255)
+    name: str = Field(default="", max_length=255)
+    external_user_id: str | None = Field(default=None, max_length=255)
+    is_anonymous: bool = Field(default=True)
+
+
+class InnerEndUserResponse(ResponseModel):
+    """Generic response for an end user."""
+
+    id: str
+    tenant_id: str
+    app_id: str | None
+    type: str
+    external_user_id: str | None
+    name: str | None
+    is_anonymous: bool
+    session_id: str
+    created_at: int
+    updated_at: int
+
+    @classmethod
+    def from_record(cls, record: InnerEndUserRecord) -> InnerEndUserResponse:
+        return cls(
+            id=record.id,
+            tenant_id=record.tenant_id,
+            app_id=record.app_id,
+            type=record.type,
+            external_user_id=record.external_user_id,
+            name=record.name,
+            is_anonymous=record.is_anonymous,
+            session_id=record.session_id,
+            created_at=to_timestamp(record.created_at),
+            updated_at=to_timestamp(record.updated_at),
+        )
+
+
+class InnerEndUserListResponse(ResponseModel):
+    """Batch-get response for end users."""
+
+    items: list[InnerEndUserResponse]
+
+
+class InnerEndUserGetOrCreateResponse(ResponseModel):
+    """Response for ``POST /inner/api/v1/end-users:getOrCreate``."""
+
+    end_user: InnerEndUserResponse
+    created: bool
+
+
+class InnerOAuthTokenLookupPayload(BaseModel):
+    """Request payload for looking up an active OAuth access token by its hash."""
+
+    token_hash: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class InnerOAuthAccessTokenResponse(ResponseModel):
+    """Read response for an active OAuth access token (never echoes ``token_hash``)."""
+
+    id: str
+    subject_email: str
+    subject_issuer: str | None
+    account_id: str | None
+    client_id: str
+    device_label: str
+    prefix: str
+    expires_at: int
+    last_used_at: int | None
+    created_at: int
+
+    @classmethod
+    def from_record(cls, record: InnerOAuthAccessTokenRecord) -> InnerOAuthAccessTokenResponse:
+        return cls(
+            id=record.id,
+            subject_email=record.subject_email,
+            subject_issuer=record.subject_issuer,
+            account_id=record.account_id,
+            client_id=record.client_id,
+            device_label=record.device_label,
+            prefix=record.prefix,
+            expires_at=to_timestamp(record.expires_at),
+            last_used_at=_opt_timestamp(record.last_used_at),
+            created_at=to_timestamp(record.created_at),
+        )
+
+
+class InnerOAuthTokenRevokeResponse(ResponseModel):
+    """Response for CAS OAuth access token revocation."""
+
+    revoked: bool

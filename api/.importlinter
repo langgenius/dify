@@ -3684,8 +3684,12 @@ type = forbidden
 source_modules =
     services.inner_query_types
     services.account.inner_query_service
+    services.account.inner_command_service
     services.workspace.inner_query_service
+    services.workspace.inner_command_service
     services.app.inner_query_service
+    services.app.inner_end_user_service
+    services.authorization_server.inner_token_service
     services.knowledge.inner_query_service
 forbidden_modules =
     adapters
@@ -3728,8 +3732,12 @@ type = forbidden
 source_modules =
     repositories.inner_query_helpers
     repositories.account.inner_query_repository
+    repositories.account.inner_command_repository
     repositories.workspace.inner_query_repository
+    repositories.workspace.inner_command_repository
     repositories.app.inner_query_repository
+    repositories.app.inner_end_user_repository
+    repositories.oauth.inner_token_repository
     repositories.knowledge.inner_query_repository
 forbidden_modules =
     adapters

@@ -13,6 +13,7 @@ from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now, utc_now
 from libs.helper import RateLimiter
 from libs.oauth import GitHubOAuth, GoogleOAuth
+from repositories.account.inner_command_repository import SQLAlchemyInnerAccountCommandRepository
 from repositories.account.inner_query_repository import SQLAlchemyInnerAccountQueryRepository
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -60,6 +61,7 @@ from services.account.forgot_password_adapters import (
     SystemFeatureServiceForgotPasswordRegistrationPolicy,
 )
 from services.account.forgot_password_service import AccountForgotPasswordService
+from services.account.inner_command_service import InnerAccountCommandService
 from services.account.inner_query_service import InnerAccountQueryService
 from services.account.login_adapters import (
     AccountActivationConsoleAuthInvitationGateway,
@@ -126,6 +128,7 @@ class AccountServices:
     lifecycle: AccountService
     identity: AccountIdentityGateway
     inner_queries: InnerAccountQueryService
+    inner_commands: InnerAccountCommandService
 
 
 def _build_account_oauth_service(
@@ -384,5 +387,8 @@ def build_account_services(
         profile=AccountProfileService(accounts=accounts),
         inner_queries=InnerAccountQueryService(
             repository=SQLAlchemyInnerAccountQueryRepository(session_factory=database_client),
+        ),
+        inner_commands=InnerAccountCommandService(
+            repository=SQLAlchemyInnerAccountCommandRepository(session_factory=database_client),
         ),
     )

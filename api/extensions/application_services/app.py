@@ -18,6 +18,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.inner_end_user_repository import SQLAlchemyInnerEndUserRepository
 from repositories.app.inner_query_repository import SQLAlchemyInnerAppQueryRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
@@ -38,6 +39,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.inner_end_user_service import InnerEndUserService
 from services.app.inner_query_service import InnerAppQueryService
 from services.app.query_service import AppDiscoveryService
 from services.app.run_access import AppRunAccessService
@@ -73,6 +75,7 @@ class AppServices:
     console: ConsoleAppService
     enterprise: EnterpriseAppService
     inner_queries: InnerAppQueryService
+    inner_end_users: InnerEndUserService
     triggers: AppTriggerStore
     trigger_status: AppTriggerService
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
@@ -176,6 +179,9 @@ def build_app_services(
         ),
         inner_queries=InnerAppQueryService(
             repository=SQLAlchemyInnerAppQueryRepository(session_factory=database_client),
+        ),
+        inner_end_users=InnerEndUserService(
+            repository=SQLAlchemyInnerEndUserRepository(session_factory=database_client),
         ),
         triggers=triggers,
         trigger_status=AppTriggerService(triggers=triggers),

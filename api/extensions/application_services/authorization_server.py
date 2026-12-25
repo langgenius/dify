@@ -16,6 +16,7 @@ from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowled
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
 from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
+from repositories.oauth.inner_token_repository import SQLAlchemyInnerOAuthTokenRepository
 from services.authorization_server.adapters import (
     RedisAuthorizationCodeStore,
     RedisRegistrationRateLimit,
@@ -31,6 +32,7 @@ from services.authorization_server.contracts import (
     ConnectionDirectory,
     GrantIssuer,
 )
+from services.authorization_server.inner_token_service import InnerOAuthTokenService
 from services.authorization_server.ports import WorkspaceNames
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
@@ -48,6 +50,7 @@ class AuthorizationServerServices:
     knowledge_tokens: GrantIssuer
     urls: AuthorizationUrlSettings
     openapi: ProtectedResource
+    inner_tokens: InnerOAuthTokenService
 
 
 def authorization_server_settings() -> AuthorizationServerSettings:
@@ -119,4 +122,7 @@ def build_authorization_server_services(
         knowledge_tokens=PersonalTokenIssuer(resource=knowledge, grants=grants),
         urls=urls,
         openapi=openapi,
+        inner_tokens=InnerOAuthTokenService(
+            repository=SQLAlchemyInnerOAuthTokenRepository(session_factory=database_client, clock=utc_now),
+        ),
     )

@@ -44,6 +44,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .v1 import accounts as v1_accounts
     from .v1 import apps as v1_apps
     from .v1 import datasets as v1_datasets
+    from .v1 import end_users as v1_end_users
+    from .v1 import oauth_tokens as v1_oauth_tokens
     from .v1 import workspaces as v1_workspaces
     from .workspace import workspace
 
@@ -78,6 +80,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         v1_accounts,
         v1_apps,
         v1_datasets,
+        v1_end_users,
+        v1_oauth_tokens,
         v1_workspaces,
     )
 
@@ -113,6 +117,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _v1_accounts,
     _v1_apps,
     _v1_datasets,
+    _v1_end_users,
+    _v1_oauth_tokens,
     _v1_workspaces,
 ) = _register_controllers()
 
@@ -144,6 +150,8 @@ __all__ = [
     "_v1_accounts",
     "_v1_apps",
     "_v1_datasets",
+    "_v1_end_users",
+    "_v1_oauth_tokens",
     "_v1_workspaces",
     "_workspace",
     "api",

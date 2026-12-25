@@ -12,17 +12,31 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.v1.schemas import (
+    InnerAccountCreatePayload,
     InnerAccountListResponse,
     InnerAccountResponse,
     InnerAccountSearchPayload,
     InnerAccountSearchResponse,
+    InnerAccountUpdatePayload,
     InnerBatchGetByIdsPayload,
 )
 from controllers.inner_api.wraps import inner_api_only
 from extensions.ext_application_services import application_services
+from services.account.inner_command_service import (
+    InnerAccountCreateInput,
+    InnerAccountEmailConflictError,
+    InnerAccountNotFoundError,
+    InnerAccountUpdateInput,
+)
 from services.account.inner_query_service import InnerAccountSearchParams
 
-register_schema_models(inner_api_ns, InnerAccountSearchPayload, InnerBatchGetByIdsPayload)
+register_schema_models(
+    inner_api_ns,
+    InnerAccountSearchPayload,
+    InnerAccountCreatePayload,
+    InnerAccountUpdatePayload,
+    InnerBatchGetByIdsPayload,
+)
 register_response_schema_models(
     inner_api_ns,
     InnerAccountResponse,
@@ -121,3 +135,82 @@ class InnerV1AccountDetail(Resource):
         if record is None:
             return SimpleMessageResponse(message="account not found").model_dump(mode="json"), HTTPStatus.NOT_FOUND
         return InnerAccountResponse.from_record(record).model_dump(mode="json")
+
+    @setup_required
+    @inner_api_only
+    @inner_api_ns.doc("inner_v1_update_account")
+    @inner_api_ns.expect(inner_api_ns.models[InnerAccountUpdatePayload.__name__])
+    @inner_api_ns.response(HTTPStatus.OK, "Updated", inner_api_ns.models[InnerAccountResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.NOT_FOUND, "Account not found", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Email already exists", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @model_validate(InnerAccountUpdatePayload)
+    def patch(self, args: InnerAccountUpdatePayload, account_id: UUID):
+        """Partially update an existing account."""
+        try:
+            record = application_services().accounts.inner_commands.update(
+                str(account_id),
+                InnerAccountUpdateInput(
+                    name=args.name,
+                    email=args.email,
+                    status=args.status.value if args.status is not None else None,
+                    password=args.password,
+                    password_salt=args.password_salt,
+                    interface_language=args.interface_language,
+                    timezone=args.timezone,
+                ),
+            )
+        except InnerAccountNotFoundError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        except InnerAccountEmailConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
+        return InnerAccountResponse.from_record(record).model_dump(mode="json")
+
+    @setup_required
+    @inner_api_only
+    @inner_api_ns.doc("inner_v1_delete_account")
+    @inner_api_ns.response(HTTPStatus.OK, "Deleted", inner_api_ns.models[SimpleMessageResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.NOT_FOUND, "Account not found", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    def delete(self, account_id: UUID):
+        """Atomically delete an account, its workspace memberships, and its integrations."""
+        try:
+            application_services().accounts.inner_commands.delete(str(account_id))
+        except InnerAccountNotFoundError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.NOT_FOUND
+        return SimpleMessageResponse(message="success").model_dump(mode="json")
+
+
+@inner_api_ns.route("/v1/accounts")
+class InnerV1AccountCollection(Resource):
+    @setup_required
+    @inner_api_only
+    @inner_api_ns.doc("inner_v1_create_account")
+    @inner_api_ns.expect(inner_api_ns.models[InnerAccountCreatePayload.__name__])
+    @inner_api_ns.response(HTTPStatus.CREATED, "Created", inner_api_ns.models[InnerAccountResponse.__name__])
+    @inner_api_ns.response(
+        HTTPStatus.CONFLICT, "Email already exists", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
+    @model_validate(InnerAccountCreatePayload)
+    def post(self, args: InnerAccountCreatePayload):
+        """Atomically create an account and its account-backed human-input contact identity."""
+        try:
+            record = application_services().accounts.inner_commands.create(
+                InnerAccountCreateInput(
+                    name=args.name,
+                    email=args.email,
+                    status=args.status.value,
+                    password=args.password,
+                    password_salt=args.password_salt,
+                    interface_language=args.interface_language,
+                    interface_theme=args.interface_theme,
+                    timezone=args.timezone,
+                )
+            )
+        except InnerAccountEmailConflictError as exc:
+            return SimpleMessageResponse(message=str(exc)).model_dump(mode="json"), HTTPStatus.CONFLICT
+        return InnerAccountResponse.from_record(record).model_dump(mode="json"), HTTPStatus.CREATED
