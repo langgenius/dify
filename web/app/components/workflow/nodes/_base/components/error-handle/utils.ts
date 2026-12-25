@@ -10,7 +10,7 @@ import { containsExternalFileOutput } from '@/features/agent-v2/external-agent/w
 const getDefaultValueByType = (type: VarType) => {
   if (type === VarType.string) return ''
 
-  if (type === VarType.number) return 0
+  if (type === VarType.number || type === VarType.integer) return 0
 
   if (type === VarType.boolean) return false
 
