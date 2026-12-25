@@ -34,6 +34,13 @@ const SAVE_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
+const normalizeParagraphPayload = (payload: ParagraphFormInput): ParagraphFormInput => {
+  return {
+    ...payload,
+    default: payload.default || createDefaultParagraphFormInput().default,
+  }
+}
+
 function focusOutputVariableNameInput(input: HTMLInputElement | null) {
   input?.focus()
 }
@@ -83,12 +90,7 @@ const InputField = ({
     ]
   }, [t])
   const paragraphPayload = useMemo<ParagraphFormInput>(() => {
-    if (isParagraphFormInput(tempPayload)) {
-      return {
-        ...tempPayload,
-        default: tempPayload.default || createDefaultParagraphFormInput().default,
-      }
-    }
+    if (isParagraphFormInput(tempPayload)) return normalizeParagraphPayload(tempPayload)
 
     return createDefaultParagraphFormInput(tempPayload.output_variable_name)
   }, [tempPayload])
@@ -142,10 +144,12 @@ const InputField = ({
       createDefaultFormInputByType(item.value as FormInputItem['type'], prev.output_variable_name),
     )
   }, [])
-  const handleDefaultValueChange = useCallback(
-    (key: keyof StringDefault) => {
-      return (value: ValueSelector | string) => {
-        const nextValue = produce(paragraphPayload, (draft) => {
+  const handleDefaultValueChange = useCallback((key: keyof StringDefault) => {
+    return (value: ValueSelector | string) => {
+      setTempPayload((prev) => {
+        if (!isParagraphFormInput(prev)) return prev
+
+        return produce(normalizeParagraphPayload(prev), (draft) => {
           if (key === 'selector') {
             draft.default.type = 'variable'
             draft.default.selector = value as ValueSelector
@@ -156,11 +160,9 @@ const InputField = ({
             draft.default.type = value as 'constant' | 'variable'
           }
         })
-        setTempPayload(nextValue)
-      }
-    },
-    [paragraphPayload],
-  )
+      })
+    }
+  }, [])
   const handleSelectOptionsChange = useCallback((options: string[]) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
