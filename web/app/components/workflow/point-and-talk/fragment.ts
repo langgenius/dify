@@ -13,6 +13,7 @@ import type { IterationNodeType } from '../nodes/iteration/types'
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { LoopNodeType } from '../nodes/loop/types'
 import type { StartNodeType } from '../nodes/start/types'
+import type { ToolNodeType } from '../nodes/tool/types'
 import type { ChatVarType } from '../panel/chat-variable-panel/type'
 import type {
   ConversationVariable,
@@ -24,6 +25,7 @@ import type {
 } from '../types'
 import { isEqual, isPlainObject } from 'es-toolkit/predicate'
 import { v4 as uuid } from 'uuid'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import {
   CUSTOM_EDGE,
   CUSTOM_NODE,
@@ -83,6 +85,16 @@ function outputs(node: Node): string[] {
       .find((v) => v.nodeId === node.id)
       ?.vars.map((v) => v.variable) ?? []
   )
+}
+
+// Saved tool nodes may omit their output schema. Read declared names from the workspace catalog.
+function draftOutputs(node: Node, tools: ToolWithProvider[]) {
+  if (node.data.type !== BlockEnum.Tool) return outputs(node)
+  const { provider_id, provider_type, tool_name } = node.data as ToolNodeType
+  const schema = tools
+    .find((p) => p.type === provider_type && matchesProviderReference(p, provider_id))
+    ?.tools.find((tool) => tool.name === tool_name)?.output_schema
+  return [...new Set([...outputs(node), ...Object.keys(schema?.properties ?? {})])].slice(0, 256)
 }
 
 function branches(node: Node) {
@@ -305,13 +317,14 @@ export function privateDraft(
   graph: Graph,
   defaults: Context['defaults'],
   variables?: DraftVariableContext,
+  tools: ToolWithProvider[] = [],
 ): DraftGraph {
   const nodes = graph.nodes.filter(isCanvasNode).map((node) => ({
     id: node.id,
     parent: node.parentId || '',
     data: draftSettings(node.data),
     protected: !!defaults?.[getNodeCatalogType(node.data)]?.metaData?.isUndeletable,
-    outputs: outputs(node),
+    outputs: draftOutputs(node, tools),
     handles: branches(node),
   }))
   const ids = new Set(nodes.map((n) => n.id))

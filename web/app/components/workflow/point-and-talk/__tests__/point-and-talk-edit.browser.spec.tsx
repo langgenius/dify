@@ -1,4 +1,6 @@
 import type { FragmentStreamEventResponse } from '@dify/contracts/api/console/apps/types.gen'
+import { useStoreApi } from 'reactflow'
+import { userEvent } from 'vite-plus/test/browser'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { CanvasNodesCatalogProbe } from '../../__tests__/canvas-nodes-catalog-probe'
@@ -369,4 +371,91 @@ it('applies and persists added environment and conversation variables without le
   )
   expect(screen.store.getState().environmentVariables).toHaveLength(2)
   expect(screen.store.getState().conversationVariables).toHaveLength(1)
+})
+
+const variableAndNodeFrame: FragmentStreamEventResponse = {
+  event: 'result',
+  provider: 'plugin',
+  model: 'demo',
+  plan: {
+    operations: [],
+    changes: {
+      nodes: [{ id: 'server-id', data: { type: 'llm', title: 'Translate' } }],
+      links: [],
+      removed: [],
+      unlinked: [],
+      placements: [{ id: 'server-id' }],
+      environment_variables: [
+        { id: 'env-retries', name: 'RETRIES', value_type: 'number', value: 3, description: '' },
+      ],
+    },
+  },
+}
+
+async function editWhileSavingVariable() {
+  let finishSave = () => {}
+  const saved = new Promise<void>((resolve) => {
+    finishSave = resolve
+  })
+  const saveEnv = fake.console.apps.byAppId.workflows.draft.environmentVariables.post
+  saveEnv.mockImplementationOnce(async () => {
+    await saved
+    return { result: 'success' }
+  })
+  fake.console.apps.byAppId.workflowFragment.post.mockImplementationOnce(async function* () {
+    yield variableAndNodeFrame
+  })
+  const nodes = [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })]
+  const close = vi.fn()
+  let flow: ReturnType<typeof useStoreApi> | undefined
+  function FlowProbe() {
+    flow = useStoreApi()
+    return null
+  }
+  const screen = await renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={nodes} defaultEdges={[]} />
+      <CanvasNodesCatalogProbe />
+      <FlowProbe />
+      <PointAndTalk voiceEnabled={false} appId={TEST_APP_ID} close={close} />
+    </div>,
+    {
+      historyStore: { nodes, edges: [] },
+      initialStoreState: { environmentVariables: [], conversationVariables: [] },
+      resource: { kind: 'app', appId: TEST_APP_ID, mode: 'workflow' },
+    },
+  )
+  await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click()
+  await screen.getByRole('textbox').fill('Add RETRIES and translate')
+  await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await expect.poll(() => saveEnv.mock.calls.length).toBe(1)
+  const store = flow!
+  const ids = () =>
+    store
+      .getState()
+      .getNodes()
+      .map((n) => n.id)
+      .sort()
+  return { screen, store, close, ids, finishSave }
+}
+
+// spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+it('keeps nodes added while variables are being saved', async () => {
+  const { store, close, ids, finishSave } = await editWhileSavingVariable()
+  const { getNodes, setNodes } = store.getState()
+  setNodes([...getNodes(), createNode({ id: 'collaborator', data: { type: BlockEnum.Code } })])
+  finishSave()
+  await expect.poll(() => close.mock.calls.length).toBe(1)
+  expect(ids()).toEqual(['collaborator', 'server-id', 'start'])
+})
+
+// spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+it('does not change the graph when cancelled while variables are being saved', async () => {
+  const { screen, close, ids, finishSave } = await editWhileSavingVariable()
+  await userEvent.keyboard('{Escape}')
+  expect(close).toHaveBeenCalledOnce()
+  finishSave()
+  await expect.poll(() => screen.store.getState().environmentVariables.length).toBe(1)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(ids()).toEqual(['start'])
 })

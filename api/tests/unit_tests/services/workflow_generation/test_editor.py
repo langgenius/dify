@@ -527,3 +527,132 @@ def test_add_variable_rejects_disallowed_scopes_types_and_duplicates(chat: bool,
         draft_editor.apply([operation])
     assert list(draft_editor.environment_variables) == ["API_SECRET"]
     assert not draft_editor.conversation_variables
+
+
+def _iterate(selector: list[str]) -> list[Op]:
+    return [
+        Op(
+            kind="node",
+            id="it",
+            node_type="iteration",
+            config={"iterator_selector": selector, "output_selector": ["child", "text"]},
+        ),
+        Op(kind="llm", id="child", parent="it", prompt="{{#it.item#}}"),
+        Op(kind="link", id="it", handle="start", target="child"),
+        Op(kind="link", id="source", target="it"),
+        Op(kind="end", id="out", inputs=[FragmentInput(name="result", source="it", output="output")]),
+        Op(kind="link", id="it", target="out"),
+    ]
+
+
+_ARRAY_SCHEMA = {
+    "type": "object",
+    "properties": {"items": {"type": ["array", "null"], "items": {"type": "string"}}, "name": {"type": "string"}},
+}
+
+
+def _editor_with_source(data: dict[str, object], outputs: list[str] | None = None) -> DraftEditor:
+    nodes = [DraftNode(id="source", data=data, outputs=outputs or [])]
+    links = []
+    if data["type"] != "start":
+        nodes.append(DraftNode(id="s", data={"type": "start"}))
+        links.append(DraftLink(source="s", target="source"))
+    return DraftEditor(
+        DraftGraph(nodes=nodes, links=links),
+        chat=False,
+        model={},
+        available=[],
+        defaults=lambda _: {},
+        schema=lambda _: None,
+        tool=lambda _: {},
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "selector", "expected"),
+    [
+        ({"type": "start", "variables": [{"variable": "docs", "type": "file-list"}]}, ["docs"], "array[file]"),
+        (
+            {"type": "llm", "structured_output_enabled": True, "structured_output": {"schema": _ARRAY_SCHEMA}},
+            ["structured_output", "items"],
+            "array[string]",
+        ),
+        ({"type": "tool", "output_schema": _ARRAY_SCHEMA}, ["items"], "array[string]"),
+        (
+            {"type": "tool", "output_schema": {"properties": {"data": _ARRAY_SCHEMA}}},
+            ["data", "items"],
+            "array[string]",
+        ),
+    ],
+)
+# spec: workflow-point-and-talk/map-results-inside-an-iteration
+def test_iteration_accepts_declared_arrays(data: dict[str, object], selector: list[str], expected: str) -> None:
+    editor = _editor_with_source(data)
+    editor.apply(_iterate(["source", *selector]))
+    assert editor.issues() == []
+    assert editor.nodes[editor.resolve("it")].data["iterator_input_type"] == expected
+
+
+@pytest.mark.parametrize(
+    ("data", "selector"),
+    [
+        ({"type": "start", "variables": [{"variable": "doc", "type": "file"}]}, ["doc"]),
+        (
+            {"type": "llm", "structured_output_enabled": True, "structured_output": {"schema": _ARRAY_SCHEMA}},
+            ["structured_output", "name"],
+        ),
+        ({"type": "tool", "output_schema": _ARRAY_SCHEMA}, ["name"]),
+    ],
+)
+# spec: workflow-point-and-talk/map-results-inside-an-iteration
+def test_iteration_still_rejects_declared_scalars(data: dict[str, object], selector: list[str]) -> None:
+    editor = _editor_with_source(data)
+    editor.apply(_iterate(["source", *selector]))
+    assert "iterator input must be an array" in str(editor.issues())
+
+
+@pytest.mark.parametrize(
+    ("data", "outputs", "output"),
+    [
+        ({"type": "http-request", "error_strategy": "default-value"}, [], "error_message"),
+        ({"type": "http-request", "error_strategy": "default-value"}, [], "error_type"),
+        ({"type": "llm"}, [], "usage"),
+        ({"type": "llm"}, [], "reasoning_content"),
+        ({"type": "tool", "output_schema": _ARRAY_SCHEMA}, [], "name"),
+        ({"type": "tool"}, ["text", "answer"], "answer"),
+    ],
+)
+# spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+def test_bind_runtime_outputs(data: dict[str, object], outputs: list[str], output: str) -> None:
+    editor = _editor_with_source(data, outputs)
+    editor.apply(
+        [
+            Op(kind="end", id="out", inputs=[FragmentInput(name="result", source="source", output=output)]),
+            Op(kind="link", id="source", target="out"),
+        ]
+    )
+    assert editor.issues() == []
+
+
+# spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+def test_error_outputs_require_error_handling() -> None:
+    editor = _editor_with_source({"type": "http-request"})
+    editor.apply(
+        [
+            Op(kind="end", id="out", inputs=[FragmentInput(name="result", source="source", output="error_message")]),
+            Op(kind="link", id="source", target="out"),
+        ]
+    )
+    assert "unknown output source.error_message" in str(editor.issues())
+
+
+# spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+def test_fail_branch_exposes_error_outputs() -> None:
+    editor = _editor_with_source({"type": "http-request", "error_strategy": "fail-branch"})
+    editor.apply(
+        [
+            Op(kind="end", id="out", inputs=[FragmentInput(name="result", source="source", output="error_message")]),
+            Op(kind="link", id="source", handle="fail-branch", target="out"),
+        ]
+    )
+    assert editor.issues() == []

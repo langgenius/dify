@@ -14,6 +14,7 @@ from typing import Literal, Protocol, TypedDict
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
@@ -196,6 +197,8 @@ class MarketplaceParameter(BaseModel, extra="ignore"):
 class FragmentTool(BaseModel):
     name: str
     parameters: list[MarketplaceParameter]
+    # Used while editing the draft only; the browser never needs it to install a dependency.
+    output_schema: SkipJsonSchema[dict[str, object]] = Field(default_factory=dict, exclude=True)
 
 
 class FragmentDependency(BaseModel):
@@ -519,6 +522,7 @@ def _marketplace_tools(ids: dict[str, str]) -> list[FragmentDependency]:
                         for p in tool.get("parameters") or []
                         if isinstance(p.get("default"), (str, int, float, type(None)))
                     ],
+                    output_schema=tool.get("output_schema") or {},
                 )
                 for tool in declaration.get("tools", [])
             ]
@@ -1086,6 +1090,7 @@ def generate_fragment(
         if package:
             declared = next(t for t in package.tools if t.name == op.tool)
             params = [p.model_dump() for p in declared.parameters]
+            output_schema = declared.output_schema
             plugin, identifier, kind, label = package.plugin_id, package.identifier, "builtin", op.tool
         else:
             if entries is None:
@@ -1094,6 +1099,7 @@ def generate_fragment(
             if not entry:
                 raise EditError("Unknown tool identity. Use search_tools first.")
             params = entry.get("parameters", [])
+            output_schema = entry.get("output_schema", {})
             plugin, identifier = entry["plugin_id"], entry.get("plugin_unique_identifier", "")
             kind, label = entry["provider_type"], entry["tool_label"]
         values = {
@@ -1118,6 +1124,7 @@ def generate_fragment(
             "tool_parameters": values,
             "tool_configurations": settings,
             "paramSchemas": params,
+            "output_schema": output_schema,
         }
 
     def node_defaults(kind: str) -> dict[str, object]:
