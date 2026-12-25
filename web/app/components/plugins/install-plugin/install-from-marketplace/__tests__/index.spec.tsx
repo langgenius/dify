@@ -56,10 +56,11 @@ vi.mock('../../hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
 }))
 
+const packageIdentifier = 'test-org/test-plugin:1.0.0@hash'
 const createMockManifest = (
   overrides: Partial<PluginManifestInMarket> = {},
 ): PluginManifestInMarket => ({
-  plugin_unique_identifier: 'test-unique-identifier',
+  plugin_unique_identifier: packageIdentifier,
   name: 'test-plugin',
   org: 'test-org',
   icon: 'test-icon.png',
@@ -81,7 +82,7 @@ const createMockPlugin = (overrides: Partial<Plugin> = {}): Plugin => ({
   type: 'plugin',
   org: 'test-org',
   name: 'test-plugin',
-  plugin_id: 'test-plugin-id',
+  plugin_id: 'test-org/test-plugin',
   version: '1.0.0',
   latest_version: '1.0.0',
   latest_package_identifier: 'test-package-id',
@@ -111,7 +112,7 @@ const renderInstaller = (
   const manifest = createMockManifest()
   const rendered = renderWithConsoleQuery(
     <InstallFromMarketplace
-      uniqueIdentifier="test-unique-identifier"
+      uniqueIdentifier={packageIdentifier}
       manifest={manifest}
       onClose={onClose}
       onSuccess={onSuccess}
@@ -119,7 +120,7 @@ const renderInstaller = (
     />,
     {
       accountProfileMeta: { currentVersion: '1.0.0' },
-      workspacePermissionKeys: ['plugin.install'],
+      workspacePermissionKeys: ['plugin.install', 'plugin.model_config'],
       systemFeatures: {
         enable_marketplace: true,
         rbac_enabled: true,
@@ -149,7 +150,7 @@ beforeEach(() => {
   declaration.mockResolvedValue({ manifest: createPluginDeclarationFixture() })
   pollTask.mockResolvedValue({
     task: {
-      plugins: [{ plugin_unique_identifier: 'test-unique-identifier', status: TaskStatus.success }],
+      plugins: [{ plugin_unique_identifier: packageIdentifier, status: TaskStatus.success }],
     },
   })
 })
@@ -165,7 +166,7 @@ it('installs the displayed version once while pending, refreshes the catalog and
     screen.getByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Test Plugin')).toBeInTheDocument()
-  expect(screen.getByText('1.0.0')).toBeInTheDocument()
+  expect(await screen.findByText('1.0.0')).toBeInTheDocument()
 
   await user.click(installButton())
   const installing = await screen.findByRole('button', { name: 'plugin.installModal.installing' })
@@ -223,9 +224,7 @@ it('waits for a legacy task result without refreshing the catalog a second time'
   await act(async () =>
     pending.resolve({
       task: {
-        plugins: [
-          { plugin_unique_identifier: 'test-unique-identifier', status: TaskStatus.success },
-        ],
+        plugins: [{ plugin_unique_identifier: packageIdentifier, status: TaskStatus.success }],
       },
     }),
   )
@@ -244,8 +243,8 @@ it('hands a started task to the task list and closes without claiming installati
     completed_plugins: 0,
     plugins: [
       {
-        plugin_unique_identifier: 'test-unique-identifier',
-        plugin_id: 'test-plugin-id',
+        plugin_unique_identifier: packageIdentifier,
+        plugin_id: 'test-org/test-plugin',
         source: 'marketplace',
         status: TaskStatus.pending,
         message: '',
@@ -279,7 +278,7 @@ it('shows a failed task message and allows closing the result', async () => {
     task: {
       plugins: [
         {
-          plugin_unique_identifier: 'test-unique-identifier',
+          plugin_unique_identifier: packageIdentifier,
           status: TaskStatus.failed,
           message: 'Package verification failed',
         },
@@ -313,12 +312,12 @@ it('waits for installed-version lookup, then upgrades the existing plugin', asyn
   const user = userEvent.setup()
   const pending = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
   installedPlugins.mockReturnValueOnce(pending.promise)
-  renderInstaller({ manifest: createMockPlugin() })
+  renderInstaller()
   expect(installButton()).toBeDisabled()
   await user.click(installButton())
   expect(install).not.toHaveBeenCalled()
   const existingPlugin = createPluginEntity({
-    plugin_id: 'test-plugin-id',
+    plugin_id: 'test-org/test-plugin',
     plugin_unique_identifier: 'previous-version-id',
   })
   existingPlugin.declaration.version = '0.9.0'
@@ -330,7 +329,7 @@ it('waits for installed-version lookup, then upgrades the existing plugin', asyn
   expect(upgrade).toHaveBeenCalledExactlyOnceWith({
     body: {
       original_plugin_unique_identifier: 'previous-version-id',
-      new_plugin_unique_identifier: 'test-unique-identifier',
+      new_plugin_unique_identifier: packageIdentifier,
     },
   })
   expect(install).not.toHaveBeenCalled()
@@ -340,12 +339,12 @@ it('recognizes an already installed package without submitting it again', async 
   installedPlugins.mockResolvedValueOnce({
     plugins: [
       createPluginEntity({
-        plugin_id: 'test-plugin-id',
-        plugin_unique_identifier: 'test-unique-identifier',
+        plugin_id: 'test-org/test-plugin',
+        plugin_unique_identifier: packageIdentifier,
       }),
     ],
   })
-  renderInstaller({ manifest: createMockPlugin() })
+  renderInstaller()
   await successDialog()
   expect(install).not.toHaveBeenCalled()
   expect(upgrade).not.toHaveBeenCalled()
@@ -374,7 +373,7 @@ const renderWithMinimumVersion = async (minimumVersion: string) => {
     expect(
       queryClient.getQueryData(
         consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryKey({
-          input: { query: { plugin_unique_identifier: 'test-unique-identifier' } },
+          input: { query: { plugin_unique_identifier: packageIdentifier } },
         }),
       ),
     ).toEqual(response),
@@ -447,4 +446,16 @@ it('installs marketplace bundle dependencies through the real bundle flow', asyn
   await closeResult(user)
   expect(onClose).toHaveBeenCalledOnce()
   expect(onSuccess).not.toHaveBeenCalled()
+})
+
+it('does not install over an existing version for a member who may not update', async () => {
+  const existingPlugin = createPluginEntity({
+    plugin_id: 'test-org/test-plugin',
+    plugin_unique_identifier: 'installed-identifier',
+  })
+  existingPlugin.declaration.version = '0.9.0'
+  installedPlugins.mockResolvedValue({ plugins: [existingPlugin] })
+  renderInstaller({}, { workspacePermissionKeys: ['plugin.install'] })
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(installButton()).toBeDisabled()
 })

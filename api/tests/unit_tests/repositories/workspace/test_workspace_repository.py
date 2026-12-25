@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
+from models.human_input_v2 import HumanInputContactIdentity
 from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
     KnowledgeFSCapabilityIssuanceAudit,
@@ -18,7 +18,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSLifecycleOutbox,
 )
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.enterprise.base import EnterpriseRequest
 from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
 from services.errors.workspace import (
@@ -545,35 +545,20 @@ class TestWorkspaceRepositoryCases:
         return WorkspaceRepository(sqlite_session_factory)
 
     @staticmethod
-    def test_provision_existing_account_creates_and_reuses_contact_identity(
+    def test_creating_workspace_for_existing_account_does_not_provision_contact_identity(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)))
 
         repository = WorkspaceRepository(sqlite_session_factory)
-        contact_ids: list[str] = []
-        for workspace_id in ("first", "second"):
-            prepare = partial(WorkspaceCreation, workspace_id, "Workspace", "public-key", 0, {})
+        prepare = partial(WorkspaceCreation, "workspace", "Workspace", "public-key", 0, {})
+        created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
 
-            created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
-
-            assert created is not None
-            assert created.id == workspace_id
-            with sqlite_session_factory() as session:
-                membership = session.scalar(
-                    select(TenantAccountJoin).where(
-                        TenantAccountJoin.tenant_id == workspace_id,
-                        TenantAccountJoin.account_id == "owner",
-                    )
-                )
-                assert membership is not None
-                assert membership.role == TenantAccountRole.OWNER
-                identity = session.scalars(select(HumanInputContactIdentity)).one()
-                assert identity.subject_type == ContactSubjectType.ACCOUNT
-                assert identity.account_id == "owner"
-                contact_ids.append(identity.id)
-        assert contact_ids[0] == contact_ids[1]
+        assert created is not None
+        assert repository.owner_id(created.id) == "owner"
+        with sqlite_session_factory() as session:
+            assert session.scalar(select(HumanInputContactIdentity.id)) is None
 
     @staticmethod
     def test_active_owner_id_requires_a_normal_workspace_and_owner_role(
@@ -649,6 +634,153 @@ class TestWorkspaceRepositoryCases:
             )
 
     @staticmethod
+    def test_upsert_member_activates_uninitialized_account_atomically(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Joining an uninitialized account activates it in the same commit."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("invite-workspace")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            uninitialized = make_account(
+                "uninitialized", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1)
+            )
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    uninitialized,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        result = repository.upsert_member(
+            workspace_id=workspace.id,
+            account_id=uninitialized.id,
+            role=TenantAccountRole.NORMAL,
+            actor_account_id=owner.id,
+        )
+
+        assert result.created is True
+        assert result.account_status == AccountStatus.ACTIVE.value
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, uninitialized.id)
+            assert persisted is not None
+            assert persisted.status == AccountStatus.ACTIVE
+            assert persisted.initialized_at is not None
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [AccountStatus.PENDING, AccountStatus.BANNED, AccountStatus.CLOSED])
+    def test_upsert_member_preserves_non_uninitialized_account_statuses(
+        sqlite_session_factory: sessionmaker[Session],
+        status: AccountStatus,
+    ) -> None:
+        """Upserting membership leaves pending, banned, and closed lifecycles untouched."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant(f"status-{status.value}")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            candidate = make_account(f"candidate-{status.value}", status=status, created_at=datetime(2026, 1, 1))
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    candidate,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        result = repository.upsert_member(
+            workspace_id=workspace.id,
+            account_id=candidate.id,
+            role=TenantAccountRole.NORMAL,
+            actor_account_id=owner.id,
+        )
+
+        assert result.account_status == status.value
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, candidate.id)
+            assert persisted is not None
+            assert persisted.status == status
+            assert persisted.initialized_at is None
+
+    @staticmethod
+    def test_upsert_member_rolls_back_uninitialized_activation_on_owner_conflict(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """An owner conflict must leave an uninitialized candidate account untouched."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("owner-conflict-uninitialized")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            candidate = make_account("candidate", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1))
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    candidate,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        with pytest.raises(WorkspaceAlreadyHasOwnerError, match="Tenant already has an owner"):
+            repository.upsert_member(
+                workspace_id=workspace.id,
+                account_id=candidate.id,
+                role=TenantAccountRole.OWNER,
+                actor_account_id=owner.id,
+            )
+
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, candidate.id)
+            assert persisted is not None
+            assert persisted.status == AccountStatus.UNINITIALIZED
+            assert persisted.initialized_at is None
+            assert (
+                session.scalar(
+                    select(TenantAccountJoin).where(
+                        TenantAccountJoin.tenant_id == workspace.id,
+                        TenantAccountJoin.account_id == candidate.id,
+                    )
+                )
+                is None
+            )
+
+    @staticmethod
+    def test_provision_only_if_no_active_workspace_activates_uninitialized_existing_member(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Short-circuiting provisioning still heals an uninitialized member without creating a workspace."""
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_account("owner", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1)),
+                    make_tenant("invited"),
+                    TenantAccountJoin(tenant_id="invited", account_id="owner", role=TenantAccountRole.NORMAL),
+                ]
+            )
+
+        def prepare() -> WorkspaceCreation:
+            pytest.fail("Existing active membership must skip workspace preparation.")
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        created = repository.provision(
+            prepare,
+            owner_id="owner",
+            only_if_no_active_workspace=True,
+            before_commit=lambda: None,
+        )
+
+        assert created is None
+        assert repository.list_ids_for_account("owner") == ("invited",)
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, "owner")
+            assert persisted is not None
+            assert persisted.status == AccountStatus.ACTIVE
+            assert persisted.initialized_at is not None
+            assert persisted.first_workspace_created_at is None
+
+    @staticmethod
     def test_remove_member_enforces_workspace_operator_and_owner_invariants(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -681,33 +813,41 @@ class TestWorkspaceRepositoryCases:
                 ]
             )
 
-        repository = WorkspaceRepository(sqlite_session_factory)
-        with pytest.raises(WorkspaceNotFoundError):
-            repository.remove_member(
+        with pytest.raises(WorkspaceNotFoundError), sqlite_session_factory.begin() as session:
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id="missing-workspace",
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["owner"].id,
+                actor_account_id=accounts["owner"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="no longer a workspace member"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="no longer a workspace member"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["outsider"].id,
+                actor_account_id=accounts["outsider"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="no longer has permission"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="no longer has permission"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["normal-operator"].id,
+                actor_account_id=accounts["normal-operator"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="owner cannot be removed"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="owner cannot be removed"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["owner"].id,
-                operator_account_id=accounts["owner"].id,
+                actor_account_id=accounts["owner"].id,
                 require_privileged_operator=False,
             )
 

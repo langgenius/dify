@@ -1,6 +1,6 @@
 import type { WebAppSiteResponse } from '@dify/contracts/api/web/types.gen'
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -8,12 +8,11 @@ import { consoleQuery } from '@/service/console'
 import { webAppInfoQueryOptions } from '@/service/share-queries'
 import { getWebAppAccessToken, setWebAppAccessToken } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AuthSessionBoundary from '../auth-session-boundary'
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/chat/app-code',
-  useSearchParams: () => new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/chat/app-code' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const profileKey = ['webapp', 'active-account'] as const
 const connectionsKey = ['webapp', 'connections', 'configuration', 'app-code'] as const

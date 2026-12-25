@@ -1,4 +1,3 @@
-'use client'
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -39,11 +38,7 @@ export function CreatedApiKeyDialog({
 
   return (
     <Dialog open={open} disablePointerDismissal onOpenChange={onOpenChange}>
-      <DialogContent
-        initialFocus={copyButtonRef}
-        finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent initialFocus={copyButtonRef} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['apiKeyModal.createdTitle'], { ns: 'appApi' })}</DialogTitle>
           <DialogDescription>

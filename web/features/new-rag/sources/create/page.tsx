@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'
@@ -26,10 +24,10 @@ import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { newKnowledgeDetailPath } from '../../routes'
@@ -775,13 +773,13 @@ type AddSourcePageProps = {
 }
 
 export function AddSourcePage(props: AddSourcePageProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const detailPath = newKnowledgeDetailPath(props.knowledgeSpaceId)
 
   useEffect(() => {
-    if (!canManageSources) router.replace(detailPath)
-  }, [canManageSources, detailPath, router])
+    if (!canManageSources) void navigate(detailPath, { replace: true })
+  }, [canManageSources, detailPath, navigate])
 
   if (!canManageSources)
     return (
@@ -802,7 +800,7 @@ function AddSourcePageContent({
 }: AddSourcePageProps) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const initialDraftRef = useRefWithInit<NewKnowledgeSourceDraft>(
     () =>
       initialSourceDraft ??
@@ -1067,7 +1065,7 @@ function AddSourcePageContent({
   const websitePreviewReady = sourceDraftResolved && websiteReady
   const requestExit = () => {
     clearStoredSourceDraft()
-    router.replace(detailPath)
+    void navigate(detailPath, { replace: true })
   }
 
   if (
@@ -1217,7 +1215,7 @@ function AddSourcePageContent({
               knowledgeSpaceId={knowledgeSpaceId}
               onCompleted={() => {
                 clearStoredSourceDraft()
-                router.replace(detailPath)
+                void navigate(detailPath, { replace: true })
               }}
               onDraftChange={(draft) => {
                 updateSourceDraft(draft)

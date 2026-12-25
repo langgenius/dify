@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToolSettingTarget } from './types'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentCliTool, AgentTool } from '@/features/agent-v2/agent-composer/form-state'

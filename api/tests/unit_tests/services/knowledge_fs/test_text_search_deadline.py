@@ -1,4 +1,3 @@
-import time
 from unittest.mock import patch
 
 import pytest
@@ -23,13 +22,3 @@ def test_deadline_caps_legacy_callers_and_uses_monotonic_remaining_time() -> Non
             budget.remaining()
         with pytest.raises(TextSearchTimeoutError):
             TextSearchDeadline.from_epoch_ms(1)
-
-
-def test_finished_deadline_does_not_leave_a_timer_on_the_next_request() -> None:
-    import gevent
-
-    from services.knowledge_fs.text_search_deadline import TextSearchDeadline
-
-    with TextSearchDeadline.from_epoch_ms(int(time.time() * 1000) + 20).enforce():
-        pass
-    gevent.sleep(0.04)

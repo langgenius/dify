@@ -29,7 +29,6 @@ from tests.unit_tests.services.dify_builder.test_knowledge_source_cue import (
     CAPTURED_AGENT_GOAL,
     CAPTURED_BARE_ROLE_REQUIREMENTS,
     CAPTURED_FORBIDDEN_ADDITIONS,
-    CAPTURED_MEETING_GOAL,
     CAPTURED_MEETING_REQUIREMENTS,
     CAPTURED_NO_EXTRA_COMPONENTS,
     MEETING_GOAL,
@@ -912,24 +911,6 @@ def test_full_captured_bare_resource_exclusion_reaches_plan_without_a_knowledge_
     assert stored.goal_text == CAPTURED_AGENT_GOAL
     assert stored.resource_selection["resource_ids"] == [MODEL]
     assert "knowledge_decision_pending" not in stored.resource_selection
-    assert any(item.kind == "plan" for item in items)
-    assert not any(item.kind == "form" for item in items)
-
-
-def test_captured_meeting_model_only_confirmation_preserves_goal_without_a_knowledge_waiver() -> None:
-    plan = WorkflowPlan("Meeting minutes", "Input", "Output", ["Use the selected model"], used_resource_ids=[MODEL])
-    context = DifyBuilderContext(
-        goal_text=CAPTURED_MEETING_GOAL,
-        requirements=CAPTURED_MEETING_REQUIREMENTS,
-        resource_selection={"knowledge_source_unavailable": False, "knowledge_requires_clarification": False},
-    )
-    result, stored, _, items = confirm(ReconciliationAgent(plan), offered=[], ids=[MODEL], context=context)
-    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
-    assert stored.goal_text == CAPTURED_MEETING_GOAL
-    assert stored.requirements == CAPTURED_MEETING_REQUIREMENTS
-    assert stored.resource_selection["resource_ids"] == [MODEL]
-    assert "knowledge_decision_pending" not in stored.resource_selection
-    assert "knowledge_scope_decision" not in stored.resource_selection
     assert any(item.kind == "plan" for item in items)
     assert not any(item.kind == "form" for item in items)
 

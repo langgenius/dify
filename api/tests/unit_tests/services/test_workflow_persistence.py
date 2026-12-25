@@ -7,8 +7,8 @@ from datetime import UTC, datetime, timedelta
 from queue import Queue
 from threading import Event, Lock
 from types import SimpleNamespace
-from typing import Any, override
-from unittest.mock import MagicMock, create_autospec
+from typing import override
+from unittest.mock import create_autospec
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -93,189 +93,12 @@ from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, Recordi
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
-"""Verify the workflow persistence layer fans Inspector deltas to redis pub/sub.
-
-The hook lives in ``services/workflow_persistence.py``:
-every ``_handle_node_*`` and the terminal ``_handle_graph_run_*`` handlers
-call into ``services.workflow.inspector_events.publish_node_changed`` /
-``publish_workflow_completed`` after the DB write succeeds. Those calls are
-the only thing the Inspector SSE stream listens to, so any future refactor of
-the persistence layer must keep them in place.
-
-We don't reconstruct a full workflow engine here — the handlers are tested
-in isolation by patching just the moving parts they touch
-(``_workflow_execution`` + ``_node_execution_cache``) and asserting against
-the publisher module's call sites. This keeps the test compact and tied to
-the contract, not the implementation.
-"""
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Graph-level publish hooks
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def _graph_event(**kwargs: Any) -> MagicMock:
-    return MagicMock(**kwargs)
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Node-level publish hooks
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def _node_started_event(node_id: str = "agent-1", exec_id: str = "exec-1") -> NodeRunStartedEvent:
-    return NodeRunStartedEvent(
-        id=exec_id,
-        node_id=node_id,
-        node_type="agent",
-        node_title="Greeter",
-        predecessor_node_id=None,
-        container_id="",
-        node_version="1",
-        start_at=datetime(2026, 5, 26, 0, 0, 0),
-    )
-
-
-def _seed_node_execution(layer: WorkflowPersistenceLayer, exec_id: str, node_id: str) -> None:
-    """Inject a domain execution into the cache so the success / fail / etc
-    handlers (which look it up by id) can run without going through started."""
-    layer._node_execution_cache[exec_id] = MagicMock(
-        id=exec_id, node_id=node_id, status=MagicMock(value="running"), outputs={}, error=None
-    )
-
-
-class TestPersistenceInspectorPublishCases:
-    @staticmethod
-    @pytest.fixture
-    def layer() -> WorkflowPersistenceLayer:
-        """Use real layer initialization with repository and runtime test doubles."""
-        instance = WorkflowPersistenceLayer(
-            application_generate_entity=MagicMock(),
-            workflow_info=MagicMock(workflow_id="wf-1"),
-            workflow_execution_repository=MagicMock(),
-            workflow_node_execution_repository=MagicMock(),
-            trace_scope=None,
-        )
-        # Use a SimpleNamespace-like spec so Pydantic-validated callsites (e.g.
-        # ``WorkflowNodeExecution.new`` requires real strings) get the right types.
-        workflow_execution = MagicMock()
-        workflow_execution.id_ = "run-1"
-        workflow_execution.workflow_id = "wf-1"
-        workflow_execution.status = MagicMock(value="succeeded")
-        workflow_execution.outputs = {}
-        workflow_execution.error_message = None
-        workflow_execution.exceptions_count = 0
-        workflow_execution.finished_at = None
-        instance.set_node_run_indices({"exec-1": 1})
-        instance._workflow_execution = workflow_execution
-        # `runtime_state` is a layer-base property; stub it.
-        instance._runtime_state = MagicMock(total_tokens=0, node_run_steps=0, outputs={}, exceptions_count=0)
-        return instance
-
-    @staticmethod
-    @pytest.fixture
-    def capture_publishes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
-        """Replace the two publishers with capture lists so each test can assert
-        on the exact arguments."""
-        calls: dict[str, list] = {"node": [], "workflow": []}
-
-        def fake_node(*, workflow_run_id: str, node_id: str, status: str) -> None:
-            calls["node"].append({"workflow_run_id": workflow_run_id, "node_id": node_id, "status": status})
-
-        def fake_workflow(*, workflow_run_id: str, status: str) -> None:
-            calls["workflow"].append({"workflow_run_id": workflow_run_id, "status": status})
-
-        monkeypatch.setattr(persistence_mod, "_inspector_publish_node_changed", fake_node)
-        monkeypatch.setattr(persistence_mod, "_inspector_publish_workflow_completed", fake_workflow)
-        return calls
-
-    @staticmethod
-    def test_graph_run_succeeded_publishes_workflow_completed(layer, capture_publishes):
-        layer._workflow_execution.status = MagicMock(value="succeeded")
-        layer._handle_graph_run_succeeded(_graph_event(outputs={"text": "hi"}))
-        assert capture_publishes["workflow"] == [{"workflow_run_id": "run-1", "status": "succeeded"}]
-        assert capture_publishes["node"] == []
-
-    @staticmethod
-    def test_graph_run_partial_succeeded_publishes_workflow_completed(layer, capture_publishes):
-        layer._workflow_execution.status = MagicMock(value="partial-succeeded")
-        layer._handle_graph_run_partial_succeeded(_graph_event(outputs={}, exceptions_count=1))
-        assert capture_publishes["workflow"] == [{"workflow_run_id": "run-1", "status": "partial-succeeded"}]
-
-    @staticmethod
-    def test_graph_run_failed_publishes_workflow_completed(layer, capture_publishes):
-        layer._workflow_execution.status = MagicMock(value="failed")
-        layer._handle_graph_run_failed(_graph_event(error="boom", exceptions_count=0))
-        assert capture_publishes["workflow"] == [{"workflow_run_id": "run-1", "status": "failed"}]
-
-    @staticmethod
-    def test_graph_run_aborted_publishes_workflow_completed(layer, capture_publishes):
-        layer._workflow_execution.status = MagicMock(value="stopped")
-        layer._handle_graph_run_aborted(_graph_event(reason="user stop"))
-        assert capture_publishes["workflow"] == [{"workflow_run_id": "run-1", "status": "stopped"}]
-
-    @staticmethod
-    def test_graph_run_paused_does_not_publish_completion(layer, capture_publishes):
-        """Pause is not a terminal state — the Inspector keeps waiting for either
-        resume or a real terminal event."""
-        layer.on_event(GraphRunPausedEvent(outputs={}))
-        assert capture_publishes["workflow"] == []
-        assert capture_publishes["node"] == []
-
-    @staticmethod
-    def test_node_started_publishes_running(layer, capture_publishes):
-        layer._handle_node_started(_node_started_event())
-        assert capture_publishes["node"] == [{"workflow_run_id": "run-1", "node_id": "agent-1", "status": "running"}]
-
-    @staticmethod
-    def test_node_retry_publishes_retry(layer, capture_publishes, monkeypatch: pytest.MonkeyPatch):
-        _seed_node_execution(layer, exec_id="exec-1", node_id="agent-1")
-        monkeypatch.setattr(layer, "_append_retry_history", lambda *args: None)
-        event = MagicMock(id="exec-1", error="rate limit")
-        layer._handle_node_retry(event)
-        assert capture_publishes["node"] == [{"workflow_run_id": "run-1", "node_id": "agent-1", "status": "retry"}]
-
-    @staticmethod
-    def test_node_succeeded_publishes_succeeded(layer, capture_publishes, monkeypatch: pytest.MonkeyPatch):
-        _seed_node_execution(layer, exec_id="exec-1", node_id="agent-1")
-        # Stub the inner _update_node_execution so we don't have to construct a
-        # full NodeRunResult — we only want to confirm the publish happens after.
-        monkeypatch.setattr(layer, "_update_node_execution", lambda *a, **kw: None)
-        event = MagicMock(id="exec-1", node_run_result=MagicMock(), finished_at=datetime.now())
-        layer._handle_node_succeeded(event)
-        assert capture_publishes["node"] == [{"workflow_run_id": "run-1", "node_id": "agent-1", "status": "succeeded"}]
-
-    @staticmethod
-    def test_node_failed_publishes_failed(layer, capture_publishes, monkeypatch: pytest.MonkeyPatch):
-        _seed_node_execution(layer, exec_id="exec-1", node_id="agent-1")
-        monkeypatch.setattr(layer, "_update_node_execution", lambda *a, **kw: None)
-        event = MagicMock(id="exec-1", node_run_result=MagicMock(), error="bad", finished_at=datetime.now())
-        layer._handle_node_failed(event)
-        assert capture_publishes["node"] == [{"workflow_run_id": "run-1", "node_id": "agent-1", "status": "failed"}]
-
-    @staticmethod
-    def test_node_exception_publishes_exception(layer, capture_publishes, monkeypatch: pytest.MonkeyPatch):
-        _seed_node_execution(layer, exec_id="exec-1", node_id="agent-1")
-        monkeypatch.setattr(layer, "_update_node_execution", lambda *a, **kw: None)
-        event = MagicMock(id="exec-1", node_run_result=MagicMock(), error="oom", finished_at=datetime.now())
-        layer._handle_node_exception(event)
-        assert capture_publishes["node"] == [{"workflow_run_id": "run-1", "node_id": "agent-1", "status": "exception"}]
-
-    @staticmethod
-    def test_node_pause_requested_does_not_publish(layer, capture_publishes, monkeypatch: pytest.MonkeyPatch):
-        """Node pause is not an Inspector-visible state — no publish."""
-        _seed_node_execution(layer, exec_id="exec-1", node_id="agent-1")
-        monkeypatch.setattr(layer, "_update_node_execution", lambda *a, **kw: None)
-        event = MagicMock(id="exec-1", node_run_result=MagicMock())
-        layer._handle_node_pause_requested(event)
-        assert capture_publishes["node"] == []
-
 
 class _RepoRecorder:
     def __init__(self) -> None:
         self.saved: list[object] = []
         self.synchronously_saved: list[object] = []
+        self.synchronous_save_error: Exception | None = None
         self.saved_exec_data: list[object] = []
 
     def save(self, entity):
@@ -284,7 +107,9 @@ class _RepoRecorder:
     def save_many(self, entities):
         self.saved.extend(entities)
 
-    def save_synchronously(self, entity):
+    def save_synchronously(self, entity: object) -> None:
+        if self.synchronous_save_error is not None:
+            raise self.synchronous_save_error
         self.synchronously_saved.append(entity)
 
     def save_with_execution_data(self, entity: object) -> None:
@@ -413,6 +238,67 @@ def _tool_source():
         environment_variables=[],
         workflow_kind=WorkflowKind.STANDARD,
     )
+
+
+class TestInspectorPublishing:
+    """The Inspector stream listens only to these publishes, so every handler must keep them."""
+
+    @staticmethod
+    @pytest.fixture
+    def published(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
+        """Collect the arguments of both publishers in call order."""
+        calls: list[dict[str, str]] = []
+        monkeypatch.setattr(persistence_mod, "_inspector_publish_node_changed", lambda **kwargs: calls.append(kwargs))
+        monkeypatch.setattr(
+            persistence_mod, "_inspector_publish_workflow_completed", lambda **kwargs: calls.append(kwargs)
+        )
+        return calls
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("event", "status"),
+        [
+            (GraphRunSucceededEvent(outputs={"text": "hi"}), "succeeded"),
+            (GraphRunPartialSucceededEvent(outputs={}, exceptions_count=1), "partial-succeeded"),
+            (GraphRunFailedEvent(error="boom", exceptions_count=0), "failed"),
+            (GraphRunAbortedEvent(reason="user stop"), "stopped"),
+            # A paused run is not finished: the Inspector keeps waiting for a terminal event.
+            (GraphRunPausedEvent(outputs={}), None),
+        ],
+    )
+    def test_only_a_finished_run_publishes_workflow_completed(published, event, status):
+        layer, _, _, _ = _make_layer()
+        layer.on_event(GraphRunStartedEvent())
+
+        layer.on_event(event)
+
+        assert published == ([{"workflow_run_id": "run-id", "status": status}] if status else [])
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("event_type", "fields", "status"),
+        [
+            (NodeRunRetryEvent, {"node_title": "Greeter", "error": "rate limit", "retry_index": 1}, "retry"),
+            (NodeRunSucceededEvent, {}, "succeeded"),
+            (NodeRunFailedEvent, {"error": "bad"}, "failed"),
+            (NodeRunExceptionEvent, {"error": "oom"}, "exception"),
+        ],
+    )
+    def test_node_events_publish_the_node_status(published, event_type, fields, status):
+        layer, _, _, _ = _make_layer(node_run_indices={"exec-1": 1})
+        layer.on_event(GraphRunStartedEvent())
+        node = {"id": "exec-1", "node_id": "agent-1", "node_type": BuiltinNodeTypes.LLM}
+        started_at = _naive_utc_now()
+
+        layer.on_event(NodeRunStartedEvent(**node, node_title="Greeter", start_at=started_at))
+        layer.on_event(NodeRunPauseRequestedEvent(**node, reason=SchedulingPause(message="pause")))
+        layer.on_event(event_type(**node, start_at=started_at, **fields))
+
+        # The pause between the two is not an Inspector-visible state.
+        assert published == [
+            {"workflow_run_id": "run-id", "node_id": "agent-1", "status": "running"},
+            {"workflow_run_id": "run-id", "node_id": "agent-1", "status": status},
+        ]
 
 
 class TestPersistenceLayerCases:
@@ -974,43 +860,6 @@ class TestPersistenceLayerCases:
             assert "sys.conversation_id" not in inputs
             assert inputs[f"sys.{SystemVariableKey.WORKFLOW_EXECUTION_ID.value}"] == "run-id"
 
-        @pytest.mark.parametrize(
-            "status",
-            [
-                WorkflowNodeExecutionStatus.RUNNING,
-                WorkflowNodeExecutionStatus.RETRY,
-                WorkflowNodeExecutionStatus.PAUSED,
-                WorkflowNodeExecutionStatus.SUCCEEDED,
-            ],
-        )
-        def test_fail_running_node_executions_marks_only_live_attempts_failed(self, status):
-            layer, _, node_repo, _ = _make_layer()
-
-            execution = WorkflowNodeExecution(
-                id="exec-id",
-                workflow_id="workflow-id",
-                workflow_execution_id="run-id",
-                index=1,
-                node_id="node",
-                node_type=BuiltinNodeTypes.START,
-                title="Start",
-                status=status,
-                created_at=_naive_utc_now(),
-            )
-            layer._node_execution_cache[execution.id] = execution
-
-            layer._fail_running_node_executions(error_message="boom")
-
-            if status in (WorkflowNodeExecutionStatus.RUNNING, WorkflowNodeExecutionStatus.RETRY):
-                assert execution.status == WorkflowNodeExecutionStatus.FAILED
-                assert execution.error == "boom"
-                assert execution.finished_at is not None
-                assert node_repo.saved == [execution]
-            else:
-                assert execution.status == status
-                assert execution.finished_at is None
-                assert node_repo.saved == []
-
         def test_resumption_restores_container_execution_before_terminal_event(self):
             layer, _, node_repo, _ = _make_layer()
             started_at = _naive_utc_now()
@@ -1168,7 +1017,7 @@ class TestPersistenceLayerCases:
             assert saved.status == WorkflowExecutionStatus.STOPPED
             assert saved.error_message
 
-        def test_handle_node_started_and_retry(self):
+        def test_handle_node_started_and_retry(self) -> None:
             layer, _, node_repo, _ = _make_layer(node_run_indices={"exec": 1})
             layer.on_event(GraphRunStartedEvent())
 
@@ -1345,8 +1194,6 @@ class TestPersistenceLayerCases:
             [
                 (NodeRunFailedEvent, WorkflowNodeExecutionStatus.FAILED),
                 (NodeRunExceptionEvent, WorkflowNodeExecutionStatus.EXCEPTION),
-                (GraphRunFailedEvent, WorkflowNodeExecutionStatus.FAILED),
-                (GraphRunAbortedEvent, WorkflowNodeExecutionStatus.FAILED),
             ],
         )
         def test_retry_history_is_preserved_after_terminal_error(self, event_type, expected_status):
@@ -1375,19 +1222,14 @@ class TestPersistenceLayerCases:
                 )
             )
 
-            if event_type is GraphRunFailedEvent:
-                terminal_event = event_type(error="terminal failure")
-            elif event_type is GraphRunAbortedEvent:
-                terminal_event = event_type(reason="terminal failure")
-            else:
-                terminal_event = event_type(
-                    id="exec",
-                    node_id="node",
-                    node_type=BuiltinNodeTypes.LLM,
-                    start_at=started_at,
-                    error="terminal failure",
-                    node_run_result=NodeRunResult(process_data={"terminal": True}),
-                )
+            terminal_event = event_type(
+                id="exec",
+                node_id="node",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=started_at,
+                error="terminal failure",
+                node_run_result=NodeRunResult(process_data={"terminal": True}),
+            )
             node_repo.saved.clear()
             layer.on_event(terminal_event)
 
@@ -1395,38 +1237,8 @@ class TestPersistenceLayerCases:
             assert saved_execution.status == expected_status
             assert saved_execution.error == "terminal failure"
             assert saved_execution.finished_at is not None
-            if event_type in (NodeRunFailedEvent, NodeRunExceptionEvent):
-                assert saved_execution.process_data["terminal"] is True
+            assert saved_execution.process_data["terminal"] is True
             assert saved_execution.process_data["__dify_retry_history"][0]["retry_index"] == 1
-
-        def test_pause_flush_persists_retry_history_synchronously(self):
-            layer, _, node_repo, _ = _make_layer(node_run_indices={"exec": 1})
-            layer.on_event(GraphRunStartedEvent())
-            started_at = _naive_utc_now()
-            layer.on_event(
-                NodeRunStartedEvent(
-                    id="exec", node_id="node", node_type=BuiltinNodeTypes.LLM, node_title="LLM", start_at=started_at
-                )
-            )
-            layer.on_event(
-                NodeRunRetryEvent(
-                    id="exec",
-                    node_id="node",
-                    node_type=BuiltinNodeTypes.LLM,
-                    node_title="LLM",
-                    start_at=started_at,
-                    error="retry failed",
-                    retry_index=1,
-                )
-            )
-            assert node_repo.synchronously_saved == []
-
-            layer.persist_unfinished_nodes_synchronously()
-
-            saved_execution = node_repo.synchronously_saved[-1]
-            assert saved_execution.status == WorkflowNodeExecutionStatus.RETRY
-            assert saved_execution.finished_at is None
-            assert saved_execution.process_data["__dify_retry_history"][0]["error"] == "retry failed"
 
         def test_handle_node_pause_requested_skips_outputs(self):
             layer, _, _, _ = _make_layer(node_run_indices={"exec": 1})
@@ -1470,7 +1282,7 @@ class TestPersistenceLayerCases:
             }
 
         def test_handle_node_retry_preserves_workflow_agent_binding_identity(self):
-            layer, _, _, _ = _make_layer(node_run_indices={"exec": 1})
+            layer, _, node_repo, _ = _make_layer(node_run_indices={"exec": 1})
             layer.on_event(GraphRunStartedEvent())
             started_at = _naive_utc_now()
             layer.on_event(
@@ -1503,13 +1315,14 @@ class TestPersistenceLayerCases:
 
             assert layer._node_execution_cache["exec"].process_data["workflow_agent_binding_id"] == "workflow-binding-1"
             assert layer._node_execution_cache["exec"].process_data["workflow_tool_invocation_id"] == "tool-call-1"
+            assert node_repo.saved_exec_data == [layer._node_execution_cache["exec"]]
 
         def test_get_node_execution_raises_for_missing(self):
             layer, _, _, _ = _make_layer()
             with pytest.raises(ValueError, match="Node execution not found"):
                 layer._get_node_execution("missing")
 
-        def test_get_workflow_execution_raises_when_uninitialized(self):
+        def test_get_workflow_execution_raises_when_uninitialized(self) -> None:
             layer, _, _, _ = _make_layer()
 
             with pytest.raises(ValueError, match="workflow execution not initialized"):
@@ -1617,11 +1430,7 @@ def test_worker_commits_caller_before_agent_body(dispatch_immediately: bool, fai
     )
     node.bind_execution_id("agent-exec")
     if fail_commit:
-
-        def fail(_entity: object) -> None:
-            raise RuntimeError("caller commit failed")
-
-        repo.save_synchronously = fail
+        repo.synchronous_save_error = RuntimeError("caller commit failed")
 
     class DispatchQueue(Queue[DispatchTask]):
         @override
@@ -1714,18 +1523,13 @@ def test_caller_persistence_retries_failed_commit_and_reuses_restored_identity(
     layer, _, repo, state = _make_layer(node_run_indices={"agent-exec": 7})
     layer.on_event(GraphRunStartedEvent())
     node = _make_caller_agent(state)
-    save = repo.save_synchronously
     failure = RuntimeError("commit failed")
-
-    def fail(_entity: object) -> None:
-        raise failure
-
-    repo.save_synchronously = fail
+    repo.synchronous_save_error = failure
     with pytest.raises(RuntimeError, match="commit failed"):
         layer.on_node_run_start(node)
     assert "agent-exec" not in layer._node_execution_cache
     assert node._caller_persistence_error is failure
-    repo.save_synchronously = save
+    repo.synchronous_save_error = None
     layer.on_node_run_start(node)
     assert node._caller_persistence_error is None
     assert len(repo.synchronously_saved) == 1

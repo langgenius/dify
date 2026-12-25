@@ -1,5 +1,3 @@
-'use client'
-
 import type { MetricOption } from '../types'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -120,7 +118,7 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
   }
 
   return (
-    <section className="py-4 xl:max-w-[700px]">
+    <section className="py-4 xl:max-w-175">
       <InlineSectionHeader
         title={t(($) => $['metrics.title'])}
         tooltip={t(($) => $['metrics.description'])}

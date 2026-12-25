@@ -1,5 +1,3 @@
-'use client'
-
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
@@ -14,15 +12,9 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useTranslation } from 'react-i18next'
-import {
-  SkeletonContainer,
-  SkeletonPoint,
-  SkeletonRectangle,
-  SkeletonRow,
-} from '@/app/components/base/skeleton'
 import { FULL_DOC_PREVIEW_LENGTH } from '@/config'
 import { ChunkingMode } from '@/models/datasets'
-import { ChunkContainer, QAPreview } from '../../../chunk'
+import { ChunkContainer, ChunkListSkeleton, QAPreview } from '../../../chunk'
 import PreviewDocumentPicker from '../../../common/document-picker/preview-document-picker'
 import SummaryLabel from '../../../documents/detail/completed/common/summary-label'
 import { PreviewSlice } from '../../../formatted-text/flavours/preview-slice'
@@ -162,7 +154,7 @@ export const PreviewPanel = ({
                         label={`C-${childIndexForLabel}`}
                         text={child}
                         tooltip={`Child-chunk-${childIndexForLabel} · ${child.length} Characters`}
-                        labelInnerClassName="text-[10px] font-semibold align-bottom leading-7"
+                        labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                         dividerClassName="leading-7"
                       />
                     )
@@ -189,22 +181,7 @@ export const PreviewPanel = ({
         )}
 
         {/* Loading State */}
-        {isPending && (
-          <div className="space-y-6">
-            {Array.from({ length: 10 }, (_, i) => (
-              <SkeletonContainer key={i}>
-                <SkeletonRow>
-                  <SkeletonRectangle className="w-20" />
-                  <SkeletonPoint />
-                  <SkeletonRectangle className="w-24" />
-                </SkeletonRow>
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-full max-w-105.5" />
-              </SkeletonContainer>
-            ))}
-          </div>
-        )}
+        {isPending && <ChunkListSkeleton />}
       </PreviewContainer>
     </>
   )

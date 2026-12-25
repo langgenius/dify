@@ -1,5 +1,3 @@
-'use client'
-
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -13,10 +11,10 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { hasPermission } from '@/utils/permission'
@@ -116,7 +114,7 @@ function KnowledgeFsApiAccessBody({
       </DialogBody>
       <DialogFooter>
         <Link
-          href={docLink('/api-reference/guides/knowledge-base')}
+          to={docLink('/api-reference/guides/knowledge-base')}
           target="_blank"
           rel="noopener noreferrer"
           className={buttonVariants()}

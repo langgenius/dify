@@ -1,5 +1,3 @@
-'use client'
-
 import type { MetricOption } from '../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'

@@ -62,7 +62,7 @@ export default function WorkspacePicker({
           const checked = selected.some((item) => item.workspace_id === workspace.workspace_id)
           return (
             <label key={workspace.workspace_id} className="flex min-h-10 items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 system-sm-medium break-words text-text-secondary">
+              <span className="min-w-0 flex-1 system-sm-medium wrap-break-word text-text-secondary">
                 {workspace.display_name}
               </span>
               <span className="system-xs-regular text-text-tertiary">

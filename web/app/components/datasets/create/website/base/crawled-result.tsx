@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
@@ -74,7 +73,7 @@ const CrawledResult = ({
               ? t(($) => $[`${I18N_PREFIX}.resetAll`], { ns: 'datasetCreation' })
               : t(($) => $[`${I18N_PREFIX}.selectAll`], { ns: 'datasetCreation' })
           }
-          labelClassName="leading-[16px] font-medium text-text-secondary"
+          labelClassName="leading-4 font-medium text-text-secondary"
         />
         <div className="text-xs text-text-tertiary">
           {t(($) => $[`${I18N_PREFIX}.scrapTimeInfo`], {

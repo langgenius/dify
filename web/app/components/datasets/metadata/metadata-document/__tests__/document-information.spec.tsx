@@ -1,7 +1,10 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import MetadataDocument from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/context/dataset-detail', () => ({
   useDatasetDetailContext: () => ({ dataset: { embedding_available: true } }),
@@ -18,10 +21,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({

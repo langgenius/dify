@@ -1,22 +1,27 @@
-import type { ComponentProps } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createTriggerProviderResponseFixture } from '@/test/console/trigger-plugins'
 import { createDeferred } from '@/test/deferred'
-import { usePluginStore } from '../../store'
 import { SubscriptionList } from '../index'
-import { SubscriptionListMode } from '../types'
+import { createTriggerPluginDetail } from './trigger-plugin-fixture'
 
-const list = vi.hoisted(() => vi.fn())
+const { info, list } = vi.hoisted(() => ({ info: vi.fn(), list: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggerProvider.byProvider.info.get': info,
       'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': list,
+      'workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post':
+        async () => ({
+          result: 'success',
+        }),
     }),
   }
 })
@@ -31,37 +36,24 @@ const subscription = {
   properties: {},
   workflows_in_use: 0,
 }
-function renderList(ui = <SubscriptionList />) {
-  // This area owns a singleton Zustand store; seed before mounting, reset by Vitest setup.
-  usePluginStore.setState({
-    detail: {
-      id: 'plugin-1',
-      plugin_id: 'plugin-1',
-      name: 'Trigger',
-      plugin_unique_identifier: 'plugin-1@1',
-      provider: 'provider-1',
-      declaration: {},
-    },
+const listKey =
+  consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+    input: { params: { provider: 'provider-1' } },
   })
-  const queryClient = createConsoleQueryClient()
+function renderList(supported_creation_methods: SupportedCreationMethods[] = []) {
+  const providerInfo = createTriggerProviderResponseFixture({ supported_creation_methods })
+  info.mockResolvedValue(providerInfo)
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(
     consoleQuery.workspaces.current.triggerProvider.byProvider.info.get.queryKey({
       input: { params: { provider: 'provider-1' } },
     }),
-    {
-      author: 'Dify',
-      plugin_id: 'plugin-1',
-      plugin_unique_identifier: 'plugin-1@1',
-      name: 'Trigger',
-      label: { en_US: 'Trigger' },
-      description: { en_US: 'Trigger provider' },
-      supported_creation_methods: [],
-      events: [],
-      subscription_schema: [],
-      subscription_constructor: null,
-    },
+    providerInfo,
   )
-  return renderWithConsoleQuery(ui, { queryClient })
+  return renderWithConsoleQuery(
+    <SubscriptionList provider="provider-1" pluginDetail={createTriggerPluginDetail()} />,
+    { queryClient },
+  )
 }
 it('shows loading until the real provider subscription query supplies its cards', async () => {
   const pending = createDeferred<(typeof subscription)[]>()
@@ -82,37 +74,42 @@ it('omits the list header and cards for an empty response', async () => {
   expect(screen.queryByText(/pluginTrigger.subscription.listNum/)).not.toBeInTheDocument()
   expect(screen.queryByText('Subscription One')).not.toBeInTheDocument()
 })
-it('selects a subscription and supplies a refresh callback that updates the real list', async () => {
+it('reports a failed list instead of an empty one and loads it on retry', async () => {
   const user = userEvent.setup()
+  const retried = createDeferred<(typeof subscription)[]>()
+  list.mockRejectedValueOnce(new Error('unavailable')).mockReturnValueOnce(retried.promise)
+  renderList([SupportedCreationMethods.MANUAL])
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByRole('button', { name: /createButton/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  await act(async () => retried.resolve([subscription]))
+  expect(await screen.findByText('Subscription One')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /createButton/ })).toBeInTheDocument()
+})
+it('keeps the loaded list when a background refresh fails', async () => {
+  list.mockResolvedValueOnce([subscription]).mockRejectedValueOnce(new Error('unavailable'))
+  const { queryClient } = renderList()
+  await screen.findByText('Subscription One')
+  await act(() => queryClient.invalidateQueries({ queryKey: listKey }))
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('Subscription One')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+it('refreshes the list after a subscription is deleted', async () => {
+  const user = userEvent.setup()
+  // The list, then the read of the delete dialog, then the refresh after the deletion.
   list
     .mockResolvedValueOnce([subscription])
-    .mockResolvedValue([{ ...subscription, name: 'Updated subscription' }])
-  function Caller() {
-    const [selected, setSelected] = useState('')
-    const [refresh, setRefresh] = useState<() => void>()
-    const onSelect: NonNullable<ComponentProps<typeof SubscriptionList>['onSelect']> = (
-      value,
-      callback,
-    ) => {
-      setSelected(`${value.id}: ${value.name}`)
-      setRefresh(() => callback)
-    }
-    return (
-      <>
-        <output aria-label="Selected subscription">{selected}</output>
-        <button type="button" onClick={() => refresh?.()}>
-          Refresh subscriptions
-        </button>
-        <SubscriptionList mode={SubscriptionListMode.SELECTOR} onSelect={onSelect} />
-      </>
-    )
-  }
-  renderList(<Caller />)
-  await user.click(await screen.findByRole('button', { name: 'Subscription One' }))
-  expect(screen.getByLabelText('Selected subscription')).toHaveTextContent(
-    'sub-1: Subscription One',
-  )
-  await user.click(screen.getByRole('button', { name: 'Refresh subscriptions' }))
-  expect(await screen.findByRole('button', { name: 'Updated subscription' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Subscription One' })).not.toBeInTheDocument()
+    .mockResolvedValueOnce([subscription])
+    .mockResolvedValue([])
+  renderList()
+  await screen.findByText('Subscription One')
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+  const confirm = await screen.findByRole('button', { name: /deleteConfirm.confirm/ })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await user.click(confirm)
+  await waitFor(() => expect(screen.queryByText('Subscription One')).not.toBeInTheDocument())
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })

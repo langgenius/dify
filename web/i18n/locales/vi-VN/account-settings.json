@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Ngắt kết nối {{name}}?",
   "mcpServer.endsIfUnused": "Hết hạn nếu không dùng",
   "mcpServer.noAgents": "Không có agent nào được kết nối",
-  "mcpServer.offDescription": "Agent không thể kết nối cho đến khi quản trị viên bật nó. Trong khi tắt, các kết nối hiện có cũng ngừng hoạt động.",
+  "mcpServer.offDescription": "Khi máy chủ MCP đang tắt, agent không thể kết nối và các kết nối hiện có cũng ngừng hoạt động.",
   "mcpServer.offTitle": "Máy chủ MCP đang tắt trên bản triển khai này",
   "mcpServer.statusOff": "MCP: Tắt",
   "mcpServer.statusOn": "MCP: Bật",

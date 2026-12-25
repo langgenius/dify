@@ -46,7 +46,7 @@ _UNCATALOGUED = {
 }
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def app() -> Flask:
     a = Flask(__name__)
     a.config["TESTING"] = True
@@ -54,7 +54,7 @@ def app() -> Flask:
     return a
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def ops(app: Flask) -> dict[str, CatalogOp]:
     return build_catalog(app)["ops"]
 

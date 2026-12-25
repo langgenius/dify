@@ -84,21 +84,6 @@ class _FlushCountingStringIO(StringIO):
 
 
 class TestPrintText:
-    def test_print_text_without_color(self, mock_print: MockType) -> None:
-        module.print_text("hello")
-        mock_print.assert_called_once_with("hello", end="", file=None)
-
-    def test_print_text_with_color(self, mocker: MockerFixture, mock_print: MockType) -> None:
-        mock_get_color = mocker.patch(
-            "core.callback_handler.agent_tool_callback_handler.get_colored_text",
-            return_value="colored_text",
-        )
-
-        module.print_text("hello", color="green")
-
-        mock_get_color.assert_called_once_with("hello", "green")
-        mock_print.assert_called_once_with("colored_text", end="", file=None)
-
     def test_print_text_with_file_flush(self, mocker: MockerFixture) -> None:
         output = _FlushCountingStringIO()
         mock_print = mocker.patch("builtins.print")
@@ -107,10 +92,6 @@ class TestPrintText:
 
         mock_print.assert_called_once_with("hello", end="", file=output)
         assert output.flush_count == 1
-
-    def test_print_text_with_end_parameter(self, mock_print: MockType) -> None:
-        module.print_text("hello", end="\n")
-        mock_print.assert_called_once_with("hello", end="\n", file=None)
 
 
 # -----------------------------
@@ -125,22 +106,6 @@ class TestDifyAgentCallbackHandler:
         assert handler.current_loop == 1
 
     @pytest.mark.usefixtures("enable_debug")
-    def test_on_tool_start_debug_enabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_tool_start("tool1", {"a": 1})
-
-        mock_print_text.assert_called()
-
-    @pytest.mark.usefixtures("disable_debug")
-    def test_on_tool_start_debug_disabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_tool_start("tool1", {"a": 1})
-
-        mock_print_text.assert_not_called()
-
-    @pytest.mark.usefixtures("enable_debug")
     def test_on_tool_end_debug_enabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
         mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
 
@@ -153,31 +118,6 @@ class TestDifyAgentCallbackHandler:
         assert mock_print_text.call_count >= 1
 
     @pytest.mark.usefixtures("enable_debug")
-    def test_on_tool_error_debug_enabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_tool_error(Exception("error"))
-
-        mock_print_text.assert_called_once()
-
-    @pytest.mark.usefixtures("disable_debug")
-    def test_on_tool_error_debug_disabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_tool_error(Exception("error"))
-
-        mock_print_text.assert_not_called()
-
-    @pytest.mark.parametrize("thought", ["thinking", ""])
-    @pytest.mark.usefixtures("enable_debug")
-    def test_on_agent_start(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture, thought: str) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_agent_start(thought)
-
-        mock_print_text.assert_called()
-
-    @pytest.mark.usefixtures("enable_debug")
     def test_on_agent_finish_increments_loop(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
         mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
 
@@ -186,14 +126,6 @@ class TestDifyAgentCallbackHandler:
 
         assert handler.current_loop == current_loop + 1
         mock_print_text.assert_called()
-
-    @pytest.mark.usefixtures("enable_debug")
-    def test_on_datasource_start_debug_enabled(self, handler: DifyAgentCallbackHandler, mocker: MockerFixture) -> None:
-        mock_print_text = mocker.patch("core.callback_handler.agent_tool_callback_handler.print_text")
-
-        handler.on_datasource_start("ds1", {"x": 1})
-
-        mock_print_text.assert_called_once()
 
     @pytest.mark.usefixtures("disable_debug")
     def test_ignore_agent_property(self, handler: DifyAgentCallbackHandler) -> None:

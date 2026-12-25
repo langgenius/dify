@@ -1,4 +1,3 @@
-'use client'
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { IItem } from '@/app/components/header/account-setting/collapse'
 import { Button } from '@langgenius/dify-ui/button'
@@ -42,7 +41,6 @@ export default function AccountPage() {
     }),
   )
   const apps = appList?.data || []
-  // Cache is hydrated by ConsoleHydrationBoundary; this hits cache synchronously.
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(

@@ -30,12 +30,14 @@ import {
 import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
 
 // Readers of an app's published workflow outside the apps domain: evaluation metrics and
-// workflow pickers, roster agents that reference the workflow, and multi-environment deployments.
+// workflow pickers, roster agents that reference the workflow, multi-environment deployments, and
+// trigger subscriptions, which count the published workflows that use them.
 const publishedWorkflowReaders = [
   'byEvaluateTargetType',
   'workspaces.current.availableEvaluationWorkflows',
   'agent',
   'enterprise.appDeploy',
+  'workspaces.current.triggerProvider.byProvider.subscriptions.list',
 ]
 
 function appLogExportPolicies(
@@ -88,6 +90,23 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       },
     },
     byAppId: {
+      webappAccess: {
+        put: {
+          mutationOptions: {
+            // The access dialog reopens with the access mode and subjects from these queries
+            // (the app or agent detail shows the mode), and the access point shows whether the
+            // current user can still open the app, so the save waits for them.
+            onSuccess: (_data, _variables, _result, context) =>
+              invalidateQueryKeys(context.client, [
+                consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
+                consoleQuery.apps.byAppId.webappAccess.subjects.get.key(),
+                consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.key(),
+                consoleQuery.apps.byAppId.get.key(),
+                consoleQuery.agent.byAgentId.get.key(),
+              ]),
+          },
+        },
+      },
       conversationLogExports: appLogExportPolicies(consoleQuery, 'conversationLogExports'),
       workflowLogExports: appLogExportPolicies(consoleQuery, 'workflowLogExports'),
       workflow: {

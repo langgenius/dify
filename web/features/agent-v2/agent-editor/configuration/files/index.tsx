@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { MouseEvent, ReactNode } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
@@ -262,7 +260,7 @@ function AgentFilePreviewDialogContent({
   files: AgentFileNode[]
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {file && (
         <AgentFilePreviewSession
           apiContext={apiContext}
@@ -345,7 +343,7 @@ function AgentFileItem({
       )}
       <div
         className={cn(
-          'pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center justify-end gap-1 opacity-0 group-focus-within/file-row:pointer-events-auto group-focus-within/file-row:opacity-100 group-hover/file-row:pointer-events-auto group-hover/file-row:opacity-100',
+          'pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center justify-end gap-1 opacity-0 group-focus-within/file-row:pointer-events-auto group-focus-within/file-row:opacity-100 group-hover/file-row:pointer-events-auto group-hover/file-row:opacity-100',
           file.isMissing ? 'inset-e-7' : 'inset-e-1',
         )}
       >
@@ -568,7 +566,7 @@ export function AgentFiles() {
             files={visibleFiles}
             treeLabel={t(($) => $['agentDetail.configure.files.treeLabel'])}
             className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
-            scrollAreaClassName="max-h-[250px] flex-none"
+            scrollAreaClassName="max-h-62.5 flex-none"
             renderFile={({ depth, file, selected, children }) => {
               const isBuildNoteFile = file.id === BUILD_NOTE_FILE_ID
 
@@ -637,7 +635,7 @@ export function AgentTemplateFiles() {
             files={visibleFiles}
             treeLabelledBy={labelId}
             className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
-            scrollAreaClassName="max-h-[250px] flex-none"
+            scrollAreaClassName="max-h-62.5 flex-none"
             renderFile={({ depth, file, selected, children }) => (
               <AgentFileItem
                 depth={depth}

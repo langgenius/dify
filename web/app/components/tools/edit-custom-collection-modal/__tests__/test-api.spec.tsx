@@ -1,6 +1,6 @@
 import type { CustomCollectionBackend, CustomParamSchema } from '@/app/components/tools/types'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
@@ -106,6 +106,28 @@ describe('TestApi', () => {
         })
         expect(screen.getByRole('status')).toHaveTextContent('ok')
       })
+    })
+
+    it('changes the credentials in a dialog without running the test', async () => {
+      const user = userEvent.setup()
+      renderTestApi()
+      const trigger = screen.getByRole('button', {
+        name: 'tools.createTool.authMethod.types.none',
+      })
+      await user.click(trigger)
+      const dialog = await screen.findByRole('dialog', {
+        name: 'tools.createTool.authMethod.title',
+      })
+      await user.click(
+        within(dialog).getByRole('radio', {
+          name: 'tools.createTool.authMethod.types.api_key_query',
+        }),
+      )
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(trigger).toHaveTextContent('tools.createTool.authMethod.types.api_key_query')
+      expect(trigger).toHaveFocus()
+      expect(previewMock).not.toHaveBeenCalled()
     })
 
     it('should display error result when API returns error', async () => {

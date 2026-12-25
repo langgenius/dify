@@ -268,7 +268,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
             <LLMEnvironmentVariableValueField
               value={isLLMEnvironmentVariableValue(value) ? value : undefined}
               requiredMode={originalLLMMode}
-              popupClassName="w-[328px]! max-w-[328px]!"
+              popupClassName="w-82! max-w-82!"
               onChange={setValue}
             />
           ) : type !== 'number' ? (

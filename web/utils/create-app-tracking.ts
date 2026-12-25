@@ -153,15 +153,12 @@ export const rememberCreateAppExternalAttribution = ({
     utmInfo: utmInfo ?? getCookieUtmInfo(),
   })
 
-  if (attribution && typeof window !== 'undefined')
-    writeRememberedExternalCreateAppAttribution(attribution)
+  if (attribution) writeRememberedExternalCreateAppAttribution(attribution)
 
   return attribution
 }
 
 const resolveCurrentExternalCreateAppAttribution = () => {
-  if (typeof window === 'undefined') return null
-
   return readRememberedExternalCreateAppAttribution()
 }
 

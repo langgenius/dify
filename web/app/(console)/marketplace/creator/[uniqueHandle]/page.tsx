@@ -1,51 +1,55 @@
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import { Suspense, useDeferredValue } from 'react'
+import { useParams, useSearchParams } from 'react-router'
+import { useLocale } from '#i18n'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { loadCreatorProfile } from '@/app/components/plugins/marketplace/creator-profile/data.server'
 import DifyCreatorProfile from '@/app/components/plugins/marketplace/creator-profile/dify-profile'
-import MarketplaceInstallPermissionProvider from '@/app/components/plugins/marketplace/marketplace-install-permission-provider'
-import { getLocaleOnServer } from '@/i18n/server'
-import { notFound } from '@/next/navigation'
+import { MarketplaceInstallPermissionContext } from '@/app/components/plugins/marketplace/install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import ConsoleNotFound from '../../../not-found'
 
-type CreatorPageSearchParams = {
-  publisher_type?: string
-  sort_by?: string
-  sort_order?: string
-}
+const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfile>[0]) =>
+  queryOptions({
+    queryKey: ['marketplace-creator-profile', request],
+    queryFn: () => loadCreatorProfile(request),
+  })
 
-type CreatorProfilePageProps = {
-  params: Promise<{ uniqueHandle: string }>
-  searchParams: Promise<CreatorPageSearchParams>
-}
+function CreatorProfile() {
+  const { uniqueHandle = '' } = useParams<{ uniqueHandle: string }>()
+  const [currentSearchParams] = useSearchParams()
+  // Keeps the current profile on screen while the next sort order loads.
+  const searchParams = useDeferredValue(currentSearchParams)
+  const locale = useLocale()
+  const { canInstall } = usePluginAccess()
+  const { data: loadedProfile } = useSuspenseQuery(
+    creatorProfileQueryOptions({
+      uniqueHandle,
+      publisherType: searchParams.get('publisher_type') ?? undefined,
+      locale,
+      sortBy: searchParams.get('sort_by') ?? undefined,
+      sortOrder: searchParams.get('sort_order') ?? undefined,
+    }),
+  )
 
-// Sync route: async pages under this client shell Flight-double-resolve.
-export default function CreatorProfilePage(props: CreatorProfilePageProps) {
+  if (!loadedProfile) return <ConsoleNotFound />
+
   return (
     <div
       id="marketplace-container"
       className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
     >
-      <CreatorProfileContent {...props} />
+      <MarketplaceInstallPermissionContext value={canInstall}>
+        <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
+      </MarketplaceInstallPermissionContext>
     </div>
   )
 }
 
-async function CreatorProfileContent({ params, searchParams }: CreatorProfilePageProps) {
-  const [{ uniqueHandle }, query, locale] = await Promise.all([
-    params,
-    searchParams,
-    getLocaleOnServer(),
-  ])
-  const loadedProfile = await loadCreatorProfile({
-    uniqueHandle,
-    publisherType: query.publisher_type,
-    locale,
-    sortBy: query.sort_by,
-    sortOrder: query.sort_order,
-  })
-
-  if (!loadedProfile) notFound()
-
+export default function CreatorProfilePage() {
   return (
-    <MarketplaceInstallPermissionProvider>
-      <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
-    </MarketplaceInstallPermissionProvider>
+    <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
+      <CreatorProfile />
+    </Suspense>
   )
 }

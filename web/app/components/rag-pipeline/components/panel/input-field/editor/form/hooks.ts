@@ -299,9 +299,6 @@ export const useHiddenConfigurations = (props: { options: string[] | undefined }
         ],
         showOptional: true,
         options: defaultSelectOptions,
-        popupProps: {
-          wrapperClassName: 'z-40',
-        },
       },
       {
         type: InputFieldType.checkbox,

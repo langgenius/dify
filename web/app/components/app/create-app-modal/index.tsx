@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
@@ -16,10 +14,11 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
 import { useAutoAvatar } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
@@ -31,15 +30,13 @@ import {
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 
@@ -70,7 +67,7 @@ function CreateApp({
 }: CreateAppInnerProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const descriptionInputId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
 
@@ -90,7 +87,6 @@ function CreateApp({
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
 
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: appQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.apps),
@@ -98,13 +94,11 @@ function CreateApp({
   )
   const isAppQuotaUnavailable = appQuota === undefined
   const isAppsFull = appQuota !== undefined && isQuotaReached(appQuota)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
   const { mutateAsync: createApp } = useMutation(
     consoleQuery.apps.post.mutationOptions({
       meta: { errorToast: false },
@@ -169,37 +163,26 @@ function CreateApp({
 
       // Keep the dialog open until the new app replaces this page; closing first
       // shows the list underneath while the new app loads.
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      })
+      void navigate(getRedirectionPath(app, permissionContext))
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
       onCreatingChangeRef.current?.(false)
       if (!mountedRef.current) return
       setIsCreating(false)
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
     }
   }, [
     isAppQuotaUnavailable,
     isAppsFull,
     canCreateApp,
-    currentUserId,
     name,
     t,
     appMode,
     resolveAppIconForSubmit,
     description,
-    push,
-    workspacePermissionKeys,
-    isRbacEnabled,
+    navigate,
+    permissionContext,
     createApp,
   ])
 
@@ -391,7 +374,7 @@ function CreateApp({
                       isGenerating={autoAvatar.isGenerating}
                       disabled={isCreating}
                       size="xs"
-                      className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
+                      className="absolute -inset-e-1 -bottom-1 rounded-full shadow-xs"
                       onClick={autoAvatar.regenerate}
                     />
                   )}

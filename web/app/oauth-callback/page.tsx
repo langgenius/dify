@@ -1,4 +1,3 @@
-'use client'
 import { useTranslation } from 'react-i18next'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useOAuthCallback } from '@/hooks/use-oauth'
@@ -6,13 +5,13 @@ import { useOAuthCallback } from '@/hooks/use-oauth'
 const OAuthCallback = () => {
   const { t } = useTranslation(['login', 'oauth'])
   useDocumentTitle(t(($) => $.signBtn, { ns: 'login' }))
-  const { hasOpener, finished, error, errorDescription } = useOAuthCallback()
+  const { hasOpener, error, errorDescription } = useOAuthCallback()
 
   // When the page is opened as a popup by the console, the hook posts the
   // OAuth result to the opener and calls window.close(). The page only
   // needs to render a fallback message when the page was opened in a new
   // tab (no `window.opener`); see issue #39752.
-  if (hasOpener || !finished) return <div />
+  if (hasOpener) return <div />
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background-default-subtle p-6">

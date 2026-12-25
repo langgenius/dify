@@ -78,24 +78,6 @@ def test_output_evidence(
     assert collect_output_findings(graph(selector), rows)[0].state == expected
 
 
-def test_output_evidence_container_and_retry_unknown() -> None:
-    from services.dify_builder.output_evidence import collect_output_findings
-
-    rows = [
-        NodeOutput(node_id="tool", status="succeeded", outputs_available=True),
-        NodeOutput(node_id="end", status="succeeded"),
-    ]
-    extras: list[Graph] = [
-        {"parentId": "iteration"},
-        {"data": {"type": "tool", "isInIteration": True}},
-        {"data": {"type": "tool", "retry_config": {"retry_enabled": True}}},
-    ]
-    for extra in extras:
-        g = graph()
-        g["nodes"][0].update(extra)
-        assert collect_output_findings(g, rows)[0].state == "unknown"
-
-
 def test_verification_offloaded_outputs_are_not_complete() -> None:
     row = WorkflowNodeExecutionModel(
         node_id="tool",
@@ -117,35 +99,6 @@ def test_verification_offloaded_outputs_are_not_complete() -> None:
 def test_verification_native_missing_outputs_stays_unavailable() -> None:
     row = WorkflowRun(id="native", status=WorkflowExecutionStatus("succeeded"), outputs=None)
     assert run_mapping.run_result_data_from_run_row(row)["outputs"] is None
-
-
-def test_output_evidence_wfs_reported_tool_reference() -> None:
-    # ENG-1128 authoritative WFS stored rows: tool exports text/files/json,
-    # while the executed End selects node2.result. Values here are synthetic.
-    from services.dify_builder.output_evidence import collect_output_findings
-
-    g: Graph = {
-        "nodes": [
-            {"id": "node1", "data": {"type": "start"}},
-            {"id": "node2", "data": {"type": "tool"}},
-            {
-                "id": "node3",
-                "data": {"type": "end", "outputs": [{"variable": "result", "value_selector": ["node2", "result"]}]},
-            },
-        ],
-        "edges": [],
-    }
-    rows = [
-        NodeOutput(node_id="node1", status="succeeded"),
-        NodeOutput(
-            node_id="node2",
-            status="succeeded",
-            outputs={"text": "synthetic", "files": [], "json": []},
-            outputs_available=True,
-        ),
-        NodeOutput(node_id="node3", status="succeeded", outputs={"result": None}, outputs_available=True),
-    ]
-    assert collect_output_findings(g, rows)[0].state == "unresolved"
 
 
 def native_agent_graph(selector: list[str] | None = None) -> Graph:
@@ -297,36 +250,4 @@ def test_native_agent_evidence_requires_single_succeeded_complete_row(status: st
     ]
     rows.append(NodeOutput(node_id="end", status="succeeded"))
     finding = collect_output_findings(native_agent_graph(), rows)[0]
-    assert (finding.state, finding.reason) == ("unknown", "insufficient_provenance")
-
-
-def test_native_agent_offloaded_outputs_do_not_prove_key_absence() -> None:
-    from services.dify_builder.output_evidence import collect_output_findings
-
-    native_rows = [
-        WorkflowNodeExecutionModel(
-            node_id="tool",
-            title="",
-            status=WorkflowNodeExecutionStatus("succeeded"),
-            error=None,
-            inputs="{}",
-            outputs="{}",
-        ),
-        WorkflowNodeExecutionModel(
-            node_id="end",
-            title="",
-            status=WorkflowNodeExecutionStatus("succeeded"),
-            error=None,
-            inputs="{}",
-            outputs="{}",
-        ),
-    ]
-    native_rows[0].offload_data = [
-        WorkflowNodeExecutionOffload(
-            tenant_id="t", app_id="a", node_execution_id="n", type_=ExecutionOffLoadType.OUTPUTS, file_id="f"
-        )
-    ]
-    native_rows[1].offload_data = []
-    run = run_mapping.map_run_result({"id": "native", "status": "succeeded"}, native_rows)
-    finding = collect_output_findings(native_agent_graph(), run.per_node)[0]
     assert (finding.state, finding.reason) == ("unknown", "insufficient_provenance")

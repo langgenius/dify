@@ -1,4 +1,3 @@
-'use client'
 import type {
   Emoji,
   WorkflowToolOutputSource,
@@ -13,7 +12,6 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import {
-  Sheet,
   SheetBody,
   SheetClose,
   SheetContent,
@@ -24,7 +22,7 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -36,6 +34,7 @@ import LabelSelector from '@/app/components/tools/labels/selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
 import ConfirmModal from './confirm-modal'
+import { DeleteWorkflowToolDialog } from './delete-workflow-tool-dialog'
 import {
   buildWorkflowToolRequestPayload,
   getReservedWorkflowOutputParameters,
@@ -50,7 +49,7 @@ import {
   getUniqueWorkflowOutputSources,
 } from './utils'
 
-export type WorkflowToolDrawerPayload = {
+type WorkflowToolPayload = {
   icon: Emoji
   label: string
   name: string
@@ -66,12 +65,11 @@ export type WorkflowToolDrawerPayload = {
   workflow_app_id?: string
 }
 
-export type WorkflowToolDrawerProps = {
-  open?: boolean
+type WorkflowToolSheetContentProps = {
   isAdd?: boolean
-  payload: WorkflowToolDrawerPayload
-  onHide: () => void
-  onRemove?: () => void
+  payload: WorkflowToolPayload
+  isSaving?: boolean
+  onDeleted?: () => void
   onCreate?: (payload: WorkflowToolProviderRequest & { workflow_app_id: string }) => void
   onSave?: (
     payload: WorkflowToolProviderRequest &
@@ -168,36 +166,29 @@ const WorkflowToolOutputName = memo(
   },
 )
 
-export function WorkflowToolDrawer({ open = true, onHide, ...rest }: WorkflowToolDrawerProps) {
+export function WorkflowToolSheetContent(props: WorkflowToolSheetContentProps) {
   const { t } = useTranslation(['common', 'navigation'])
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) onHide()
-    },
-    [onHide],
-  )
-
   return (
-    <Sheet open={open} modal disablePointerDismissal onOpenChange={handleOpenChange}>
-      <SheetContent className="w-160">
-        <SheetHeader>
-          <SheetTitle>{t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}</SheetTitle>
-          <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </SheetHeader>
-        <WorkflowToolDrawerContent {...rest} />
-      </SheetContent>
-    </Sheet>
+    <SheetContent className="w-160">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <WorkflowToolForm {...props} />
+    </SheetContent>
   )
 }
 
-function WorkflowToolDrawerContent({
+/** The body and footer of a sheet that creates or edits a workflow tool. */
+export function WorkflowToolForm({
   isAdd,
   payload,
-  onRemove,
+  isSaving,
+  onDeleted,
   onSave,
   onCreate,
-}: Omit<WorkflowToolDrawerProps, 'open' | 'onHide'>) {
+}: WorkflowToolSheetContentProps) {
   const { t } = useTranslation(['workflow', 'common', 'tools', 'navigation'])
   const parameterId = useId()
   const toolNameLabelId = useId()
@@ -239,6 +230,8 @@ function WorkflowToolDrawerContent({
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
 
   const onConfirm = () => {
+    if (isSaving) return
+
     let errorMessage = ''
     if (!label)
       errorMessage = t(($) => $['errorMsg.fieldRequired'], {
@@ -528,21 +521,23 @@ function WorkflowToolDrawerContent({
           </Field>
         </SheetBody>
         <SheetFooter>
-          {!isAdd && onRemove && (
-            <Button variant="primary" tone="destructive" className="me-auto" onClick={onRemove}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </Button>
+          {!isAdd && onDeleted && payload.workflow_tool_id && (
+            <DeleteWorkflowToolDialog
+              workflowToolId={payload.workflow_tool_id}
+              onDeleted={onDeleted}
+            />
           )}
           <SheetClose render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </SheetClose>
-          <Button variant="primary" type="submit">
+          <Button variant="primary" type="submit" loading={isSaving}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
         </SheetFooter>
       </form>
       <ConfirmModal
         show={confirmModalOpen}
+        isConfirming={isSaving}
         onClose={() => setConfirmModalOpen(false)}
         onConfirm={onConfirm}
       />

@@ -1,7 +1,7 @@
 {
   "allExternalTip": "هنگامی که فقط از دانش خارجی استفاده می کنید، کاربر می تواند انتخاب کند که آیا مدل Rerank را فعال کند یا خیر. اگر فعال نباشد، تکه های بازیابی شده بر اساس امتیازات مرتب می شوند. هنگامی که استراتژی های بازیابی پایگاه های دانش مختلف متناقض باشد، نادرست خواهد بود.",
   "allKnowledge": "همه دانش ها",
-  "allKnowledgeDescription": "برای نمایش تمام دانش در این فضای کاری انتخاب کنید. فقط مالک فضای کاری می تواند تمام دانش را مدیریت کند.",
+  "allKnowledgeDescription": "برای نمایش همه پایگاه‌های دانش این فضای کاری انتخاب کنید. عملیات مدیریتی به دسترسی شما به هر پایگاه دانش بستگی دارد.",
   "appCount": " برنامه‌های متصل",
   "batchAction.archive": "بایگانی",
   "batchAction.cancel": "لغو",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "ایجاد پایگاه دانش آماده استفاده",
-  "firstEmpty.noCreatePermission": "هیچ پایگاه دانشی در دسترس نیست.\nبرای درخواست دسترسی با نگهدارنده منبع یا مالک فضای کاری تماس بگیرید.",
+  "firstEmpty.noCreatePermission": "هیچ پایگاه دانشی در دسترس شما نیست.\nاز شخصی که پایگاه دانش موردنیازتان را مدیریت می‌کند درخواست دسترسی کنید.",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "جریان قطعه‌بندی، پاک‌سازی و نمایه‌سازی خود را برای داده‌های تخصصی تعریف کنید.",
   "firstEmpty.pipelineTitle": "ساخت پایگاه دانش سفارشی",

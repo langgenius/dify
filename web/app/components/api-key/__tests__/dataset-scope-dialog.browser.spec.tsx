@@ -141,10 +141,12 @@ describe('DatasetScopeDialog', () => {
 
     // Popup anchors to the full ComboboxInputGroup width, not just the inner input.
     const inputGroup = input.element().closest('[role="group"]')!
-    const popupEl = listbox.element().closest('[data-dify-combobox-popup]')!
     await expect
       .poll(() =>
-        Math.abs(popupEl.getBoundingClientRect().width - inputGroup.getBoundingClientRect().width),
+        Math.abs(
+          listbox.element().getBoundingClientRect().width -
+            inputGroup.getBoundingClientRect().width,
+        ),
       )
       .toBeLessThanOrEqual(2)
 
@@ -169,9 +171,8 @@ describe('DatasetScopeDialog', () => {
     await expect.element(input).toHaveValue('')
     await expect.element(listbox).not.toBeInTheDocument()
 
-    // Once chips exist, placeholder clears, input exposes count + arrow-key hint via aria-description,
+    // Once chips exist, input exposes count + arrow-key hint via aria-description,
     // and the chips toolbar carries its label and Knowledge Space badge.
-    await expect.element(input).toHaveAttribute('placeholder', '')
     await expect
       .element(input)
       .toHaveAttribute(

@@ -1,4 +1,3 @@
-'use client'
 import { zPostSetupBody } from '@dify/contracts/api/console/setup/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -19,12 +18,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import * as z from 'zod'
 import { TextLink } from '@/app/components/base/text-link'
 import { validPassword } from '@/config'
 import { LICENSE_LINK } from '@/constants/link'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { encryptPassword as encodePassword } from '@/utils/encryption'
 import { leaveCompletedSetup } from '../leave-completed-setup'
@@ -41,7 +40,7 @@ const InstallForm = () => {
   const { t, i18n } = useTranslation(['login'])
   const pageTitle = t(($) => $.setAdminAccount, { ns: 'login' })
   useDocumentTitle(pageTitle)
-  const { replace } = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const initStatus = useQuery(
     consoleQuery.init.get.queryOptions({ retry: false, throwOnError: true }),
@@ -57,7 +56,7 @@ const InstallForm = () => {
           },
         })
         .catch((error: unknown) => {
-          leaveCompletedSetup(error, replace)
+          leaveCompletedSetup(error, navigate)
           throw error
         })
 
@@ -71,9 +70,9 @@ const InstallForm = () => {
     onSuccess: async (loginRes) => {
       if (loginRes.result === 'success') {
         await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
-        replace('/')
+        void navigate('/', { replace: true })
       } else {
-        replace('/signin')
+        void navigate('/signin', { replace: true })
       }
     },
   })
@@ -85,8 +84,8 @@ const InstallForm = () => {
   }
 
   useEffect(() => {
-    if (isInitPending) replace('/init')
-  }, [isInitPending, replace])
+    if (isInitPending) void navigate('/init', { replace: true })
+  }, [isInitPending, navigate])
 
   return (
     <>

@@ -1,4 +1,5 @@
 import type { CommonNodeType } from '../../types'
+import type { PermissionType } from '@/app/components/plugins/types'
 import { zTriggerProviderApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, waitFor } from '@testing-library/react'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
@@ -15,11 +16,14 @@ const mockWorkflowTools = vi.fn()
 const mockMcpTools = vi.fn()
 const mockTriggerPlugins = vi.fn()
 let mockWorkspacePermissionKeys = ['plugin.install']
+let mockInstallPolicy: PermissionType = 'everyone'
 
 const renderWorkflowHook: typeof renderHookBase = (callback, options) => {
   const { queryClient } = createConsoleQueryWrapper({
     queryClient: options?.queryClient,
     workspacePermissionKeys: mockWorkspacePermissionKeys,
+    currentWorkspace: { role: 'editor' },
+    pluginPolicy: { install_permission: mockInstallPolicy, debug_permission: 'everyone' },
   })
   return renderHookBase(callback, { ...options, queryClient })
 }
@@ -95,6 +99,7 @@ const matchedDataSource = createDatasourceProvider({
 describe('useNodePluginInstallation', () => {
   beforeEach(() => {
     mockWorkspacePermissionKeys = ['plugin.install']
+    mockInstallPolicy = 'everyone'
     mockBuiltInTools.mockReturnValue(new Promise(() => {}))
     mockCustomTools.mockReturnValue(new Promise(() => {}))
     mockWorkflowTools.mockReturnValue(new Promise(() => {}))
@@ -188,6 +193,16 @@ describe('useNodePluginInstallation', () => {
 
     await waitFor(() => expect(result.current.isMissing).toBe(true))
     expect(result.current.uniqueIdentifier).toBe('plugin-search@1.0.0')
+    expect(result.current.canInstall).toBe(false)
+  })
+
+  it('should not allow installing missing tool plugins when the workspace policy excludes the member', async () => {
+    mockInstallPolicy = 'admins'
+    mockBuiltInTools.mockResolvedValue([])
+
+    const { result } = renderWorkflowHook(() => useNodePluginInstallation(makeToolNode()))
+
+    await waitFor(() => expect(result.current.isMissing).toBe(true))
     expect(result.current.canInstall).toBe(false)
   })
 

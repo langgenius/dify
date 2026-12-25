@@ -1,13 +1,15 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CreateCard from '../create-card'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
-}))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 // Mock amplitude tracking
 vi.mock('@/app/components/base/amplitude/utils', () => ({
@@ -49,7 +51,9 @@ it('creates a dataset and opens its pipeline editor', async () => {
   mockCreateEmptyDataset.mockResolvedValue(createDatasetFixture({ id: 'created-dataset' }))
   renderWithConsoleQuery(<CreateCard />)
   await user.click(screen.getByText('datasetPipeline.creation.createFromScratch.title'))
-  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'),
+  )
   expect(mockCreateEmptyDataset).toHaveBeenCalledOnce()
   expect(mockToastSuccess).toHaveBeenCalledWith('datasetPipeline.creation.successTip')
 })

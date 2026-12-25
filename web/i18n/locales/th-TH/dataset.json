@@ -1,7 +1,7 @@
 {
   "allExternalTip": "เมื่อใช้ความรู้ภายนอกเท่านั้น ผู้ใช้สามารถเลือกได้ว่าจะเปิดใช้งานโมเดล Rerank หรือไม่ หากไม่ได้เปิดใช้งาน ก้อนที่ดึงมาจะถูกจัดเรียงตามคะแนน เมื่อกลยุทธ์การดึงข้อมูลของฐานความรู้ที่แตกต่างกันไม่สอดคล้องกัน ก็จะไม่ถูกต้อง",
   "allKnowledge": "ความรู้ทั้งหมด",
-  "allKnowledgeDescription": "เลือกเพื่อแสดงความรู้ทั้งหมดในพื้นที่ทํางานนี้ เฉพาะเจ้าของพื้นที่ทํางานเท่านั้นที่สามารถจัดการความรู้ทั้งหมดได้",
+  "allKnowledgeDescription": "เลือกเพื่อแสดงฐานความรู้ทั้งหมดในพื้นที่ทำงานนี้ การดำเนินการจัดการที่ทำได้ขึ้นอยู่กับสิทธิ์เข้าถึงฐานความรู้แต่ละรายการของคุณ",
   "appCount": "แอปที่เชื่อมโยง",
   "batchAction.archive": "หอจดหมายเหตุ",
   "batchAction.cancel": "ยกเลิก",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "The fastest way to start. Switch to custom anytime.",
   "firstEmpty.createTitle": "สร้างฐานความรู้ที่พร้อมใช้งาน",
-  "firstEmpty.noCreatePermission": "ไม่มีฐานความรู้ที่เข้าถึงได้\nโปรดติดต่อผู้ดูแลทรัพยากรหรือเจ้าของเวิร์กสเปซเพื่อขอสิทธิ์เข้าถึง",
+  "firstEmpty.noCreatePermission": "ไม่มีฐานความรู้ที่คุณเข้าถึงได้\nโปรดขอสิทธิ์เข้าถึงจากผู้ที่จัดการฐานความรู้ที่คุณต้องการ",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "กำหนดโฟลว์การแบ่งส่วน การล้างข้อมูล และการจัดทำดัชนีของคุณเองสำหรับข้อมูลเฉพาะทาง",
   "firstEmpty.pipelineTitle": "สร้างฐานความรู้แบบกำหนดเอง",
