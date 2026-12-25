@@ -25,7 +25,6 @@ import services.message_more_like_this_generator as more_like_this_module
 import services.plugin.app_invocation as plugin_app_invocation_module
 import services.trigger.schedule_service as schedule_service_module
 import services.trigger.webhook_service as webhook_service_module
-import services.trigger.workflow_dispatch_service as workflow_dispatch_module
 import tasks.remove_app_and_related_data_task as remove_app_task_module
 from controllers.service_api.app.error import (
     AppDeploymentSuspendedError as ServiceApiSuspendedError,
@@ -266,7 +265,10 @@ class _StaticTriggerWorkflowQuery:
         return {app_id: self.workflows[app_id] for app_id in app_ids if app_id in self.workflows}
 
 
-class _UnusedExecutionLogs:
+class _RecordingExecutionLogs:
+    def __init__(self) -> None:
+        self.failures: list[Mapping[str, str]] = []
+
     def create_pending(self, *, actor: TriggerActor, trigger_data: TriggerData, workflow_id: str, queue: str) -> str:
         del actor, trigger_data, workflow_id, queue
         raise AssertionError("unexpected execution log creation")
@@ -297,14 +299,14 @@ class _UnusedExecutionLogs:
         error: str,
         queue: str,
     ) -> None:
-        del workflow, actor, trigger_data, failure_inputs, error, queue
-        raise AssertionError("unexpected invocation failure record")
+        del workflow, actor, trigger_data, error, queue
+        self.failures.append(failure_inputs)
 
 
 class _UnusedQueuePublisher:
     def get_queue(self, tenant_id: str) -> str:
         del tenant_id
-        raise AssertionError("unexpected queue lookup")
+        return "workflow"
 
     def publish(self, *, queue: str, trigger_log_id: str) -> str:
         del queue, trigger_log_id
@@ -438,11 +440,25 @@ class TestEnsureBuiltInNotSuspended:
         handler: Callable[[httpx.Request], httpx.Response],
     ) -> None:
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-        client, _ = _make_mock_http_client(handler)
+        client, requests = _make_mock_http_client(handler)
         mocker.patch.object(suspension_module, "_get_client", return_value=client)
 
         with pytest.raises(AppDeploymentSuspensionCheckError):
             ensure_built_in_not_suspended(tenant_id="tenant-1", app_id="app-1")
+        assert len(requests) == 1
+
+    def test_trigger_retry_window_is_shared_but_each_app_gets_a_first_check(self, mocker: MockerFixture) -> None:
+        mocker.patch.object(suspension_module, "supports_built_in_suspension", return_value=True)
+        clock = mocker.patch.object(suspension_module, "monotonic", return_value=0.0)
+        mocker.patch.object(suspension_module, "sleep")
+        client, requests = _make_mock_http_client(lambda _: httpx.Response(503))
+        mocker.patch.object(suspension_module, "_get_client", return_value=client)
+        checks = suspension_module.TriggerSuspensionChecks()
+        assert checks.check(tenant_id="t", app_id="a") is suspension_module.TriggerAdmission.UNAVAILABLE
+        assert len(requests) == 3
+        clock.return_value = 10.0
+        assert checks.check(tenant_id="t", app_id="b") is suspension_module.TriggerAdmission.UNAVAILABLE
+        assert len(requests) == 4
 
 
 class TestCompleteAppDeletion:
@@ -628,8 +644,24 @@ class TestAdmissionPoints:
         assert body["code"] == expected_code
         assert body["status"] == expected_status
 
-    @pytest.mark.parametrize("exc", [AppDeploymentSuspendedError(), AppDeploymentSuspensionCheckError()])
-    def test_schedule_service_skips_before_quota_reserve(self, mocker: MockerFixture, exc: Exception) -> None:
+    @pytest.mark.parametrize(
+        ("responses", "expected_runs", "expected_failures"),
+        [
+            ([httpx.Response(200, json={"suspended": True})], 0, 0),
+            ([httpx.Response(403)], 0, 1),
+            ([httpx.Response(200, json={})], 0, 1),
+            ([httpx.Response(503)] * 3, 0, 1),
+            ([httpx.Response(429), httpx.Response(200, json={"suspended": True})], 0, 0),
+            ([httpx.ReadTimeout("timeout"), httpx.Response(503), httpx.Response(200, json={"suspended": False})], 1, 0),
+        ],
+    )
+    def test_schedule_checks_before_quota_reserve(
+        self,
+        mocker: MockerFixture,
+        responses: list[httpx.Response | httpx.HTTPError],
+        expected_runs: int,
+        expected_failures: int,
+    ) -> None:
         schedule = TriggerSchedule(
             id="sched-1",
             tenant_id="tenant-1",
@@ -642,25 +674,33 @@ class TestAdmissionPoints:
         store = _StaticScheduleStore(ScheduleExecution(schedule=schedule, account_id="account-1"))
         reserve = _RecordingScheduleQuotaReserve()
         dispatch = _RecordingScheduleDispatch()
+        failures: list[str] = []
         service = schedule_service_module.TriggerScheduleService(
             schedules=store,
             publish=_unexpected,
             dispatch=dispatch,
+            record_failure=lambda execution, _error: failures.append(execution.schedule.id),
             reserve=reserve,
             mark_rate_limited=_unexpected,
             now=_unexpected,
             batch_size=10,
             max_dispatch_per_tick=10,
         )
-        mocker.patch.object(schedule_service_module, "ensure_built_in_not_suspended", side_effect=exc)
+        mocker.patch.object(suspension_module, "supports_built_in_suspension", return_value=True)
+        mocker.patch.object(suspension_module, "sleep")
+        client, requests = _make_mock_http_client(mocker.Mock(side_effect=responses))
+        mocker.patch.object(suspension_module, "_get_client", return_value=client)
 
         service.execute("sched-1")
 
         assert store.calls == ["sched-1"]
-        assert reserve.calls == []
-        assert dispatch.calls == []
+        assert len(requests) == len(responses)
+        assert reserve.calls == ["tenant-1"] * expected_runs
+        assert len(dispatch.calls) == expected_runs
+        assert failures == ["sched-1"] * expected_failures
 
-    def test_plugin_trigger_dispatch_memoizes_and_skips_suspended_apps(self, mocker: MockerFixture) -> None:
+    @pytest.mark.parametrize("unavailable", [False, True])
+    def test_plugin_trigger_dispatch_isolates_admission_by_app(self, mocker: MockerFixture, unavailable: bool) -> None:
         subscription = TriggerSubscriptionRuntime(
             id="sub-1",
             tenant_id="tenant-1",
@@ -738,16 +778,21 @@ class TestAdmissionPoints:
         )
         dispatch = _RecordingDispatcher()
 
-        def fake_check(*, tenant_id: str, app_id: str) -> None:
+        def fake_check(*, tenant_id: str, app_id: str, timeout: float) -> None:
             assert tenant_id == "tenant-1"
+            assert 0 < timeout <= 2
             if app_id == "app-suspended":
+                if unavailable:
+                    raise AppDeploymentSuspensionCheckError(retryable=True)
                 raise AppDeploymentSuspendedError()
 
-        check = mocker.patch.object(workflow_dispatch_module, "ensure_built_in_not_suspended", side_effect=fake_check)
+        mocker.patch.object(suspension_module, "sleep")
+        check = mocker.patch.object(suspension_module, "ensure_built_in_not_suspended", side_effect=fake_check)
+        logs = _RecordingExecutionLogs()
 
         service = PluginTriggerWorkflowDispatchService(
             workflows=workflows,
-            logs=_UnusedExecutionLogs(),
+            logs=logs,
             queues=_UnusedQueuePublisher(),
             dispatch=dispatch,
             events=events,
@@ -764,9 +809,10 @@ class TestAdmissionPoints:
             request_id="req-1",
         )
 
-        # Checked once per unique app_id (not twice for app-suspended).
-        assert check.call_count == 2
-        assert [c.kwargs["app_id"] for c in check.call_args_list] == ["app-suspended", "app-running"]
+        # Both affected nodes share one decision, but failures are recorded per subscriber.
+        attempts = 3 if unavailable else 1
+        assert [c.kwargs["app_id"] for c in check.call_args_list] == ["app-suspended"] * attempts + ["app-running"]
+        assert [item["plugin_trigger_id"] for item in logs.failures] == (["pt-1", "pt-2"] if unavailable else [])
         # Only app-running reserved quota and dispatched.
         assert len(reserve.calls) == 1
         assert len(gateway.invoke_calls) == 1

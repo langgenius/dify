@@ -5,7 +5,9 @@ from __future__ import annotations
 import atexit
 import logging
 import threading
+from enum import Enum, auto
 from http.cookiejar import CookieJar, DefaultCookiePolicy
+from time import monotonic, sleep
 from typing import Any
 from urllib.parse import quote
 
@@ -69,7 +71,9 @@ def _request_headers(*, include_json_content_type: bool = False) -> dict[str, st
     return headers
 
 
-def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
+def ensure_built_in_not_suspended(
+    *, tenant_id: str, app_id: str, timeout: float = _SUSPENSION_CHECK_TIMEOUT_SECONDS
+) -> None:
     """Fail-closed admission check for Built-in Environment runs in Enterprise edition.
 
     No-op outside Enterprise edition so Community and Cloud deployments incur zero overhead.
@@ -78,7 +82,7 @@ def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
         return
 
     url = f"{EnterpriseRequest.base_url}/app-deploy/apps/{quote(app_id, safe='')}/built-in-suspension"
-    timeout = min(float(dify_config.ENTERPRISE_REQUEST_TIMEOUT), _SUSPENSION_CHECK_TIMEOUT_SECONDS)
+    timeout = min(float(dify_config.ENTERPRISE_REQUEST_TIMEOUT), timeout)
 
     try:
         response = _get_client().request(
@@ -95,7 +99,7 @@ def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
             app_id,
             exc_info=True,
         )
-        raise AppDeploymentSuspensionCheckError() from exc
+        raise AppDeploymentSuspensionCheckError(retryable=isinstance(exc, httpx.TransportError)) from exc
 
     if not response.is_success:
         logger.warning(
@@ -104,7 +108,9 @@ def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
             tenant_id,
             app_id,
         )
-        raise AppDeploymentSuspensionCheckError()
+        raise AppDeploymentSuspensionCheckError(
+            retryable=response.status_code in (408, 429) or response.is_server_error
+        )
 
     try:
         payload: Any = response.json()
@@ -135,6 +141,40 @@ def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
 
     if payload["suspended"]:
         raise AppDeploymentSuspendedError()
+
+
+class TriggerAdmission(Enum):
+    ALLOWED = auto()
+    SUSPENDED = auto()
+    UNAVAILABLE = auto()
+
+
+class TriggerSuspensionChecks:
+    """Share a short retry window across a dispatch, without suppressing any app's first check."""
+
+    def __init__(self) -> None:
+        self._retry_deadline: float | None = None
+
+    def check(self, *, tenant_id: str, app_id: str) -> TriggerAdmission:
+        timeout = _SUSPENSION_CHECK_TIMEOUT_SECONDS
+        for delay in (0.1, 0.2, None):
+            try:
+                ensure_built_in_not_suspended(tenant_id=tenant_id, app_id=app_id, timeout=timeout)
+                return TriggerAdmission.ALLOWED
+            except AppDeploymentSuspendedError:
+                return TriggerAdmission.SUSPENDED
+            except AppDeploymentSuspensionCheckError as exc:
+                if not exc.retryable or delay is None:
+                    break
+            if self._retry_deadline is None:
+                self._retry_deadline = monotonic() + _SUSPENSION_CHECK_TIMEOUT_SECONDS
+            if monotonic() + delay >= self._retry_deadline:
+                break
+            sleep(delay)
+            timeout = self._retry_deadline - monotonic()
+            if timeout <= 0:
+                break
+        return TriggerAdmission.UNAVAILABLE
 
 
 def complete_app_deletion(*, tenant_id: str, app_id: str) -> None:

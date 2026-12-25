@@ -115,8 +115,11 @@ class AppDeploymentSuspensionCheckError(Exception):
 
     error_code = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_CODE
 
-    def __init__(self, message: str = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE) -> None:
+    def __init__(
+        self, message: str = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE, *, retryable: bool = False
+    ) -> None:
         super().__init__(message)
+        self.retryable = retryable
 
 
 class QuotaExceededError(ValueError):

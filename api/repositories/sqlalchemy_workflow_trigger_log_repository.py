@@ -345,7 +345,7 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
             app_id=workflow.app_id,
             workflow_id=workflow.id,
             type=WorkflowType(workflow.type),
-            triggered_from=WorkflowRunTriggeredFrom.PLUGIN,
+            triggered_from=WorkflowRunTriggeredFrom(trigger_data.trigger_from),
             version=workflow.version,
             graph=workflow.graph,
             inputs=json.dumps(dict(failure_inputs)),

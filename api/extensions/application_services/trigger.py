@@ -51,7 +51,7 @@ from services.trigger.oauth_service import TriggerOAuthService
 from services.trigger.provider_gateway import PluginTriggerProviderQuery
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.provider_query import TriggerProviderQuery
-from services.trigger.schedule_gateway import ScheduleWorkflowGateway, publish_schedules
+from services.trigger.schedule_gateway import ScheduleWorkflowGateway, publish_schedules, record_schedule_failure
 from services.trigger.schedule_service import SchedulePublicationService, TriggerScheduleService
 from services.trigger.subscription_binding_service import (
     TriggerSubscriptionBindingQuery,
@@ -224,6 +224,9 @@ def build_trigger_services(
             schedules=schedules,
             publish=publish_schedules,
             dispatch=ScheduleWorkflowGateway(workflows=workflow_dispatch),
+            record_failure=partial(
+                record_schedule_failure, workflows=workflow_queries, logs=execution_logs, queues=queues
+            ),
             reserve=partial(QuotaService.reserve, QuotaType.TRIGGER),
             mark_rate_limited=mark_rate_limited,
             now=lambda: datetime.now(UTC),

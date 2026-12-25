@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING
 from celery import current_app
 
 if TYPE_CHECKING:
-    from services.async_workflow_service import TriggerWorkflowDispatcher
+    from services.async_workflow_service import (
+        TriggerExecutionLogs,
+        TriggerWorkflowDispatcher,
+        TriggerWorkflowQuery,
+        WorkflowQueuePublisher,
+    )
+    from services.trigger.schedule_store import ScheduleExecution
 
 
 def publish_schedules(schedule_ids: Sequence[str]) -> None:
@@ -33,6 +39,36 @@ def publish_schedules(schedule_ids: Sequence[str]) -> None:
     with current_app.producer_or_acquire() as producer:  # type: ignore[bad-context-manager]
         for schedule_id in schedule_ids:
             run_schedule_trigger.apply_async(args=(schedule_id,), producer=producer)
+
+
+def record_schedule_failure(
+    execution: ScheduleExecution,
+    error: str,
+    *,
+    workflows: TriggerWorkflowQuery,
+    logs: TriggerExecutionLogs,
+    queues: WorkflowQueuePublisher,
+) -> None:
+    """Record a rejected occurrence without reserving quota or queueing a workflow."""
+    from models.enums import CreatorUserRole
+    from services.workflow.entities import ScheduleTriggerData, TriggerActor
+
+    schedule = execution.schedule
+    workflow = workflows.get_trigger_workflow(tenant_id=schedule.tenant_id, app_id=schedule.app_id, workflow_id=None)
+    logs.record_invocation_failure(
+        workflow=workflow,
+        actor=TriggerActor(id=execution.account_id, role=CreatorUserRole.ACCOUNT),
+        trigger_data=ScheduleTriggerData(
+            app_id=schedule.app_id,
+            tenant_id=schedule.tenant_id,
+            workflow_id=workflow.id,
+            root_node_id=schedule.node_id,
+            inputs={},
+        ),
+        failure_inputs={"schedule_id": schedule.id},
+        error=error,
+        queue=queues.get_queue(schedule.tenant_id),
+    )
 
 
 class ScheduleWorkflowGateway:
