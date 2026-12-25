@@ -247,37 +247,34 @@ const PromptEditor = ({
     }
   }, [batchChanges, flushChange, registerPromptFlush])
 
-  const handleBlur = useCallback(() => {
+  const handleBlur = () => {
     if (batchChanges) queueMicrotask(flushChange)
     onBlur?.()
-  }, [batchChanges, flushChange, onBlur])
+  }
 
-  const handleEditorChange = useCallback(
-    (editorState: EditorState, editor: LexicalEditor) => {
-      if (editor.isComposing()) return
+  const handleEditorChange = (editorState: EditorState, editor: LexicalEditor) => {
+    if (editor.isComposing()) return
 
-      const text = editorState.read(() => {
-        return $getRoot()
-          .getChildren()
-          .map((p) => p.getTextContent())
-          .join('\n')
+    const text = editorState.read(() => {
+      return $getRoot()
+        .getChildren()
+        .map((p) => p.getTextContent())
+        .join('\n')
+    })
+    if (!batchChanges) {
+      onChange?.(text)
+      return
+    }
+
+    const overdue = pendingRef.current && !changeTimeout.isStarted()
+    pendingRef.current = text === value ? undefined : { text, value }
+    if (!pendingRef.current || changeTimeout.isStarted()) return
+    if (overdue) flushChange()
+    else
+      changeTimeout.start(250, () => {
+        if (!editor.isComposing()) flushChange()
       })
-      if (!batchChanges) {
-        onChange?.(text)
-        return
-      }
-
-      const overdue = pendingRef.current && !changeTimeout.isStarted()
-      pendingRef.current = text === value ? undefined : { text, value }
-      if (!pendingRef.current || changeTimeout.isStarted()) return
-      if (overdue) flushChange()
-      else
-        changeTimeout.start(250, () => {
-          if (!editor.isComposing()) flushChange()
-        })
-    },
-    [batchChanges, changeTimeout, flushChange, onChange, value],
-  )
+  }
 
   useEffect(() => {
     eventEmitter?.emit({
@@ -294,13 +291,13 @@ const PromptEditor = ({
 
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
 
-  const onRef = useCallback((nextFloatingAnchorElem: HTMLDivElement | null) => {
+  const onRef = (nextFloatingAnchorElem: HTMLDivElement | null) => {
     setFloatingAnchorElem((currentFloatingAnchorElem) => {
       if (currentFloatingAnchorElem === nextFloatingAnchorElem) return currentFloatingAnchorElem
 
       return nextFloatingAnchorElem
     })
-  }, [])
+  }
 
   return (
     <RosterReferenceBlockContext value={rosterReferenceBlock}>

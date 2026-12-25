@@ -3,7 +3,7 @@ import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
 import { uniqBy } from 'es-toolkit'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -67,10 +67,7 @@ export const AppCard = memo(
     const itemRef = useRef<HTMLLIElement>(null)
     const { t } = useTranslation(['app', 'common', 'time'])
     const permissionContext = useAtomValue(permissionContextAtom)
-    const appACLCapabilities = useMemo(
-      () => getAppACLCapabilities(app, permissionContext),
-      [app, permissionContext],
-    )
+    const appACLCapabilities = getAppACLCapabilities(app, permissionContext)
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
     const canManageAppTags = hasPermission(
       permissionContext.workspacePermissionKeys,
@@ -107,20 +104,18 @@ export const AppCard = memo(
       }
     }, [app.mode, app.workflow_kind, t])
 
-    const onlinePresenceUsers = useMemo(() => {
-      return uniqBy(
-        onlineUsers.map((user, index) => ({
-          id: user.user_id || user.sid || `${app.id}-online-${index}`,
-          name: user.username || user.user_id || user.sid || `${index + 1}`,
-          avatarUrl: user.avatar || null,
-        })),
-        (user) => user.id,
-      )
-    }, [app.id, onlineUsers])
+    const onlinePresenceUsers = uniqBy(
+      onlineUsers.map((user, index) => ({
+        id: user.user_id || user.sid || `${app.id}-online-${index}`,
+        name: user.username || user.user_id || user.sid || `${index + 1}`,
+        avatarUrl: user.avatar || null,
+      })),
+      (user) => user.id,
+    )
     const appHref = getRedirectionPath(app, permissionContext)
-    const showPreviewOnlyAccessWarning = useCallback(() => {
+    const showPreviewOnlyAccessWarning = () => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
-    }, [t])
+    }
     const intentHandlers = usePrefetchOnIntent({
       href: appHref,
       enabled: !isPreviewOnly && Boolean(app.id),

@@ -31,7 +31,7 @@ const CommentPreview = ({ comment, onClick }: CommentPreviewProps) => {
     [mentionUsers],
   )
   const authorName = comment.created_by_account?.name ?? ''
-  const participants = useMemo(() => getCommentParticipants(comment), [comment])
+  const participants = getCommentParticipants(comment)
   const hover = useCommentHover()
 
   return (

@@ -61,10 +61,7 @@ const DatasetCard = ({
     return dataset.runtime_mode === 'rag_pipeline' && !dataset.is_published
   }, [dataset.runtime_mode, dataset.is_published])
   const isPreviewOnly = hasOnlyDatasetPreviewPermission(dataset.permission_keys)
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(dataset, permissionContext),
-    [dataset, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canManageAppTags = hasPermission(
     permissionContext.workspacePermissionKeys,
     'dataset.tag.manage',

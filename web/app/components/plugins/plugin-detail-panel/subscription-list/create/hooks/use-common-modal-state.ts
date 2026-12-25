@@ -7,7 +7,7 @@ import type {
 } from '@/app/components/workflow/block-selector/types'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
@@ -141,9 +141,9 @@ export const useCommonModalState = ({
   const manualPropertiesSchema = subscriptionSchema ?? []
   const autoCommonParametersSchema = subscriptionConstructor?.parameters ?? []
 
-  const apiKeyCredentialsSchema = useMemo<SchemaItem[]>(() => {
-    return toSchemaWithTooltip(subscriptionConstructor?.credentials_schema) as SchemaItem[]
-  }, [subscriptionConstructor?.credentials_schema])
+  const apiKeyCredentialsSchema: SchemaItem[] = toSchemaWithTooltip(
+    subscriptionConstructor?.credentials_schema,
+  ) as SchemaItem[]
 
   // Log data for manual mode
   const { data: logData } = useQuery({
@@ -156,27 +156,26 @@ export const useCommonModalState = ({
   })
 
   // Debounced update for manual properties
-  const debouncedUpdate = useMemo(
-    () =>
-      debounce((provider: string, builderId: string, properties: Record<string, unknown>) => {
-        updateBuilder(
-          {
-            provider,
-            subscriptionBuilderId: builderId,
-            properties,
+  const debouncedUpdate = debounce(
+    (provider: string, builderId: string, properties: Record<string, unknown>) => {
+      updateBuilder(
+        {
+          provider,
+          subscriptionBuilderId: builderId,
+          properties,
+        },
+        {
+          onError: (error: unknown) => {
+            const errorMessage =
+              parsePluginErrorMessage(error) ||
+              t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
+            console.error('Failed to update subscription builder:', error)
+            toast.error(errorMessage)
           },
-          {
-            onError: (error: unknown) => {
-              const errorMessage =
-                parsePluginErrorMessage(error) ||
-                t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
-              console.error('Failed to update subscription builder:', error)
-              toast.error(errorMessage)
-            },
-          },
-        )
-      }, 500),
-    [updateBuilder, t],
+        },
+      )
+    },
+    500,
   )
 
   useInitializeSubscriptionBuilder({
@@ -203,7 +202,7 @@ export const useCommonModalState = ({
   })
 
   // Handle manual properties change
-  const handleManualPropertiesChange = useCallback(() => {
+  const handleManualPropertiesChange = () => {
     if (!subscriptionBuilder) return
 
     const formValues = manualPropertiesFormRef.current?.getFormValues({
@@ -211,10 +210,10 @@ export const useCommonModalState = ({
     }) || { values: {}, isCheckValidated: true }
 
     debouncedUpdate(provider, subscriptionBuilder.id, formValues.values)
-  }, [subscriptionBuilder, provider, debouncedUpdate])
+  }
 
   // Handle API key credentials change
-  const handleApiKeyCredentialsChange = useCallback(() => {
+  const handleApiKeyCredentialsChange = () => {
     if (!apiKeyCredentialsSchema.length) return
     apiKeyCredentialsFormRef.current?.setFields([
       {
@@ -222,10 +221,10 @@ export const useCommonModalState = ({
         errors: [],
       },
     ])
-  }, [apiKeyCredentialsSchema])
+  }
 
   // Handle verify
-  const handleVerify = useCallback(() => {
+  const handleVerify = () => {
     // Guard against uninitialized state
     if (!subscriptionBuilderId) {
       toast.error('Subscription builder not initialized')
@@ -273,7 +272,7 @@ export const useCommonModalState = ({
         },
       },
     )
-  }, [apiKeyCredentialsSchema, provider, subscriptionBuilderId, verifyCredentials, t])
+  }
 
   // Handle create
   const handleCreate = useCallback(() => {
@@ -318,20 +317,18 @@ export const useCommonModalState = ({
   ])
 
   // Handle confirm (dispatch based on step)
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = () => {
     if (currentStep === ApiKeyStep.Verify) handleVerify()
     else handleCreate()
-  }, [currentStep, handleVerify, handleCreate])
+  }
 
   // Confirm button text
-  const confirmButtonText = useMemo(() => {
-    return getConfirmButtonText({
-      isVerifyStep: currentStep === ApiKeyStep.Verify,
-      isVerifyingCredentials,
-      isBuilding,
-      t,
-    })
-  }, [currentStep, isVerifyingCredentials, isBuilding, t])
+  const confirmButtonText = getConfirmButtonText({
+    isVerifyStep: currentStep === ApiKeyStep.Verify,
+    isVerifyingCredentials,
+    isBuilding,
+    t,
+  })
 
   return {
     currentStep,

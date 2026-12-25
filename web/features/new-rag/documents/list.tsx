@@ -24,7 +24,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -194,10 +194,7 @@ function TaskTrigger() {
 }
 
 function DocumentSelectionCell({ document }: { document: LogicalDocument }) {
-  const selectionFactsAtom = useMemo(
-    () => createDocumentRowSelectionFactsAtom(document.id),
-    [document.id],
-  )
+  const selectionFactsAtom = createDocumentRowSelectionFactsAtom(document.id)
   const { canSelect, readOnlyReasonId, resultsIncomplete, selected, selectionDisabled } =
     useAtomValueRawSync(selectionFactsAtom)
   const onSelectedChange = useSetAtom(toggleDocumentSelectionAtom)
@@ -250,7 +247,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
 function DocumentSourceCell({ documentId }: { documentId: string }) {
   const { t } = useTranslation(['knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const sourceFactsAtom = useMemo(() => createDocumentRowSourceFactsAtom(documentId), [documentId])
+  const sourceFactsAtom = createDocumentRowSourceFactsAtom(documentId)
   const { pending, source } = useAtomValueRawSync(sourceFactsAtom)
 
   return (
@@ -271,7 +268,7 @@ function DocumentSourceCell({ documentId }: { documentId: string }) {
 
 function DocumentStatusCell({ documentId }: { documentId: string }) {
   const { t: tCommon } = useTranslation(['common'])
-  const statusFactsAtom = useMemo(() => createDocumentRowStatusFactsAtom(documentId), [documentId])
+  const statusFactsAtom = createDocumentRowStatusFactsAtom(documentId)
   const { failureMessageKey, status, statusPending, task } = useAtomValueRawSync(statusFactsAtom)
 
   return (

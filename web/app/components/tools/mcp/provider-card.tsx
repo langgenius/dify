@@ -3,7 +3,7 @@ import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
@@ -69,9 +69,9 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
 
   const [isOperationShow, setIsOperationShow] = useState(false)
 
-  const handleSelectProvider = useCallback(() => {
+  const handleSelectProvider = () => {
     handleSelect(data.id)
-  }, [data.id, handleSelect])
+  }
 
   return (
     <div

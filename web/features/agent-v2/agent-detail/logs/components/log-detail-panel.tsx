@@ -9,7 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { validate as isUuid } from 'uuid'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
@@ -69,7 +69,7 @@ export function AgentLogDetailPanel({
     }),
   )
   const targetRef = useRef<HTMLDivElement>(null)
-  const observeConversation = useCallback((content: HTMLDivElement | null) => {
+  const observeConversation = (content: HTMLDivElement | null) => {
     const viewport = content?.parentElement
     if (!content || !viewport) return
 
@@ -89,7 +89,7 @@ export function AgentLogDetailPanel({
       viewport.removeEventListener('pointerdown', stop)
       viewport.removeEventListener('keydown', stop)
     }
-  }, [])
+  }
   const linked = targetMessageId !== undefined
   const invalid =
     linked &&

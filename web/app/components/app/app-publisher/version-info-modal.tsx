@@ -12,7 +12,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 
@@ -64,9 +64,9 @@ const VersionInfoModal = ({ isOpen, versionInfo, onClose, onPublish }: VersionIn
     onClose()
   }
 
-  const handleDescriptionChange = useCallback((value: string) => {
+  const handleDescriptionChange = (value: string) => {
     setReleaseNotes(value)
-  }, [])
+  }
 
   return (
     <Dialog

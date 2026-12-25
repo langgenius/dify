@@ -1,6 +1,6 @@
 import type { CrawlOptions } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from '../base/checkbox-with-label'
 import Field from '../base/field'
@@ -16,17 +16,14 @@ type Props = {
 const Options = ({ className = '', payload, onChange }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
-  const handleChange = useCallback(
-    (key: keyof CrawlOptions) => {
-      return (value: any) => {
-        onChange({
-          ...payload,
-          [key]: value,
-        })
-      }
-    },
-    [payload, onChange],
-  )
+  const handleChange = (key: keyof CrawlOptions) => {
+    return (value: any) => {
+      onChange({
+        ...payload,
+        [key]: value,
+      })
+    }
+  }
   return (
     <div className={cn(className, 'space-y-2')}>
       <CheckboxWithLabel

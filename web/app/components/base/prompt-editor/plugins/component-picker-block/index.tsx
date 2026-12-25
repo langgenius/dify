@@ -150,21 +150,18 @@ const ComponentPicker = ({
     queryString || undefined,
   )
 
-  const onSelectOption = useCallback(
-    (
-      selectedOption: PickerBlockMenuOption,
-      nodeToRemove: TextNode | null,
-      closeMenu: () => void,
-    ) => {
-      editor.update(() => {
-        if (nodeToRemove && selectedOption?.key) nodeToRemove.remove()
+  const onSelectOption = (
+    selectedOption: PickerBlockMenuOption,
+    nodeToRemove: TextNode | null,
+    closeMenu: () => void,
+  ) => {
+    editor.update(() => {
+      if (nodeToRemove && selectedOption?.key) nodeToRemove.remove()
 
-        selectedOption.onSelectMenuOption()
-        closeMenu()
-      })
-    },
-    [editor],
-  )
+      selectedOption.onSelectMenuOption()
+      closeMenu()
+    })
+  }
 
   const filterWorkflowVar = workflowVariableBlock?.filterVar
   const handleSelectWorkflowVariable = useCallback(

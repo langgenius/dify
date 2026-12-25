@@ -2,7 +2,7 @@ import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListDialogHandles } from './app-list-dialogs'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -58,9 +58,9 @@ export const StarredAppCard = memo(
       return `${t(($) => $.editedAt, { ns: 'common' })} ${timeText}`
     }, [app.created_at, app.updated_at, t])
     const href = getRedirectionPath(app, permissionContext)
-    const showPreviewOnlyAccessWarning = useCallback(() => {
+    const showPreviewOnlyAccessWarning = () => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
-    }, [t])
+    }
     const intentHandlers = usePrefetchOnIntent({
       href,
       enabled: !isPreviewOnly && Boolean(app.id),

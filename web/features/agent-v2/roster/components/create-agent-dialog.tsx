@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { AgentScope } from '@/features/agent-v2/analytics'
@@ -111,9 +111,9 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
   const mutatingRef = useRef(false)
   const createAgentMutation = useMutation(consoleQuery.agent.post.mutationOptions())
 
-  const handlePreparingChange = useCallback((preparing: boolean) => {
+  const handlePreparingChange = (preparing: boolean) => {
     preparingRef.current = preparing
-  }, [])
+  }
 
   const handleSubmit = (formValues: AgentFormValues, resolvedIcon: ResolvedAutoAvatarPayload) => {
     if (mutatingRef.current || createAgentMutation.isPending) return

@@ -26,7 +26,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useSelector } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
-import { isValidElement, memo, useCallback, useId, useMemo } from 'react'
+import { isValidElement, memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -192,18 +192,15 @@ const BaseField = ({
     return result
   })
 
-  const memorizedOptions = useMemo(() => {
-    return (
-      options
-        ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
-        .map((option) => {
-          return {
-            label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
-            value: option.value,
-          }
-        }) || []
-    )
-  }, [options, renderI18nObject, watchedValues])
+  const memorizedOptions =
+    options
+      ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
+      .map((option) => {
+        return {
+          label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
+          value: option.value,
+        }
+      }) || []
 
   const value = useSelector(field.form.store, (s) => s.values[field.name])
   const stringValue = typeof value === 'string' ? value : undefined
@@ -234,13 +231,10 @@ const BaseField = ({
     }))
   }, [dynamicOptionsData, renderI18nObject])
 
-  const handleChange = useCallback(
-    (value: unknown) => {
-      field.handleChange(value)
-      onChange?.(field.name, value)
-    },
-    [field, onChange],
-  )
+  const handleChange = (value: unknown) => {
+    field.handleChange(value)
+    onChange?.(field.name, value)
+  }
   const dynamicPlaceholder = isDynamicOptionsLoading
     ? t(($) => $['dynamicSelect.loading'], { ns: 'common' })
     : translatedPlaceholder

@@ -40,10 +40,7 @@ const WorkflowAppWithAdditionalContext = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(appDetail, permissionContext),
-    [appDetail, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const isWorkflowMode = appDetail.mode === 'workflow'
   const { data: triggersResponse } = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({

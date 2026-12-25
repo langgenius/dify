@@ -166,10 +166,8 @@ function AgentRosterEditorSession({
       },
     )
   }
-  const refreshDebugConversationAsync = useCallback(
-    () => refreshDebugConversationRequestAsync({ params: { agent_id: agentId } }),
-    [agentId, refreshDebugConversationRequestAsync],
-  )
+  const refreshDebugConversationAsync = () =>
+    refreshDebugConversationRequestAsync({ params: { agent_id: agentId } })
 
   return (
     <ScopeProvider
@@ -270,20 +268,17 @@ function AgentRosterEditorContent({
   const rebaseComposerDraft = useSetAtom(rebaseAgentComposerDraftAtom)
   const queryClient = useQueryClient()
   const showBuildDraftBar = capabilities.canBuild && buildDraft.isActive
-  const resetBuildChatState = useCallback(async () => {
+  const resetBuildChatState = async () => {
     setCompletedBuildConversationId(null)
     setConversationId({ mode: 'build', conversationId: null })
     setClearChatByMode((current) => ({ ...current, build: true }))
     await onRefreshDebugConversationAsync()
-  }, [onRefreshDebugConversationAsync, setClearChatByMode, setConversationId])
-  const rebaseComposerDraftFromSoulConfig = useCallback(
-    (agentSoulConfig?: AgentSoulConfig) => {
-      rebaseComposerDraft({
-        draft: agentSoulConfigToFormState(agentSoulConfig),
-      })
-    },
-    [rebaseComposerDraft],
-  )
+  }
+  const rebaseComposerDraftFromSoulConfig = (agentSoulConfig?: AgentSoulConfig) => {
+    rebaseComposerDraft({
+      draft: agentSoulConfigToFormState(agentSoulConfig),
+    })
+  }
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
   const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
   const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
@@ -320,14 +315,11 @@ function AgentRosterEditorContent({
     switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
-  const resetBuildSession = useCallback(
-    () => resetSessionController(resetBuildChatState),
-    [resetBuildChatState, resetSessionController],
-  )
-  const saveDraftBeforeBuildRun = useCallback(async () => {
+  const resetBuildSession = () => resetSessionController(resetBuildChatState)
+  const saveDraftBeforeBuildRun = async () => {
     await waitForPendingPreviewDraftSave()
     await saveDraft()
-  }, [saveDraft, waitForPendingPreviewDraftSave])
+  }
   const buildDraftActions = useAgentConfigureBuildDraftActions({
     agentId,
     buildDraftAgentSoulConfig: buildDraft.agentSoulConfig,
@@ -344,34 +336,21 @@ function AgentRosterEditorContent({
   const stopBuildChat = useCallback(() => {
     rightPanelChatControllerRef.current?.stop()
   }, [])
-  const changeRightPanelMode = useCallback(
-    (nextMode: AgentConfigureRightPanelMode) =>
-      changeMode(nextMode, {
-        discardBuildDraft: buildDraftActions.discardBuildDraft,
-        rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
-        savePreviewDraft: saveDraft,
-        startFreshBuildSession: buildDraftActions.startFreshBuildSession,
-        stopBuildChat,
-      }),
-    [
-      buildDraftActions.discardBuildDraft,
-      buildDraftActions.startFreshBuildSession,
-      changeMode,
-      rebaseComposerDraftFromSoulConfig,
-      saveDraft,
+  const changeRightPanelMode = (nextMode: AgentConfigureRightPanelMode) =>
+    changeMode(nextMode, {
+      discardBuildDraft: buildDraftActions.discardBuildDraft,
+      rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
+      savePreviewDraft: saveDraft,
+      startFreshBuildSession: buildDraftActions.startFreshBuildSession,
       stopBuildChat,
-    ],
-  )
+    })
   const confirmSwitchToPreview = useCallback(
     () => confirmSessionSwitchToPreview(buildDraftActions.discardBuildDraft, stopBuildChat),
     [buildDraftActions.discardBuildDraft, confirmSessionSwitchToPreview, stopBuildChat],
   )
-  const selectVersion = useCallback(
-    (versionId: string | null) => {
-      onSelectVersion(versionId)
-    },
-    [onSelectVersion],
-  )
+  const selectVersion = (versionId: string | null) => {
+    onSelectVersion(versionId)
+  }
   const hasRestartCurrentChatTarget =
     rightPanelChatMode === 'build'
       ? (agentQuery.data?.debug_conversation_has_messages ?? false) || buildDraft.isActive

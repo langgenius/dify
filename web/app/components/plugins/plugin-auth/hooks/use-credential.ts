@@ -53,19 +53,16 @@ export const useDeletePluginCredentialHook = ({ category, provider }: PluginPayl
   const { mutateAsync: deleteDatasourceCredential, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.delete.post.mutationOptions(),
   )
-  const mutateAsync = useCallback(
-    (body: BuiltinToolCredentialDeletePayload) =>
-      dispatchByAuthCategory(
-        { category, provider },
-        {
-          onTool: (toolProvider) =>
-            deleteToolCredential({ params: { provider: toolProvider }, body }),
-          onDatasource: (providerId) =>
-            deleteDatasourceCredential({ params: { provider_id: providerId }, body }),
-        },
-      ),
-    [category, provider, deleteToolCredential, deleteDatasourceCredential],
-  )
+  const mutateAsync = (body: BuiltinToolCredentialDeletePayload) =>
+    dispatchByAuthCategory(
+      { category, provider },
+      {
+        onTool: (toolProvider) =>
+          deleteToolCredential({ params: { provider: toolProvider }, body }),
+        onDatasource: (providerId) =>
+          deleteDatasourceCredential({ params: { provider_id: providerId }, body }),
+      },
+    )
   return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
@@ -96,19 +93,16 @@ export const useSetPluginDefaultCredentialHook = ({ category, provider }: Plugin
   const { mutateAsync: setDatasourceDefault, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.default.post.mutationOptions(),
   )
-  const mutateAsync = useCallback(
-    (id: string) =>
-      dispatchByAuthCategory(
-        { category, provider },
-        {
-          onTool: (toolProvider) =>
-            setToolDefault({ params: { provider: toolProvider }, body: { id } }),
-          onDatasource: (providerId) =>
-            setDatasourceDefault({ params: { provider_id: providerId }, body: { id } }),
-        },
-      ),
-    [category, provider, setToolDefault, setDatasourceDefault],
-  )
+  const mutateAsync = (id: string) =>
+    dispatchByAuthCategory(
+      { category, provider },
+      {
+        onTool: (toolProvider) =>
+          setToolDefault({ params: { provider: toolProvider }, body: { id } }),
+        onDatasource: (providerId) =>
+          setDatasourceDefault({ params: { provider_id: providerId }, body: { id } }),
+      },
+    )
   return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
@@ -144,19 +138,16 @@ export const useUpdatePluginCredentialHook = ({ category, provider }: PluginPayl
   const { mutateAsync: updateDatasourceCredential, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.update.post.mutationOptions(),
   )
-  const mutateAsync = useCallback(
-    (body: BuiltinToolUpdatePayload) =>
-      dispatchByAuthCategory(
-        { category, provider },
-        {
-          onTool: (toolProvider) =>
-            updateToolCredential({ params: { provider: toolProvider }, body }),
-          onDatasource: (providerId) =>
-            updateDatasourceCredential({ params: { provider_id: providerId }, body }),
-        },
-      ),
-    [category, provider, updateToolCredential, updateDatasourceCredential],
-  )
+  const mutateAsync = (body: BuiltinToolUpdatePayload) =>
+    dispatchByAuthCategory(
+      { category, provider },
+      {
+        onTool: (toolProvider) =>
+          updateToolCredential({ params: { provider: toolProvider }, body }),
+        onDatasource: (providerId) =>
+          updateDatasourceCredential({ params: { provider_id: providerId }, body }),
+      },
+    )
   return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
@@ -167,18 +158,15 @@ export const useGetPluginOAuthUrlHook = ({ category, provider }: PluginPayload) 
   const { mutateAsync: getDatasourceUrl, isPending: isDatasourcePending } = useMutation(
     consoleQuery.oauth.plugin.byProviderId.datasource.getAuthorizationUrl.get.mutationOptions(),
   )
-  const mutateAsync = useCallback(
-    (query?: GetOauthPluginByProviderToolAuthorizationUrlData['query']) =>
-      dispatchByAuthCategory(
-        { category, provider },
-        {
-          onTool: (toolProvider) => getToolUrl({ params: { provider: toolProvider }, query }),
-          onDatasource: (providerId) =>
-            getDatasourceUrl({ params: { provider_id: providerId }, query }),
-        },
-      ),
-    [category, provider, getToolUrl, getDatasourceUrl],
-  )
+  const mutateAsync = (query?: GetOauthPluginByProviderToolAuthorizationUrlData['query']) =>
+    dispatchByAuthCategory(
+      { category, provider },
+      {
+        onTool: (toolProvider) => getToolUrl({ params: { provider: toolProvider }, query }),
+        onDatasource: (providerId) =>
+          getDatasourceUrl({ params: { provider_id: providerId }, query }),
+      },
+    )
   return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 

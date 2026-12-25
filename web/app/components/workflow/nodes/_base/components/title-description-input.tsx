@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { memo, useCallback, useEffect, useId, useState } from 'react'
+import { memo, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 
@@ -23,16 +23,16 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
     onBlur(localValue)
   }
 
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setLocalValue(e.target.value)
-  }, [])
+  }
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     if (isImeComposing(e)) return
     e.preventDefault()
     e.currentTarget.blur()
-  }, [])
+  }
 
   // Sync local state with incoming collaborative updates so remote title edits appear immediately.
   useEffect(() => {
@@ -69,12 +69,12 @@ export const DescriptionInput = memo(({ value, onChange, inputRef }: Description
   const { t } = useTranslation(['workflow'])
   const inputId = useId()
   const [focus, setFocus] = useState(false)
-  const handleFocus = useCallback(() => {
+  const handleFocus = () => {
     setFocus(true)
-  }, [])
-  const handleBlur = useCallback(() => {
+  }
+  const handleBlur = () => {
     setFocus(false)
-  }, [])
+  }
 
   return (
     <div>

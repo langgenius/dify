@@ -15,7 +15,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import ConfirmAddVar from '@/app/components/app/configuration/config-prompt/confirm-add-var'
@@ -50,62 +50,51 @@ const OpeningSettingModal = ({
   const [notIncludeKeys, setNotIncludeKeys] = useState<string[]>([])
   const isSaveDisabled = !tempValue.trim()
 
-  const handleSave = useCallback(
-    (ignoreVariablesCheck?: boolean) => {
-      // Prevent saving if opening statement is empty
-      if (isSaveDisabled) return
+  const handleSave = (ignoreVariablesCheck?: boolean) => {
+    // Prevent saving if opening statement is empty
+    if (isSaveDisabled) return
 
-      if (!ignoreVariablesCheck) {
-        const keys = getInputKeys(tempValue)?.filter((key) => {
-          const { isValid } = checkKeys([key], true)
-          return isValid
-        })
-        const promptKeys = promptVariables.map((item) => item.key)
-        const workflowVariableKeys = workflowVariables.map((item) => item.variable)
-        let notIncludeKeys: string[] = []
-
-        if (promptKeys.length === 0 && workflowVariables.length === 0) {
-          if (keys.length > 0) notIncludeKeys = keys
-        } else {
-          if (workflowVariables.length > 0)
-            notIncludeKeys = keys.filter((key) => !workflowVariableKeys.includes(key))
-          else notIncludeKeys = keys.filter((key) => !promptKeys.includes(key))
-        }
-
-        if (notIncludeKeys.length > 0) {
-          setNotIncludeKeys(notIncludeKeys)
-          return
-        }
-      }
-      const newOpening = produce(data, (draft) => {
-        if (draft) {
-          draft.opening_statement = tempValue
-          draft.suggested_questions = tempSuggestedQuestions
-        }
+    if (!ignoreVariablesCheck) {
+      const keys = getInputKeys(tempValue)?.filter((key) => {
+        const { isValid } = checkKeys([key], true)
+        return isValid
       })
-      onSave(newOpening)
-    },
-    [
-      data,
-      onSave,
-      promptVariables,
-      workflowVariables,
-      tempSuggestedQuestions,
-      tempValue,
-      isSaveDisabled,
-    ],
-  )
+      const promptKeys = promptVariables.map((item) => item.key)
+      const workflowVariableKeys = workflowVariables.map((item) => item.variable)
+      let notIncludeKeys: string[] = []
 
-  const cancelAutoAddVar = useCallback(() => {
+      if (promptKeys.length === 0 && workflowVariables.length === 0) {
+        if (keys.length > 0) notIncludeKeys = keys
+      } else {
+        if (workflowVariables.length > 0)
+          notIncludeKeys = keys.filter((key) => !workflowVariableKeys.includes(key))
+        else notIncludeKeys = keys.filter((key) => !promptKeys.includes(key))
+      }
+
+      if (notIncludeKeys.length > 0) {
+        setNotIncludeKeys(notIncludeKeys)
+        return
+      }
+    }
+    const newOpening = produce(data, (draft) => {
+      if (draft) {
+        draft.opening_statement = tempValue
+        draft.suggested_questions = tempSuggestedQuestions
+      }
+    })
+    onSave(newOpening)
+  }
+
+  const cancelAutoAddVar = () => {
     setNotIncludeKeys([])
     handleSave(true)
-  }, [handleSave])
+  }
 
-  const autoAddVar = useCallback(() => {
+  const autoAddVar = () => {
     onAutoAddPromptVariable?.(notIncludeKeys.map((key) => getNewVar(key, 'string')))
     setNotIncludeKeys([])
     handleSave(true)
-  }, [handleSave, notIncludeKeys, onAutoAddPromptVariable])
+  }
 
   const [focusID, setFocusID] = useState<number | null>(null)
   const [deletingID, setDeletingID] = useState<number | null>(null)
@@ -137,10 +126,7 @@ const OpeningSettingModal = ({
     onChange: setTempSuggestedQuestions,
     getItemLabel: (item) => item,
   })
-  const questionList = useMemo(
-    () => questions.map((name, index) => ({ id: index, name })),
-    [questions],
-  )
+  const questionList = questions.map((name, index) => ({ id: index, name }))
 
   const renderQuestions = () => {
     return (

@@ -19,7 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
@@ -51,41 +51,30 @@ const HeaderInMobile = () => {
   const isPin = pinnedConversationList.some((item) => item.id === currentConversationId)
   const [showConfirm, setShowConfirm] = useState<ConversationItem | null>(null)
   const [showRename, setShowRename] = useState<ConversationItem | null>(null)
-  const handleOperate = useCallback(
-    (type: string) => {
-      if (type === 'pin') handlePinConversation(currentConversationId)
+  const handleOperate = (type: string) => {
+    if (type === 'pin') handlePinConversation(currentConversationId)
 
-      if (type === 'unpin') handleUnpinConversation(currentConversationId)
+    if (type === 'unpin') handleUnpinConversation(currentConversationId)
 
-      if (type === 'delete') setShowConfirm(currentConversationItem as any)
+    if (type === 'delete') setShowConfirm(currentConversationItem as any)
 
-      if (type === 'rename') setShowRename(currentConversationItem as any)
-    },
-    [
-      currentConversationId,
-      currentConversationItem,
-      handlePinConversation,
-      handleUnpinConversation,
-    ],
-  )
-  const handleCancelConfirm = useCallback(() => {
+    if (type === 'rename') setShowRename(currentConversationItem as any)
+  }
+  const handleCancelConfirm = () => {
     setShowConfirm(null)
-  }, [])
-  const handleDelete = useCallback(() => {
+  }
+  const handleDelete = () => {
     /* v8 ignore next 2 -- @preserve */
     if (showConfirm) handleDeleteConversation(showConfirm.id, { onSuccess: handleCancelConfirm })
-  }, [showConfirm, handleDeleteConversation, handleCancelConfirm])
-  const handleCancelRename = useCallback(() => {
+  }
+  const handleCancelRename = () => {
     setShowRename(null)
-  }, [])
-  const handleRename = useCallback(
-    (newName: string) => {
-      /* v8 ignore next 2 -- @preserve */
-      if (showRename)
-        handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
-    },
-    [showRename, handleRenameConversation, handleCancelRename],
-  )
+  }
+  const handleRename = (newName: string) => {
+    /* v8 ignore next 2 -- @preserve */
+    if (showRename)
+      handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
+  }
   const [showChatSettings, setShowChatSettings] = useState(false)
 
   return (

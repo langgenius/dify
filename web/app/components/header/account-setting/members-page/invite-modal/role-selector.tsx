@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
@@ -115,15 +115,15 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
 
   const roles = rolesData?.pages.flatMap((page) => page.data) ?? []
 
-  const setListElement = useCallback((node: HTMLDivElement | null) => {
+  const setListElement = (node: HTMLDivElement | null) => {
     listRef.current = node
     setObserverReadyKey((key) => key + 1)
-  }, [])
+  }
 
-  const setAnchorElement = useCallback((node: HTMLDivElement | null) => {
+  const setAnchorElement = (node: HTMLDivElement | null) => {
     anchorRef.current = node
     setObserverReadyKey((key) => key + 1)
-  }, [])
+  }
 
   const getRoleDescription = (role: Role) => {
     if (role.description) return role.description

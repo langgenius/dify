@@ -87,9 +87,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
     { enabled: isOpen },
   )
 
-  const workflows = useMemo(() => {
-    return (data?.pages ?? []).flatMap((page) => page.items)
-  }, [data?.pages])
+  const workflows = (data?.pages ?? []).flatMap((page) => page.items)
 
   const selectItems = useMemo(() => {
     const items = workflows.map((workflow) => ({

@@ -14,7 +14,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StudioListLink } from '@/app/components/apps/list-navigation'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
@@ -110,9 +110,9 @@ const SnippetCard = ({
   const canManageSnippet = canManageSnippets(workspacePermissionKeys)
   const canShowOperations = canCreateAndModifySnippet || canManageSnippet
 
-  const memberNameById = useMemo(() => {
-    return new Map((membersData?.accounts ?? []).map((member) => [member.id, member.name]))
-  }, [membersData?.accounts])
+  const memberNameById = new Map(
+    (membersData?.accounts ?? []).map((member) => [member.id, member.name]),
+  )
 
   const updatedByName =
     (snippet.updated_by ? memberNameById.get(snippet.updated_by) : undefined) ||
@@ -124,13 +124,10 @@ const SnippetCard = ({
     date: updatedAt > 1_000_000_000_000 ? updatedAt : updatedAt * 1000,
     dateFormat: `${t(($) => $['segment.dateTimeFormat'], { ns: 'datasetDocuments' })}`,
   })
-  const initialValue = useMemo(
-    () => ({
-      name: snippet.name,
-      description: snippet.description ?? undefined,
-    }),
-    [snippet.description, snippet.name],
-  )
+  const initialValue = {
+    name: snippet.name,
+    description: snippet.description ?? undefined,
+  }
 
   const handleOpenEditDialog = () => {
     setIsEditDialogOpen(true)

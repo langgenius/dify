@@ -6,7 +6,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
@@ -52,22 +52,19 @@ const NewSegmentModal = ({
   const indexingTechnique = dataset?.indexing_technique
   const [imageUploaderKey, setImageUploaderKey] = useState(() => Date.now())
 
-  const handleCancel = useCallback(
-    (actionType: 'esc' | 'add' = 'esc') => {
-      if (actionType === 'esc' || !addAnother) onCancel()
-    },
-    [onCancel, addAnother],
-  )
+  const handleCancel = (actionType: 'esc' | 'add' = 'esc') => {
+    if (actionType === 'esc' || !addAnother) onCancel()
+  }
 
-  const onAttachmentsChange = useCallback((attachments: FileEntity[]) => {
+  const onAttachmentsChange = (attachments: FileEntity[]) => {
     setAttachments(attachments)
-  }, [])
+  }
 
   const { mutateAsync: addSegment } = useMutation(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.segment.post.mutationOptions(),
   )
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     const params: SegmentUpdater = { content: '', attachment_ids: [] }
     if (docForm === ChunkingMode.qa) {
       if (!question.trim()) {
@@ -127,20 +124,7 @@ const NewSegmentModal = ({
         },
       },
     )
-  }, [
-    docForm,
-    keywords,
-    addSegment,
-    datasetId,
-    documentId,
-    question,
-    answer,
-    attachments,
-    t,
-    handleCancel,
-    onSave,
-    viewNewlyAddedChunk,
-  ])
+  }
 
   const count = docForm === ChunkingMode.qa ? question.length + answer.length : question.length
   const wordCountText = `${formatNumber(count)} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count })}`

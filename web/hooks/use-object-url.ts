@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 
 const emptySubscribe = () => () => {}
 const getServerSnapshot = () => undefined
@@ -26,7 +26,7 @@ function createObjectUrlStore(blob: Blob) {
  * blob changes or the owning component unmounts.
  */
 export function useObjectUrl(blob: Blob | undefined): string | undefined {
-  const store = useMemo(() => (blob ? createObjectUrlStore(blob) : null), [blob])
+  const store = blob ? createObjectUrlStore(blob) : null
 
   return useSyncExternalStore(
     store ? store.subscribe : emptySubscribe,

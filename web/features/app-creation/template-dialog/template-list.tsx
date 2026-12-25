@@ -53,15 +53,9 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
       input: { query: { language: locale } },
     }),
   )
-  const allList = useMemo(
-    () =>
-      [...(data?.recommended_apps ?? [])]
-        .filter((item) =>
-          templateMode ? item.app?.mode === templateMode : item.app?.mode !== 'agent',
-        )
-        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
-    [data?.recommended_apps, templateMode],
-  )
+  const allList = [...(data?.recommended_apps ?? [])]
+    .filter((item) => (templateMode ? item.app?.mode === templateMode : item.app?.mode !== 'agent'))
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
 
   const visibleCategories = useMemo(() => {
     if (!data) return []

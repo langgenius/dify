@@ -82,23 +82,20 @@ const BaseForm = ({
   const isTouched = useSelector(form.store, (s: { isTouched: boolean }) => s.isTouched)
   const [baseline, setBaseline] = useState(savedValues)
   if (!isTouched && !isEqual(baseline, savedValues)) setBaseline(savedValues)
-  const focusInvalidField = useCallback(
-    (name: string) => {
-      form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
-        ...meta,
-        isTouched: true,
-      }))
-      const fieldElement = Array.from(
-        formElementRef.current?.querySelectorAll<HTMLElement>('[data-form-field]') ?? [],
-      ).find((element) => element.dataset.formField === name)
-      fieldElement
-        ?.querySelector<HTMLElement>(
-          'input:not([type="hidden"]):not(:disabled), button:not(:disabled), textarea:not(:disabled), [role="checkbox"]:not([aria-disabled="true"]), [role="radio"]:not([aria-disabled="true"])',
-        )
-        ?.focus()
-    },
-    [form],
-  )
+  const focusInvalidField = (name: string) => {
+    form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
+      ...meta,
+      isTouched: true,
+    }))
+    const fieldElement = Array.from(
+      formElementRef.current?.querySelectorAll<HTMLElement>('[data-form-field]') ?? [],
+    ).find((element) => element.dataset.formField === name)
+    fieldElement
+      ?.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not(:disabled), button:not(:disabled), textarea:not(:disabled), [role="checkbox"]:not([aria-disabled="true"]), [role="radio"]:not([aria-disabled="true"])',
+      )
+      ?.focus()
+  }
   const { getFormValues } = useGetFormValues(
     form,
     formSchemas,
@@ -163,58 +160,43 @@ const BaseForm = ({
     }
   }, [form, getFormValues, setFields])
 
-  const renderField = useCallback(
-    (field: AnyFieldApi) => {
-      const formSchema = formSchemas?.find((schema) => schema.name === field.name)
+  const renderField = (field: AnyFieldApi) => {
+    const formSchema = formSchemas?.find((schema) => schema.name === field.name)
 
-      if (formSchema) {
-        return (
-          <BaseField
-            field={field}
-            formSchema={formSchema}
-            fieldClassName={fieldClassName ?? formSchema.fieldClassName}
-            labelClassName={labelClassName ?? formSchema.labelClassName}
-            inputContainerClassName={inputContainerClassName}
-            inputClassName={inputClassName}
-            disabled={disabled}
-            onChange={onChange}
-            fieldState={fieldStates[field.name]}
-          />
-        )
-      }
-
-      return null
-    },
-    [
-      formSchemas,
-      fieldClassName,
-      labelClassName,
-      inputContainerClassName,
-      inputClassName,
-      disabled,
-      onChange,
-      fieldStates,
-    ],
-  )
-
-  const renderFieldWrapper = useCallback(
-    (formSchema: FormSchema) => {
-      const validators = getValidators(formSchema)
-      const { name, show_on } = formSchema
-
-      if (!matchesShowOn(show_on, showOnValues)) return null
-
+    if (formSchema) {
       return (
-        <Fragment key={name}>
-          <form.Field name={name} validators={validators}>
-            {renderField}
-          </form.Field>
-          {renderAfterField?.(formSchema)}
-        </Fragment>
+        <BaseField
+          field={field}
+          formSchema={formSchema}
+          fieldClassName={fieldClassName ?? formSchema.fieldClassName}
+          labelClassName={labelClassName ?? formSchema.labelClassName}
+          inputContainerClassName={inputContainerClassName}
+          inputClassName={inputClassName}
+          disabled={disabled}
+          onChange={onChange}
+          fieldState={fieldStates[field.name]}
+        />
       )
-    },
-    [renderField, form, getValidators, showOnValues, renderAfterField],
-  )
+    }
+
+    return null
+  }
+
+  const renderFieldWrapper = (formSchema: FormSchema) => {
+    const validators = getValidators(formSchema)
+    const { name, show_on } = formSchema
+
+    if (!matchesShowOn(show_on, showOnValues)) return null
+
+    return (
+      <Fragment key={name}>
+        <form.Field name={name} validators={validators}>
+          {renderField}
+        </form.Field>
+        {renderAfterField?.(formSchema)}
+      </Fragment>
+    )
+  }
 
   if (!formSchemas?.length) return null
 

@@ -43,10 +43,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
       input: datasetId && datasetRes ? { params: { dataset_id: datasetId } } : skipToken,
     }),
   )
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(datasetRes, permissionContext),
-    [datasetRes, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(datasetRes, permissionContext)
 
   const isButtonDisabledWithPipeline = useMemo(() => {
     if (!datasetRes) return true
@@ -145,13 +142,10 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     </div>
   )
 
-  const datasetDetailContextValue = useMemo(
-    () => ({
-      dataset: datasetRes,
-      mutateDatasetRes,
-    }),
-    [datasetRes, mutateDatasetRes],
-  )
+  const datasetDetailContextValue = {
+    dataset: datasetRes,
+    mutateDatasetRes,
+  }
 
   if (!datasetRes) {
     if (!isDatasetPending) return null

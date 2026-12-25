@@ -4,7 +4,7 @@ import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } fro
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   settingsQueryParamName,
@@ -77,7 +77,7 @@ const OnlineDrive = ({
     }),
   )
 
-  const getOnlineDriveFiles = useCallback(async () => {
+  const getOnlineDriveFiles = async () => {
     if (isLoadingRef.current) return
     const { nextPageParameters, prefix, bucket, onlineDriveFileList, currentCredentialId } =
       dataSourceStore.getState()
@@ -127,7 +127,7 @@ const OnlineDrive = ({
         },
       },
     )
-  }, [dataSourceStore, pipelineId, nodeId, isInPipeline, breadcrumbs])
+  }
 
   const loadOnlineDriveFiles = useEffectEvent(() => {
     const prev = lastHandledRequestRef.current
@@ -165,74 +165,65 @@ const OnlineDrive = ({
     return onlineDriveFileList
   }, [onlineDriveFileList, keywords])
 
-  const updateKeywords = useCallback(
-    (keywords: string) => {
-      const { setKeywords } = dataSourceStore.getState()
-      setKeywords(keywords)
-    },
-    [dataSourceStore],
-  )
+  const updateKeywords = (keywords: string) => {
+    const { setKeywords } = dataSourceStore.getState()
+    setKeywords(keywords)
+  }
 
-  const resetKeywords = useCallback(() => {
+  const resetKeywords = () => {
     const { setKeywords } = dataSourceStore.getState()
 
     setKeywords('')
-  }, [dataSourceStore])
+  }
 
-  const handleSelectFile = useCallback(
-    (file: OnlineDriveFile) => {
-      const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
-      if (file.type === OnlineDriveFileType.bucket) return
-      if (!supportBatchUpload) {
-        setSelectedFileIds([file.id])
-        return
-      }
-      const newSelectedFileList = produce(selectedFileIds, (draft) => {
-        if (draft.includes(file.id)) {
-          const index = draft.indexOf(file.id)
-          draft.splice(index, 1)
-        } else {
-          draft.push(file.id)
-        }
-      })
-      setSelectedFileIds(newSelectedFileList)
-    },
-    [dataSourceStore, supportBatchUpload],
-  )
-
-  const handleOpenFolder = useCallback(
-    (file: OnlineDriveFile) => {
-      const {
-        breadcrumbs,
-        prefix,
-        setBreadcrumbs,
-        setPrefix,
-        setBucket,
-        setOnlineDriveFileList,
-        setSelectedFileIds,
-      } = dataSourceStore.getState()
-      if (file.type === OnlineDriveFileType.file) return
-      setOnlineDriveFileList([])
-      if (file.type === OnlineDriveFileType.bucket) {
-        setBucket(file.name)
+  const handleSelectFile = (file: OnlineDriveFile) => {
+    const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
+    if (file.type === OnlineDriveFileType.bucket) return
+    if (!supportBatchUpload) {
+      setSelectedFileIds([file.id])
+      return
+    }
+    const newSelectedFileList = produce(selectedFileIds, (draft) => {
+      if (draft.includes(file.id)) {
+        const index = draft.indexOf(file.id)
+        draft.splice(index, 1)
       } else {
-        setSelectedFileIds([])
-        const newBreadcrumbs = produce(breadcrumbs, (draft) => {
-          draft.push(file.name)
-        })
-        const newPrefix = produce(prefix, (draft) => {
-          draft.push(file.id)
-        })
-        setBreadcrumbs(newBreadcrumbs)
-        setPrefix(newPrefix)
+        draft.push(file.id)
       }
-    },
-    [dataSourceStore],
-  )
+    })
+    setSelectedFileIds(newSelectedFileList)
+  }
 
-  const handleSetting = useCallback(() => {
+  const handleOpenFolder = (file: OnlineDriveFile) => {
+    const {
+      breadcrumbs,
+      prefix,
+      setBreadcrumbs,
+      setPrefix,
+      setBucket,
+      setOnlineDriveFileList,
+      setSelectedFileIds,
+    } = dataSourceStore.getState()
+    if (file.type === OnlineDriveFileType.file) return
+    setOnlineDriveFileList([])
+    if (file.type === OnlineDriveFileType.bucket) {
+      setBucket(file.name)
+    } else {
+      setSelectedFileIds([])
+      const newBreadcrumbs = produce(breadcrumbs, (draft) => {
+        draft.push(file.name)
+      })
+      const newPrefix = produce(prefix, (draft) => {
+        draft.push(file.id)
+      })
+      setBreadcrumbs(newBreadcrumbs)
+      setPrefix(newPrefix)
+    }
+  }
+
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
   const credentials = dataSourceAuth?.result ?? []
   // The first credential is selected once they arrive.

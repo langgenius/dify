@@ -79,10 +79,7 @@ const PermissionSelector = ({
   const isDisabledByRbac = disableWhenRbacEnabled && isRbacEnabled
   const isDisabled = disabled || isDisabledByRbac
 
-  const otherMembers = useMemo(
-    () => memberList.filter((member) => member.id !== userProfile.id),
-    [memberList, userProfile.id],
-  )
+  const otherMembers = memberList.filter((member) => member.id !== userProfile.id)
   const memberItems = useMemo(
     () =>
       createComboboxItems([userProfile, ...otherMembers], {
@@ -91,10 +88,7 @@ const PermissionSelector = ({
       }),
     [otherMembers, userProfile],
   )
-  const selectedMemberIds = useMemo(
-    () => (value.includes(userProfile.id) ? value : [userProfile.id, ...value]),
-    [userProfile.id, value],
-  )
+  const selectedMemberIds = value.includes(userProfile.id) ? value : [userProfile.id, ...value]
   const selectedMembers = useMemo(
     () => [userProfile, ...otherMembers.filter((member) => value.includes(member.id))],
     [otherMembers, userProfile, value],

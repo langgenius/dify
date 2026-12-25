@@ -53,13 +53,8 @@ const List = ({
     pluginIds,
     enabled: shouldCheckInstalled,
   })
-  const installedPluginIds = useMemo(
-    () =>
-      shouldCheckInstalled && !installedInfo
-        ? undefined
-        : new Set(Object.keys(installedInfo ?? {})),
-    [installedInfo, shouldCheckInstalled],
-  )
+  const installedPluginIds =
+    shouldCheckInstalled && !installedInfo ? undefined : new Set(Object.keys(installedInfo ?? {}))
 
   return (
     <>

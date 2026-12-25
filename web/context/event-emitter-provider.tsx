@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { EventEmitterValue } from './event-emitter'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { EventEmitter, EventEmitterContext } from './event-emitter'
 
 type EventEmitterContextProviderProps = {
@@ -9,7 +9,7 @@ type EventEmitterContextProviderProps = {
 
 export const EventEmitterContextProvider = ({ children }: EventEmitterContextProviderProps) => {
   const [eventEmitter] = useState(() => new EventEmitter<EventEmitterValue>())
-  const value = useMemo(() => ({ eventEmitter }), [eventEmitter])
+  const value = { eventEmitter }
 
   return <EventEmitterContext value={value}>{children}</EventEmitterContext>
 }
