@@ -3,7 +3,6 @@ import type { ParameterExtractorNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import useConfigVision from '../../hooks/use-config-vision'
@@ -39,12 +38,9 @@ const useSingleRunFormParams = ({
   })
 
   const visionFiles = runInputData['#files#']
-  const setVisionFiles = useCallback(
-    (newFiles: unknown[]) => {
-      setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
-    },
-    [setRunInputData],
-  )
+  const setVisionFiles = (newFiles: unknown[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
+  }
 
   const varInputs = getInputVars([inputs.instruction])
 
@@ -58,22 +54,19 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, unknown>) => {
-      setRunInputData?.((previous) => ({
-        ...newPayload,
-        '#context#': previous['#context#'],
-        '#files#': previous['#files#'],
-      }))
-    },
-    [setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, unknown>) => {
+    setRunInputData?.((previous) => ({
+      ...newPayload,
+      '#context#': previous['#context#'],
+      '#files#': previous['#files#'],
+    }))
+  }
 
-  const filterVisionInputVar = useCallback((varPayload: Var) => {
+  const filterVisionInputVar = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
 
     return fileVariableTypes.includes(varPayload.type)
-  }, [])
+  }
   const { availableVars: availableVisionVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
     filterVar: filterVisionInputVar,

@@ -65,35 +65,32 @@ export function HomeContent() {
   const advanceStepByStepTourGuide = useSetAtom(advanceStepByStepTourGuideAtom)
   const completeStepByStepTourTask = useSetAtom(completeStepByStepTourTaskAtom)
   const resetStepByStepTourSession = useSetAtom(resetStepByStepTourSessionAtom)
-  const trackHomeTourCompleted = useCallback(
-    (
-      completedTaskIds: StepByStepTourTaskId[],
-      homeOutcome: 'lesson_app_created' | 'lesson_opened',
-    ) => {
+  const trackHomeTourCompleted = (
+    completedTaskIds: StepByStepTourTaskId[],
+    homeOutcome: 'lesson_app_created' | 'lesson_opened',
+  ) => {
+    trackStepByStepTourEvent({
+      action: 'task_completed',
+      task_id: HOME_STEP_BY_STEP_TOUR_TASK_ID,
+      completed_task_count: completedTaskIds.length,
+      home_outcome: homeOutcome,
+      permission_variant: getStepByStepTourPermissionVariant({
+        canCreateApp,
+        hasIntegrationWalkthroughPermissions: true,
+        hasKnowledgeWalkthroughPermissions: true,
+        taskId: HOME_STEP_BY_STEP_TOUR_TASK_ID,
+      }),
+      task_total: STEP_BY_STEP_TOUR_TASKS.length,
+    })
+
+    if (STEP_BY_STEP_TOUR_TASKS.every((task) => completedTaskIds.includes(task.id))) {
       trackStepByStepTourEvent({
-        action: 'task_completed',
-        task_id: HOME_STEP_BY_STEP_TOUR_TASK_ID,
+        action: 'tour_completed',
         completed_task_count: completedTaskIds.length,
-        home_outcome: homeOutcome,
-        permission_variant: getStepByStepTourPermissionVariant({
-          canCreateApp,
-          hasIntegrationWalkthroughPermissions: true,
-          hasKnowledgeWalkthroughPermissions: true,
-          taskId: HOME_STEP_BY_STEP_TOUR_TASK_ID,
-        }),
         task_total: STEP_BY_STEP_TOUR_TASKS.length,
       })
-
-      if (STEP_BY_STEP_TOUR_TASKS.every((task) => completedTaskIds.includes(task.id))) {
-        trackStepByStepTourEvent({
-          action: 'tour_completed',
-          completed_task_count: completedTaskIds.length,
-          task_total: STEP_BY_STEP_TOUR_TASKS.length,
-        })
-      }
-    },
-    [canCreateApp],
-  )
+    }
+  }
 
   const [keywords, setKeywords] = useState('')
 
@@ -112,13 +109,11 @@ export function HomeContent() {
 
   const activeCategory = visibleCategories.includes(currCategory) ? currCategory : allCategoriesEn
 
-  const filteredList = useMemo(() => {
-    return [...templatesData.recommended_apps]
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-      .filter(
-        (item) => activeCategory === allCategoriesEn || item.categories?.includes(activeCategory),
-      )
-  }, [templatesData, activeCategory, allCategoriesEn])
+  const filteredList = [...templatesData.recommended_apps]
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .filter(
+      (item) => activeCategory === allCategoriesEn || item.categories?.includes(activeCategory),
+    )
 
   const searchFilteredList = useMemo(() => {
     const searchKeywords = keywords.trim().toLowerCase()
@@ -160,7 +155,7 @@ export function HomeContent() {
     resetStepByStepTourSession()
   }, [activeStepByStepTourTaskId, completedStepByStepTourTaskIds, resetStepByStepTourSession])
 
-  const completeHomeTourAfterCreate = useCallback(() => {
+  const completeHomeTourAfterCreate = () => {
     if (!shouldCompleteHomeTourOnCreateRef.current) return
 
     resetStepByStepTourSession()
@@ -173,14 +168,9 @@ export function HomeContent() {
         trackHomeTourCompleted(completedTaskIds, 'lesson_app_created')
       },
     })
-  }, [
-    completeStepByStepTourTask,
-    resetStepByStepTourSession,
-    setIsCurrentTryAppFromLearnDify,
-    trackHomeTourCompleted,
-  ])
+  }
 
-  const completeHomeTourAfterOpenDetails = useCallback(() => {
+  const completeHomeTourAfterOpenDetails = () => {
     if (
       activeStepByStepTourTaskId !== HOME_STEP_BY_STEP_TOUR_TASK_ID ||
       completedStepByStepTourTaskIds.includes(HOME_STEP_BY_STEP_TOUR_TASK_ID) ||
@@ -194,14 +184,7 @@ export function HomeContent() {
       taskId: HOME_STEP_BY_STEP_TOUR_TASK_ID,
       onSuccess: (completedTaskIds) => trackHomeTourCompleted(completedTaskIds, 'lesson_opened'),
     })
-  }, [
-    activeStepByStepTourGuideIndex,
-    activeStepByStepTourTaskId,
-    completedStepByStepTourTaskIds,
-    completeStepByStepTourTask,
-    resetStepByStepTourSession,
-    trackHomeTourCompleted,
-  ])
+  }
 
   const abandonHomeTourCreate = useCallback(() => {
     if (!isCurrentTryAppFromLearnDifyRef.current || isSubmittingHomeTourCreateRef.current) return
@@ -233,54 +216,39 @@ export function HomeContent() {
       abandonHomeTourCreate()
     }
   }, [abandonHomeTourCreate, homeTryAppCreateGuideActive, isCreateOpen, isPreviewOpen])
-  const handleTryApp = useCallback(
-    (app: RecommendedAppResponse, fromLearnDify = false) => {
-      // Start the workflow request while the preview dialog's code and app details load.
-      if (app.app?.mode === 'workflow' || app.app?.mode === 'advanced-chat') {
-        void queryClient
-          .query(
-            consoleQuery.trialApps.byAppId.workflows.get.queryOptions({
-              input: { params: { app_id: app.app_id } },
-            }),
-          )
-          .catch(noop)
-      }
-      setIsCurrentTryAppFromLearnDify(fromLearnDify)
-      previewHandle.openWithPayload(app)
-    },
-    [previewHandle, queryClient, setIsCurrentTryAppFromLearnDify],
-  )
-  const handleTryAppFromLearnDify = useCallback(
-    (app: RecommendedAppResponse) => {
-      handleTryApp(app, true)
+  const handleTryApp = (app: RecommendedAppResponse, fromLearnDify = false) => {
+    // Start the workflow request while the preview dialog's code and app details load.
+    if (app.app?.mode === 'workflow' || app.app?.mode === 'advanced-chat') {
+      void queryClient
+        .query(
+          consoleQuery.trialApps.byAppId.workflows.get.queryOptions({
+            input: { params: { app_id: app.app_id } },
+          }),
+        )
+        .catch(noop)
+    }
+    setIsCurrentTryAppFromLearnDify(fromLearnDify)
+    previewHandle.openWithPayload(app)
+  }
+  const handleTryAppFromLearnDify = (app: RecommendedAppResponse) => {
+    handleTryApp(app, true)
 
-      if (
-        activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
-        !completedStepByStepTourTaskIds.includes(HOME_STEP_BY_STEP_TOUR_TASK_ID) &&
-        (activeStepByStepTourGuideIndex ?? 0) === 0
-      ) {
-        if (!canCreateApp) {
-          completeHomeTourAfterOpenDetails()
-          setIsCurrentTryAppFromLearnDify(false)
-          return
-        }
-
-        advanceStepByStepTourGuide({
-          guideIndex: 1,
-        })
+    if (
+      activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
+      !completedStepByStepTourTaskIds.includes(HOME_STEP_BY_STEP_TOUR_TASK_ID) &&
+      (activeStepByStepTourGuideIndex ?? 0) === 0
+    ) {
+      if (!canCreateApp) {
+        completeHomeTourAfterOpenDetails()
+        setIsCurrentTryAppFromLearnDify(false)
+        return
       }
-    },
-    [
-      activeStepByStepTourGuideIndex,
-      activeStepByStepTourTaskId,
-      advanceStepByStepTourGuide,
-      canCreateApp,
-      completedStepByStepTourTaskIds,
-      completeHomeTourAfterOpenDetails,
-      handleTryApp,
-      setIsCurrentTryAppFromLearnDify,
-    ],
-  )
+
+      advanceStepByStepTourGuide({
+        guideIndex: 1,
+      })
+    }
+  }
   const createFromPreview = (app: RecommendedAppResponse) => {
     if (!canCreateTemplate(app.app?.mode)) return
     shouldCompleteHomeTourOnCreateRef.current =

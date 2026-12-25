@@ -27,7 +27,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -530,27 +529,20 @@ export const Workflow = memo(
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
     const triggerRef = useRef<HTMLButtonElement>(null)
     const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
-    const pointAndTalkToolbar = useMemo(
-      () =>
-        showPointAndTalk
-          ? {
-              triggerRef,
-              active: pointAndTalkActive,
-              disabled: !canUsePointAndTalk,
-              open: () => setPointAndTalkApp(resource.appId),
-            }
-          : null,
-      [showPointAndTalk, resource, pointAndTalkActive, canUsePointAndTalk],
-    )
-    const pointAndTalkTools = useMemo(
-      () => [
-        ...(buildInTools ?? []),
-        ...(customTools ?? []),
-        ...(workflowTools ?? []),
-        ...(mcpTools ?? []),
-      ],
-      [buildInTools, customTools, workflowTools, mcpTools],
-    )
+    const pointAndTalkToolbar = showPointAndTalk
+      ? {
+          triggerRef,
+          active: pointAndTalkActive,
+          disabled: !canUsePointAndTalk,
+          open: () => setPointAndTalkApp(resource.appId),
+        }
+      : null
+    const pointAndTalkTools = [
+      ...(buildInTools ?? []),
+      ...(customTools ?? []),
+      ...(workflowTools ?? []),
+      ...(mcpTools ?? []),
+    ]
     const wasActiveRef = useRef(false)
     useLayoutEffect(() => {
       if (wasActiveRef.current && !pointAndTalkActive) {

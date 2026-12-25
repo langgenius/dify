@@ -12,7 +12,7 @@ import {
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import {
   InlineTriggerMenuContext,
   useInlineTriggerMenuContext,
@@ -73,32 +73,19 @@ export function InlineTriggerMenuRoot({
     onSessionChange,
   })
 
-  const contextValue = useMemo(
-    () => ({
-      session,
-      sessionRef,
-      isComposingEvent,
-      dismiss,
-      clearSession,
-      openImperatively,
-      replaceMatch,
-      popupRef,
-      isInsideMenu: (target: Node) =>
-        Boolean(popupRef.current?.contains(target) || isInsideMenu?.(target)),
-      ignoreOutsideRefs,
-    }),
-    [
-      clearSession,
-      dismiss,
-      ignoreOutsideRefs,
-      isComposingEvent,
-      isInsideMenu,
-      openImperatively,
-      replaceMatch,
-      session,
-      sessionRef,
-    ],
-  )
+  const contextValue = {
+    session,
+    sessionRef,
+    isComposingEvent,
+    dismiss,
+    clearSession,
+    openImperatively,
+    replaceMatch,
+    popupRef,
+    isInsideMenu: (target: Node) =>
+      Boolean(popupRef.current?.contains(target) || isInsideMenu?.(target)),
+    ignoreOutsideRefs,
+  }
 
   return <InlineTriggerMenuContext value={contextValue}>{children}</InlineTriggerMenuContext>
 }
