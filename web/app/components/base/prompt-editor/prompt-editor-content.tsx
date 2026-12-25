@@ -1,10 +1,7 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
-import type {
-  ShortcutPopupDisplayMode,
-  ShortcutPopupInsertHandler,
-} from './plugins/shortcuts-popup-plugin'
+import type { ShortcutPopupInsertHandler } from './plugins/shortcuts-popup-plugin'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -57,7 +54,6 @@ import WorkflowVariableBlockReplacementBlock from './plugins/workflow-variable-b
 
 type ShortcutPopup = {
   hotkey: HotkeyChord
-  displayMode?: ShortcutPopupDisplayMode
   Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
 }
 
@@ -106,12 +102,11 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
 
 const getShortcutPopupKey = (
   hotkey: HotkeyChord,
-  displayMode: ShortcutPopupDisplayMode | undefined,
   Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
 ) => {
   const popupKey = Popup.displayName ?? Popup.name ?? 'Popup'
 
-  return `${popupKey}:${displayMode ?? 'default'}:${hotkey}`
+  return `${popupKey}:${hotkey}`
 }
 
 const PromptEditorContent = ({
@@ -180,12 +175,8 @@ const PromptEditorContent = ({
         }
         ErrorBoundary={LexicalErrorBoundary}
       />
-      {shortcutPopups.map(({ hotkey, displayMode, Popup }) => (
-        <ShortcutsPopupPlugin
-          key={getShortcutPopupKey(hotkey, displayMode, Popup)}
-          hotkey={hotkey}
-          displayMode={displayMode}
-        >
+      {shortcutPopups.map(({ hotkey, Popup }) => (
+        <ShortcutsPopupPlugin key={getShortcutPopupKey(hotkey, Popup)} hotkey={hotkey}>
           {(closePortal, onInsert) => <Popup onClose={closePortal} onInsert={onInsert} />}
         </ShortcutsPopupPlugin>
       ))}

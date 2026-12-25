@@ -1,3 +1,4 @@
+import type { PopoverChangeEventDetails, PopoverPositionerProps } from '@langgenius/dify-ui/popover'
 import type { MenuRenderFn } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import type { LexicalEditor, TextNode } from 'lexical'
 import type {
@@ -16,15 +17,18 @@ import type {
 } from '../../types'
 import type { PickerBlockMenuOption } from './menu'
 import type { Var } from '@/app/components/workflow/types'
-// oxlint-disable-next-line no-restricted-imports -- LexicalTypeaheadMenuPlugin owns menu lifecycle, caret anchor, and keyboard commands and only delegates coordinate styling to useFloating.
-import { flip, offset, shift, useFloating } from '@floating-ui/react'
+import {
+  Popover,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+} from '@langgenius/dify-ui/popover'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
@@ -55,6 +59,12 @@ type ComponentPickerProps = {
   lastRunBlock?: LastRunBlockType
   isSupportFileVar?: boolean
 }
+const PICKER_COLLISION_AVOIDANCE = {
+  side: 'flip',
+  align: 'shift',
+  fallbackAxisSide: 'none',
+} as const satisfies PopoverPositionerProps['collisionAvoidance']
+
 const ComponentPicker = ({
   triggerString,
   contextBlock,
@@ -71,16 +81,6 @@ const ComponentPicker = ({
   isSupportFileVar,
 }: ComponentPickerProps) => {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const { refs, floatingStyles, isPositioned } = useFloating({
-    placement: 'bottom-start',
-    middleware: [
-      offset(0), // fix hide cursor
-      shift({
-        padding: 8,
-      }),
-      flip(),
-    ],
-  })
   const [editor] = useLexicalComposerContext()
   const [keyboardTarget, setKeyboardTarget] = useState<HTMLElement | null>(null)
   useEffect(() => editor.registerRootListener(setKeyboardTarget), [editor])
@@ -211,6 +211,27 @@ const ComponentPicker = ({
     editor.dispatchCommand(KEY_ESCAPE_COMMAND, escapeEvent)
   }, [editor])
 
+  const handleOpenChange = useCallback(
+    (open: boolean, details: PopoverChangeEventDetails) => {
+      if (open) return
+      if (details.reason === 'focus-out') {
+        details.cancel()
+        return
+      }
+      if (
+        details.reason === 'outside-press' &&
+        details.event instanceof Event &&
+        details.event.target instanceof Node &&
+        editor.getRootElement()?.contains(details.event.target)
+      ) {
+        details.cancel()
+        return
+      }
+      handleClose()
+    },
+    [editor, handleClose],
+  )
+
   const showWorkflowVariables = workflowVariableBlock?.show
   const showManageInputField = workflowVariableBlock?.showManageInputField
   const onManageInputField = workflowVariableBlock?.onManageInputField
@@ -218,31 +239,30 @@ const ComponentPicker = ({
     (anchorElementRef, { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) => {
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
 
-      if (blurHidden) return null
-      if (!(
+      const isMenuOpen = Boolean(
+        !blurHidden &&
         anchorElementRef.current &&
-        (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction)
-      ))
-        return null
+        (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction),
+      )
 
-      setTimeout(() => {
-        if (anchorElementRef.current) refs.setReference(anchorElementRef.current)
-      }, 0)
+      const pickerLabel = t(($) => $['common.searchVar'], { ns: 'workflow' })
 
       return (
-        <>
-          {createPortal(
-            // The `LexicalMenu` will try to calculate the position of the floating menu based on the first child.
-            // Since we use floating ui, we need to wrap it with a div to prevent the position calculation being affected.
-            // See https://github.com/facebook/lexical/blob/ac97dfa9e14a73ea2d6934ff566282d7f758e8bb/packages/lexical-react/src/shared/LexicalMenu.ts#L493
-            <div className="size-0">
-              <div
-                className="w-65 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg"
-                style={{
-                  ...floatingStyles,
-                  visibility: isPositioned ? 'visible' : 'hidden',
-                }}
-                ref={refs.setFloating}
+        <Popover open={isMenuOpen} modal={false} onOpenChange={handleOpenChange}>
+          <PopoverPortal>
+            <PopoverPositioner
+              anchor={anchorElementRef.current}
+              side="bottom"
+              align="start"
+              sideOffset={0}
+              collisionPadding={8}
+              collisionAvoidance={PICKER_COLLISION_AVOIDANCE}
+            >
+              <PopoverPopup
+                initialFocus={false}
+                finalFocus={false}
+                aria-label={pickerLabel}
+                className="w-65 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg transition-none"
               >
                 {showWorkflowVariables && (
                   <div className="p-1">
@@ -271,28 +291,33 @@ const ComponentPicker = ({
                 {showWorkflowVariables && !!options.length && (
                   <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
                 )}
-                <div>
-                  {options.map((option, index) => (
-                    <Fragment key={option.key}>
-                      {
-                        // Divider
-                        index !== 0 && options.at(index - 1)?.group !== option.group && (
-                          <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
-                        )
-                      }
-                      {option.renderMenuOption({
-                        queryString: effectiveQueryString,
-                        isSelected: showWorkflowVariables ? false : selectedIndex === index,
-                        onSelect: () => {
-                          selectOptionAndCleanUp(option)
-                        },
-                        onSetHighlight: () => {
-                          setHighlightedIndex(index)
-                        },
-                      })}
-                    </Fragment>
-                  ))}
-                </div>
+                {!!options.length && (
+                  <div role="listbox" aria-label={pickerLabel}>
+                    {options.map((option, index) => (
+                      <Fragment key={option.key}>
+                        {
+                          // Divider
+                          index !== 0 && options.at(index - 1)?.group !== option.group && (
+                            <div
+                              role="separator"
+                              className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"
+                            ></div>
+                          )
+                        }
+                        {option.renderMenuOption({
+                          queryString: effectiveQueryString,
+                          isSelected: showWorkflowVariables ? false : selectedIndex === index,
+                          onSelect: () => {
+                            selectOptionAndCleanUp(option)
+                          },
+                          onSetHighlight: () => {
+                            setHighlightedIndex(index)
+                          },
+                        })}
+                      </Fragment>
+                    ))}
+                  </div>
+                )}
                 {showAgentOutputAction && (
                   <div className="mt-1 border-t border-divider-subtle p-1">
                     <button
@@ -323,11 +348,10 @@ const ComponentPicker = ({
                     </button>
                   </div>
                 )}
-              </div>
-            </div>,
-            anchorElementRef.current,
-          )}
-        </>
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        </Popover>
       )
     },
     [
@@ -335,9 +359,7 @@ const ComponentPicker = ({
       allFlattenOptions.length,
       showWorkflowVariables,
       showAgentOutputAction,
-      floatingStyles,
-      isPositioned,
-      refs,
+      handleOpenChange,
       workflowVariableOptions,
       isSupportFileVar,
       handleClose,
@@ -361,12 +383,9 @@ const ComponentPicker = ({
       options={allFlattenOptions}
       onQueryChange={setQueryString}
       onSelectOption={onSelectOption}
-      // The `translate` class is used to workaround the issue that the `typeahead-menu` menu is not positioned as expected.
-      // See also https://github.com/facebook/lexical/blob/772520509308e8ba7e4a82b6cd1996a78b3298d0/packages/lexical-react/src/shared/LexicalMenu.ts#L498
-      //
-      // We no need the position function of the `LexicalTypeaheadMenuPlugin`,
-      // so the reference anchor should be positioned based on the range of the trigger string, and the menu will be positioned by the floating ui.
-      anchorClassName="translate-y-[calc(-100%-3px)]"
+      // Lexical offsets `anchorElementRef` below the trigger line; shift it back onto the trigger range
+      // so PopoverPositioner anchors directly to the caret/trigger text bounds without blocking clicks.
+      anchorClassName="pointer-events-none translate-y-[calc(-100%-3px)]"
       menuRenderFn={renderMenu}
       triggerFn={checkForTriggerMatch}
     />

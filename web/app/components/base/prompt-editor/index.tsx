@@ -1,10 +1,7 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
-import type {
-  ShortcutPopupDisplayMode,
-  ShortcutPopupInsertHandler,
-} from './plugins/shortcuts-popup-plugin'
+import type { ShortcutPopupInsertHandler } from './plugins/shortcuts-popup-plugin'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -135,7 +132,6 @@ type PromptEditorProps = PromptEditorAriaProps & {
   disableBracePicker?: boolean
   shortcutPopups?: Array<{
     hotkey: HotkeyChord
-    displayMode?: ShortcutPopupDisplayMode
     Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
   }>
 }

@@ -99,7 +99,7 @@ it('keeps panel-adjacent actions inside the viewport and clear of the workflow p
       >
         Workflow settings
       </aside>
-      <PopupEditor withContainer={false} displayMode="workflow-panel-adjacent-center" />
+      <PopupEditor withContainer={false} />
     </>,
   )
   await editor().fill('Prompt text')

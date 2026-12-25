@@ -36,7 +36,6 @@
     "@amplitude/plugin-session-replay-browser": "catalog:",
     "@base-ui/react": "catalog:",
     "@daypicker/react": "catalog:",
-    "@floating-ui/react": "catalog:",
     "@formatjs/intl-localematcher": "catalog:",
     "@hono/node-server": "catalog:",
     "@langgenius/dify-ui": "workspace:*",

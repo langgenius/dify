@@ -1891,14 +1891,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/formatted-text/flavours/edit-slice.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 4
