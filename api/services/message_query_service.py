@@ -8,8 +8,10 @@ from pydantic import JsonValue
 
 from services.entities.message_entities import (
     ConsoleMessageRecord,
+    MessageAccount,
     MessageActor,
     MessageFileProjection,
+    MessageFileRecord,
     MessageFileReference,
     MessageInputValue,
     MessagePage,
@@ -54,6 +56,7 @@ class MessageQueryStore(Protocol):
         app_owner_tenant_id: str,
         account_id: str,
         message_id: str,
+        require_owner: bool = False,
     ) -> MessageSource[ConsoleMessageRecord]: ...
 
 
@@ -72,13 +75,27 @@ class MessageExtraContents(Protocol):
     def get_by_message_ids(self, message_ids: Sequence[str]) -> list[list[dict[str, JsonValue]]]: ...
 
 
+class AgentReplyFiles(Protocol):
+    """Resolve only direct, completed output files for the authorized message sender."""
+
+    def reply_files(
+        self, *, tenant_id: str, app_id: str, conversation_id: str, actor: MessageActor, message_ids: tuple[str, ...]
+    ) -> dict[str, list[MessageFileRecord]]: ...
+
+
 class MessageQueryService:
     def __init__(
-        self, *, messages: MessageQueryStore, files: MessageFiles, extra_contents: MessageExtraContents
+        self,
+        *,
+        messages: MessageQueryStore,
+        files: MessageFiles,
+        extra_contents: MessageExtraContents,
+        reply_files: AgentReplyFiles | None = None,
     ) -> None:
         self._messages: MessageQueryStore = messages
         self._files: MessageFiles = files
         self._extra_contents: MessageExtraContents = extra_contents
+        self._reply_files = reply_files
 
     def get_page(
         self,
@@ -107,7 +124,9 @@ class MessageQueryService:
             limit=limit,
             installed_app=installed_app,
         )
-        return self._render_page(page, tenant_id=app_owner_tenant_id)
+        return self._render_page(
+            page, tenant_id=app_owner_tenant_id, app_id=app_id, actor=actor, conversation_id=conversation_id
+        )
 
     def get_console_page(
         self,
@@ -128,7 +147,13 @@ class MessageQueryService:
             first_id=first_id,
             limit=limit,
         )
-        return self._render_page(page, tenant_id=app_owner_tenant_id)
+        return self._render_page(
+            page,
+            tenant_id=app_owner_tenant_id,
+            app_id=app_id,
+            actor=MessageAccount(account_id),
+            conversation_id=conversation_id,
+        )
 
     def get_console_message(
         self,
@@ -137,9 +162,11 @@ class MessageQueryService:
         app_owner_tenant_id: str,
         account_id: str,
         message_id: str,
+        require_owner: bool = False,
     ) -> ConsoleMessageRecord:
-        """Read an app-scoped Console detail, including other accounts' messages."""
+        """Read an admitted detail. Preview-only access must verify ownership before rendering files."""
         source = self._messages.get_console_message(
+            require_owner=require_owner,
             app_id=app_id,
             app_owner_tenant_id=app_owner_tenant_id,
             account_id=account_id,
@@ -148,12 +175,31 @@ class MessageQueryService:
         return self._render((source,), tenant_id=app_owner_tenant_id)[0]
 
     def _render_page[RecordT: MessageRecord](
-        self, page: MessagePage[MessageSource[RecordT]], *, tenant_id: str
+        self,
+        page: MessagePage[MessageSource[RecordT]],
+        *,
+        tenant_id: str,
+        app_id: str,
+        actor: MessageActor,
+        conversation_id: str,
     ) -> MessagePage[RecordT]:
+        """Reissue cards after conversation admission, without persisting their expiring URLs."""
+        records = self._render(page.data, tenant_id=tenant_id)
+        turns = tuple(record.id for record in records if record.agent_calls)
+        if turns and self._reply_files is not None:
+            cards = self._reply_files.reply_files(
+                tenant_id=tenant_id, app_id=app_id, actor=actor, conversation_id=conversation_id, message_ids=turns
+            )
+            records = tuple(
+                replace(record, message_files=[*record.message_files, *cards[record.id]])
+                if record.id in cards
+                else record
+                for record in records
+            )
         return MessagePage(
             limit=page.limit,
             has_more=page.has_more,
-            data=self._render(page.data, tenant_id=tenant_id),
+            data=records,
         )
 
     def _render[RecordT: MessageRecord](

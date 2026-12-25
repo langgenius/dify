@@ -146,6 +146,13 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const isAdvancedMode = promptMode === PromptMode.advanced
   const [canReturnToSimpleMode, setCanReturnToSimpleMode] = useState(true)
 
+  const handleUserChangedPrompt = useCallback(() => {
+    setCanReturnToSimpleMode(false)
+  }, [])
+  const handleOpenFeatures = useCallback(() => {
+    setShowAppConfigureFeaturesModal(true)
+  }, [])
+
   const advancedPromptConfiguration = useAdvancedPromptConfig({
     appMode: mode,
     modelName: modelConfig.model_id,
@@ -153,9 +160,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
     modelModeType: resolvedModelModeType,
     prePrompt: modelConfig.configs.prompt_template,
     hasSetDataSet: dataSets.length > 0,
-    onUserChangedPrompt: () => {
-      setCanReturnToSimpleMode(false)
-    },
+    onUserChangedPrompt: handleUserChangedPrompt,
     completionParams: completionParamsState,
     setCompletionParams,
     setStop: setTempStop,
@@ -350,51 +355,89 @@ export const useConfiguration = (): ConfigurationViewModel => {
     [modelConfig, setModelConfig],
   )
 
-  const contextValue = buildConfigurationContextValue({
-    advancedPrompt: advancedPromptConfiguration,
-    dataset: datasetConfiguration,
-    feature: featureConfiguration,
-    model: modelConfiguration,
-    base: {
+  const isOpenAI = modelConfig.provider === 'langgenius/openai/openai'
+  const contextValue = useMemo(
+    () =>
+      buildConfigurationContextValue({
+        advancedPrompt: advancedPromptConfiguration,
+        dataset: datasetConfiguration,
+        feature: featureConfiguration,
+        model: modelConfiguration,
+        base: {
+          appId,
+          onOpenFeatures: handleOpenFeatures,
+          canReturnToSimpleMode,
+          canTestAndRun: appACLCapabilities.canTestAndRun,
+          collectionList,
+          controlClearChatMessage,
+          conversationId,
+          formattingChanged,
+          hasSetContextVar,
+          inputs,
+          isAdvancedMode,
+          isAgent,
+          isAllowVideoUpload,
+          isFunctionCall,
+          isOpenAI,
+          isShowAudioConfig,
+          isShowDocumentConfig,
+          isShowVisionConfig,
+          isTrailFinished: false,
+          mode,
+          modelModeType: resolvedModelModeType,
+          prevPromptConfig,
+          promptMode,
+          query,
+          readonly: configurationReadonly,
+          rerankSettingModalOpen,
+          setCanReturnToSimpleMode,
+          setControlClearChatMessage,
+          setConversationId,
+          setFormattingChanged,
+          setInputs,
+          setPrevPromptConfig,
+          setPromptMode: handlePromptModeChange,
+          setQuery,
+          setRerankSettingModalOpen,
+          showHistoryModal,
+          showSelectDataSet,
+        },
+      }),
+    [
+      advancedPromptConfiguration,
+      appACLCapabilities.canTestAndRun,
       appId,
-      onOpenFeatures: () => setShowAppConfigureFeaturesModal(true),
       canReturnToSimpleMode,
-      canTestAndRun: appACLCapabilities.canTestAndRun,
       collectionList,
+      configurationReadonly,
       controlClearChatMessage,
       conversationId,
+      datasetConfiguration,
+      featureConfiguration,
       formattingChanged,
+      handleOpenFeatures,
+      handlePromptModeChange,
       hasSetContextVar,
       inputs,
       isAdvancedMode,
       isAgent,
       isAllowVideoUpload,
       isFunctionCall,
-      isOpenAI: modelConfig.provider === 'langgenius/openai/openai',
+      isOpenAI,
       isShowAudioConfig,
       isShowDocumentConfig,
       isShowVisionConfig,
-      isTrailFinished: false,
       mode,
-      modelModeType: resolvedModelModeType,
+      modelConfiguration,
       prevPromptConfig,
       promptMode,
       query,
-      readonly: configurationReadonly,
       rerankSettingModalOpen,
-      setCanReturnToSimpleMode,
-      setControlClearChatMessage,
-      setConversationId,
-      setFormattingChanged,
-      setInputs,
-      setPrevPromptConfig,
-      setPromptMode: handlePromptModeChange,
-      setQuery,
-      setRerankSettingModalOpen,
+      resolvedModelModeType,
       showHistoryModal,
       showSelectDataSet,
-    },
-  })
+    ],
+  )
 
   return {
     appPublisherProps: {

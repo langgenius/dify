@@ -6,7 +6,8 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  conversationDownloadUrlHandler,
+  expectedLogExportDownload,
   logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -134,6 +135,7 @@ const fake = setupFakeApi(() => {
                   estimated_rows: latestTask?.estimated_rows ?? null,
                 }
               },
+              downloadUrl: conversationDownloadUrlHandler(),
             },
           },
         },
@@ -191,15 +193,13 @@ it('updates active export progress in the form and offers Download when ready', 
   }
   readyPoll.resolve({ task: latestTask })
 
-  const download = lastExport.getByRole('link', { name: 'common.operation.download' })
+  const download = lastExport.getByRole('button', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
   await expect.element(progress).not.toBeInTheDocument()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${previousTaskId}`,
-    )
+    .poll(() => downloadRequests)
+    .toEqual([expectedLogExportDownload('conversation', appId, previousTaskId)])
   await expect
     .element(lastExport.getByText('appLog.export.previewRowCount:{"count":86}', { exact: false }))
     .toBeVisible()
@@ -281,7 +281,7 @@ it.each(['response-lost', 'active-export'] as const)(
     latestTask = { ...latestTask!, status: 'ready' }
     nextPoll.resolve({ task: latestTask })
     await expect
-      .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+      .element(lastExport.getByRole('button', { name: 'common.operation.download' }))
       .toBeVisible()
     await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
   },
@@ -310,7 +310,7 @@ it('keeps a passthrough create error visible when a prior completed export exist
     timeRange.element().getBoundingClientRect().top,
   )
   await expect
-    .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+    .element(lastExport.getByRole('button', { name: 'common.operation.download' }))
     .toBeVisible()
 })
 
@@ -357,7 +357,7 @@ it('offers a status retry when polling an active export fails', async () => {
   latestTask = createLatestTask({ status: 'ready' })
   await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
   await expect
-    .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+    .element(lastExport.getByRole('button', { name: 'common.operation.download' }))
     .toBeVisible()
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
 })
@@ -389,7 +389,7 @@ it('reopens a finished export without automatically downloading after progress w
 
   refreshHold.release()
   await expect
-    .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+    .element(lastExport.getByRole('button', { name: 'common.operation.download' }))
     .toBeVisible()
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
   expect(downloadRequests).toEqual([])
@@ -418,7 +418,7 @@ it('can export the same filters again after a CSV is ready', async () => {
   const { screen, trigger, dialog, lastExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
   const progress = dialog.filter({ has: page.getByRole('progressbar') })
-  const progressDownload = progress.getByRole('link', { name: 'try downloading it again' })
+  const progressDownload = progress.getByRole('button', { name: 'try downloading it again' })
   const progressClose = progress.getByRole('button', { name: 'common.operation.close' }).last()
   await expect.element(screen.getByText(sampleConversation.summary, { exact: true })).toBeVisible()
   await trigger.click()
@@ -428,7 +428,7 @@ it('can export the same filters again after a CSV is ready', async () => {
   await progressClose.click()
 
   await trigger.click()
-  const download = lastExport.getByRole('link', { name: 'common.operation.download' })
+  const download = lastExport.getByRole('button', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
   await expect.element(submit).toBeEnabled()
   await submit.click()
@@ -437,11 +437,8 @@ it('can export the same filters again after a CSV is ready', async () => {
   expect(secondTaskId).toBeDefined()
   expect(secondTaskId).not.toBe(taskId)
   await expect
-    .element(progressDownload)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${secondTaskId}`,
-    )
+    .poll(() => downloadRequests.at(-1))
+    .toEqual(expectedLogExportDownload('conversation', appId, secondTaskId!))
   await progressClose.click()
 
   const latestHold = hold(conversationLogExports.latest.get)
@@ -453,12 +450,10 @@ it('can export the same filters again after a CSV is ready', async () => {
   latestHold.release()
   await expect.element(download).toBeVisible()
   await expect.element(submit).toBeEnabled()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${secondTaskId}`,
-    )
+    .poll(() => conversationLogExports.byTaskId.downloadUrl.post.mock.lastCall?.[0].params.task_id)
+    .toBe(secondTaskId)
 })
 
 it('keeps the download link available when a follow-up email status poll fails after ready', async () => {
@@ -477,11 +472,9 @@ it('keeps the download link available when a follow-up email status poll fails a
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  const progressDownload = dialog.getByRole('link', { name: 'try downloading it again' })
+  const progressDownload = dialog.getByRole('button', { name: 'try downloading it again' })
   await expect.element(progressDownload).toBeVisible()
-  const expectedAutoDownload = expectedAutoLogExportDownload(
-    `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
-  )
+  const expectedAutoDownload = expectedLogExportDownload('conversation', appId, taskId)
   await expect.poll(() => downloadRequests).toEqual([expectedAutoDownload])
   await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect.element(progressDownload).toBeVisible()

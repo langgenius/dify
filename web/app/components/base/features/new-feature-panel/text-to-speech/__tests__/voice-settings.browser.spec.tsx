@@ -136,14 +136,14 @@ it('auditions the displayed fallback voice with the real language catalog and na
     .element(screen.getByRole('combobox', { name: 'Voice', exact: true }))
     .toHaveTextContent('Alloy')
   await screen.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.element(screen.getByRole('button', { name: 'Playing', exact: true })).toBeEnabled()
+  await expect.element(screen.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled()
   await expect
     .poll(() => fake.console.agent.byAgentId.textToAudio.post)
     .toHaveBeenCalledExactlyOnceWith({
       params: { agent_id: agentId },
       body: { streaming: true, voice: 'alloy', text: 'Hello, Dify!' },
     })
-  await screen.getByRole('button', { name: 'Playing', exact: true }).click()
+  await screen.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect.element(screen.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
 })
 

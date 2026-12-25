@@ -21,7 +21,6 @@ The module keeps runtime code and bundled translation assets together. `locales/
 - `resources.ts` owns the typed namespace registry. File names use kebab case while namespaces use camel case, for example `app-debug.json` and `appDebug`.
 - `locale-resources/<locale>.ts` owns lazy loading of single namespaces for one locale.
 - `locale-bundle.ts` owns loading every namespace of a locale at once.
-- `partial-namespaces.ts` lists the namespaces that only some locales translate.
 - `settings.ts` owns shared i18next options.
 - `web/scripts/check-i18n.js` owns locale key validation and removal of extra keys.
 
@@ -45,7 +44,7 @@ A nonempty locale cookie takes priority over `Accept-Language`. An unusable cook
 
 ## Add or change copy
 
-Add or change the English key first, then update every supported locale. Preserve interpolation variables and markup placeholders exactly.
+Add or change the English key first, then translate it for every supported locale in the same pull request. Nothing fills in missing translations after a merge, and English text left in a locale file counts as missing. Preserve interpolation variables and markup placeholders exactly.
 
 After changing English resources, run `pnpm i18n:generate-types` from `web/` and
 commit `resources.generated.d.ts`. The script calls
@@ -55,15 +54,17 @@ i18next's interpolation inference and groups plural variants into base keys.
 Use those base keys with `count` instead of selecting `_one` or `_other` yourself.
 The project script handles namespace file names, formatting, and freshness checks.
 The generated file is type-only;
-runtime resource loading still uses JSON. Both `i18n:check` and the Web Style CI
-job reject stale generated types (`pnpm i18n:check-types`).
+runtime resource loading still uses JSON. The Web Style CI job runs
+`pnpm i18n:check`, which rejects stale generated types, missing or extra keys, and
+placeholders or tags that differ from English. It does not notice English text left
+in a locale file or missing plural forms.
 
 Use a plural base selector with a numeric `count`, for example
 `t($ => $['accessControlDialog.members'], { count: members.length })`.
 Keep `enableSelector: 'optimize'` for the large translation catalog.
 Before migrating a suffixed plural selector to a base key, provide every category
 returned by `Intl.PluralRules(locale).resolvedOptions().pluralCategories` in
-every supported locale. Missing categories can fall back to English even when
+every supported locale. Missing categories are filled with English even when
 `_one` and `_other` exist. The key checker permits language-specific variants
 of source plural families and preserves them during `--auto-remove`; their
 placeholders and tags are checked against the English `_other` variant.
@@ -107,12 +108,6 @@ removed so there is only one definition of unused translations.
 
 Development and test startup do not run this check.
 
-## Automated translation
-
-Changes to `web/i18n/locales/en-US/*.json` on `main` trigger the scoped translation workflow. The workflow derives target locales from `languages.ts`, translates only the changed namespaces and keys, verifies them with `i18n:check`, and opens a pull request when translations change.
-
-Use the `Translate i18n Files with Claude Code` workflow dispatch for a manual scoped sync. Full mode requires an explicit file list.
-
 ## Locale bundles
 
 Console, account and published app routes load every namespace of the current locale in their route `loader`, in
@@ -122,13 +117,19 @@ visible, so these routes must not load namespaces one by one. After the bundle h
 `changeLanguage` loads the bundle of the new locale before switching. For console and account routes,
 the web server also preloads the bundle of the requested locale, so it does not wait for the entry.
 
-`plugins/vite/i18n-locale-bundles.ts` generates one module per locale and fills messages the locale
-has not translated yet with English, including its plural forms. A user therefore downloads a single
-file and never needs the English bundle as well. If a bundle fails to load, components fall back to
+`plugins/vite/i18n-locale-bundles.ts` generates one module per locale. If a bundle fails to load, components fall back to
 on-demand namespaces.
 
 Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
-small. The `(auth)` routes request the namespaces of their first render in a route `loader`.
+small. The auth routes request the namespaces of their first render in a route `loader`.
+
+## English for untranslated messages
+
+`plugins/vite/i18n-locale-bundles.ts` fills messages a locale has not translated yet with English at
+build time, including its plural forms, in locale bundles and in single namespace files. i18next
+therefore runs without a fallback language, and no page downloads English next to its own locale.
+`plugins/vite/partial-namespaces.ts` lists the namespaces that only some locales translate; every other
+locale uses the English text for them.
 
 ## On-demand resources
 

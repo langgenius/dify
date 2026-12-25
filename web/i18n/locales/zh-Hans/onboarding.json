@@ -1,7 +1,7 @@
 {
   "stepByStepTour.completion.description": "你已经了解了核心内容。现在可以开始构建了。",
   "stepByStepTour.completion.dismiss": "关闭",
-  "stepByStepTour.completion.label": "Step-by-step Tour 已完成",
+  "stepByStepTour.completion.label": "分步引导已完成",
   "stepByStepTour.completion.title": "你已经准备好了",
   "stepByStepTour.duration": "快速浏览 — 大约 5 分钟",
   "stepByStepTour.guides.home.create.description": "点击这里，把它变成你的应用",
@@ -61,7 +61,7 @@
   "stepByStepTour.progressAriaValueText": "已完成 {{completed}} / {{total}} 个步骤",
   "stepByStepTour.skip": "跳过引导",
   "stepByStepTour.skipRecovery.dismiss": "知道了",
-  "stepByStepTour.skipRecovery.label": "Step-by-step Tour 恢复提示",
+  "stepByStepTour.skipRecovery.label": "分步引导恢复提示",
   "stepByStepTour.skipRecovery.message": "引导已隐藏。可随时在 帮助 → 分步引导 中重新开启。",
   "stepByStepTour.stepLabel": "第 {{current}} 步 / 共 {{total}} 步",
   "stepByStepTour.tasks.home.description": "打开一节 Learn Dify 实操课程，亲手感受 Dify。",

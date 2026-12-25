@@ -22,7 +22,7 @@ const makeResources = () => ({
   'en-US': {
     common: { 'operation.save': 'Save', 'operation.cancel': 'Cancel' },
   },
-  'zh-Hans': { common: { 'operation.save': '保存' } },
+  'zh-Hans': { common: { 'operation.save': '保存', 'operation.cancel': '取消' } },
 })
 let resources = makeResources()
 function Label() {
@@ -73,13 +73,13 @@ describe('on-demand translation loading', () => {
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
-  it('renders localized text and fallback without requesting missing unrelated namespaces', async () => {
+  it('renders localized text without requesting missing unrelated namespaces', async () => {
     render(
       <I18nClientProvider locale="zh-Hans" resource={resources}>
         <Label />
       </I18nClientProvider>,
     )
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
@@ -95,9 +95,8 @@ describe('on-demand translation loading', () => {
     )
     expect(mocks.loadResource).not.toHaveBeenCalled()
     render(page)
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource.mock.calls.map(([lng, ns]) => `${lng}/${ns}`).sort()).toEqual([
-      'en-US/common',
       'zh-Hans/common',
     ])
   })
@@ -110,14 +109,14 @@ describe('on-demand translation loading', () => {
     )
     await waitFor(() => expect(screen.getByText('Save / Cancel')).toBeVisible())
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource.mock.calls.map(([, ns]) => ns).sort()).toEqual(['common'])
     view.rerender(
       <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
         <Label />
       </I18nClientProvider>,
     )
-    expect(screen.getByText('保存 / Cancel')).toBeVisible()
+    expect(screen.getByText('保存 / 取消')).toBeVisible()
   })
 
   it('loads destination namespaces on navigation without requesting unrelated features', async () => {
@@ -141,7 +140,7 @@ describe('on-demand translation loading', () => {
     await screen.findByText('Save / Cancel')
     mocks.loadResource.mockClear()
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     // i18next retains requested namespaces for subsequent language changes.
     expect(mocks.loadResource.mock.calls.map(([, ns]) => ns).sort()).toEqual(['common', 'workflow'])
   })

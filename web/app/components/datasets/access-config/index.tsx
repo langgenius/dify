@@ -7,7 +7,7 @@ import { useLocale } from '#i18n'
 import AccessRulesEditor from '@/app/components/access-rules-editor'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
@@ -24,7 +24,7 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
   const language = useMemo(() => getAccessControlTemplateLanguage(locale), [locale])
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(RESOURCE_ACCESS_SETTINGS_PAGE_SIZE)
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const canAccessConfig = getDatasetACLCapabilities(dataset, permissionContext).canAccessConfig
   const resource = consoleQuery.workspaces.current.rbac.datasets.byDatasetId

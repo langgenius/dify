@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
@@ -32,7 +31,6 @@ type ILogsProps = {
 
 const Logs = ({ appDetail }: ILogsProps) => {
   const { t, ready } = useTranslation(['appLog', 'common'], { useSuspense: false })
-  useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const [pageParam, setPageParam] = useQueryState('page', parseAsInteger)
   const page = Math.max(pageParam ?? 1, 1)

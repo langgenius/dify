@@ -2,7 +2,6 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -48,9 +47,7 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   queryClient.setQueryData(datasetDetailKey, mockDataset)
   return renderWithConsoleQuery(
-    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
-      {ui}
-    </ContextSelectorProvider>,
+    <DatasetDetailContext value={{ dataset: mockDataset }}>{ui}</DatasetDetailContext>,
     {
       queryClient,
       accountProfile: { id: 'user-1' },

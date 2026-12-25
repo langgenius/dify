@@ -103,147 +103,9 @@
       "count": 1
     }
   },
-  "web/app/(auth)/account/oauth/authorize/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(auth)/device/_components/authorize-account.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(auth)/device/_components/authorize-sso.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(auth)/device/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(auth)/install/installForm.tsx": {
-    "dify/no-mutation-policy-bypass": {
-      "count": 1
-    }
-  },
-  "web/app/(auth)/reset-password/check-code/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(auth)/signin/invite-settings/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(auth)/signup/check-code/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(console)/external-service-sync.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/_components/authenticated-layout.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/_components/splash.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-reset-password/check-code/page.tsx": {
-    "eslint-react/use-state": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(webapp)/webapp-reset-password/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-signin/_components/external-member-sso-auth.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-signin/check-code/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-signin/normalForm.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-signin/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/__tests__/query-state-provider.spec.tsx": {
     "react/button-has-type": {
       "count": 2
-    }
-  },
-  "web/app/account/account-page/AvatarWithEdit.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/account/account-page/personal-access-tokens/resource-picker.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/app/account/account-page/personal-access-tokens/saved-token-form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/account/account-page/personal-access-tokens/scope-details.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/account/delete-account/_components/feed-back.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/account/delete-account/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/access-rules-editor/batch-action.tsx": {
@@ -808,9 +670,6 @@
   "web/app/components/base/chat/chat-with-history/index.tsx": {
     "dify/feature-boundary": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 5
     }
   },
   "web/app/components/base/chat/chat-with-history/inputs-form/content.tsx": {
@@ -1360,11 +1219,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/new-audio-button/index.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    }
-  },
   "web/app/components/base/notion-page-selector/base.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -1597,14 +1451,6 @@
   },
   "web/app/components/billing/upgrade-btn/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "web/app/components/custom/custom-page/index.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -1905,11 +1751,6 @@
   },
   "web/app/components/datasets/documents/detail/completed/common/batch-action.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
@@ -2238,14 +2079,6 @@
       "count": 1
     }
   },
-  "web/app/components/explore/try-app/preview/basic-app-preview.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-explicit-any": {
-      "count": 2
-    }
-  },
   "web/app/components/goto-anything/__tests__/index.spec.tsx": {
     "react/button-has-type": {
       "count": 2
@@ -2466,13 +2299,7 @@
     }
   },
   "web/app/components/header/account-setting/workflow-log-archives-page/index.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3199,16 +3026,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow-app/components/workflow-header/index.tsx": {
-    "dify/feature-boundary": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow-app/components/workflow-main.tsx": {
-    "dify/feature-boundary": {
-      "count": 3
     }
   },
   "web/app/components/workflow-app/hooks/__tests__/use-workflow-refresh-draft.spec.tsx": {
@@ -4664,9 +4481,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {
@@ -4923,7 +4737,93 @@
       "count": 1
     }
   },
-  "web/app/education/apply/application-form.tsx": {
+  "web/app/routes/auth/account/oauth-authorize/oauth-authorize.route.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/auth/device/components/authorize-account.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/auth/device/components/authorize-sso.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/auth/device/device.route.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/auth/install/installForm.tsx": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
+    }
+  },
+  "web/app/routes/auth/reset-password/check-code/check-code.route.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/auth/signin/invite-settings/invite-settings.route.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/auth/signup/check-code/check-code.route.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/console/external-service-sync.tsx": {
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/account/account-page/AvatarWithEdit.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/standalone/account/account-page/personal-access-tokens/resource-picker.tsx": {
+    "dify/prefer-react-component": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/account/account-page/personal-access-tokens/saved-token-form.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/account/account-page/personal-access-tokens/scope-details.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/account/account-page/personal-access-tokens/token-form.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/standalone/account/delete-account/components/feed-back.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/account/delete-account/index.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/standalone/education/apply/application-form.tsx": {
     "dify/prefer-react-component": {
       "count": 2
     },
@@ -4931,11 +4831,63 @@
       "count": 1
     }
   },
-  "web/app/education/expire-notice/modal.tsx": {
+  "web/app/routes/standalone/education/expire-notice/modal.tsx": {
     "eslint-react/use-state": {
       "count": 1
     },
     "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/components/authenticated-layout.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/components/splash.tsx": {
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/webapp-reset-password/check-code.route.tsx": {
+    "eslint-react/use-state": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/app/routes/webapp/webapp-reset-password/reset-password.route.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/webapp-signin/check-code.route.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/webapp-signin/components/external-member-sso-auth.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/webapp-signin/normalForm.tsx": {
+    "eslint-react/use-state": {
+      "count": 1
+    },
+    "react/jsx-no-useless-fragment": {
+      "count": 1
+    }
+  },
+  "web/app/routes/webapp/webapp-signin/signin.route.tsx": {
+    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -5129,24 +5081,6 @@
       "count": 1
     }
   },
-  "web/features/app-creation/entry.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/app-creation/prompt-dialog/index.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/features/app-creation/prompt-dialog/model-guide.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    }
-  },
   "web/features/collaboration-demo/components/demo-canvas-layer.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 2
@@ -5168,61 +5102,6 @@
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/features/dify-builder/conversation/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/conversation/thinking.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/creation-start.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/index.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/form/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/resource/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/selector.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/status.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/panel/index.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/panel/resizable-panel.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
     }
   },
   "web/features/dsl-import/warning-description.tsx": {

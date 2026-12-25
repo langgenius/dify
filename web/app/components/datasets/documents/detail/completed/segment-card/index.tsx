@@ -85,9 +85,7 @@ const SegmentCard = ({
     attachments = [],
   } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { docForm, parentMode, canEdit } = useDocumentContext()
 
   const isGeneralMode = useMemo(() => {
     return docForm === ChunkingMode.text

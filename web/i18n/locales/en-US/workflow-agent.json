@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Contact the agent maintainer.",
+  "nodes.agent.checklist.incomplete": "Could not finish checking agent references. Retry before publishing.",
   "nodes.agent.clickToViewParameterSchema": "Click to view parameter schema",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> has {{original}} characters, exceeding the {{limit}}-character limit per variable. The Agent received only the first {{sent}}.",
   "nodes.agent.installPlugin.cancel": "Cancel",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "A one-off setup that lives only in this node",
   "nodes.agent.roster.inlineSetup.name": "Inline setup",
   "nodes.agent.roster.inlineSetup.type": "Only in this node",
+  "nodes.agent.roster.loadFailed": "Could not load agent details",
   "nodes.agent.roster.makeCopy": "Make a copy",
   "nodes.agent.roster.openPanel": "Open {{name}} details",
   "nodes.agent.roster.panelLabel": "{{name}} details",
+  "nodes.agent.roster.unavailable": "Agent unavailable",
   "nodes.agent.sessionContinuity.description": "When on, the agent retains its history within this chat. When off, it starts a new session for each user message.",
   "nodes.agent.sessionContinuity.title": "Continue agent session",
   "nodes.agent.strategy.configureTip": "Please configure agentic strategy.",

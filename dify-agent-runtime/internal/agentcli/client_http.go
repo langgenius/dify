@@ -229,5 +229,9 @@ func (c *httpStubClient) UploadFileToURL(uploadURL, filePath, filename, mimetype
 }
 
 func (c *httpStubClient) DownloadFromURL(downloadURL string) ([]byte, error) {
-	return c.http.downloadFromURL(downloadURL)
+	return c.http.downloadFromURL(downloadURL, nil)
+}
+
+func (c *httpStubClient) DownloadConfigFile(download *FileDownloadResponse) ([]byte, error) {
+	return c.http.downloadFromURL(download.DownloadURL, download)
 }

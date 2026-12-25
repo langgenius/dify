@@ -26,7 +26,7 @@ describe('MarkdownButton (integration)', () => {
 
   function renderWithCtx(node: TestNode) {
     return render(
-      <ChatContextProvider chatList={[]} onSend={onSendSpy}>
+      <ChatContextProvider onSend={onSendSpy}>
         <MarkdownButton node={node} />
       </ChatContextProvider>,
     )

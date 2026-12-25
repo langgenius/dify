@@ -2,6 +2,7 @@ import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/con
 import type { ReactNode } from 'react'
 import type { AgentConfigurePublishResult } from '../use-agent-configure-sync'
 import type { AgentBuildDraftChangedKey } from './build-draft-changes-context'
+import type { AgentCallConfiguration } from './call-agents/types'
 import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form-state'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -17,6 +18,7 @@ import { AgentOrchestrateAddActionsProvider } from './add-actions'
 import { AgentAdvancedSettings } from './advanced'
 import { AgentOrchestrateBottomActions } from './bottom-actions'
 import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-context'
+import { AgentCallAgents } from './call-agents'
 import { AgentConfigApiContextProvider } from './config-context'
 import { AgentDifyctlPatCard } from './difyctl-pat'
 import { AgentFiles, AgentTemplateFiles } from './files'
@@ -48,6 +50,7 @@ type AgentConfigurationPanelProps = {
   selectedVersionSnapshot?: AgentConfigSnapshotSummaryResponse | null
   isBuildDraftActive?: boolean
   buildDraftChangedKeys?: readonly AgentBuildDraftChangedKey[]
+  callAgents?: AgentCallConfiguration
   showHeader?: boolean
   showPublishBar?: boolean
   headerAction?: ReactNode
@@ -73,6 +76,7 @@ export function AgentConfigurationPanel({
   selectedVersionSnapshot,
   isBuildDraftActive = false,
   buildDraftChangedKeys = [],
+  callAgents,
   showHeader = true,
   showPublishBar = true,
   headerAction,
@@ -173,10 +177,20 @@ export function AgentConfigurationPanel({
                           </>
                         ) : (
                           <>
-                            <AgentPromptEditor />
+                            <AgentPromptEditor
+                              callAgents={
+                                callAgents && {
+                                  agentId,
+                                  candidates: callAgents.candidates,
+                                  canReadReferences: callAgents.canReadReferences,
+                                  onAdd: callAgents.onAdd,
+                                }
+                              }
+                            />
                             <AgentSkills />
                             <AgentFiles />
                             <AgentTools />
+                            {callAgents && <AgentCallAgents agentId={agentId} {...callAgents} />}
                           </>
                         )}
                         <AgentKnowledgeRetrieval />

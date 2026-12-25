@@ -4,7 +4,15 @@ import { roleDuplicationFilter } from './queries'
 import { RoleDetails } from './role-details'
 import { ViewerContent } from './viewer-sheet'
 
-export function RoleViewer({ role, onDuplicate }: { role: RbacRole; onDuplicate: () => void }) {
+export function RoleViewer({
+  role,
+  requiresUpgrade = false,
+  onDuplicate,
+}: {
+  role: RbacRole
+  requiresUpgrade?: boolean
+  onDuplicate: () => void
+}) {
   const { t } = useTranslation(['permission'])
 
   return (
@@ -15,8 +23,13 @@ export function RoleViewer({ role, onDuplicate }: { role: RbacRole; onDuplicate:
           ? `${t(($) => $['role.ownerOnly'])} ${role.description ?? ''}`
           : role.description
       }
-      hint={t(($) => $['role.builtinHint'])}
+      hint={
+        requiresUpgrade
+          ? t(($) => $['role.upgradeTip.description'])
+          : t(($) => $['role.builtinHint'])
+      }
       duplicationFilter={roleDuplicationFilter(role.id)}
+      duplicateDisabled={requiresUpgrade}
       onDuplicate={onDuplicate}
     >
       <RoleDetails role={role} keys={new Set(role.permission_keys)} />

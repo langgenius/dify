@@ -15,7 +15,7 @@ import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/qu
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -107,7 +107,7 @@ const StepOne = ({
 }: IStepOneProps) => {
   const { t } = useTranslation(['datasetCreation', 'billing'])
   const sourceLabelId = useId()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -240,7 +240,7 @@ const StepOne = ({
                   <FileUploader
                     fileList={files}
                     titleClassName={
-                      !shouldShowDataSourceTypeList ? 'mt-[30px] mb-[44px]! text-lg!' : undefined
+                      !shouldShowDataSourceTypeList ? 'mt-7.5 mb-11! text-lg!' : undefined
                     }
                     prepareFileList={updateFileList}
                     onFileListUpdate={updateFileList}

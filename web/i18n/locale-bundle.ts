@@ -13,8 +13,6 @@ export async function loadLocaleBundle(i18n: I18nInstance, locale: Locale) {
   const { default: bundle } = await loaders[locale]()
   for (const [namespace, messages] of Object.entries(bundle))
     i18n.addResourceBundle(locale, namespace, messages, true, true)
-  // The bundle already holds English for untranslated messages, so do not download English as well.
-  i18n.options.fallbackLng = false
 }
 
 /** Whether `i18n` switches languages with whole bundles instead of single namespaces. */

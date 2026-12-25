@@ -44,9 +44,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -88,7 +87,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
   const datasetACLCapabilities = useMemo(
@@ -340,7 +339,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   } ${t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}`
 
   return (
-    <ContextSelectorProvider context={DocumentContext} value={contextValue}>
+    <DocumentContext value={contextValue}>
       <div className="flex h-full flex-col bg-background-default">
         <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 ps-3 pe-4">
           <button
@@ -580,7 +579,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </ContextSelectorProvider>
+    </DocumentContext>
   )
 }
 

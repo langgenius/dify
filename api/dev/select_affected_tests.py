@@ -102,8 +102,6 @@ class Module:
     statements: dict[str, Definition] = field(default_factory=dict)
     # Bound name -> (module, original name, whether only type checkers see it).
     imports: dict[str, tuple[str, str | None, bool]] = field(default_factory=dict)
-    # Every import in the file, including those inside functions and modules named in strings.
-    edges: list[tuple[str, str | None, str]] = field(default_factory=list)
     classes_with_bases: set[str] = field(default_factory=set)
 
     @property
@@ -228,24 +226,32 @@ def parse_module(source: str, package: str = "") -> Module:
                     attribute = node.target.id
                 module.statements[f"{prefix}{ast.dump(node)}"] = Definition("", _names(node), owner, defines, attribute)
 
-    tree = ast.parse(source)
-    visit(tree.body, "", None, False)
+    visit(ast.parse(source).body, "", None, False)
+    return module
+
+
+def find_imports(source: str, package: str = "") -> Iterator[tuple[str, str | None, str]]:
+    """Yield (module, imported name, bound name) for every import in a file.
+
+    That includes imports inside functions and modules named in strings, but not imports that only
+    type checkers see. Selection reads the imports of every file, so this skips the slower
+    `parse_module`.
+    """
+    nodes = list(ast.walk(ast.parse(source)))
     hidden = {
         id(child)
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.If) and _is_type_checking(node)
         for statement in node.body
         for child in ast.walk(statement)
     }
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import | ast.ImportFrom) and id(node) not in hidden:
-            module.edges.extend(
-                (target, original, bound) for bound, target, original in _import_bindings(node, package)
-            )
+            for bound, target, original in _import_bindings(node, package):
+                yield target, original, bound
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and _DOTTED_NAME.fullmatch(node.value):
             # `import_module("tasks.clean")` and Celery's task lists name modules in strings.
-            module.edges.append((node.value, None, ""))
-    return module
+            yield node.value, None, ""
 
 
 def function_lines(source: str) -> dict[int, str]:
@@ -426,8 +432,8 @@ class Selector:
     def importers(self) -> dict[str, list[tuple[str, str | None, str]]]:
         """Imported file -> (importing file, imported name or None for the module, bound name)."""
         result: dict[str, list[tuple[str, str | None, str]]] = defaultdict(list)
-        for path in self.sources:
-            for target, original, bound in self.module(path).edges:
+        for path, source in self.sources.items():
+            for target, original, bound in find_imports(source, self._package(path)):
                 if not bound and _is_support(path) and not _is_test_file(path) and not target.startswith("tests."):
                     # A shared helper that lists packages by name would link them to all of its tests.
                     continue

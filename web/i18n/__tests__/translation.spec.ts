@@ -13,7 +13,7 @@ describe('getTranslation', () => {
         namespace === 'common'
           ? locale === 'en-US'
             ? { 'operation.save': 'Save', 'operation.cancel': 'Cancel' }
-            : { 'operation.save': '保存' }
+            : { 'operation.save': '保存', 'operation.cancel': '取消' }
           : {},
     }))
   })
@@ -33,6 +33,6 @@ describe('getTranslation', () => {
     const { t } = await getTranslation('common')
 
     expect(t(($) => $['operation.save'])).toBe('保存')
-    expect(t(($) => $['operation.cancel'])).toBe('Cancel')
+    expect(t(($) => $['operation.cancel'])).toBe('取消')
   })
 })

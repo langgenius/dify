@@ -145,7 +145,15 @@ class WorkspaceMemberStore(Protocol):
         account_id: str,
         role: TenantAccountRole,
         actor_account_id: str | None = None,
-    ) -> WorkspaceMemberWrite: ...
+    ) -> WorkspaceMemberWrite:
+        """Create or update a workspace membership in one transaction.
+
+        Locks the target account row so status transitions cannot race with
+        concurrent writes. If the account is ``uninitialized``, advances it to
+        ``active`` with an initialization timestamp in the same commit; other
+        statuses (such as ``pending``) remain unchanged.
+        """
+        ...
 
     def update_member_role(
         self,
@@ -293,6 +301,11 @@ class WorkspaceMemberService:
         operator_account_id: str | None,
     ) -> WorkspaceMembership:
         """Add or update a member and synchronize their workspace access.
+
+        Postconditions: the membership exists with ``role``; if the account was
+        ``uninitialized``, it is activated to ``active`` atomically with the
+        membership write so it can access the Console without remaining stuck in
+        an uninitialized state.
 
         Raises:
             WorkspaceNotFoundError: The workspace is missing or is not active.
@@ -670,7 +683,9 @@ class WorkspaceInvitationService:
     ) -> WorkspaceInvitation:
         """Issue one invitation; the caller holds the workspace lock and has admitted the email.
 
-        With RBAC on, an account that is already set up joins at once and gets no token.
+        With RBAC on, an existing non-pending account (including an ``uninitialized``
+        account that completed registration without workspace activation) joins at
+        once, is activated to ``active`` if ``uninitialized``, and gets no token.
         Postconditions on every other success: exactly one indexed link is live for the email in this
         workspace and its mail is enqueued with the existing recipient's locale preference when
         available, otherwise the request's locale hint or English. When the new link cannot be

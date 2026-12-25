@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,7 +44,9 @@ from core.workflow.node_factory import (
 from core.workflow.node_runtime import (
     apply_dify_debug_email_recipient,
 )
+from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import retire_standalone_node_execution_workspaces
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
     render_form_content_before_submission,
@@ -102,6 +104,7 @@ from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
+from machinery.context import RequestContext
 from models import Account
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
@@ -114,6 +117,7 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.app.console_repository import require_console_app
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -122,7 +126,9 @@ from repositories.workflow.version_repository import (
     list_workflow_versions,
     update_workflow,
 )
+from services.agent_call_publication import PublicationCheckResult, incomplete_publication_check
 from services.app.access import AppRunAccessFilter
+from services.app.console_service import ConsoleAppNotFoundError
 from services.app.initial_access import start_like_source
 from services.errors.app import (
     IsDraftWorkflowError,
@@ -391,6 +397,24 @@ class WorkflowService:
         """
         return find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
+    @staticmethod
+    def call_agent_checklist(*, context: RequestContext, app_id: str, session: Session) -> PublicationCheckResult:
+        """Read the admitted draft in its owner's session. Do not publish or open another transaction."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        app_model = require_console_app(session, context, app_id)
+        if app_model.mode not in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+            raise ConsoleAppNotFoundError("Unsupported app mode.")
+        try:
+            draft = WorkflowService.get_draft_workflow(app_model, session=session)
+            if draft is None:
+                raise WorkflowNotFoundError("No workflow draft found.")
+            return WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=draft)
+        except SQLAlchemyError:
+            return incomplete_publication_check()
+
     def get_draft_workflow_for_update(self, app_model: App, *, session: Session) -> Workflow | None:
         """Lock and refresh the admitted App's draft for the caller's transaction.
 
@@ -614,7 +638,11 @@ class WorkflowService:
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
         :raises pydantic.ValidationError: The graph does not satisfy the typed workflow graph contract.
         """
-        workflow_graph_config: WorkflowGraphConfigDict = _WORKFLOW_GRAPH_CONFIG_ADAPTER.validate_python(graph)
+        try:
+            workflow_graph_config: WorkflowGraphConfigDict = _WORKFLOW_GRAPH_CONFIG_ADAPTER.validate_python(graph)
+        except ValidationError:
+            self.validate_graph_structure(graph=graph)
+            raise
         workflow_graph_json = normalize_workflow_graph_config(workflow_graph_config)
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
@@ -1720,7 +1748,11 @@ class WorkflowService:
                     workflow=draft_workflow,
                 )
                 if node_type == BuiltinNodeTypes.START:
-                    start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    try:
+                        start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    except ValidationError as exc:
+                        raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
+                        raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                     user_inputs = _rebuild_file_for_user_inputs_in_start_node(
                         tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
                     )
@@ -2489,37 +2521,56 @@ class WorkflowService:
 
         return new_app
 
-    def validate_graph_structure(self, graph: Mapping[str, Any]):
+    def validate_graph_structure(self, graph: Mapping[str, Any]) -> None:
         """
         Validate workflow graph structure.
 
         This performs a lightweight validation on the graph, checking for structural
         inconsistencies such as the coexistence of start and trigger nodes.
         """
-        node_configs = graph.get("nodes", [])
-        node_configs = cast(list[dict[str, Any]], node_configs)
+        if not isinstance(graph, Mapping):
+            raise ValueError("Invalid workflow graph: graph must be an object.")
+
+        if "nodes" not in graph:
+            return
+
+        node_configs = graph["nodes"]
+        if not isinstance(node_configs, list):
+            raise ValueError("Invalid workflow graph: nodes must be a list.")
 
         # is empty graph
         if not node_configs:
             return
 
         node_types: set[NodeType] = set()
-        for node in node_configs:
-            node_type = node.get("data", {}).get("type")
+        executable_nodes: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
+        for index, node in enumerate(node_configs):
+            if not isinstance(node, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}] must be an object.")
+            node_data = node.get("data", {})
+            if not isinstance(node_data, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data must be an object.")
+            if node.get("type") == "custom-note":
+                continue
+            node_type = node_data.get("type")
+            if node_type is not None and not isinstance(node_type, str):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data.type must be text.")
             if node_type:
                 node_types.add(node_type)
+            executable_nodes.append((node, node_data))
 
         # start node and trigger node cannot coexist
         if BuiltinNodeTypes.START in node_types:
             if any(is_trigger_node_type(nt) for nt in node_types):
                 raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
 
-        for node in node_configs:
-            node_data = node.get("data", {})
-            node_type = node_data.get("type")
-
-            if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data, node_data_validator=HumanInputNodeData.model_validate)
+        for node, node_data in executable_nodes:
+            if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
+                self._validate_human_input_node_data(
+                    node_data,
+                    node_id=str(node.get("id", "")),
+                    node_data_validator=HumanInputNodeData.model_validate,
+                )
 
         if issues := check_tool_credentials(graph, complete=False):
             issue = issues[0]
@@ -2541,8 +2592,9 @@ class WorkflowService:
 
     def _validate_human_input_node_data(
         self,
-        node_data: dict[str, object],
+        node_data: Mapping[str, Any],
         *,
+        node_id: str = "",
         node_data_validator: Callable[[dict[str, Any]], HumanInputNodeData],
     ) -> None:
         """
@@ -2550,14 +2602,30 @@ class WorkflowService:
 
         Args:
             node_data: The node data dictionary
+            node_id: Optional node ID for user-facing error reporting
 
         Raises:
-            ValueError: If the node data format is invalid
+            NodeConfigValidationError: If the node data format is invalid
         """
+        adapted: Mapping[str, Any] | None = None
         try:
-            node_data_validator(adapt_human_input_node_data_for_graph(node_data))
-        except Exception as e:
-            raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
+            adapted = adapt_human_input_node_data_for_graph(node_data)
+            node_data_validator(adapted)
+        except (
+            ValidationError,
+            HumanInputInvalidConfigError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            AttributeError,
+        ) as e:
+            raise format_node_validation_error(
+                node_id=node_id,
+                raw_data=node_data,
+                adapted_data=adapted,
+                error=e,
+            ) from e
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)

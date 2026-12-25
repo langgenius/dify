@@ -17,9 +17,9 @@ const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 const mockRun = vi.fn()
 const mockLog = vi.fn()
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string; doc_form: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' } }),
+  useDatasetDetailContext: () => ({
+    dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' },
+  }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

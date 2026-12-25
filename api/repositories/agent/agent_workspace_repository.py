@@ -4,7 +4,7 @@ from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import Self
 
-from sqlalchemy import ColumnElement, delete, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, and_, delete, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,10 +31,11 @@ from models.agent import (
     AgentWorkspaceOwnerType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.model import App, AppMode, Site
 from models.personal_access_token import PersonalAccessToken
 from models.workflow import Workflow, WorkflowNodeExecutionModel
-from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.file.upload_file_repository import lock_added_snapshot_upload_references
 from services.agent.resource_collection_store import (
     AgentDeletionInvariantError,
     AgentResourceCollectionError,
@@ -43,6 +44,7 @@ from services.agent.resource_collection_store import (
     WorkflowAgentRetirementPlan,
 )
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding, WorkspaceBindingTarget
+from services.agent_calls.contracts import ParentSurface, TargetKind
 
 
 def validate_binding_generation(
@@ -98,6 +100,92 @@ def has_owned_home_snapshot(session: Session, *, agent: Agent, home_snapshot_id:
             )
         )
         is not None
+    )
+
+
+def _temporary_context_workspace_owned_by(
+    tenant_id: str, app_id: str, *owner_filters: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Follow the exact private Context owner; a bare matching conversation/run ID never grants retirement scope."""
+    return (
+        select(AgentCallContext.id)
+        .where(
+            AgentWorkspace.owner_type == AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT,
+            AgentWorkspace.app_id == app_id,
+            AgentCallContext.id == AgentWorkspace.owner_id,
+            AgentCallContext.tenant_id == tenant_id,
+            AgentCallContext.tenant_id == AgentWorkspace.tenant_id,
+            AgentCallContext.app_id == app_id,
+            AgentCallContext.app_id == AgentWorkspace.app_id,
+            AgentCallContext.target_kind == TargetKind.TEMPORARY.value,
+            *owner_filters,
+        )
+        .correlate(AgentWorkspace)
+        .exists()
+    )
+
+
+def _direct_native_context_workspace_owned_by(
+    tenant_id: str, app_id: str, *owner_filters: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Match direct Native (dify) child Conversation workspaces owned by the parent execution."""
+    return (
+        select(AgentCallContext.id)
+        .where(
+            AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
+            AgentCallContext.id == AgentWorkspace.owner_id,
+            AgentCallContext.tenant_id == tenant_id,
+            AgentCallContext.tenant_id == AgentWorkspace.tenant_id,
+            AgentCallContext.app_id == app_id,
+            AgentCallContext.target_kind == TargetKind.DIFY.value,
+            *owner_filters,
+        )
+        .correlate(AgentWorkspace)
+        .exists()
+    )
+
+
+def _call_tree_workspace_owned_by_root(
+    tenant_id: str, app_id: str, *root_filters: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Match all descendant Native (CONVERSATION) and Temporary (AGENT_CALL_CONTEXT) workspaces in a root Call tree."""
+    return (
+        select(AgentCallContext.id)
+        .join(
+            AgentCall,
+            and_(
+                AgentCall.tenant_id == AgentCallContext.tenant_id,
+                AgentCall.context_id == AgentCallContext.id,
+            ),
+        )
+        .join(
+            AgentCallParentRun,
+            and_(
+                AgentCallParentRun.tenant_id == AgentCall.tenant_id,
+                AgentCallParentRun.root_run_id == AgentCall.root_run_id,
+            ),
+        )
+        .where(
+            AgentCallContext.tenant_id == tenant_id,
+            AgentCallContext.tenant_id == AgentWorkspace.tenant_id,
+            AgentCallContext.id == AgentWorkspace.owner_id,
+            AgentCallParentRun.app_id == app_id,
+            AgentCallParentRun.parent_call_id.is_(None),
+            *root_filters,
+            or_(
+                and_(
+                    AgentCallContext.target_kind == TargetKind.TEMPORARY.value,
+                    AgentWorkspace.owner_type == AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT,
+                    AgentWorkspace.app_id == AgentCallContext.app_id,
+                ),
+                and_(
+                    AgentCallContext.target_kind == TargetKind.DIFY.value,
+                    AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
+                ),
+            ),
+        )
+        .correlate(AgentWorkspace)
+        .exists()
     )
 
 
@@ -277,8 +365,8 @@ class AgentWorkspaceRepository:
         )
         if binding is None:
             raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
-        lock_added_upload_file_references(
-            session=self._session,
+        lock_added_snapshot_upload_references(
+            self._session,
             tenant_id=tenant_id,
             previous=binding.session_snapshot,
             current=session_snapshot,
@@ -360,7 +448,12 @@ class AgentWorkspaceRepository:
         workspaces = self._session.scalars(
             select(AgentWorkspace).where(
                 AgentWorkspace.tenant_id == tenant_id,
-                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
+                or_(
+                    AgentWorkspace.app_id == app_id,
+                    workflow_tool_workspace_owned_by_app(tenant_id, app_id),
+                    _direct_native_context_workspace_owned_by(tenant_id, app_id),
+                    _call_tree_workspace_owned_by_root(tenant_id, app_id),
+                ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
         ).all()
@@ -375,17 +468,44 @@ class AgentWorkspaceRepository:
         """Stage retirement of the run's active Workspaces and their bindings.
 
         Scope the run to the tenant and owning App, including Workflow Tool
-        participants. Include already-retired IDs so callers can retry collection
-        after committing the transaction.
+        participants and correlated Temporary contexts. Include already-retired
+        IDs so callers can retry collection after committing the transaction.
         """
         workspaces = self._session.scalars(
-            select(AgentWorkspace).where(
+            select(AgentWorkspace)
+            .where(
                 AgentWorkspace.tenant_id == tenant_id,
-                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
-                AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
-                AgentWorkspace.owner_id == workflow_run_id,
+                or_(
+                    and_(
+                        or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
+                        AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
+                        AgentWorkspace.owner_id == workflow_run_id,
+                    ),
+                    _temporary_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.WORKFLOW.value,
+                        AgentCallContext.workflow_run_id == workflow_run_id,
+                    ),
+                    _direct_native_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.WORKFLOW.value,
+                        AgentCallContext.workflow_run_id == workflow_run_id,
+                    ),
+                    _call_tree_workspace_owned_by_root(
+                        tenant_id,
+                        app_id,
+                        AgentCallParentRun.surface == ParentSurface.WORKFLOW.value,
+                        AgentCallParentRun.workflow_run_id == workflow_run_id,
+                    ),
+                ),
                 AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
             )
+            # Use a current read after waiting on the lifecycle owner's lock,
+            # including when the database has already established a snapshot.
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
         retired: list[str] = []
         for workspace in workspaces:
@@ -398,7 +518,7 @@ class AgentWorkspaceRepository:
     def retire_all_for_conversations(
         self, *, tenant_id: str, app_id: str, conversation_ids: Sequence[str]
     ) -> list[str]:
-        """Retire all active workspaces owned by the conversations, including Chatflow nodes.
+        """Retire active conversation/Chatflow workspaces and their exact private Temporary contexts.
 
         Preconditions: every conversation id belongs to ``app_id`` under
         ``tenant_id``; the caller resolves ownership. Postconditions: matching
@@ -408,13 +528,40 @@ class AgentWorkspaceRepository:
         if not conversation_ids:
             return []
         workspaces = self._session.scalars(
-            select(AgentWorkspace).where(
+            select(AgentWorkspace)
+            .where(
                 AgentWorkspace.tenant_id == tenant_id,
-                AgentWorkspace.app_id == app_id,
-                AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
-                AgentWorkspace.owner_id.in_(conversation_ids),
+                or_(
+                    and_(
+                        AgentWorkspace.app_id == app_id,
+                        AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
+                        AgentWorkspace.owner_id.in_(conversation_ids),
+                    ),
+                    _temporary_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.AGENT_APP.value,
+                        AgentCallContext.conversation_id.in_(conversation_ids),
+                    ),
+                    _direct_native_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.AGENT_APP.value,
+                        AgentCallContext.conversation_id.in_(conversation_ids),
+                    ),
+                    _call_tree_workspace_owned_by_root(
+                        tenant_id,
+                        app_id,
+                        AgentCallParentRun.surface == ParentSurface.AGENT_APP.value,
+                        AgentCallParentRun.conversation_id.in_(conversation_ids),
+                    ),
+                ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
+            # Use a current read after waiting on the lifecycle owner's lock,
+            # including when the database has already established a snapshot.
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
         retired: list[str] = []
         for workspace in workspaces:
@@ -424,7 +571,7 @@ class AgentWorkspaceRepository:
         return retired
 
     def retire_all_for_conversation(self, *, tenant_id: str, app_id: str, conversation_id: str) -> list[str]:
-        """Retire all active workspaces owned by the conversation, including Chatflow nodes."""
+        """Retire active workspaces owned by the conversation, its Chatflow nodes and private Temporary contexts."""
         return self.retire_all_for_conversations(
             tenant_id=tenant_id, app_id=app_id, conversation_ids=(conversation_id,)
         )
