@@ -36,6 +36,11 @@ Do not copy the language registry into documentation. Read the current source fi
 
 `supportedLocales` is populated from the supported entries in `languages.ts`. `language.ts` exposes the existing `LanguagesSupported` and `I18nText` contracts.
 
+## Remove a locale
+
+1. Undo the steps above, and remove the locale from `api/locales/email/` and the evaluation template translations.
+2. Add the code to `_REMOVED_LANGUAGES` in `api/constants/languages.py`. Stored accounts, web apps and exported DSLs keep the old code, and the backend must accept it as English instead of rejecting the request.
+
 ## Locale selection
 
 A nonempty locale cookie takes priority over `Accept-Language`. An unusable cookie falls back to English without consulting the header. Header negotiation preserves valid preferences and their quality order while ignoring malformed tags and wildcards.

@@ -64,13 +64,6 @@ const data = {
       supported: true,
     },
     {
-      value: 'lo-LA',
-      name: 'ລາວ (ລາວ)',
-      prompt_name: 'Lao',
-      example: 'ສະບາຍດີ, Dify!',
-      supported: true,
-    },
-    {
       value: 'ru-RU',
       name: 'Русский (Россия)',
       prompt_name: 'Russian',
@@ -89,13 +82,6 @@ const data = {
       name: 'ไทย (ประเทศไทย)',
       prompt_name: 'Thai',
       example: 'สวัสดี Dify!',
-      supported: true,
-    },
-    {
-      value: 'uk-UA',
-      name: 'Українська (Україна)',
-      prompt_name: 'Ukrainian',
-      example: 'Привет, Dify!',
       supported: true,
     },
     {
@@ -120,31 +106,10 @@ const data = {
       supported: true,
     },
     {
-      value: 'hi-IN',
-      name: 'Hindi (India)',
-      prompt_name: 'Hindi',
-      example: 'नमस्ते, Dify!',
-      supported: true,
-    },
-    {
       value: 'tr-TR',
       name: 'Türkçe',
       prompt_name: 'Türkçe',
       example: 'Selam!',
-      supported: true,
-    },
-    {
-      value: 'fa-IR',
-      name: 'Farsi (Iran)',
-      prompt_name: 'Farsi',
-      example: 'سلام, دیفای!',
-      supported: true,
-    },
-    {
-      value: 'sl-SI',
-      name: 'Slovenščina (Slovenija)',
-      prompt_name: 'Slovensko',
-      example: 'Zdravo, Dify!',
       supported: true,
     },
     {
@@ -166,13 +131,6 @@ const data = {
       name: 'العربية (تونس)',
       prompt_name: 'Tunisian Arabic',
       example: 'مرحبا، Dify!',
-      supported: true,
-    },
-    {
-      value: 'az-AZ',
-      name: 'Azərbaycan dili (Azərbaycan)',
-      prompt_name: 'Azerbaijani',
-      example: 'Salam, Dify!',
       supported: true,
     },
   ],
