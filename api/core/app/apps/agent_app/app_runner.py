@@ -16,6 +16,7 @@ from contextlib import suppress
 from decimal import Decimal
 from typing import Any, Literal
 
+from dify_agent.protocol import RunFailureType
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
     AgentToolActivity,
@@ -94,37 +95,45 @@ class _DefaultSessionScopeSnapshotId:
 
 _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID = _DefaultSessionScopeSnapshotId()
 
-_AGENT_BACKEND_INVOKE_ERROR_BY_REASON: Mapping[str, type[InvokeError]] = {
-    "InvokeAuthorizationError": InvokeAuthorizationError,
-    "InvokeBadRequestError": InvokeBadRequestError,
-    "CredentialsValidateFailedError": InvokeBadRequestError,
-    "InvokeConnectionError": InvokeConnectionError,
-    "InvokeRateLimitError": InvokeRateLimitError,
-    "InvokeServerUnavailableError": InvokeServerUnavailableError,
+_AGENT_BACKEND_INVOKE_ERROR_BY_FAILURE_TYPE: Mapping[RunFailureType, type[InvokeError]] = {
+    RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR: InvokeAuthorizationError,
+    RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR: InvokeBadRequestError,
+    RunFailureType.MODEL_INVOKE_CONNECTION_ERROR: InvokeConnectionError,
+    RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR: InvokeRateLimitError,
+    RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR: InvokeServerUnavailableError,
 }
 
 
 def _agent_backend_failure_to_exception(event: AgentBackendRunFailedInternalEvent) -> Exception:
-    """Translate a terminal failure, preserving backend context as the cause of translated errors."""
+    """Translate a validated failed-run event without raising or performing I/O.
+
+    Preconditions: ``event`` is a validated failed-run internal event.
+    Postconditions: returns a sanitized ``AgentBackendError`` for
+    ``BINDING_LOST``, the matching ``InvokeError`` (falling back to the class
+    default description when ``event.error`` is empty) for ``MODEL_INVOKE_*``
+    categories, or ``AgentBackendRunFailedError`` otherwise (including
+    ``AGENT_RUN_LIMIT_EXCEEDED`` and unclassified ``error_type is None``).
+    Translated errors attach ``AgentBackendRunFailedError`` as ``__cause__`` to
+    preserve run context; diagnostic text never selects the failure type.
+    """
     message = event.error or "Agent backend run did not complete successfully."
     backend_err = AgentBackendRunFailedError(
         event.run_id,
         {
             "error": event.error,
-            "reason": event.reason,
+            "error_type": event.error_type,
             "source_event_id": event.source_event_id,
         },
         message=message,
         error_type=event.error_type,
-        reason=event.reason,
         source_event_id=event.source_event_id,
     )
-    if event.error_type is None:
-        if event.reason == "binding_lost":
-            err: Exception = AgentBackendError("The retained agent working environment is no longer available.")
-            err.__cause__ = backend_err
-            return err
-        err_cls = _AGENT_BACKEND_INVOKE_ERROR_BY_REASON.get(event.reason or "")
+    if event.error_type == RunFailureType.BINDING_LOST:
+        err: Exception = AgentBackendError("The retained agent working environment is no longer available.")
+        err.__cause__ = backend_err
+        return err
+    if event.error_type is not None:
+        err_cls = _AGENT_BACKEND_INVOKE_ERROR_BY_FAILURE_TYPE.get(event.error_type)
         if err_cls is not None:
             err = err_cls(event.error or None)
             err.__cause__ = backend_err
@@ -908,6 +917,12 @@ class AgentAppRunner:
         build_draft_id: str | None = None,
         difyctl_pat_encrypted: str | None = None,
     ) -> None:
+        """Execute a turn for the supplied admitted context and Agent version.
+
+        Save available terminal session state and usage before translating
+        failed runs by their stable type. Successful turns publish the answer;
+        stopped turns and failures raise their corresponding exception.
+        """
         scope = self._build_session_scope(
             dify_context=dify_context,
             agent_id=agent_id,

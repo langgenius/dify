@@ -126,9 +126,8 @@ class TestHandleError:
             pytest.param(
                 AgentBackendRunFailedError(
                     "run-1",
-                    {"reason": "knowledge_retrieve_failed"},
+                    {"error": "Knowledge retrieval failed", "error_type": None},
                     message="Knowledge retrieval failed",
-                    reason="knowledge_retrieve_failed",
                 ),
                 "completion_request_error",
                 400,

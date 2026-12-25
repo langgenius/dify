@@ -154,6 +154,10 @@ def test_api_client_maps_stream_quota_error_to_http_429() -> None:
                     )
                 ]
             assert exc_info.value.status_code == 429
+            assert exc_info.value.body == {
+                "error_type": "AgentLLMQuotaExceededError",
+                "message": "Insufficient hosted model quota remaining.",
+            }
             assert "Insufficient hosted model quota" in str(exc_info.value)
 
     asyncio.run(scenario())

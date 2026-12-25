@@ -10,6 +10,7 @@ from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
+from dify_agent.protocol import RunFailureType
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
@@ -699,20 +700,37 @@ class TestAppGeneratorCases:
             self._call(generator, mocker, queue_manager)
             queue_manager.publish_error.assert_not_called()
 
-        @pytest.mark.parametrize("failure", ["unexpected", "backend", "invoke"])
+        @pytest.mark.parametrize(
+            ("failure", "expected_run_id", "expected_error_type"),
+            [
+                ("unexpected", "None", "None"),
+                ("backend_unclassified", "run-1", "None"),
+                ("backend", "run-1", RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value),
+                ("invoke", "run-1", RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR.value),
+            ],
+        )
         def test_unexpected_error_is_published(
-            self, generator: AgentAppGenerator, mocker: MockerFixture, caplog: pytest.LogCaptureFixture, failure: str
+            self,
+            generator: AgentAppGenerator,
+            mocker: MockerFixture,
+            caplog: pytest.LogCaptureFixture,
+            failure: str,
+            expected_run_id: str,
+            expected_error_type: str,
         ) -> None:
-            backend_error = AgentBackendRunFailedError("run-1", {}, reason="CredentialsValidateFailedError")
-            error: Exception = ValueError("boom")
-            expected_reason = "None"
-            if failure == "backend":
-                error = backend_error
-                expected_reason = "CredentialsValidateFailedError"
-            elif failure == "invoke":
+            error: Exception
+            if failure == "unexpected":
+                error = ValueError("boom")
+            elif failure == "backend_unclassified":
+                error = AgentBackendRunFailedError("run-1", {}, error_type=None)
+            elif failure == "backend":
+                error = AgentBackendRunFailedError("run-1", {}, error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED)
+            else:
+                backend_error = AgentBackendRunFailedError(
+                    "run-1", {}, error_type=RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR
+                )
                 error = InvokeBadRequestError()
                 error.__cause__ = backend_error
-                expected_reason = "CredentialsValidateFailedError"
             self._wire(generator, mocker, run_side_effect=error)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
@@ -721,8 +739,8 @@ class TestAppGeneratorCases:
             record = next(record for record in caplog.records if "Unknown Error in Agent App" in record.message)
             for field in ("agent_id=a", "app_id=app1", "conversation_id=conv", "message_id=msg", "task_id=task-1"):
                 assert field in record.message
-            assert f"agent_run_id={'run-1' if failure != 'unexpected' else 'None'}" in record.message
-            assert f"agent_run_reason={expected_reason}" in record.message
+            assert f"agent_run_id={expected_run_id}" in record.message
+            assert f"agent_run_error_type={expected_error_type}" in record.message
             assert record.exc_info
             assert record.exc_info[1] is error
 

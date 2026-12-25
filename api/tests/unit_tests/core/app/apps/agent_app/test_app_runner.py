@@ -89,7 +89,13 @@ from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageContentUnionTypes
-from graphon.model_runtime.errors.invoke import InvokeRateLimitError
+from graphon.model_runtime.errors.invoke import (
+    InvokeAuthorizationError,
+    InvokeBadRequestError,
+    InvokeConnectionError,
+    InvokeRateLimitError,
+    InvokeServerUnavailableError,
+)
 from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
@@ -1124,107 +1130,121 @@ def test_terminal_without_snapshot_preserves_prior_app_session_without_write(
     assert store.saved == []
 
 
-def test_failed_run_prefers_run_failure_type_over_binding_lost_reason() -> None:
+@pytest.mark.parametrize(
+    ("error_type", "expected_error"),
+    [
+        (RunFailureType.AGENT_RUN_LIMIT_EXCEEDED, AgentBackendRunFailedError),
+        (RunFailureType.BINDING_LOST, AgentBackendError),
+        (RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR, InvokeAuthorizationError),
+        (RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR, InvokeBadRequestError),
+        (RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, InvokeConnectionError),
+        (RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR, InvokeRateLimitError),
+        (RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, InvokeServerUnavailableError),
+    ],
+)
+def test_failed_run_maps_structured_failure_type(error_type: RunFailureType, expected_error: type[Exception]) -> None:
     client = _ScriptedAgentBackendRunClient(
         _failed(
             RunFailedEventData(
-                error="run limit reached",
-                error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
-                reason="binding_lost",
+                error="raw backend diagnostic",
+                error_type=error_type,
+                session_snapshot=SessionSnapshot(layers={}),
             )
         )
     )
+    store = _FakeSessionStore()
 
-    with pytest.raises(AgentBackendRunFailedError) as raised:
-        _run(_runner(client, _FakeSessionStore()), _FakeQueueManager())
+    with pytest.raises(expected_error) as raised:
+        _run(_runner(client, store), _FakeQueueManager())
 
-    assert raised.value.error_type is RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
-    assert raised.value.reason == "binding_lost"
-
-
-def test_binding_lost_failure_preserves_backend_error_cause() -> None:
-    client = _ScriptedAgentBackendRunClient(
-        _failed(
-            RunFailedEventData(
-                error="sandbox container missing",
-                error_type=None,
-                reason="binding_lost",
-            )
-        )
-    )
-
-    with pytest.raises(AgentBackendError) as raised:
-        _run(_runner(client, _FakeSessionStore()), _FakeQueueManager())
-
-    assert type(raised.value) is AgentBackendError
-    assert str(raised.value) == "The retained agent working environment is no longer available."
-    assert isinstance(raised.value.__cause__, AgentBackendRunFailedError)
-    assert raised.value.__cause__.run_id == "fake-run-1"
-    assert raised.value.__cause__.reason == "binding_lost"
-    assert raised.value.__cause__.detail == {
-        "error": "sandbox container missing",
-        "reason": "binding_lost",
+    err = raised.value
+    assert type(err) is expected_error
+    assert store.saved[0][2] == SessionSnapshot(layers={})
+    expected_detail = {
+        "error": "raw backend diagnostic",
+        "error_type": error_type,
         "source_event_id": "2-0",
     }
+    if isinstance(err, AgentBackendRunFailedError):
+        assert err.__cause__ is None
+        backend_err = err
+    else:
+        assert isinstance(err.__cause__, AgentBackendRunFailedError)
+        backend_err = err.__cause__
+        if error_type == RunFailureType.BINDING_LOST:
+            assert str(err) == "The retained agent working environment is no longer available."
+        else:
+            assert str(err) == "raw backend diagnostic"
+
+    assert backend_err.run_id == "fake-run-1"
+    assert backend_err.error_type is error_type
+    assert backend_err.source_event_id == "2-0"
+    assert backend_err.detail == expected_detail
+    assert str(backend_err) == "raw backend diagnostic (agent_run_id=fake-run-1)"
+    assert not hasattr(backend_err, "reason")
 
 
-@pytest.mark.parametrize("message", ["quota exceeded", ""])
-def test_agent_backend_failure_to_exception_maps_rate_limit_reason(message: str) -> None:
-    err = app_runner_module._agent_backend_failure_to_exception(
-        AgentBackendRunFailedInternalEvent(
-            run_id="run-1",
-            error=message,
-            reason="InvokeRateLimitError",
+def test_failed_run_rate_limit_uses_default_description_when_error_empty() -> None:
+    client = _ScriptedAgentBackendRunClient(
+        _failed(
+            RunFailedEventData(
+                error="",
+                error_type=RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+                session_snapshot=SessionSnapshot(layers={}),
+            )
         )
     )
+    store = _FakeSessionStore()
 
-    assert isinstance(err, InvokeRateLimitError)
-    assert str(err) == (message or InvokeRateLimitError.description)
+    with pytest.raises(InvokeRateLimitError) as raised:
+        _run(_runner(client, store), _FakeQueueManager())
+
+    err = raised.value
+    assert type(err) is InvokeRateLimitError
+    assert str(err) == InvokeRateLimitError.description
     assert isinstance(err.__cause__, AgentBackendRunFailedError)
-    assert err.__cause__.run_id == "run-1"
-    assert err.__cause__.reason == "InvokeRateLimitError"
+    assert err.__cause__.run_id == "fake-run-1"
+    assert err.__cause__.error_type is RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR
+    assert err.__cause__.source_event_id == "2-0"
+    assert err.__cause__.detail == {
+        "error": "",
+        "error_type": RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+        "source_event_id": "2-0",
+    }
+    assert str(err.__cause__) == "Agent backend run did not complete successfully. (agent_run_id=fake-run-1)"
+    assert not hasattr(err.__cause__, "reason")
+    assert store.saved[0][2] == SessionSnapshot(layers={})
 
 
-def test_agent_backend_failure_to_exception_preserves_unknown_reason_context() -> None:
-    err = app_runner_module._agent_backend_failure_to_exception(
-        AgentBackendRunFailedInternalEvent(
-            run_id="run-1",
-            source_event_id="event-1",
-            error="Knowledge retrieval failed",
-            reason="knowledge_retrieve_failed",
+@pytest.mark.parametrize("error", ["Knowledge retrieval failed", "InvokeRateLimitError", "binding_lost"])
+def test_failed_run_preserves_unclassified_failure_context(error: str) -> None:
+    client = _ScriptedAgentBackendRunClient(
+        _failed(
+            RunFailedEventData(
+                error=error,
+                error_type=None,
+                session_snapshot=SessionSnapshot(layers={}),
+            )
         )
     )
+    store = _FakeSessionStore()
 
-    assert isinstance(err, AgentBackendRunFailedError)
-    assert err.run_id == "run-1"
-    assert err.reason == "knowledge_retrieve_failed"
-    assert err.source_event_id == "event-1"
+    with pytest.raises(AgentBackendRunFailedError) as raised:
+        _run(_runner(client, store), _FakeQueueManager())
+
+    err = raised.value
+    assert err.__cause__ is None
+    assert err.run_id == "fake-run-1"
+    assert err.error_type is None
+    assert not hasattr(err, "reason")
+    assert err.source_event_id == "2-0"
     assert err.detail == {
-        "error": "Knowledge retrieval failed",
-        "reason": "knowledge_retrieve_failed",
-        "source_event_id": "event-1",
+        "error": error,
+        "error_type": None,
+        "source_event_id": "2-0",
     }
-    assert str(err) == "Knowledge retrieval failed (agent_run_id=run-1)"
-
-
-def test_agent_backend_failure_to_exception_prefers_run_failure_type_over_known_reason() -> None:
-    err = app_runner_module._agent_backend_failure_to_exception(
-        AgentBackendRunFailedInternalEvent(
-            run_id="run-1",
-            error="run limit reached",
-            error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
-            reason="InvokeRateLimitError",
-        )
-    )
-
-    assert isinstance(err, AgentBackendRunFailedError)
-    assert err.error_type is RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
-    assert err.reason == "InvokeRateLimitError"
-    assert err.detail == {
-        "error": "run limit reached",
-        "reason": "InvokeRateLimitError",
-        "source_event_id": None,
-    }
+    assert str(err) == f"{error} (agent_run_id=fake-run-1)"
+    assert store.saved[0][2] == SessionSnapshot(layers={})
 
 
 def test_stopped_task_waits_for_cancelled_snapshot_and_saves_session() -> None:
