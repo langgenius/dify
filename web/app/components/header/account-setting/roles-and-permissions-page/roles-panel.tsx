@@ -14,17 +14,21 @@ import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { EditorSheet } from './editor-sheet'
 import { PermissionReferenceLink } from './permission-reference-link'
 import { getRoleMembers, memberListOptions, roleDuplicationFilter } from './queries'
+import { RbacUpgradeBanner } from './rbac-upgrade-banner'
 import { RoleEditor } from './role-editor'
 import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
 import { RoleViewer } from './role-viewer'
 import { SettingsBoundary } from './settings-boundary'
+import { useRbacManagementAccess } from './use-rbac-management-access'
 import { useViewerCoversList } from './use-viewer-covers-list'
 import { ViewerSheet } from './viewer-sheet'
 
 export function RolesPanel() {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
+  const { canManage, requiresUpgrade, openPricing } = useRbacManagementAccess()
+  const readOnly = !canManage
   const [editorHandle] = useState(() => createSheetHandle<RoleEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<RbacRole>())
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
@@ -37,6 +41,11 @@ export function RolesPanel() {
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   const duplicateRole = (role: RbacRole) => {
+    if (requiresUpgrade) {
+      openPricing()
+      return
+    }
+    if (!canManage) return
     if (client.isMutating(roleDuplicationFilter(role.id))) return
     const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
     if (hasNoMembers)
@@ -51,6 +60,7 @@ export function RolesPanel() {
 
   return (
     <>
+      {requiresUpgrade && <RbacUpgradeBanner onUpgrade={openPricing} />}
       <div className="mb-2 flex items-start justify-between gap-4">
         <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
           {t(($) => $['role.workspaceRoles.description'])} <PermissionReferenceLink />
@@ -59,7 +69,14 @@ export function RolesPanel() {
           ref={addRoleRef}
           variant="primary"
           className="shrink-0"
-          onClick={() => editorHandle.openWithPayload({})}
+          disabled={!canManage && !requiresUpgrade}
+          onClick={() => {
+            if (requiresUpgrade) {
+              openPricing()
+              return
+            }
+            editorHandle.openWithPayload({})
+          }}
         >
           <span aria-hidden className="i-ri-add-line size-4" />
           {t(($) => $['role.addRole'])}
@@ -70,6 +87,7 @@ export function RolesPanel() {
           editorHandle={editorHandle}
           viewerHandle={viewerHandle}
           savedId={savedId}
+          readOnly={readOnly}
           onDuplicate={duplicateRole}
           onDelete={(role) => deleteHandle.openWithPayload(role)}
         />
@@ -78,6 +96,7 @@ export function RolesPanel() {
         {(role) => (
           <RoleViewer
             role={role}
+            requiresUpgrade={requiresUpgrade}
             onDuplicate={() => {
               // The copy shows up in the list.
               if (viewerCoversList) viewerHandle.close()

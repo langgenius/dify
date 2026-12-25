@@ -18,6 +18,7 @@ type MemberRowProps = {
   canManage: boolean
   canTransferOwnership: boolean
   allowMultipleRoles: boolean
+  onUpgradeForRoleAssignment?: () => void
 }
 
 export const MemberRow = ({
@@ -28,6 +29,7 @@ export const MemberRow = ({
   canManage,
   canTransferOwnership,
   allowMultipleRoles,
+  onUpgradeForRoleAssignment,
 }: MemberRowProps) => {
   const { t } = useTranslation(['workspaceMembers'])
   const rowRef = useRef<HTMLTableRowElement>(null)
@@ -100,6 +102,7 @@ export const MemberRow = ({
             isCurrentUser={isCurrentUser}
             canTransferOwnership={canTransferOwnership}
             allowMultipleRoles={allowMultipleRoles}
+            onUpgradeForRoleAssignment={onUpgradeForRoleAssignment}
           />
         </td>
       )}

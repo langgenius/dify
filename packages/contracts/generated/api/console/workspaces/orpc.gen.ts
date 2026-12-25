@@ -3688,6 +3688,7 @@ export const post59 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy = {
   post: post59,
@@ -3703,6 +3704,7 @@ export const delete15 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdPath }))
   .output(zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get60 = oc
   .route({
@@ -3730,6 +3732,7 @@ export const put11 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byPolicyId = {
   delete: delete15,
@@ -3759,6 +3762,7 @@ export const post60 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentRbacAccessPoliciesBody }))
   .output(zPostWorkspacesCurrentRbacAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies = {
   get: get61,
@@ -3776,6 +3780,7 @@ export const put12 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const lock = {
   put: put12,
@@ -3791,6 +3796,7 @@ export const put13 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const unlock = {
   put: put13,
@@ -3820,6 +3826,7 @@ export const delete16 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get62 = oc
   .route({
@@ -3924,6 +3931,7 @@ export const put14 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies3 = {
   put: put14,
@@ -3963,6 +3971,7 @@ export const put15 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist = {
   get: get66,
@@ -4012,6 +4021,7 @@ export const delete17 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get68 = oc
   .route({
@@ -4116,6 +4126,7 @@ export const put16 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies5 = {
   put: put16,
@@ -4155,6 +4166,7 @@ export const put17 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist2 = {
   get: get72,
@@ -4208,6 +4220,7 @@ export const delete18 = oc
   .output(
     zDeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   )
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get74 = oc
   .route({
@@ -4316,6 +4329,7 @@ export const put18 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies7 = {
   put: put18,
@@ -4355,6 +4369,7 @@ export const put19 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist3 = {
   get: get78,
@@ -4420,6 +4435,7 @@ export const put20 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacMembersByMemberIdRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const rbacRoles = {
   get: get80,
@@ -4528,6 +4544,7 @@ export const post61 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesByRoleIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy2 = {
   post: post61,
@@ -4563,6 +4580,7 @@ export const delete19 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacRolesByRoleIdPath }))
   .output(zDeleteWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get87 = oc
   .route({
@@ -4596,6 +4614,7 @@ export const put21 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byRoleId = {
   delete: delete19,
@@ -4632,6 +4651,7 @@ export const post62 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const roles = {
   get: get88,
@@ -4654,6 +4674,7 @@ export const put22 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings = {
   put: put22,
@@ -4746,6 +4767,7 @@ export const put23 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings2 = {
   put: put23,
@@ -4838,6 +4860,7 @@ export const put24 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings3 = {
   put: put24,

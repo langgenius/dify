@@ -5,15 +5,17 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
 type MembersTableProps = {
   canManage: boolean
+  allowMultipleRoles?: boolean
   children: ReactNode
 }
 
-export function MembersTable({ canManage, children }: MembersTableProps) {
+export function MembersTable({ canManage, allowMultipleRoles, children }: MembersTableProps) {
   const { t } = useTranslation(['workspaceMembers'])
   const { data: rbacEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ rbac_enabled }) => rbac_enabled,
   })
+  const showMultipleRoles = allowMultipleRoles ?? rbacEnabled
 
   return (
     <table className="w-full min-w-150 table-fixed">
@@ -32,7 +34,7 @@ export function MembersTable({ canManage, children }: MembersTableProps) {
             {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
           </th>
           <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-            {rbacEnabled
+            {showMultipleRoles
               ? t(($) => $['members.roles'], { ns: 'workspaceMembers' })
               : t(($) => $['members.role'], { ns: 'workspaceMembers' })}
           </th>

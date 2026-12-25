@@ -131,6 +131,7 @@ type UseDifyPath =
   | '/use-dify/workspace/contacts'
   | '/use-dify/workspace/export-import-apps'
   | '/use-dify/workspace/model-providers'
+  | '/use-dify/workspace/permission-reference'
   | '/use-dify/workspace/personal-account-management'
   | '/use-dify/workspace/plugins'
   | '/use-dify/workspace/readme'
@@ -558,6 +559,7 @@ export const docPathProductAvailability = {
   '/use-dify/workspace/contacts': ['self-host'],
   '/use-dify/workspace/export-import-apps': ['cloud', 'self-host'],
   '/use-dify/workspace/model-providers': ['cloud', 'self-host'],
+  '/use-dify/workspace/permission-reference': ['cloud'],
   '/use-dify/workspace/personal-account-management': ['cloud', 'self-host'],
   '/use-dify/workspace/plugins': ['cloud', 'self-host'],
   '/use-dify/workspace/readme': ['cloud', 'self-host'],

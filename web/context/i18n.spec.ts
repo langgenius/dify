@@ -170,6 +170,15 @@ describe('useDocLink', () => {
       expect(url).toBe(`${defaultDocBaseUrl}/en/home`)
     })
 
+    it('should route permission reference docs to Cloud docs on Cloud', () => {
+      mockDeploymentEdition.value = 'CLOUD'
+
+      const { result } = renderHook(() => useDocLink())
+      expect(result.current('/use-dify/workspace/permission-reference')).toBe(
+        `${defaultDocBaseUrl}/en/cloud/use-dify/workspace/permission-reference`,
+      )
+    })
+
     it('should route self-host-only deploy docs to self-host on Cloud', () => {
       mockDeploymentEdition.value = 'CLOUD'
 
@@ -182,6 +191,14 @@ describe('useDocLink', () => {
   describe('Enterprise documentation', () => {
     beforeEach(() => {
       mockDeploymentEdition.value = 'ENTERPRISE'
+    })
+
+    it('should map permission reference docs to the enterprise workspace path', () => {
+      const { result } = renderHook(() => useDocLink())
+
+      expect(result.current('/use-dify/workspace/permission-reference')).toBe(
+        `${enterpriseDocBaseUrl}/en/use/workspace/permission-reference`,
+      )
     })
 
     it('should route use documentation to the versioned enterprise documentation', () => {

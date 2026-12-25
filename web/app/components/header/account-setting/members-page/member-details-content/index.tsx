@@ -30,6 +30,7 @@ type MemberDetailsContentProps = {
   saving?: boolean
   canAssignRoles?: boolean
   allowMultipleRoles?: boolean
+  onUpgradeForRoleAssignment?: () => void
 }
 
 export const MemberDetailsContent = memo(
@@ -38,6 +39,7 @@ export const MemberDetailsContent = memo(
     canAssignRoles = false,
     saving = false,
     allowMultipleRoles = true,
+    onUpgradeForRoleAssignment,
   }: MemberDetailsContentProps) => {
     const { t } = useTranslation(['common', 'workspaceMembers'])
     const locale = useLocale()
@@ -145,31 +147,42 @@ export const MemberDetailsContent = memo(
                 </span>
               )}
             </div>
-            {canAssignRoles && (
-              <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
-                <DialogTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ms-auto shrink-0"
-                      disabled={!rolesOfMember}
-                    />
-                  }
+            {canAssignRoles &&
+              (onUpgradeForRoleAssignment ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ms-auto shrink-0"
+                  onClick={onUpgradeForRoleAssignment}
                 >
                   <span aria-hidden className={assignActionIconClassName} />
                   {assignActionLabel}
-                </DialogTrigger>
-                <DialogContent className="h-121" initialFocus={searchInputRef}>
-                  <AssignRolesContent
-                    searchInputRef={searchInputRef}
-                    selectedRoles={selectedRoles}
-                    allowMultipleRoles={allowMultipleRoles}
-                    onSubmit={handleAssignSubmit}
-                  />
-                </DialogContent>
-              </Dialog>
-            )}
+                </Button>
+              ) : (
+                <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+                  <DialogTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ms-auto shrink-0"
+                        disabled={!rolesOfMember}
+                      />
+                    }
+                  >
+                    <span aria-hidden className={assignActionIconClassName} />
+                    {assignActionLabel}
+                  </DialogTrigger>
+                  <DialogContent className="h-121" initialFocus={searchInputRef}>
+                    <AssignRolesContent
+                      searchInputRef={searchInputRef}
+                      selectedRoles={selectedRoles}
+                      allowMultipleRoles={allowMultipleRoles}
+                      onSubmit={handleAssignSubmit}
+                    />
+                  </DialogContent>
+                </Dialog>
+              ))}
           </div>
 
           {isLoadingRolesOfMember ? (
@@ -223,7 +236,7 @@ export const MemberDetailsContent = memo(
             </>
           )}
         </DialogBody>
-        {canAssignRoles && (
+        {canAssignRoles && !onUpgradeForRoleAssignment && (
           <DialogFooter>
             <DialogClose render={<Button variant="secondary" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}

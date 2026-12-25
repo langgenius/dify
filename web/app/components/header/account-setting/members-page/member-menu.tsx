@@ -18,6 +18,7 @@ type MemberMenuProps = {
   isCurrentUser: boolean
   canTransferOwnership?: boolean
   allowMultipleRoles?: boolean
+  onUpgradeForRoleAssignment?: () => void
 }
 
 export const MemberMenu = memo(
@@ -27,6 +28,7 @@ export const MemberMenu = memo(
     isCurrentUser,
     canTransferOwnership = false,
     allowMultipleRoles = true,
+    onUpgradeForRoleAssignment,
   }: MemberMenuProps) => {
     const { t } = useTranslation(['common', 'workspaceMembers'])
     const describeRequestError = useRequestErrorDescriber()
@@ -68,6 +70,10 @@ export const MemberMenu = memo(
       : undefined
 
     const handleOpenAssignRoles = () => {
+      if (onUpgradeForRoleAssignment) {
+        onUpgradeForRoleAssignment()
+        return
+      }
       resetRoleSave()
       setAssignModalOpen(true)
     }

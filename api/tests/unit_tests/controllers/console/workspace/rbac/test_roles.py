@@ -10,18 +10,21 @@ from flask_restx import Resource
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import rbac_language
 from controllers.console import flask_admission, wraps
-from controllers.console.workspace.rbac import members, policies, roles, schemas
-from enums import DeploymentEdition
+from controllers.console.error import PaidPlanRequiredError
+from controllers.console.workspace.rbac import members, policies, resources, roles, schemas
+from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountRole
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountJoin
+from services.errors.billing import BillingUpstreamUnavailableError
+from services.rbac import contracts as rbac_contracts
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
 
@@ -36,7 +39,7 @@ def domain(
 ) -> RBACDomain:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True, LOGIN_DISABLED=True)
     domain = build_rbac_domain(sqlite_session_factory, monkeypatch)
-    for module in (roles, policies, members):
+    for module in (roles, policies, members, resources):
         monkeypatch.setattr(module, "application_services", lambda: domain)
     return domain
 
@@ -235,3 +238,183 @@ def test_role_administration_denied_before_application(
 def test_language_normalization_is_owned_by_transport(app: Flask, value: str, expected: str | None) -> None:
     with app.test_request_context(query_string={"language": value}):
         assert rbac_language() == expected
+
+
+def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], object]]]:
+    item_id = UUID("00000000-0000-0000-0000-000000000001")
+    invocations: list[tuple[str, str, Callable[[], object]]] = [
+        ("roles-create", "POST", lambda: roles.RBACRolesApi().post()),
+        ("roles-update", "PUT", lambda: roles.RBACRoleItemApi().put(role_id=item_id)),
+        ("roles-delete", "DELETE", lambda: roles.RBACRoleItemApi().delete(role_id=item_id)),
+        ("roles-copy", "POST", lambda: roles.RBACRoleCopyApi().post(role_id=item_id)),
+        ("policies-create", "POST", lambda: policies.RBACAccessPoliciesApi().post()),
+        ("policies-update", "PUT", lambda: policies.RBACAccessPolicyItemApi().put(policy_id=item_id)),
+        ("policies-delete", "DELETE", lambda: policies.RBACAccessPolicyItemApi().delete(policy_id=item_id)),
+        ("policies-copy", "POST", lambda: policies.RBACAccessPolicyCopyApi().post(policy_id=item_id)),
+        ("binding-lock", "PUT", lambda: policies.RBACAccessPolicyBindingLockApi().put(binding_id=item_id)),
+        ("binding-unlock", "PUT", lambda: policies.RBACAccessPolicyBindingUnlockApi().put(binding_id=item_id)),
+        ("member-roles-replace", "PUT", lambda: members.RBACMemberRolesApi().put(member_id=item_id)),
+    ]
+    for kind in (
+        rbac_contracts.RBACResourceType.APP,
+        rbac_contracts.RBACResourceType.DATASET,
+        rbac_contracts.RBACResourceType.AGENT,
+    ):
+        apis = resources._RESOURCE_ACCESS_APIS[kind]
+        id_param = kind.route.id_param
+        invocations.extend(
+            [
+                (
+                    f"{kind.value}-whitelist",
+                    "PUT",
+                    lambda apis=apis, id_param=id_param: apis.whitelist().put(**{id_param: item_id}),
+                ),
+                (
+                    f"{kind.value}-user-policy",
+                    "PUT",
+                    lambda apis=apis, id_param=id_param: apis.user_access_policy_assignment().put(
+                        target_account_id=item_id, **{id_param: item_id}
+                    ),
+                ),
+                (
+                    f"{kind.value}-member-bindings-delete",
+                    "DELETE",
+                    lambda apis=apis, id_param=id_param: apis.member_bindings().delete(
+                        policy_id=str(item_id), **{id_param: item_id}
+                    ),
+                ),
+                (
+                    f"{kind.value}-workspace-bindings",
+                    "PUT",
+                    lambda apis=apis: apis.workspace_bindings().put(policy_id=item_id),
+                ),
+            ]
+        )
+    return invocations
+
+
+def _stub_authenticated_rbac_actor(monkeypatch: pytest.MonkeyPatch, domain: RBACDomain) -> None:
+    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
+    identity = AccountWithTenant(account, "tenant")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(schemas, "current_account_with_tenant", lambda: identity)
+    domain.transport.responses["/rbac/check-access"] = {"allowed": True}
+
+
+# spec: workspace-rbac/cloud-sandbox-rejects-rbac-management-mutations-while-allowing-reads
+@pytest.mark.parametrize(
+    ("name", "method", "invoke"),
+    _build_rbac_mutation_invocations(),
+    ids=[entry[0] for entry in _build_rbac_mutation_invocations()],
+)
+def test_cloud_sandbox_rejects_every_rbac_mutation_before_mutating_state(
+    app: Flask,
+    domain: RBACDomain,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    method: str,
+    invoke: Callable[[], object],
+) -> None:
+    _stub_authenticated_rbac_actor(monkeypatch, domain)
+    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+
+    with app.test_request_context("/", method=method, json={}), pytest.raises(PaidPlanRequiredError):
+        invoke()
+
+    mutation_requests = [req for req in domain.transport.requests if req.endpoint != "/rbac/check-access"]
+    assert mutation_requests == [], f"{name} reached downstream RBAC transport on Cloud Sandbox"
+
+
+# spec: workspace-rbac/cloud-sandbox-rejects-rbac-management-mutations-while-allowing-reads
+def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations(
+    app: Flask,
+    domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_authenticated_rbac_actor(monkeypatch, domain)
+    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+    domain.transport.responses["/rbac/roles"] = {"data": []}
+    domain.transport.responses["/rbac/access-policies"] = {"data": []}
+    domain.transport.responses["/rbac/my-permissions"] = {"workspace": {"permission_keys": []}}
+
+    with app.test_request_context("/"):
+        assert roles.RBACRolesApi().get() == {"data": [], "pagination": None}
+        assert policies.RBACAccessPoliciesApi().get() == {"data": [], "pagination": None}
+        assert members.RBACMyPermissionsApi().get()["workspace"]["permission_keys"] == []
+
+    domain.transport.requests.clear()
+    domain.transport.responses["/rbac/roles"] = {"id": "role-paid", "type": "workspace", "name": "Paid Role"}
+    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
+    with app.test_request_context("/", method="POST", json={"name": "Paid Role"}):
+        created, status = roles.RBACRolesApi().post()
+    assert status == 201
+    assert created["id"] == "role-paid"
+
+    domain.transport.requests.clear()
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, RBAC_ENABLED=True, LOGIN_DISABLED=True)
+    monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(
+        "services.feature_service.BillingService.get_info",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Enterprise must not consult billing")),
+    )
+    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", schemas.FeatureService.get_workspace_plan)
+    with app.test_request_context("/", method="POST", json={"name": "Enterprise Role"}):
+        created_ee, status_ee = roles.RBACRolesApi().post()
+    assert status_ee == 201
+    assert created_ee["id"] == "role-paid"
+
+
+def test_cloud_sandbox_member_roles_preserves_legacy_mode_when_rbac_disabled(
+    app: Flask,
+    domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=False, LOGIN_DISABLED=True)
+    with domain.sessions.begin() as session:
+        session.add(make_tenant(tenant_id="tenant"))
+        session.add(make_account(account_id="actor", email="actor@example.com"))
+        session.add(make_account(account_id="member", email="member@example.com"))
+        session.add_all(
+            [
+                TenantAccountJoin(tenant_id="tenant", account_id="actor", role=TenantAccountRole.OWNER),
+                TenantAccountJoin(tenant_id="tenant", account_id="member", role=TenantAccountRole.NORMAL),
+            ]
+        )
+    owner = Account(name="Owner", email="actor@example.com", status=AccountStatus.ACTIVE)
+    owner.id = "actor"
+    identity = AccountWithTenant(owner, "tenant")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(
+        schemas.FeatureService,
+        "get_workspace_plan",
+        lambda _tenant_id: (_ for _ in ()).throw(AssertionError("billing must not be queried when RBAC is disabled")),
+    )
+
+    with app.test_request_context("/", method="PUT", json={"role_ids": ["editor"]}):
+        result = members.RBACMemberRolesApi().put(member_id="member")
+    assert result["account_id"] == "member"
+    assert [role["role_tag"] for role in result["roles"]] == ["editor"]
+
+
+# spec: workspace-rbac/cloud-billing-entitlement-failure-fails-closed-on-rbac-management-mutations
+def test_cloud_billing_entitlement_failure_fails_closed_on_rbac_mutation(
+    app: Flask,
+    domain: RBACDomain,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_authenticated_rbac_actor(monkeypatch, domain)
+    monkeypatch.setattr(
+        schemas.FeatureService,
+        "get_workspace_plan",
+        lambda _tenant_id: (_ for _ in ()).throw(BillingUpstreamUnavailableError("billing unavailable")),
+    )
+
+    with app.test_request_context("/", method="POST", json={"name": "Blocked"}), pytest.raises(ServiceUnavailable):
+        roles.RBACRolesApi().post()
+
+    mutation_requests = [req for req in domain.transport.requests if req.endpoint != "/rbac/check-access"]
+    assert mutation_requests == []
