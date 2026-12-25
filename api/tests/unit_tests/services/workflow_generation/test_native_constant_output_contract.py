@@ -7,9 +7,7 @@ from copy import deepcopy
 
 import pytest
 
-from typing import Any
-
-Graph = dict[str, Any]
+Graph = dict[str, object]
 
 
 def _render(

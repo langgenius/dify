@@ -133,9 +133,7 @@ export function AppListHeader({
             <span aria-hidden className="i-ri-braces-line size-4 shrink-0" />
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
           </StudioListLink>
-          {showCreateButton && (
-            <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />
-          )}
+          {showCreateButton && <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />}
         </div>
       </div>
     </StudioListHeader>

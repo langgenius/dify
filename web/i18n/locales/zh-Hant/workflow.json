@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "按住說話",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "編輯遭拒。請檢查編輯鎖定後再試。",
+  "pointAndTalk.maxLength": "最多輸入 {{limit}} 個字元。",
   "pointAndTalk.readOnly": "畫布為唯讀。請恢復編輯權限後再試。",
   "pointAndTalk.renderFailed": "無法顯示草稿變更。",
   "pointAndTalk.repair": "將錯誤傳給 Agent 修復",

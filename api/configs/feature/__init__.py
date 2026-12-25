@@ -1070,6 +1070,7 @@ class WorkflowConfig(BaseSettings):
         default=True,
     )
 
+
 class WorkflowNodeExecutionConfig(BaseSettings):
     """
     Configuration for workflow node execution

@@ -6,13 +6,10 @@ from copy import deepcopy
 
 import pytest
 
-from typing import Any
-
 from core.workflow.generator.types import GraphDict
-
-Graph = dict[str, Any]
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
+from services.workflow_generation.graph_normalizers import derive_if_else_var_types
 from services.workflow_generation.native_http_output_contract import (
     aliased_http_output,
     declares_http_output,
@@ -22,10 +19,11 @@ from services.workflow_generation.native_http_output_contract import (
     native_http_variable_types,
     snapshot_http_plan_context,
 )
-from services.workflow_generation.graph_normalizers import derive_if_else_var_types
 from services.workflow_generation.runner import WorkflowGenerator
-from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.typed_fixtures import dictionary, graph_node
+from tests.helpers.unit.core.model_fixtures import make_model_instance
+
+Graph = dict[str, object]
 
 
 def http_graph(operator: str = "is", value: str = "private-expected-value") -> GraphDict:
@@ -84,14 +82,6 @@ def condition(graph: GraphDict) -> Graph:
     return graph["nodes"][2]["data"]["cases"][0]["conditions"][0]
 
 
-
-
-
-
-
-
-
-
 @pytest.mark.parametrize("operator", ["is", "is not"])
 def test_generator_refuses_proven_string_equality_on_native_numeric_status(operator: str) -> None:
     graph = http_graph(operator)
@@ -105,6 +95,18 @@ def test_generator_refuses_proven_string_equality_on_native_numeric_status(opera
     assert graph == original
 
 
+@pytest.mark.parametrize("operator", ["null", "not null", "empty", "not empty", "exists", "not exists"])
+@pytest.mark.parametrize("value_state", ["omitted", "null"])
+def test_native_numeric_unary_predicates_remain_valid_with_no_expected_literal(operator: str, value_state: str) -> None:
+    graph = http_graph(operator)
+    if value_state == "omitted":
+        condition(graph).pop("value")
+    else:
+        condition(graph)["value"] = None
+    original = deepcopy(graph)
+
+    assert WorkflowGenerator._validate_structure(graph=graph, mode="workflow") == []
+    assert graph == original
 
 
 @pytest.mark.parametrize("operator", ["=", "≠", ">", "<", "≥", "≤", "null", "not null", "future-operator"])
@@ -124,6 +126,29 @@ def test_legacy_if_conditions_are_checked_at_their_stable_path() -> None:
     assert "conditions.0.comparison_operator" in semantic[0]["detail"]
 
 
+@pytest.mark.parametrize("cases_state", ["absent", "null", "empty", "modern"])
+def test_only_native_active_if_conditions_establish_status_operator_problems(cases_state: str) -> None:
+    graph = http_graph("=", "200")
+    data = graph["nodes"][2]["data"]
+    stale = deepcopy(condition(graph))
+    stale["comparison_operator"] = "is"
+    data["conditions"] = [stale]
+    if cases_state == "absent":
+        data.pop("cases")
+    elif cases_state == "null":
+        data["cases"] = None
+    elif cases_state == "empty":
+        data["cases"] = list[object]()
+    original = deepcopy(graph)
+
+    problems = native_http_condition_problems(graph["nodes"])
+
+    if cases_state in ("absent", "null"):
+        assert len(problems) == 1
+        assert problems[0].location == ("conditions", "0", "comparison_operator")
+    else:
+        assert problems == ()
+    assert graph == original
 
 
 def test_modern_active_status_problem_does_not_also_report_stale_legacy_conditions() -> None:

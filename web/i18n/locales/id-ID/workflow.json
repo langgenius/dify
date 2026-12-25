@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Tahan untuk berbicara",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Pengeditan ditolak. Periksa kunci pengeditan dan coba lagi.",
+  "pointAndTalk.maxLength": "Gunakan maksimal {{limit}} karakter.",
   "pointAndTalk.readOnly": "Kanvas hanya dapat dibaca. Aktifkan pengeditan dan coba lagi.",
   "pointAndTalk.renderFailed": "Perubahan draf tidak dapat ditampilkan.",
   "pointAndTalk.repair": "Kirim kesalahan ke agen untuk diperbaiki",

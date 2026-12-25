@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Утримуйте, щоб говорити",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Зміни відхилено. Перевірте блокування редагування й повторіть спробу.",
+  "pointAndTalk.maxLength": "Використовуйте не більше {{limit}} символів.",
   "pointAndTalk.readOnly": "Полотно доступне лише для читання. Увімкніть редагування й повторіть спробу.",
   "pointAndTalk.renderFailed": "Не вдалося відобразити зміни чернетки.",
   "pointAndTalk.repair": "Надіслати помилку агенту для виправлення",

@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "Удерживайте, чтобы говорить",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Правка отклонена. Проверьте блокировку редактирования и повторите попытку.",
+  "pointAndTalk.maxLength": "Используйте не более {{limit}} символов.",
   "pointAndTalk.readOnly": "Холст доступен только для чтения. Включите редактирование и повторите попытку.",
   "pointAndTalk.renderFailed": "Не удалось отобразить изменения черновика.",
   "pointAndTalk.repair": "Отправить ошибку агенту для исправления",
