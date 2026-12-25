@@ -14,6 +14,7 @@ import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
+import { throwError } from '@/utils/throw-error'
 import { newKnowledgeRetrievalTestPath } from '../routes'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
 import { GoldenQuestionDialogContent } from './golden-question-dialog'
@@ -259,7 +260,7 @@ function BadCaseRow({
         })
       } catch (mutationError) {
         const refreshed = await getBadCase().catch(() => undefined)
-        if (refreshed?.status !== 'dismissed') throw mutationError
+        if (refreshed?.status !== 'dismissed') throwError(mutationError)
         // The row leaves with the refetch; the policy refreshes after a successful update.
         await refreshBadCases(queryClient, knowledgeSpaceId)
       }

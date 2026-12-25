@@ -49,6 +49,7 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { matchesProviderReference } from '@/utils/provider-reference'
+import { throwError } from '@/utils/throw-error'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
 import { getNodeUsedVars } from '../nodes/_base/components/variable/utils'
@@ -962,7 +963,7 @@ export const useChecklistBeforePublish = ({
           consoleQuery.features.get.queryOptions({ staleTime: 0 }),
         )
         if (features.workflow_max_tree_depth == null)
-          throw new Error('Missing Cloud workflow depth limit')
+          throwError(new Error('Missing Cloud workflow depth limit'))
         depthLimit = features.workflow_max_tree_depth
       } catch (error) {
         reportRequestError(error)
@@ -1093,7 +1094,7 @@ export const useChecklistBeforePublish = ({
                 ),
               )
             : undefined
-          if (agent?.error && !isNotFoundError(agent.error)) throw agent.error
+          if (agent?.error && !isNotFoundError(agent.error)) throwError(agent.error)
           const validation = getExternalAgentNodeIssues(
             node.data,
             agent?.data,

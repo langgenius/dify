@@ -30,6 +30,8 @@ import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/stor
 import { ConnectExternalAgentDialog } from '@/features/agent-v2/roster/components/connect-external-agent'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
+import { throwError } from '@/utils/throw-error'
 import { CallAgentPicker } from '../call-agents/picker'
 import { formatPromptAgentReference, getPromptAgentReferenceIds } from './agent-references'
 
@@ -220,30 +222,35 @@ export function AgentPromptMentions({
     savingRef.current = true
     setPendingTargetId(target.id)
     setError(undefined)
-    try {
-      const token = formatPromptAgentReference(target.id, await readName())
-      const alreadyConfigured = candidates.some(
-        (candidate) => candidate.kind === target.kind && candidate.agent_id === target.id,
-      )
-      if (!activeRef.current || !editor.isEditable()) return
-      if (!alreadyConfigured && (await onAdd(target)) === false) throw new Error(fallback)
-      if (!activeRef.current || !editor.isEditable()) return
-      if (!insertAgentReference(editor, mention, token)) throw new Error(fallback)
-      closePicker(true)
-      editor.focus()
-    } catch (failure) {
-      if (!activeRef.current) return
-      setError(describeError(failure, fallback))
-      if (!openRef.current) {
-        openRef.current = true
-        setSession(mention)
-        setPopupOpen(true)
-        onPickerOpenChange(true)
-      }
-    } finally {
-      savingRef.current = false
-      if (activeRef.current) setPendingTargetId(undefined)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const token = formatPromptAgentReference(target.id, await readName())
+          const alreadyConfigured = candidates.some(
+            (candidate) => candidate.kind === target.kind && candidate.agent_id === target.id,
+          )
+          if (!activeRef.current || !editor.isEditable()) return
+          if (!alreadyConfigured && (await onAdd(target)) === false) throwError(new Error(fallback))
+          if (!activeRef.current || !editor.isEditable()) return
+          if (!insertAgentReference(editor, mention, token)) throwError(new Error(fallback))
+          closePicker(true)
+          editor.focus()
+        } catch (failure) {
+          if (!activeRef.current) return
+          setError(describeError(failure, fallback))
+          if (!openRef.current) {
+            openRef.current = true
+            setSession(mention)
+            setPopupOpen(true)
+            onPickerOpenChange(true)
+          }
+        }
+      },
+      () => {
+        savingRef.current = false
+        if (activeRef.current) setPendingTargetId(undefined)
+      },
+    )
   }
 
   return (

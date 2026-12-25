@@ -4,6 +4,8 @@ import { ORPCError } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { consoleQuery } from '@/service/console'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
+import { throwError } from '@/utils/throw-error'
 import {
   createCredentialsFor,
   emailSettingsFor,
@@ -85,65 +87,72 @@ export function useSaveContactImCredentials() {
       if (params && !version)
         throw new ContactImRepositoryError(ContactImRepositoryErrorCode.ConfigurationUpdated)
       let summary: ChannelSummary
-      try {
-        if (params && version && !command.replaceActiveProvider) {
-          const credentials = updateCredentialsFor(command)
-          const body = { credentials, expected_config_version: version }
-          summary =
-            credentials.provider === 'resend'
-              ? (
-                  await updateEmail.mutateAsync({
-                    params,
-                    body: { ...body, ...updateEmailSettingsFor(command), credentials },
-                  })
-                ).summary
-              : (await updateIM.mutateAsync({ params, body: { ...body, credentials } })).summary
-        } else {
-          const credentials = createCredentialsFor(command)
-          summary =
-            credentials.provider === 'resend'
-              ? (
-                  await createEmail.mutateAsync({
-                    body: { ...emailSettingsFor(command), credentials },
-                  })
-                ).summary
-              : params && version
-                ? (
-                    await replaceIM.mutateAsync({
-                      params,
-                      body: { credentials, expected_config_version: version },
-                    })
-                  ).summary
-                : (await createIM.mutateAsync({ body: { credentials } })).summary
-        }
-        try {
-          const input = { params: { channel_id: summary.id } }
-          const detail =
-            summary.kind === 'email'
-              ? await queryClient.query(
-                  channels.email.byChannelId.get.queryOptions({
-                    input,
-                    meta: { errorToast: false },
-                    staleTime: 0,
-                  }),
-                )
-              : await queryClient.query(
-                  channels.im.byChannelId.get.queryOptions({
-                    input,
-                    meta: { errorToast: false },
-                    staleTime: 0,
-                  }),
-                )
-          return toDetailView(detail)
-        } catch {
-          throw new ContactImRepositoryError(ContactImRepositoryErrorCode.SavedDetailsUnavailable)
-        }
-      } catch (error) {
-        const safeError = channelError(error)
-        throw safeError
-      } finally {
-        mutations.forEach((mutation) => mutation.reset())
-      }
+      return await runWithCleanup(
+        async () => {
+          try {
+            if (params && version && !command.replaceActiveProvider) {
+              const credentials = updateCredentialsFor(command)
+              const body = { credentials, expected_config_version: version }
+              summary =
+                credentials.provider === 'resend'
+                  ? (
+                      await updateEmail.mutateAsync({
+                        params,
+                        body: { ...body, ...updateEmailSettingsFor(command), credentials },
+                      })
+                    ).summary
+                  : (await updateIM.mutateAsync({ params, body: { ...body, credentials } })).summary
+            } else {
+              const credentials = createCredentialsFor(command)
+              summary =
+                credentials.provider === 'resend'
+                  ? (
+                      await createEmail.mutateAsync({
+                        body: { ...emailSettingsFor(command), credentials },
+                      })
+                    ).summary
+                  : params && version
+                    ? (
+                        await replaceIM.mutateAsync({
+                          params,
+                          body: { credentials, expected_config_version: version },
+                        })
+                      ).summary
+                    : (await createIM.mutateAsync({ body: { credentials } })).summary
+            }
+            try {
+              const input = { params: { channel_id: summary.id } }
+              const detail =
+                summary.kind === 'email'
+                  ? await queryClient.query(
+                      channels.email.byChannelId.get.queryOptions({
+                        input,
+                        meta: { errorToast: false },
+                        staleTime: 0,
+                      }),
+                    )
+                  : await queryClient.query(
+                      channels.im.byChannelId.get.queryOptions({
+                        input,
+                        meta: { errorToast: false },
+                        staleTime: 0,
+                      }),
+                    )
+              return toDetailView(detail)
+            } catch {
+              throwError(
+                new ContactImRepositoryError(ContactImRepositoryErrorCode.SavedDetailsUnavailable),
+              )
+            }
+          } catch (error) {
+            const safeError = channelError(error)
+            throw safeError
+          }
+        },
+        () => {
+          mutations.forEach((mutation) => mutation.reset())
+        },
+      )
     },
   })
   return {
@@ -196,39 +205,46 @@ export function useTestContactImConnection() {
       const version = command.expectedConfigVersion
       if (params && !version)
         throw new ContactImRepositoryError(ContactImRepositoryErrorCode.ConfigurationUpdated)
-      try {
-        let response
-        if (params && version) {
-          const credentials = updateCredentialsFor(command)
-          const body = { credentials, expected_config_version: version }
-          response =
-            credentials.provider === 'resend'
-              ? await updateEmail.mutateAsync({
-                  params,
-                  body: { ...body, ...updateEmailSettingsFor(command), credentials },
-                })
-              : await updateIM.mutateAsync({ params, body: { ...body, credentials } })
-        } else {
-          const credentials = createCredentialsFor(command)
-          response =
-            credentials.provider === 'resend'
-              ? await createEmail.mutateAsync({
-                  body: { ...emailSettingsFor(command), credentials },
-                })
-              : await createIM.mutateAsync({ body: { credentials } })
-        }
-        if (response.status !== 'connected')
-          throw new ContactImRepositoryError(
-            ContactImRepositoryErrorCode.MutationFailed,
-            response.status_description,
-          )
-        return response
-      } catch (error) {
-        const safeError = channelError(error)
-        throw safeError
-      } finally {
-        mutations.forEach((mutation) => mutation.reset())
-      }
+      return await runWithCleanup(
+        async () => {
+          try {
+            let response
+            if (params && version) {
+              const credentials = updateCredentialsFor(command)
+              const body = { credentials, expected_config_version: version }
+              response =
+                credentials.provider === 'resend'
+                  ? await updateEmail.mutateAsync({
+                      params,
+                      body: { ...body, ...updateEmailSettingsFor(command), credentials },
+                    })
+                  : await updateIM.mutateAsync({ params, body: { ...body, credentials } })
+            } else {
+              const credentials = createCredentialsFor(command)
+              response =
+                credentials.provider === 'resend'
+                  ? await createEmail.mutateAsync({
+                      body: { ...emailSettingsFor(command), credentials },
+                    })
+                  : await createIM.mutateAsync({ body: { credentials } })
+            }
+            if (response.status !== 'connected')
+              throwError(
+                new ContactImRepositoryError(
+                  ContactImRepositoryErrorCode.MutationFailed,
+                  response.status_description,
+                ),
+              )
+            return response
+          } catch (error) {
+            const safeError = channelError(error)
+            throw safeError
+          }
+        },
+        () => {
+          mutations.forEach((mutation) => mutation.reset())
+        },
+      )
     },
   })
   return {

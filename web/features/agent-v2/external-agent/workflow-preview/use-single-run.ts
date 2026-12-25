@@ -10,6 +10,8 @@ import { getExternalAgentInvocationId } from '@/app/components/workflow/nodes/ag
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { singleNodeRun } from '@/service/workflow'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
+import { throwError } from '@/utils/throw-error'
 import { isExternalAgentWorkflowPreviewData } from './types'
 
 export function getExternalAgentSingleRunScope(
@@ -129,36 +131,43 @@ export function useExternalAgentSingleRun({
     })
 
     let response: Awaited<ReturnType<typeof singleNodeRun>> | undefined
-    try {
-      response = await singleNodeRun(resource, id, { inputs })
-      if (response?.error) throw new Error(response.error)
-    } catch (error) {
-      if (!isCurrent()) return false
-      console.error(error)
-      reportRequestError(error)
-      void invalidateLastRun()
-      if (isPausedRef.current) return
-      handleNodeDataUpdate({
-        id,
-        data: { _isSingleRun: false, _singleRunningStatus: NodeRunningStatus.Failed },
-      })
-      return false
-    } finally {
-      if (isCurrent()) {
-        if (!isPending(response?.status)) request.active = false
-        if (response?.status !== NodeRunningStatus.Paused) setInspectRunning(id, false)
-        if (response && !isPausedRef.current) {
-          const result = {
-            ...response,
-            created_by: response.created_by_account?.name || '',
-          } as unknown as NodeTracing
-          void acceptResult(result)
+    const completed = await runWithCleanup(
+      async () => {
+        try {
+          response = await singleNodeRun(resource, id, { inputs })
+          if (response?.error) throwError(new Error(response.error))
+          return { response }
+        } catch (error) {
+          if (!isCurrent()) return false
+          console.error(error)
+          reportRequestError(error)
+          void invalidateLastRun()
+          if (isPausedRef.current) return
+          handleNodeDataUpdate({
+            id,
+            data: { _isSingleRun: false, _singleRunningStatus: NodeRunningStatus.Failed },
+          })
+          return false
         }
-      }
-    }
+      },
+      () => {
+        if (isCurrent()) {
+          if (!isPending(response?.status)) request.active = false
+          if (response?.status !== NodeRunningStatus.Paused) setInspectRunning(id, false)
+          if (response && !isPausedRef.current) {
+            const result = {
+              ...response,
+              created_by: response.created_by_account?.name || '',
+            } as unknown as NodeTracing
+            void acceptResult(result)
+          }
+        }
+      },
+    )
+    if (!completed) return completed
 
     if (isPausedRef.current || !isCurrent()) return
-    const status = response?.status as NodeRunningStatus
+    const status = completed.response?.status as NodeRunningStatus
     handleNodeDataUpdate({
       id,
       data: {
@@ -166,10 +175,12 @@ export function useExternalAgentSingleRun({
         _singleRunningStatus: Object.values(NodeRunningStatus).includes(status)
           ? status
           : NodeRunningStatus.Running,
-        ...(response && isPending(status) && getExternalAgentInvocationId(response)
+        ...(completed.response &&
+        isPending(status) &&
+        getExternalAgentInvocationId(completed.response)
           ? {
-              _externalSingleRunExecutionId: response.id,
-              _externalSingleRunCreatedAt: response.created_at,
+              _externalSingleRunExecutionId: completed.response.id,
+              _externalSingleRunCreatedAt: completed.response.created_at,
             }
           : {}),
       },

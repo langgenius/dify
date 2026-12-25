@@ -26,6 +26,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
+import { throwError } from '@/utils/throw-error'
 
 export type ChangeEmailActions = {
   sendCode: (body: ChangeEmailSendPayload) => Promise<SimpleResultDataResponse>
@@ -197,27 +199,36 @@ function ChangeEmailDialogContent({
   }
 
   const checkNewEmailExisted = async (address: string) => {
-    try {
-      const result = await actions.checkEmailUnique({ email: address })
-      if (latestEmailRef.current !== address) return
-      if (result.result !== 'success')
-        throw new Error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-      setCheckedEmail(address)
-      setEmailError(undefined)
-    } catch (error) {
-      if (latestEmailRef.current !== address) return
-      setCheckedEmail(undefined)
-      if (error instanceof ORPCError && error.code === 'email_already_in_use')
-        setEmailError(t(($) => $['account.changeEmail.existingEmail'], { ns: 'accountSettings' }))
-      else if (error instanceof ORPCError && error.code === 'account_in_freeze')
-        setEmailError(
-          t(($) => $['account.changeEmail.unAvailableEmail'], { ns: 'accountSettings' }),
-        )
-      else
-        setEmailError(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
-    } finally {
-      if (latestEmailRef.current === address) setIsCheckingEmail(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const result = await actions.checkEmailUnique({ email: address })
+          if (latestEmailRef.current !== address) return
+          if (result.result !== 'success')
+            throwError(new Error(t(($) => $['api.actionFailed'], { ns: 'common' })))
+          setCheckedEmail(address)
+          setEmailError(undefined)
+        } catch (error) {
+          if (latestEmailRef.current !== address) return
+          setCheckedEmail(undefined)
+          if (error instanceof ORPCError && error.code === 'email_already_in_use')
+            setEmailError(
+              t(($) => $['account.changeEmail.existingEmail'], { ns: 'accountSettings' }),
+            )
+          else if (error instanceof ORPCError && error.code === 'account_in_freeze')
+            setEmailError(
+              t(($) => $['account.changeEmail.unAvailableEmail'], { ns: 'accountSettings' }),
+            )
+          else
+            setEmailError(
+              getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }),
+            )
+        }
+      },
+      () => {
+        if (latestEmailRef.current === address) setIsCheckingEmail(false)
+      },
+    )
   }
   const checkEmailTimeout = useTimeout()
 

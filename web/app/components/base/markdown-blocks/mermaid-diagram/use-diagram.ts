@@ -2,6 +2,7 @@ import type { Zoom } from 'pele'
 import DOMPurify from 'dompurify'
 import { enableZoom, forgetTextWidths, parse, render } from 'pele'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { throwError } from '@/utils/throw-error'
 import { serializeDiagram } from './export-diagram'
 
 type DiagramOptions = {
@@ -50,7 +51,7 @@ export function useDiagram({ source, mode, onRendered }: DiagramOptions) {
           RETURN_DOM_FRAGMENT: true,
         })
         const svg = fragment.querySelector('svg')
-        if (!svg) throw new Error('The diagram has no SVG output')
+        if (!svg) throwError(new Error('The diagram has no SVG output'))
         const fit = Math.min(
           availableWidth / result.width,
           mode === 'preview' ? height / result.height : 1,

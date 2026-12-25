@@ -7,6 +7,8 @@ import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatFileSize } from '@/utils/format'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
+import { throwError } from '@/utils/throw-error'
 import { normalizeMime } from '../../mime-type'
 import { localFileMime, suggestedLinkFile } from './file-limits'
 
@@ -116,65 +118,70 @@ export function useTestAgentFiles({
         item.id === id ? { ...item, state: 'uploading', error: undefined, lease: undefined } : item,
       ),
     )
-    try {
-      const lease = await preparation.prepareLease()
-      if (!mountedRef.current || scopeRef.current !== preparation.scope) return
-      if (removedIdsRef.current.has(id)) {
-        releaseLease(lease)
-        return
-      }
-      if (preparationsRef.current.get(id) !== preparation) return
-      const previousSize = itemsRef.current.find((item) => item.id === id)?.size ?? 0
-      const invalid = validate(
-        normalizeMime(lease.media_type),
-        lease.size,
-        0,
-        lease.size - previousSize,
-      )
-      if (invalid) {
-        releaseLease(lease)
-        throw new Error(invalid)
-      }
-      preparationsRef.current.delete(id)
-      updateItems((current) => {
-        return current.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                name: lease.filename,
-                size: lease.size,
-                lease,
-                state: 'ready',
-                error: undefined,
-              }
-            : item,
-        )
-      })
-    } catch (error) {
-      if (
-        !mountedRef.current ||
-        scopeRef.current !== preparation.scope ||
-        removedIdsRef.current.has(id) ||
-        preparationsRef.current.get(id) !== preparation
-      )
-        return
-      updateItems((current) =>
-        current.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                state: 'error',
-                error: message(
-                  error,
-                  t(($) => $['api.actionFailed'], { ns: 'common' }),
-                ),
-              }
-            : item,
-        ),
-      )
-    } finally {
-      preparingIdsRef.current.delete(id)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const lease = await preparation.prepareLease()
+          if (!mountedRef.current || scopeRef.current !== preparation.scope) return
+          if (removedIdsRef.current.has(id)) {
+            releaseLease(lease)
+            return
+          }
+          if (preparationsRef.current.get(id) !== preparation) return
+          const previousSize = itemsRef.current.find((item) => item.id === id)?.size ?? 0
+          const invalid = validate(
+            normalizeMime(lease.media_type),
+            lease.size,
+            0,
+            lease.size - previousSize,
+          )
+          if (invalid) {
+            releaseLease(lease)
+            throwError(new Error(invalid))
+          }
+          preparationsRef.current.delete(id)
+          updateItems((current) => {
+            return current.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    name: lease.filename,
+                    size: lease.size,
+                    lease,
+                    state: 'ready',
+                    error: undefined,
+                  }
+                : item,
+            )
+          })
+        } catch (error) {
+          if (
+            !mountedRef.current ||
+            scopeRef.current !== preparation.scope ||
+            removedIdsRef.current.has(id) ||
+            preparationsRef.current.get(id) !== preparation
+          )
+            return
+          updateItems((current) =>
+            current.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    state: 'error',
+                    error: message(
+                      error,
+                      t(($) => $['api.actionFailed'], { ns: 'common' }),
+                    ),
+                  }
+                : item,
+            ),
+          )
+        }
+      },
+      () => {
+        preparingIdsRef.current.delete(id)
+      },
+    )
   }
   function validate(mime: string | undefined, size: number, count: number, total: number) {
     const currentRules = rulesRef.current

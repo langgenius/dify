@@ -9,6 +9,7 @@ import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { throwError } from '@/utils/throw-error'
 
 const ExternalKnowledgeBaseConnector = () => {
   const [loading, setLoading] = useState(false)
@@ -35,7 +36,7 @@ const ExternalKnowledgeBaseConnector = () => {
         })
         void navigate(-1)
       } else {
-        throw new Error('Failed to create external knowledge base')
+        throwError(new Error('Failed to create external knowledge base'))
       }
     } catch (error) {
       console.error('Error creating external knowledge base:', error)

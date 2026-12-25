@@ -45,6 +45,7 @@ import { isENV } from '@/app/components/workflow/nodes/_base/components/variable
 import { VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { throwError } from '@/utils/throw-error'
 import { syncHumanInputDraft } from '../../human-input/shared/sync-draft'
 import { isOutput } from '../../human-input/utils'
 import { getRequestURLCount } from '../message-template-utils'
@@ -238,9 +239,9 @@ const MessageTemplateSession = ({
           variable.type === VarType.arrayString &&
           (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
         )
-          throw new Error('invalid-array')
+          throwError(new Error('invalid-array'))
         if (typeof value === 'number' && !Number.isFinite(value))
-          throw new TypeError('invalid-number')
+          throwError(new TypeError('invalid-number'))
         inputs[variable.key] = value
       } catch {
         setTestInputError({
