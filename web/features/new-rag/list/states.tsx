@@ -45,17 +45,19 @@ export function NewKnowledgePageState({
 
 export function NewKnowledgeEmptyState({
   canCreate,
+  guideButton,
   guideOpen,
 }: {
   canCreate: boolean
+  guideButton: ReactNode
   guideOpen: boolean
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
 
   return (
     <div className="@container flex flex-1 items-center justify-center px-5 py-8">
-      <div className="flex w-full max-w-280 flex-col items-center justify-center gap-8 @4xl:flex-row @5xl:gap-14">
-        <div className="flex w-full max-w-168 min-w-0 flex-col items-start @4xl:max-w-88 @4xl:flex-1">
+      <div className="flex w-full max-w-280 flex-col items-center justify-center gap-8 @4xl:flex-row @5xl:gap-10">
+        <div className="flex w-full max-w-168 min-w-0 flex-col items-start @4xl:w-96 @4xl:shrink-0">
           <span aria-hidden className="mb-4 i-ri-book-open-line size-10 text-text-accent" />
           <h2 className="title-4xl-semi-bold text-balance text-text-primary">
             {t(($) => $.emptyTitle)}
@@ -63,22 +65,26 @@ export function NewKnowledgeEmptyState({
           <p className="mt-3 max-w-[32em] body-lg-regular leading-6 text-pretty text-text-secondary">
             {t(($) => $.emptyDescription)}
           </p>
-          {canCreate ? (
-            <Link
-              to={newKnowledgeCreatePath}
-              className={cn(
-                buttonVariants({ variant: 'primary', size: 'lg' }),
-                'mt-6 max-w-full gap-1',
-              )}
-            >
-              <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-              {t(($) => $.createTitle, { ns: 'knowledgeCreate' })}
-            </Link>
-          ) : (
+          {!canCreate && (
             <p className="mt-4 body-sm-regular text-text-secondary">{t(($) => $.readOnlyEmpty)}</p>
           )}
+          <div className="mt-6 flex max-w-full flex-wrap items-center gap-2">
+            {canCreate && (
+              <Link
+                to={newKnowledgeCreatePath}
+                className={cn(
+                  buttonVariants({ variant: 'primary', size: 'lg' }),
+                  'max-w-full gap-1 @max-sm:px-2 @max-sm:text-[13px]',
+                )}
+              >
+                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+                {t(($) => $.createTitle, { ns: 'knowledgeCreate' })}
+              </Link>
+            )}
+            {guideButton}
+          </div>
         </div>
-        <div className="group/guide relative isolate w-full max-w-174 min-w-0 p-2 @4xl:flex-[1.9]">
+        <div className="group/guide relative isolate w-full max-w-174 min-w-0 p-2 @4xl:flex-1">
           {/* Extend only the card background so the centered recording never moves on hover. */}
           <div
             aria-hidden

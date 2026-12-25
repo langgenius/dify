@@ -1,4 +1,3 @@
-import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import {
   AlertDialog,
@@ -7,6 +6,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -91,7 +91,7 @@ function isUnavailableError(error: unknown) {
   return status === 404 || status === 503
 }
 
-export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle }) {
+export function NewKnowledgeList() {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
   const listRef = useRef<HTMLElement>(null)
@@ -108,6 +108,7 @@ export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle })
       meta: { errorToast: false },
     }),
   )
+  const [guideDialog] = useState(() => createDialogHandle())
   const [guideOpen, setGuideOpen] = useState(false)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [highlightedControlSpaceId, setHighlightedControlSpaceId] = useState<string>()
@@ -259,6 +260,22 @@ export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle })
     return () => window.clearTimeout(timeoutId)
   }, [highlightedControlSpaceId])
 
+  const guideButton = (
+    <DialogTrigger
+      handle={guideDialog}
+      render={
+        <Button
+          size={firstRun ? 'lg' : 'md'}
+          variant="ghost"
+          className="gap-1 px-2 text-text-secondary @max-sm:text-[13px]"
+        />
+      }
+    >
+      <span aria-hidden className="i-ri-compass-3-line size-4 shrink-0" />
+      {t(($) => $['guide.open'])}
+    </DialogTrigger>
+  )
+
   return (
     <section
       ref={listRef}
@@ -269,7 +286,7 @@ export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle })
       <KnowledgeGuide handle={guideDialog} onOpenChange={setGuideOpen} />
       {!firstRun && (
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 grow basis-56 flex-wrap items-center gap-2">
             <TagFilter
               type="knowledge"
               value={tagIds}
@@ -289,7 +306,8 @@ export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle })
               onValueChange={(value) => void setSearchValue(value || null)}
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+            {guideButton}
             {canCreate && (
               <Link
                 to={newKnowledgeCreatePath}
@@ -358,7 +376,11 @@ export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle })
             />
           </div>
         ) : firstRun ? (
-          <NewKnowledgeEmptyState canCreate={canCreate} guideOpen={guideOpen} />
+          <NewKnowledgeEmptyState
+            canCreate={canCreate}
+            guideButton={guideButton}
+            guideOpen={guideOpen}
+          />
         ) : !hasVisibleKnowledge ? (
           <div className="flex min-h-105 items-center justify-center px-6 text-center text-text-tertiary">
             {tCommon(($) => $['operation.noSearchResults'], {

@@ -1,6 +1,4 @@
 import { Badge } from '@langgenius/dify-ui/badge'
-import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
@@ -209,7 +207,6 @@ function LegacyList({
 function KnowledgeFsList({ filters }: { filters: ClassicFilters }) {
   const { t } = useTranslation(['knowledgeSpace'])
   const docLink = useDocLink()
-  const [guideDialog] = useState(() => createDialogHandle())
   const [query, setQuery] = useQueryStates({
     view: knowledgeViewParser,
     creator_ids: creatorIdsParser,
@@ -235,20 +232,7 @@ function KnowledgeFsList({ filters }: { filters: ClassicFilters }) {
             view === 'agent' ? docLink('/api-reference/guides/knowledge-base') : undefined
           }
           className="px-4 sm:px-8"
-          extraActions={
-            view === 'agent' && (
-              <>
-                <DialogTrigger
-                  handle={guideDialog}
-                  render={<Button size="sm" variant="ghost" className="text-text-secondary" />}
-                >
-                  <span aria-hidden className="i-ri-compass-3-line size-4" />
-                  {t(($) => $['guide.open'])}
-                </DialogTrigger>
-                <McpConnectorButton />
-              </>
-            )
-          }
+          extraActions={view === 'agent' && <McpConnectorButton />}
         />
         <div className="shrink-0 px-4 pt-3 sm:px-8">
           <TabsList
@@ -273,7 +257,7 @@ function KnowledgeFsList({ filters }: { filters: ClassicFilters }) {
           {view === 'classic' && <LegacyList filters={filters} showType />}
         </TabsPanel>
         <TabsPanel value="agent" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-          {view === 'agent' && <NewKnowledgeList guideDialog={guideDialog} />}
+          {view === 'agent' && <NewKnowledgeList />}
         </TabsPanel>
       </Tabs>
     </KnowledgeUpgradeProvider>
