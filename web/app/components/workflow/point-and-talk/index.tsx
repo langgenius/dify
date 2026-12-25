@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import type { Props } from './use-session'
 import { Button } from '@langgenius/dify-ui/button'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 import Activity from './activity'
@@ -17,7 +17,9 @@ import { useSession } from './use-session'
 export default function PointAndTalk(props: Props) {
   const [dependencies, setDependencies] = useState<FragmentDependency[]>()
   return dependencies ? (
-    <Install dependencies={dependencies} close={props.close} />
+    <Suspense fallback={null}>
+      <Install dependencies={dependencies} close={props.close} />
+    </Suspense>
   ) : (
     <VoiceTask {...props} offerInstall={setDependencies} />
   )
@@ -28,6 +30,9 @@ function VoiceTask(props: Props & { offerInstall: (dependencies: FragmentDepende
   const session = useSession(props)
   const { phase, marker, activity, composerRecording, recorderRef, cancelTask } = session
   const { t } = useTranslation(['workflow', 'common'])
+  // Preload Composer's extra namespaces while the user points on the canvas so the first click
+  // does not suspend for translations.
+  useTranslation(['workflowComments', 'difyBuilder'], { useSuspense: false })
   const surfaceRef = useRef<HTMLDivElement>(null)
   // Safari can dispatch the dismissal key just after compositionend.
   const compositionEndRef = useRef(-Infinity)
@@ -106,7 +111,9 @@ function VoiceTask(props: Props & { offerInstall: (dependencies: FragmentDepende
       )}
 
       {composing && (
-        <Composer session={session} voiceEnabled={voiceEnabled} imePending={imePending} />
+        <Suspense fallback={null}>
+          <Composer session={session} voiceEnabled={voiceEnabled} imePending={imePending} />
+        </Suspense>
       )}
     </div>
   )

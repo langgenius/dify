@@ -710,12 +710,14 @@ export const Workflow = memo(
         </div>
         {children}
         {pointAndTalkActive && (
-          <PointAndTalk
-            appId={resource.appId}
-            voiceEnabled={!!speechModel?.model}
-            tools={pointAndTalkTools}
-            close={closePointAndTalk}
-          />
+          <Suspense fallback={null}>
+            <PointAndTalk
+              appId={resource.appId}
+              voiceEnabled={!!speechModel?.model}
+              tools={pointAndTalkTools}
+              close={closePointAndTalk}
+            />
+          </Suspense>
         )}
         <AlertDialog
           open={!!showConfirm}
