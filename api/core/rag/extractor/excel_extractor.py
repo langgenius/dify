@@ -64,7 +64,19 @@ class ExcelExtractor(BaseExtractor):
 
     @override
     def extract(self) -> list[Document]:
-        """Load from Excel file in xls or xlsx format using Pandas and openpyxl."""
+        """Load documents from an `.xls` or `.xlsx` workbook.
+
+        Preconditions:
+            - `self._file_path` points to a readable Excel file with a `.xls` or `.xlsx` extension.
+            - If `self._image_writer` is set for `.xlsx` files, it accepts `ExtractedImage` uploads.
+
+        Postconditions:
+            - Returns one `Document` per non-empty worksheet data row with `"source": self._file_path`
+              in metadata and escaped `"<column>":"<value>"` fields joined by `;`.
+            - `.xls` rows preserve each column's parsed scalar value types rather than upcasting
+              mixed numeric rows through a `pandas.Series`, and omit missing (`NaN`/blank) cells.
+            - Raises `ValueError` for unsupported extensions; closes `.xlsx` workbooks even on error.
+        """
         documents = []
         file_extension = os.path.splitext(self._file_path)[-1].lower()
 
@@ -131,9 +143,12 @@ class ExcelExtractor(BaseExtractor):
                 df = excel_file.parse(sheet_name=excel_sheet_name)
                 df.dropna(how="all", inplace=True)
 
-                for _, series_row in df.iterrows():
+                # Iterate over raw row tuples instead of pandas Series (`iterrows`),
+                # which upcasts integer columns to float when mixed with float columns.
+                columns = df.columns
+                for row_values in df.itertuples(index=False, name=None):
                     page_content = []
-                    for k, v in series_row.items():
+                    for k, v in zip(columns, row_values, strict=True):
                         if pd.notna(v):
                             # Escape embedded double quotes like the .xlsx branch
                             # does, so quoted cell values do not corrupt the row.
