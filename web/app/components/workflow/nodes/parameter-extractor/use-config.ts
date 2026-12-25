@@ -174,8 +174,8 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     }
   }, [model?.provider, currentProvider, currentModel, handleModelChanged])
 
-  const syncVisionConfigAfterModelChanged = useEffectEvent((supportsVision: boolean) => {
-    handleVisionConfigAfterModelChanged(supportsVision)
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
+    handleVisionConfigAfterModelChanged()
   })
 
   // change to vision model to set vision enabled, else disabled
@@ -189,8 +189,8 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     )
       return
     pendingVisionSyncModelRef.current = null
-    syncVisionConfigAfterModelChanged(isVisionModel)
-  }, [isVisionModel, model.provider, model.name, model.mode])
+    syncVisionConfigAfterModelChanged()
+  }, [model.provider, model.name, model.mode])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: model.provider,

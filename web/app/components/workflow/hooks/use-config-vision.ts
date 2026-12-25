@@ -59,24 +59,21 @@ const useConfigVision = (
     onChange(newPayload)
   }
 
-  const handleModelChanged = useCallback(
-    (supportsVision: boolean) => {
-      if (!supportsVision) {
-        handleVisionResolutionEnabledChange(false)
-        return
-      }
-      if (payload.enabled) {
-        onChange({
-          enabled: true,
-          configs: {
-            detail: Resolution.high,
-            variable_selector: [],
-          },
-        })
-      }
-    },
-    [handleVisionResolutionEnabledChange, onChange, payload.enabled],
-  )
+  const handleModelChanged = useCallback(() => {
+    if (!isVisionModel) {
+      handleVisionResolutionEnabledChange(false)
+      return
+    }
+    if (payload.enabled) {
+      onChange({
+        enabled: true,
+        configs: {
+          detail: Resolution.high,
+          variable_selector: [],
+        },
+      })
+    }
+  }, [handleVisionResolutionEnabledChange, isVisionModel, onChange, payload.enabled])
 
   return {
     isVisionModel,

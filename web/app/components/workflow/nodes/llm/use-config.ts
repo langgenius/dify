@@ -185,8 +185,8 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     setInputs(newInputs)
   }
 
-  const syncVisionConfigAfterModelChanged = useEffectEvent((supportsVision: boolean) => {
-    handleVisionConfigAfterModelChanged(supportsVision)
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
+    handleVisionConfigAfterModelChanged()
   })
 
   // change to vision model to set vision enabled, else disabled
@@ -200,8 +200,8 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     )
       return
     pendingVisionSyncModelRef.current = null
-    syncVisionConfigAfterModelChanged(isVisionModel)
-  }, [isVisionModel, model.provider, model.name, model.mode])
+    syncVisionConfigAfterModelChanged()
+  }, [model.provider, model.name, model.mode])
   const promptConfig = useLLMPromptConfig({
     inputs,
     inputRef,
