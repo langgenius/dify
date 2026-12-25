@@ -13,7 +13,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DatasourceType } from '@/models/pipeline'
@@ -47,7 +47,7 @@ const CreateFormPipeline = () => {
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const pipelineId = dataset?.pipeline_id ?? undefined
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)

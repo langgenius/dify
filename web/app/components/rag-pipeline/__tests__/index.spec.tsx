@@ -106,11 +106,10 @@ const renderPipeline = (
   pipelineId: string | null = 'pipeline-1',
   options?: Parameters<typeof renderWithConsoleQuery>[1],
 ) => {
-  const DatasetProvider = DatasetDetailContext.Provider
   return renderWithConsoleQuery(
-    <DatasetProvider value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
+    <DatasetDetailContext value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
       <RagPipelineWrapper />
-    </DatasetProvider>,
+    </DatasetDetailContext>,
     options,
   )
 }

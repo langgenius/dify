@@ -18,7 +18,7 @@ import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/ec
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { checkShowMultiModalTip } from '../settings/utils'
@@ -32,12 +32,9 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const docLink = useDocLink()
   const [retrievalConfig, setRetrievalConfig] = useState(value)
-  const embeddingModel = useDatasetDetailContextWithSelector(
-    (state) => state.dataset?.embedding_model,
-  )
-  const embeddingModelProvider = useDatasetDetailContextWithSelector(
-    (state) => state.dataset?.embedding_model_provider,
-  )
+  const { dataset } = useDatasetDetailContext()
+  const embeddingModel = dataset?.embedding_model
+  const embeddingModelProvider = dataset?.embedding_model_provider
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },

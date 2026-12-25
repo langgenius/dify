@@ -11,7 +11,7 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
@@ -43,7 +43,8 @@ const OnlineDrive = ({
     bucket: string
     currentCredentialId: string
   } | null>(null)
-  const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const {
     nextPageParameters,

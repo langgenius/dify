@@ -13,7 +13,7 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
@@ -47,7 +47,8 @@ const OnlineDocuments = ({
 }: OnlineDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const docLink = useDocLink()
-  const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { searchValue, selectedPagesId, currentCredentialId } = useDataSourceStoreWithSelector(
     useShallow((state) => ({

@@ -670,9 +670,6 @@
   "web/app/components/base/chat/chat-with-history/index.tsx": {
     "dify/feature-boundary": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 5
     }
   },
   "web/app/components/base/chat/chat-with-history/inputs-form/content.tsx": {
@@ -2080,14 +2077,6 @@
   "web/app/components/explore/try-app/preview/agent-app-preview.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    }
-  },
-  "web/app/components/explore/try-app/preview/basic-app-preview.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-explicit-any": {
-      "count": 2
     }
   },
   "web/app/components/goto-anything/__tests__/index.spec.tsx": {

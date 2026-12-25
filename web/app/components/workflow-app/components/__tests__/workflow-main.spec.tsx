@@ -192,8 +192,6 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-const WorkflowEventProvider = EventEmitterContext.Provider
-
 async function renderMain({
   collaboration = true,
   permission_keys,
@@ -259,13 +257,13 @@ async function renderMain({
   const view = await act(async () =>
     renderWorkflowComponent(
       <NuqsTestingAdapter>
-        <WorkflowEventProvider value={{ eventEmitter }}>
+        <EventEmitterContext value={{ eventEmitter }}>
           <FeaturesContext value={features}>
             <WorkflowWithDefaultContext nodes={nodes} edges={[]}>
               <WorkflowMain nodes={nodes} edges={[]} viewport={{ x: 0, y: 0, zoom: 1 }} />
             </WorkflowWithDefaultContext>
           </FeaturesContext>
-        </WorkflowEventProvider>
+        </EventEmitterContext>
       </NuqsTestingAdapter>,
       {
         queryClient,

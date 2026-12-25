@@ -12,7 +12,7 @@ import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-c
 import { Markdown } from '@/app/components/base/markdown'
 import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContextSelector } from './context'
+import { useChatConfigContext } from './context'
 import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
@@ -36,7 +36,7 @@ const Question = ({
 
   const { content, message_files } = item
 
-  const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
+  const { onRegenerate } = useChatConfigContext()
   const canEdit = enableEdit && Boolean(onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 

@@ -62,9 +62,7 @@ export const useChildSegmentData = (
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const { eventEmitter } = useEventEmitterContextContext()
   const queryClient = useQueryClient()
-  const datasetId = useDocumentContext((s) => s.datasetId) || ''
-  const documentId = useDocumentContext((s) => s.documentId) || ''
-  const parentMode = useDocumentContext((s) => s.parentMode)
+  const { datasetId = '', documentId = '', parentMode } = useDocumentContext()
   const childSegmentListRef = useRef<HTMLDivElement>(null)
   const needScrollToBottom = useRef(false)
   // Build query params
@@ -77,26 +75,30 @@ export const useChildSegmentData = (
     [currentPage, limit, searchValue],
   )
   const segmentId = segments[0]?.id || ''
-  const childSegmentListQuery =
-    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.queryOptions(
-      {
-        input: {
-          params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
-          query: queryParams,
-        },
-        enabled: isFullDocMode && segments.length > 0,
-        placeholderData: keepPreviousDataForKey(
-          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-            {
-              input: {
-                params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
+  const hasSegments = segments.length > 0
+  const childSegmentListQuery = useMemo(
+    () =>
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.queryOptions(
+        {
+          input: {
+            params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
+            query: queryParams,
+          },
+          enabled: isFullDocMode && hasSegments,
+          placeholderData: keepPreviousDataForKey(
+            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+              {
+                input: {
+                  params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
+                },
+                type: 'query',
               },
-              type: 'query',
-            },
+            ),
           ),
-        ),
-      },
-    )
+        },
+      ),
+    [datasetId, documentId, segmentId, queryParams, isFullDocMode, hasSegments],
+  )
   // Query key for optimistic updates
   const currentQueryKey = childSegmentListQuery.queryKey
   const {

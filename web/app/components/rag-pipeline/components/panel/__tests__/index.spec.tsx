@@ -14,7 +14,6 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -142,8 +141,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
     <NuqsTestingAdapter>
       <FeaturesProvider>
         <EventEmitterContextProvider>
-          <ContextSelectorProvider
-            context={DatasetDetailContext}
+          <DatasetDetailContext
             value={{
               dataset: createDatasetFixture({ id: 'dataset-1', pipeline_id: 'pipeline-1' }),
             }}
@@ -153,7 +151,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
               <RagPipelinePanel />
               <AppToaster timeout={0} />
             </DatasetsDetailProvider>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </EventEmitterContextProvider>
       </FeaturesProvider>
     </NuqsTestingAdapter>,

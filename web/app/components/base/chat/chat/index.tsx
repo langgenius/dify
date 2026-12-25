@@ -200,13 +200,10 @@ const Chat = ({
     <ChatContextProvider
       readonly={readonly}
       config={config}
-      chatList={chatList}
       isResponding={isResponding}
       onOpenLog={onOpenLog}
       canOpenLog={canOpenLog}
-      questionIcon={questionIcon}
-      answerIcon={answerIcon}
-      onSend={stableOnSend}
+      onSend={onSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
       onAnnotationAdded={onAnnotationAdded}

@@ -6,7 +6,7 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { consoleQuery } from '@/service/console'
@@ -18,9 +18,8 @@ type CardProps = {
 
 const Card = ({ apiEnabled }: CardProps) => {
   const { t } = useTranslation(['appOverview', 'common', 'dataset'])
-  const datasetId = useDatasetDetailContextWithSelector((state) => state.dataset?.id)
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
+  const { dataset, mutateDatasetRes } = useDatasetDetailContext()
+  const datasetId = dataset?.id
   const permissionContext = useAtomValue(permissionContextAtom)
   const { mutateAsync: updateDatasetServiceApiStatus } = useMutation(
     consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
@@ -71,9 +70,7 @@ const renderPipelineInit = ({ dataset }: { dataset?: DataSet } = { dataset: know
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
     injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     wrapper: ({ children }: { children: ReactNode }) => (
-      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
-        {children}
-      </ContextSelectorProvider>
+      <DatasetDetailContext value={{ dataset }}>{children}</DatasetDetailContext>
     ),
   })
 
