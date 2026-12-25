@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Nâng cấp thất bại",
   "upgrade.statusUpgrading": "Đang nâng cấp",
   "upgrade.summary": "Cơ sở kiến thức: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Cơ sở tri thức này chứa các nguồn tài liệu hiện chưa được hỗ trợ khi nâng cấp lên cơ sở tri thức Agent ({{sources}}). Bạn vẫn có thể tiếp tục sử dụng cơ sở tri thức truyền thống.",
   "upgrade.upgradedJustNow": "Vừa nâng cấp"
 }

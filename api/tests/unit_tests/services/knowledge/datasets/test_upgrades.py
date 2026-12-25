@@ -217,12 +217,25 @@ def test_discovery_includes_recommendations_only_for_eligible_datasets() -> None
         patch("services.knowledge.datasets.upgrades.KnowledgeFSUpgradeModelResolver") as resolver,
     ):
         snapshots.return_value.get_latest.return_value = None
+        snapshots.return_value.get_unsupported_document_sources.return_value = dict[str, list[str]]()
         resolver.return_value.recommend.return_value = recommendations
 
         available = service.discovery(CONTEXT, dataset_id="dataset-1")
         assert available.can_upgrade is True
         assert available.models == recommendations
         resolver.return_value.recommend.assert_called_once()
+
+        snapshots.return_value.get_unsupported_document_sources.return_value = {"dataset-1": ["local_file"]}
+        blocked = service.discovery(CONTEXT, dataset_id="dataset-1")
+        assert blocked.can_upgrade is False
+        assert blocked.can_retry is False
+        assert blocked.block_reason == "unsupported_document_source"
+        assert blocked.unsupported_document_sources == ["local_file"]
+        assert blocked.models is None
+        resolver.return_value.recommend.assert_called_once()
+        snapshots.return_value.get_unsupported_document_sources.assert_called_with(
+            tenant_id="tenant-1", dataset_ids=["dataset-1"]
+        )
 
         datasets.provider = "external"
         blocked = service.discovery(CONTEXT, dataset_id="dataset-1")

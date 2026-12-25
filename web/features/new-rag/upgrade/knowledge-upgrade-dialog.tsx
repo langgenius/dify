@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { isDefinedError } from '@orpc/client'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -24,6 +24,7 @@ import { ModelCostNotice } from '@/features/new-rag/components/model-cost-notice
 import { CreationModelField } from '@/features/new-rag/create/model-settings'
 import { createRequestId } from '@/features/new-rag/request-id'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   UPGRADE_MODEL_KEYS,
@@ -42,12 +43,13 @@ export function KnowledgeUpgradeDialog({
   onCancel: () => void
   onStarted: (dataset: DatasetCardItem, job: KnowledgeFsUpgradeJobResponse) => void
 }) {
-  const { t } = useTranslation(['knowledgeUpgrade', 'knowledgeSpace'])
+  const { t } = useTranslation(['knowledgeUpgrade', 'knowledgeSpace', 'datasetDocuments'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tModels } = useTranslation(['knowledgeSettings', 'modelProvider', 'knowledgeCreate'])
   const describeRequestError = useRequestErrorDescriber()
   const docLink = useDocLink()
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const startRef = useRef<HTMLButtonElement>(null)
   const modelCostNoticeId = useId()
   // Network retries of the same model choice reuse the key; any model change starts a new intent.
   const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | undefined>(undefined)
@@ -60,6 +62,10 @@ export function KnowledgeUpgradeDialog({
     }),
   )
   const canUpgrade = discoveryQuery.data?.can_upgrade === true
+  const unsupportedSources =
+    discoveryQuery.data?.block_reason === 'unsupported_document_source'
+      ? (discoveryQuery.data.unsupported_document_sources ?? [])
+      : undefined
   const models = useUpgradeModels({
     datasetId: dataset?.id,
     recommendations: canUpgrade ? discoveryQuery.data?.models : undefined,
@@ -72,8 +78,10 @@ export function KnowledgeUpgradeDialog({
         if (dataset) onStarted(dataset, job)
       },
       onError: (error, { body }) => {
-        if (!isDefinedError(error) || error.code !== 'knowledge_fs_upgrade_models_unavailable')
+        if (!isDefinedError(error) || error.code !== 'knowledge_fs_upgrade_models_unavailable') {
+          if (getHttpErrorStatus(error) === 409) void discoveryQuery.refetch()
           return
+        }
         if (body.models) models.reject(body.models, error.data.details?.issues ?? [])
         void models.refresh()
       },
@@ -91,10 +99,23 @@ export function KnowledgeUpgradeDialog({
     onCancel()
   }
 
+  const startUnavailable = discoveryQuery.isError || !canUpgrade || !models.payload
+  useLayoutEffect(() => {
+    if (!dataset || !startUnavailable || discoveryQuery.isFetching || !startMutation.isError) return
+    const cancel = cancelRef.current
+    if (!cancel) return
+    const activeElement = cancel.ownerDocument.activeElement
+    // Refreshed eligibility can disable the focused Start button or remove the model controls.
+    // Restore focus inside the dialog without taking it from another active control.
+    if (activeElement === startRef.current || activeElement === cancel.ownerDocument.body)
+      cancel.focus()
+  }, [dataset, startUnavailable, discoveryQuery.isFetching, startMutation.isError])
+
   const startUpgrade = () => {
     if (
       !dataset ||
       discoveryQuery.isFetching ||
+      discoveryQuery.isError ||
       !canUpgrade ||
       !models.payload ||
       startMutation.isPending
@@ -178,16 +199,45 @@ export function KnowledgeUpgradeDialog({
             >
               {t(($) => $.learnMore, { ns: 'knowledgeSpace' })}
             </TextLink>
-            {(discoveryQuery.isError || startMutation.isError) && (
+            {unsupportedSources !== undefined && (
               <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-                {modelsRejected
-                  ? t(($) => $['upgrade.modelsUnavailable'], { ns: 'knowledgeUpgrade' })
-                  : describeRequestError(
-                      startMutation.error ?? discoveryQuery.error,
-                      t(($) => $['upgrade.startFailed'], { ns: 'knowledgeUpgrade' }),
-                    )}
+                {t(($) => $['upgrade.unsupportedDocumentSource'], {
+                  ns: 'knowledgeUpgrade',
+                  sources: unsupportedSources
+                    .map((source) => {
+                      switch (source) {
+                        case 'local_file':
+                          return t(($) => $['metadata.source.local_file'], {
+                            ns: 'datasetDocuments',
+                          })
+                        case 'online_document':
+                          return t(($) => $['metadata.source.online_document'], {
+                            ns: 'datasetDocuments',
+                          })
+                        case 'online_drive':
+                          return t(($) => $.onlineDrive, { ns: 'knowledgeSpace' })
+                        default:
+                          return source
+                      }
+                    })
+                    .join(', '),
+                })}
               </p>
             )}
+            {unsupportedSources === undefined &&
+              (discoveryQuery.isError || startMutation.isError) && (
+                <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
+                  {modelsRejected
+                    ? t(($) => $['upgrade.modelsUnavailable'], { ns: 'knowledgeUpgrade' })
+                    : ((getHttpErrorStatus(startMutation.error) === 409
+                        ? getRequestErrorMessage(startMutation.error)
+                        : undefined) ??
+                      describeRequestError(
+                        startMutation.error ?? discoveryQuery.error,
+                        t(($) => $['upgrade.startFailed'], { ns: 'knowledgeUpgrade' }),
+                      ))}
+                </p>
+              )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {canUpgrade && (
@@ -220,10 +270,11 @@ export function KnowledgeUpgradeDialog({
             {tCommon(($) => $['operation.cancel'])}
           </AlertDialogCancelButton>
           <AlertDialogConfirmButton
+            ref={startRef}
             tone="default"
             aria-describedby={modelCostNoticeId}
             loading={discoveryQuery.isFetching || startMutation.isPending}
-            disabled={!canUpgrade || !models.payload}
+            disabled={startUnavailable}
             onClick={startUpgrade}
           >
             {t(($) => $['upgrade.start'], { ns: 'knowledgeUpgrade' })}

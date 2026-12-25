@@ -1,6 +1,6 @@
 import type { KnowledgeFsUpgradePreparationResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { useRef } from 'react'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
@@ -166,6 +166,82 @@ describe('KnowledgeUpgradeDialog', () => {
       .toHaveFocus()
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
   })
+
+  it('explains unsupported document sources before model selection and prohibits submission', async () => {
+    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
+      can_retry: false,
+      can_upgrade: false,
+      job: null,
+      block_reason: 'unsupported_document_source',
+      unsupported_document_sources: ['local_file'],
+      models: null,
+    } satisfies KnowledgeFsUpgradePreparationResponse)
+    await renderDialog()
+
+    await expect
+      .element(page.getByRole('alert'))
+      .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
+    await expect
+      .element(page.getByRole('region', { name: 'knowledgeCreate.modelSettings' }))
+      .not.toBeInTheDocument()
+    await expect.element(startButton()).toBeDisabled()
+    expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
+  })
+
+  it.each(['unsupported source', 'upgrade in progress', 'discovery error'] as const)(
+    'restores keyboard focus when a conflict refresh blocks Start: %s',
+    async (outcome) => {
+      fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
+        apiError({
+          status: 409,
+          code: 'conflict',
+          message:
+            outcome === 'unsupported source'
+              ? 'Unsupported legacy document source types: local_file'
+              : 'Another upgrade is already in progress',
+        }),
+      )
+      await renderDialog()
+      await waitForRecommendedModels()
+
+      if (outcome === 'discovery error') {
+        fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockRejectedValue(
+          apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Discovery unavailable' }),
+        )
+      } else {
+        fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
+          can_retry: false,
+          can_upgrade: false,
+          job: outcome === 'upgrade in progress' ? job : null,
+          block_reason:
+            outcome === 'unsupported source'
+              ? 'unsupported_document_source'
+              : 'upgrade_in_progress',
+          unsupported_document_sources: outcome === 'unsupported source' ? ['local_file'] : [],
+          models: null,
+        } satisfies KnowledgeFsUpgradePreparationResponse)
+      }
+      const cancelButton = page.getByRole('button', { name: 'common.operation.cancel' })
+      await expect.element(cancelButton).toHaveFocus()
+      await userEvent.keyboard('{Tab}')
+      await expect.element(startButton()).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+
+      await expect
+        .element(page.getByRole('alert'))
+        .toMatchTextContent(
+          outcome === 'unsupported source'
+            ? 'knowledgeUpgrade.upgrade.unsupportedDocumentSource'
+            : 'Another upgrade is already in progress',
+        )
+      await expect.element(startButton()).toBeDisabled()
+      await expect.element(cancelButton).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+      await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
+      expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get).toHaveBeenCalledTimes(2)
+      expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('prefills recommended models and sends them with the upgrade request', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockResolvedValue(job)

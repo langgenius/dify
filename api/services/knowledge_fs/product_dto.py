@@ -475,6 +475,7 @@ class KnowledgeFSUpgradeJobListResponse(ResponseModel):
 type KnowledgeFSUpgradeBlockReason = Literal[
     "feature_disabled",
     "unsupported_dataset_provider",
+    "unsupported_document_source",
     "upgrade_in_progress",
     "retry_required",
     "already_upgraded",
@@ -486,6 +487,7 @@ class KnowledgeFSUpgradeDiscoveryResponse(ResponseModel):
     can_upgrade: bool
     can_retry: bool
     block_reason: KnowledgeFSUpgradeBlockReason | None = None
+    unsupported_document_sources: list[str] = Field(default_factory=list)
 
 
 class KnowledgeFSUpgradeModelChoice(BaseModel):

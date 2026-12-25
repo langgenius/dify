@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Échec de la mise à niveau",
   "upgrade.statusUpgrading": "Mise à niveau en cours",
   "upgrade.summary": "Base de connaissances : {{name}}",
+  "upgrade.unsupportedDocumentSource": "Cette base de connaissances contient des sources de documents qui ne sont pas encore prises en charge pour la mise à niveau vers une base de connaissances Agent ({{sources}}). Vous pouvez continuer à utiliser la base classique.",
   "upgrade.upgradedJustNow": "Mise à niveau effectuée à l’instant"
 }

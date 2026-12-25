@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "升级失败",
   "upgrade.statusUpgrading": "正在升级",
   "upgrade.summary": "知识库：{{name}}",
+  "upgrade.unsupportedDocumentSource": "该知识库包含当前版本暂不支持升级为 Agent 知识库的文档来源（{{sources}}）。原经典知识库可继续使用。",
   "upgrade.upgradedJustNow": "刚刚升级"
 }

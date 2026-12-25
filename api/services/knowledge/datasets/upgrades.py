@@ -116,11 +116,20 @@ class KnowledgeUpgradeApplicationService:
         """
         dataset = self._dataset_access.require_accessible(context, dataset_id)
         details = self._datasets.get_dataset(context, DatasetRef(dataset.workspace_id, dataset.id))
-        job = self._snapshots().get_latest(tenant_id=dataset.workspace_id, dataset_id=dataset.id)
+        snapshots = self._snapshots()
+        job = snapshots.get_latest(tenant_id=dataset.workspace_id, dataset_id=dataset.id)
+        feature_enabled = self._feature_enabled()
+        provider = str(details["provider"])
+        unsupported_sources = (
+            snapshots.get_unsupported_document_sources(tenant_id=dataset.workspace_id, dataset_ids=[dataset.id])
+            if feature_enabled and provider != "external"
+            else {}
+        )
         eligibility = upgrade_discovery_response(
             job,
-            feature_enabled=self._feature_enabled(),
-            dataset_provider=str(details["provider"]),
+            feature_enabled=feature_enabled,
+            dataset_provider=provider,
+            unsupported_document_sources=unsupported_sources.get(dataset.id),
         )
         recommendations = None
         if eligibility.can_upgrade:

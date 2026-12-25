@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Nadgradnja ni uspela",
   "upgrade.statusUpgrading": "Nadgrajevanje",
   "upgrade.summary": "Baza znanja: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Ta zbirka znanja vsebuje vire dokumentov, ki trenutno niso podprti pri nadgradnji v zbirko znanja Agent ({{sources}}). Klasično zbirko znanja lahko uporabljate še naprej.",
   "upgrade.upgradedJustNow": "Pravkar nadgrajeno"
 }
