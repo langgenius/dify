@@ -126,3 +126,28 @@ def test_parser_and_encoding_errors_are_validation_errors(content: bytes) -> Non
 def test_quota_rejects_positive_limit_overflow(size: int, record_count: int) -> None:
     with pytest.raises(AnnotationImportValidationError, match="exceeds the limit of your subscription"):
         AnnotationImportQuota(limit=5, size=size).validate(record_count=record_count)
+
+
+def test_rejects_over_maximum_valid_records_despite_skipped_rows() -> None:
+    stream = BytesIO(b"question,answer\nq1,a1\nq2,\nq3,a3\nq4,a4\n")
+
+    with pytest.raises(AnnotationImportValidationError, match="Maximum 2 records"):
+        parse_annotation_csv(stream, min_records=1, max_records=2)
+
+
+def test_accepts_maximum_valid_records_with_trailing_skipped_rows() -> None:
+    stream = BytesIO(b"question,answer\nq1,a1\nq2,a2\n,\n")
+
+    assert parse_annotation_csv(stream, min_records=1, max_records=2) == [
+        {"question": "q1", "answer": "a1"},
+        {"question": "q2", "answer": "a2"},
+    ]
+
+
+def test_valid_records_after_skipped_rows_are_not_dropped() -> None:
+    stream = BytesIO(b"question,answer\n,\nq1,a1\nq2,a2\n")
+
+    assert parse_annotation_csv(stream, min_records=1, max_records=2) == [
+        {"question": "q1", "answer": "a1"},
+        {"question": "q2", "answer": "a2"},
+    ]
