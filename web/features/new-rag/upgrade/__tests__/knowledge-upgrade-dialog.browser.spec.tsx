@@ -189,40 +189,59 @@ describe('KnowledgeUpgradeDialog', () => {
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
   })
 
-  it('refreshes discovery when a document source changes between preflight and start', async () => {
-    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
-      apiError({
-        status: 409,
-        code: 'conflict',
-        message: 'Unsupported legacy document source types: local_file',
-      }),
-    )
-    await renderDialog()
-    await waitForRecommendedModels()
+  it.each(['unsupported source', 'upgrade in progress', 'discovery error'] as const)(
+    'restores keyboard focus when a conflict refresh blocks Start: %s',
+    async (outcome) => {
+      fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
+        apiError({
+          status: 409,
+          code: 'conflict',
+          message:
+            outcome === 'unsupported source'
+              ? 'Unsupported legacy document source types: local_file'
+              : 'Another upgrade is already in progress',
+        }),
+      )
+      await renderDialog()
+      await waitForRecommendedModels()
 
-    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
-      can_retry: false,
-      can_upgrade: false,
-      job: null,
-      block_reason: 'unsupported_document_source',
-      unsupported_document_sources: ['local_file'],
-      models: null,
-    } satisfies KnowledgeFsUpgradePreparationResponse)
-    const cancelButton = page.getByRole('button', { name: 'common.operation.cancel' })
-    await expect.element(cancelButton).toHaveFocus()
-    await userEvent.keyboard('{Tab}')
-    await expect.element(startButton()).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
+      if (outcome === 'discovery error') {
+        fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockRejectedValue(
+          apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Discovery unavailable' }),
+        )
+      } else {
+        fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
+          can_retry: false,
+          can_upgrade: false,
+          job: outcome === 'upgrade in progress' ? job : null,
+          block_reason:
+            outcome === 'unsupported source'
+              ? 'unsupported_document_source'
+              : 'upgrade_in_progress',
+          unsupported_document_sources: outcome === 'unsupported source' ? ['local_file'] : [],
+          models: null,
+        } satisfies KnowledgeFsUpgradePreparationResponse)
+      }
+      const cancelButton = page.getByRole('button', { name: 'common.operation.cancel' })
+      await expect.element(cancelButton).toHaveFocus()
+      await userEvent.keyboard('{Tab}')
+      await expect.element(startButton()).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
 
-    await expect
-      .element(page.getByRole('alert'))
-      .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
-    await expect.element(startButton()).toBeDisabled()
-    await expect.element(cancelButton).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
-    expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).toHaveBeenCalledTimes(1)
-  })
+      await expect.element(page.getByRole('alert')).toBeVisible()
+      if (outcome === 'unsupported source') {
+        await expect
+          .element(page.getByRole('alert'))
+          .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
+      }
+      await expect.element(startButton()).toBeDisabled()
+      await expect.element(cancelButton).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+      await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
+      expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get).toHaveBeenCalledTimes(2)
+      expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).toHaveBeenCalledTimes(1)
+    },
+  )
 
   // spec: knowledge-upgrade/recommendations-are-usable
   it('prefills recommended models and sends them with the upgrade request', async () => {

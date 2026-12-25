@@ -98,9 +98,9 @@ function KnowledgeUpgradeSession({
     isDefinedError(startMutation.error) &&
     startMutation.error.code === 'knowledge_fs_upgrade_models_unavailable'
 
-  const sourceBlocked = unsupportedSources !== undefined
+  const startUnavailable = discoveryQuery.isError || !canUpgrade || !models.payload
   useLayoutEffect(() => {
-    if (!sourceBlocked || !startMutation.isError) return
+    if (!startUnavailable || discoveryQuery.isFetching || !startMutation.isError) return
     const cancel = cancelRef.current
     if (!cancel) return
     const activeElement = cancel.ownerDocument.activeElement
@@ -108,7 +108,7 @@ function KnowledgeUpgradeSession({
     // Restore focus inside the dialog without taking it from another active control.
     if (activeElement === startRef.current || activeElement === cancel.ownerDocument.body)
       cancel.focus()
-  }, [cancelRef, sourceBlocked, startMutation.isError])
+  }, [cancelRef, startUnavailable, discoveryQuery.isFetching, startMutation.isError])
 
   const startUpgrade = () => {
     if (
@@ -270,7 +270,7 @@ function KnowledgeUpgradeSession({
           tone="default"
           aria-describedby={modelCostNoticeId}
           loading={discoveryQuery.isFetching || startMutation.isPending}
-          disabled={discoveryQuery.isError || !canUpgrade || !models.payload}
+          disabled={startUnavailable}
           onClick={startUpgrade}
         >
           {t(($) => $['upgrade.start'], { ns: 'knowledgeUpgrade' })}
