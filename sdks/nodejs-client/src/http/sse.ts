@@ -100,6 +100,10 @@ export const parseSseStream = async function* <T>(stream: Readable): AsyncIterab
       eventName = line.slice('event:'.length).replace(/^ /, '')
       continue
     }
+    if (line === 'data') {
+      dataLines.push('')
+      continue
+    }
     if (line.startsWith('data:')) {
       dataLines.push(line.slice('data:'.length).replace(/^ /, ''))
       continue

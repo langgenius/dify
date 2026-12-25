@@ -109,6 +109,13 @@ describe('sse parsing', () => {
     )
   })
 
+  it('toText preserves blank lines from data fields without a colon', async () => {
+    const stream = Readable.from(['data: first\ndata\ndata: last\n\n'])
+    expect(await createSseStream(stream, { status: 200, headers: {} }).toText()).toBe(
+      'first\n\nlast',
+    )
+  })
+
   it('parses event and data lines', async () => {
     const stream = Readable.from(['event: message\n', 'data: {"answer":"hi"}\n', '\n'])
     const events: Array<{ event?: string; data: unknown; raw: string }> = []
