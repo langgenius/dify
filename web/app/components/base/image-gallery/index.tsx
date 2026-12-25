@@ -2,7 +2,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lightbox, LightboxContent, LightboxTrigger } from '@/app/components/base/lightbox'
-import s from './style.module.css'
 
 type Props = {
   srcs: string[]
@@ -57,13 +56,16 @@ const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
 
   return (
     <Lightbox items={items} open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
-      <div className={cn(s[`img-${imgNum}`], 'flex flex-wrap')} data-testid="image-gallery">
+      <div
+        className={cn('flex flex-wrap gap-2', items.length > 0 && 'pb-2')}
+        data-testid="image-gallery"
+      >
         {srcs.map((src, index) =>
           !src || failedSrcs.includes(src) ? null : (
             <LightboxTrigger
               key={index}
               value={`${index}`}
-              className={s.item}
+              className="max-h-50 appearance-none overflow-hidden rounded-lg border-0 bg-transparent p-0 leading-0"
               style={imgStyle}
               aria-label={t(($) => $['imageGallery.previewImage'], {
                 index: index + 1,
@@ -71,7 +73,10 @@ const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
               })}
             >
               <img
-                className={s.image}
+                className={cn(
+                  'block max-h-50 object-contain object-center',
+                  imgNum === 1 ? 'w-auto max-w-full' : 'w-full',
+                )}
                 src={src}
                 alt=""
                 data-testid="gallery-image" // Added for testing
