@@ -54,6 +54,10 @@ class AgentBackendTransportError(AgentBackendError):
     """Raised for timeout or request-level failures talking to Agent backend."""
 
 
+class AgentBackendTimeoutError(AgentBackendTransportError):
+    """Raised when an Agent backend request or event deadline expires."""
+
+
 class AgentBackendHTTPError(AgentBackendTransportError):
     """Raised for Agent backend HTTP errors after status/detail normalization."""
 
@@ -106,3 +110,21 @@ class AgentBackendRunFailedError(AgentBackendError):
         self.source_event_id = source_event_id
         display_message = message or f"Agent backend run failed: {run_id}"
         super().__init__(f"{display_message} (agent_run_id={run_id})")
+
+
+def backend_error_http_relay(exc: AgentBackendError) -> tuple[int, str] | None:
+    """Map relayable Agent backend failures to ``(http_status, error_code)``.
+
+    Returns ``None`` for generic/application-level backend errors (ordinary run
+    failures, binding-lost errors, request-build errors, or wrapped finalization
+    timeouts) that callers report as standard 400 ``completion_request_error``.
+    """
+    if isinstance(exc, AgentBackendRunFailedError) and exc.error_type == RunFailureType.AGENT_RUN_LIMIT_EXCEEDED:
+        return int(HTTPStatus.BAD_REQUEST), RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value
+    if isinstance(exc, AgentBackendHTTPError):
+        if backend_reported_failure(exc):
+            return exc.status_code, backend_error_detail(exc)[0]
+        return int(HTTPStatus.BAD_GATEWAY), "agent_backend_error"
+    if isinstance(exc, AgentBackendTransportError | AgentBackendStreamError | AgentBackendValidationError):
+        return int(HTTPStatus.BAD_GATEWAY), "agent_backend_error"
+    return None

@@ -9,6 +9,7 @@ from clients.agent_backend.errors import (
     AgentBackendHTTPError,
     AgentBackendRequestBuildError,
     AgentBackendStreamError,
+    AgentBackendTimeoutError,
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
@@ -133,6 +134,7 @@ def test_convert_routes_stream_response_by_invoke_from() -> None:
         (AgentBackendHTTPError("bad request", status_code=422, detail={"code": ""}), 422, "agent_backend_error"),
         (AgentBackendHTTPError("invalid DTO", status_code=200, detail=[]), 502, "agent_backend_error"),
         (AgentBackendTransportError("timeout"), 502, "agent_backend_error"),
+        (AgentBackendTimeoutError("timeout"), 502, "agent_backend_error"),
         (AgentBackendStreamError("incomplete SSE"), 502, "agent_backend_error"),
         (AgentBackendValidationError("invalid DTO", detail=[]), 502, "agent_backend_error"),
         (AgentBackendRequestBuildError("invalid config"), 400, "completion_request_error"),
