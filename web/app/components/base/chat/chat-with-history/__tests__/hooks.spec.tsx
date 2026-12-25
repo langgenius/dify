@@ -565,6 +565,99 @@ describe('useChatWithHistory', () => {
         { id: 'conversation-1', name: 'Renamed' },
       ])
     })
+
+    it('should drop a late generated name after the conversation was renamed', async () => {
+      mockFetchConversations.mockResolvedValue(createConversationData({ data: [] }))
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockResolvedValue(undefined)
+      const { promise: generatedName, resolve: resolveGeneratedName } =
+        createDeferred<ConversationItem>()
+      mockGenerationConversationName.mockReturnValue(generatedName)
+      const { result, queryClient } = await renderWithClient(() => useChatWithHistory())
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned
+            ? []
+            : [createConversationItem({ id: 'conversation-new', name: 'Original' })],
+        }),
+      )
+      act(() => {
+        result.current.handleNewConversationCompleted('conversation-new')
+      })
+      await waitFor(() => expect(result.current.conversationList[0]?.name).toBe('Original'))
+      await waitFor(() =>
+        expect(queryClient.isFetching({ queryKey: shareQueryKeys.conversations })).toBe(0),
+      )
+
+      await act(async () => {
+        await result.current.handleRenameConversation('conversation-new', 'Renamed', {
+          onSuccess: vi.fn(),
+        })
+      })
+      expect(result.current.conversationList[0]?.name).toBe('Renamed')
+
+      await act(async () => {
+        resolveGeneratedName(createConversationItem({ id: 'conversation-new', name: 'Generated' }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(result.current.conversationList[0]).toMatchObject({
+        id: 'conversation-new',
+        name: 'Renamed',
+      })
+      expect(result.current.currentConversationItem).toMatchObject({
+        id: 'conversation-new',
+        name: 'Renamed',
+      })
+    })
+
+    it('should still apply a late generated name after a rename attempt fails', async () => {
+      mockFetchConversations.mockResolvedValue(createConversationData({ data: [] }))
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockRejectedValueOnce(new Error('Rename failed'))
+      const { promise: generatedName, resolve: resolveGeneratedName } =
+        createDeferred<ConversationItem>()
+      mockGenerationConversationName.mockReturnValue(generatedName)
+      const { result, queryClient } = await renderWithClient(() => useChatWithHistory())
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned
+            ? []
+            : [createConversationItem({ id: 'conversation-new', name: 'Original' })],
+        }),
+      )
+      act(() => {
+        result.current.handleNewConversationCompleted('conversation-new')
+      })
+      await waitFor(() => expect(result.current.conversationList[0]?.name).toBe('Original'))
+      await waitFor(() =>
+        expect(queryClient.isFetching({ queryKey: shareQueryKeys.conversations })).toBe(0),
+      )
+
+      await act(async () => {
+        await result.current.handleRenameConversation('conversation-new', 'Renamed', {
+          onSuccess: vi.fn(),
+        })
+      })
+      expect(result.current.conversationList[0]?.name).toBe('Original')
+
+      await act(async () => {
+        resolveGeneratedName(createConversationItem({ id: 'conversation-new', name: 'Generated' }))
+      })
+
+      await waitFor(() =>
+        expect(result.current.conversationList[0]).toMatchObject({
+          id: 'conversation-new',
+          name: 'Generated',
+        }),
+      )
+      expect(result.current.currentConversationItem).toMatchObject({
+        id: 'conversation-new',
+        name: 'Generated',
+      })
+    })
   })
 
   describe('Chat list gating', () => {
