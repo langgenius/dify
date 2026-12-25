@@ -1,3 +1,4 @@
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import {
   AlertDialog,
@@ -25,16 +26,17 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { hasPermission } from '@/utils/permission'
 import { DeleteKnowledgeForm } from '../delete-knowledge-form'
+import { newKnowledgeCreatePath } from '../routes'
 import { KnowledgeUpgradeCard } from '../upgrade/knowledge-upgrade-card'
 import { useKnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import { matchesKnowledgeUpgradeFilters } from '../upgrade/knowledge-upgrade-filters'
+import { KnowledgeGuide } from './guide/dialog'
 import { KnowledgeSpaceCard } from './knowledge-space-card'
 import { NewKnowledgeEmptyState, NewKnowledgeLoadingState, NewKnowledgePageState } from './states'
 
@@ -89,8 +91,8 @@ function isUnavailableError(error: unknown) {
   return status === 404 || status === 503
 }
 
-export function NewKnowledgeList() {
-  const { t } = useTranslation(['knowledgeSpace', 'dataset'])
+export function NewKnowledgeList({ guideDialog }: { guideDialog: DialogHandle }) {
+  const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
   const listRef = useRef<HTMLElement>(null)
   const [deleteDialog] = useState(() =>
@@ -106,14 +108,13 @@ export function NewKnowledgeList() {
       meta: { errorToast: false },
     }),
   )
+  const [guideOpen, setGuideOpen] = useState(false)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [highlightedControlSpaceId, setHighlightedControlSpaceId] = useState<string>()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const uploadAvailable = useAtomValue(knowledgeFsUploadEnabledAtom)
   const { dismissUpgrade, settleUpgrade, upgrades } = useKnowledgeUpgrade()
   const canCreate = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
-  const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
-  const createLabel = tCommon(($) => $['operation.create'])
+  const createLabel = t(($) => $.createTitle, { ns: 'knowledgeCreate' })
   const [searchValue, setSearchValue] = useQueryState('query', searchParser)
   const debouncedSearchValue = useDebouncedValue(searchValue.trim(), 300)
   const [creatorIds, setCreatorIds] = useQueryState('creator_ids', creatorIdsParser)
@@ -214,6 +215,17 @@ export function NewKnowledgeList() {
   )
   const hasVisibleKnowledge = visibleKnowledgeSpaces.length > 0 || pendingUpgradeCards.length > 0
 
+  const firstRun =
+    Boolean(knowledgeSpacesQuery.data) &&
+    !knowledgeSpacesQuery.isPlaceholderData &&
+    !upgradeRecoveryPending &&
+    !upgradeRecoveryError &&
+    !hasVisibleKnowledge &&
+    !debouncedSearchValue &&
+    !searchValue.trim() &&
+    creatorIds.length === 0 &&
+    tagIds.length === 0
+
   const refetchUpgradeRecovery = () => {
     void upgradeJobsQuery.refetch()
     upgradeDatasetsQueries.forEach((query) => void query.refetch())
@@ -254,42 +266,46 @@ export function NewKnowledgeList() {
       aria-label={t(($) => $.new)}
       className="relative flex grow flex-col overflow-y-auto bg-background-body focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
-      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <TagFilter
-            type="knowledge"
-            value={tagIds}
-            onChange={(nextTagIds) => void setTagIds(nextTagIds)}
-            onOpenTagManagement={() => setShowTagManagementDialog(true)}
-            showLeadingIcon={false}
-            triggerClassName="min-w-0"
-          />
-          <CreatorFilter
-            value={creatorIds}
-            onChange={(nextCreatorIds) => void setCreatorIds(nextCreatorIds)}
-          />
-          <SearchInput
-            className="w-full min-w-0 sm:w-50"
-            value={searchValue}
-            onValueChange={(value) => void setSearchValue(value || null)}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          {canCreate && (
-            <Link
-              to="/datasets/new/create"
-              className={cn(
-                buttonVariants({ variant: 'primary', size: 'md' }),
-                'w-24 gap-0.5 overflow-hidden p-2!',
-              )}
-            >
-              <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-              <span className="ps-1">{createLabel}</span>
-            </Link>
-          )}
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <KnowledgeGuide handle={guideDialog} onOpenChange={setGuideOpen} />
+      {!firstRun && (
+        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <TagFilter
+              type="knowledge"
+              value={tagIds}
+              onChange={(nextTagIds) => void setTagIds(nextTagIds)}
+              onOpenTagManagement={() => setShowTagManagementDialog(true)}
+              showLeadingIcon={false}
+              triggerClassName="min-w-0"
+            />
+            <CreatorFilter
+              value={creatorIds}
+              onChange={(nextCreatorIds) => void setCreatorIds(nextCreatorIds)}
+            />
+            <SearchInput
+              className="w-full min-w-0 sm:w-50"
+              placeholder={t(($) => $.searchAgent)}
+              value={searchValue}
+              onValueChange={(value) => void setSearchValue(value || null)}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            {canCreate && (
+              <Link
+                to={newKnowledgeCreatePath}
+                className={cn(
+                  buttonVariants({ variant: 'primary', size: 'md' }),
+                  'max-w-full gap-0.5 px-3',
+                )}
+              >
+                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+                <span className="ps-1">{createLabel}</span>
+              </Link>
+            )}
+          </div>
+        </header>
+      )}
+      <div className="flex flex-1 flex-col">
         {knowledgeSpacesQuery.isPending ||
         (knowledgeSpacesQuery.isPlaceholderData && !hasVisibleKnowledge) ||
         (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
@@ -341,12 +357,8 @@ export function NewKnowledgeList() {
               }
             />
           </div>
-        ) : !hasVisibleKnowledge && creatorIds.length === 0 && tagIds.length === 0 ? (
-          <NewKnowledgeEmptyState
-            canConnect={canConnect}
-            canCreate={canCreate}
-            uploadAvailable={uploadAvailable}
-          />
+        ) : firstRun ? (
+          <NewKnowledgeEmptyState canCreate={canCreate} guideOpen={guideOpen} />
         ) : !hasVisibleKnowledge ? (
           <div className="flex min-h-105 items-center justify-center px-6 text-center text-text-tertiary">
             {tCommon(($) => $['operation.noSearchResults'], {

@@ -1,6 +1,6 @@
 import type { ExternalAgentListItem } from '../components/external-agent-list'
-import type { SceneScript } from './scene-context'
-import type { ExternalAgentGuideSceneProps } from './scene-frame'
+import type { SceneScript } from '@/app/components/base/quick-guide/scene-context'
+import type { GuideSceneProps } from '@/app/components/base/quick-guide/scene-frame'
 import type { TestAgentRun } from '@/features/agent-v2/external-agent/overview/test-run/use-test-run'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -9,16 +9,16 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useTranslation } from 'react-i18next'
-import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
-import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
-import { sampleAgent } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './scene-context'
-import { ExternalAgentGuideSceneFrame } from './scene-frame'
+} from '@/app/components/base/quick-guide/scene-context'
+import { GuideSceneFrame } from '@/app/components/base/quick-guide/scene-frame'
+import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
+import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
+import { sampleAgent } from './sample'
 
 const beats = { drawer: 1, filled: 2.7, running: 4.05, succeeded: 5.15 }
 const closeUp = 2.2
@@ -89,19 +89,12 @@ const succeededRun: TestAgentRun = {
  * Opening the test drawer from an agent's Overview, filling the task from a sample request, then
  * scrolling to send it and landing on the sample agent's response.
  */
-export function ExternalAgentGuideTestScene({
-  playback,
-  onPlaybackChange,
-}: ExternalAgentGuideSceneProps) {
+export function ExternalAgentGuideTestScene(props: GuideSceneProps) {
   return (
-    <ExternalAgentGuideSceneFrame
-      script={script}
-      playback={playback}
-      onPlaybackChange={onPlaybackChange}
-    >
+    <GuideSceneFrame script={script} {...props}>
       <OverviewOutline />
       <TestDrawer />
-    </ExternalAgentGuideSceneFrame>
+    </GuideSceneFrame>
   )
 }
 

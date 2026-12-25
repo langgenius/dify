@@ -1,8 +1,8 @@
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './analytics'
-import type { ExternalAgentGuidePlayback } from './scene-context'
-import type { ExternalAgentGuideSceneProps } from './scene-frame'
+import type { GuidePlayback } from '@/app/components/base/quick-guide/scene-context'
+import type { GuideSceneProps } from '@/app/components/base/quick-guide/scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -40,7 +40,7 @@ type GuideStepKey = (typeof steps)[number]
 
 const sceneLoaders: Record<
   GuideStepKey,
-  () => Promise<{ default: ComponentType<ExternalAgentGuideSceneProps> }>
+  () => Promise<{ default: ComponentType<GuideSceneProps> }>
 > = {
   connect: () =>
     import('./connect-scene').then((m) => ({ default: m.ExternalAgentGuideConnectScene })),
@@ -93,7 +93,7 @@ function GuideSession({
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [step, setStep] = useState(0)
-  const [playback, setPlayback] = useState<ExternalAgentGuidePlayback>('auto')
+  const [playback, setPlayback] = useState<GuidePlayback>('auto')
   const track = useExternalAgentGuideTracking()
   const onSessionStart = useEffectEvent(() => {
     track({ action: 'opened', entry_point: entryPoint })
@@ -185,7 +185,12 @@ function GuideSession({
       </DialogHeader>
       <DialogBody className="@container">
         <Suspense key={steps[step]} fallback={<SceneLoading />}>
-          <Scene playback={playback} onPlaybackChange={setPlayback} />
+          <Scene
+            playback={playback}
+            onPlaybackChange={setPlayback}
+            playLabel={t(($) => $['external.guide.demo.play'])}
+            pauseLabel={t(($) => $['external.guide.demo.pause'])}
+          />
         </Suspense>
       </DialogBody>
       <DialogFooter>

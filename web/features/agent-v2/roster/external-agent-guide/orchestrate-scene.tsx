@@ -1,19 +1,19 @@
-import type { SceneScript } from './scene-context'
-import type { ExternalAgentGuideSceneProps } from './scene-frame'
+import type { SceneScript } from '@/app/components/base/quick-guide/scene-context'
+import type { GuideSceneProps } from '@/app/components/base/quick-guide/scene-frame'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import BlockIcon from '@/app/components/workflow/block-icon'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { sampleAgent, sampleDifyAgents } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './scene-context'
-import { ExternalAgentGuideSceneFrame } from './scene-frame'
+} from '@/app/components/base/quick-guide/scene-context'
+import { GuideSceneFrame } from '@/app/components/base/quick-guide/scene-frame'
+import BlockIcon from '@/app/components/workflow/block-icon'
+import { BlockEnum } from '@/app/components/workflow/types'
+import { sampleAgent, sampleDifyAgents } from './sample'
 
 const beats = { selector: 1.9, external: 2.8 }
 const script: SceneScript<keyof typeof beats, 'agent' | 'external' | 'row' | 'menus'> = {
@@ -45,16 +45,9 @@ const searchControlClassName =
   'flex h-8 items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 system-sm-regular text-components-input-text-placeholder'
 
 /** Hovering Agent in the add-node menu and picking an external agent from its selector. */
-export function ExternalAgentGuideOrchestrateScene({
-  playback,
-  onPlaybackChange,
-}: ExternalAgentGuideSceneProps) {
+export function ExternalAgentGuideOrchestrateScene(props: GuideSceneProps) {
   return (
-    <ExternalAgentGuideSceneFrame
-      script={script}
-      playback={playback}
-      onPlaybackChange={onPlaybackChange}
-    >
+    <GuideSceneFrame script={script} {...props}>
       <div
         className="absolute inset-0 bg-workflow-canvas-workflow-bg"
         style={{
@@ -66,7 +59,7 @@ export function ExternalAgentGuideOrchestrateScene({
         <StartNode />
         <Menus />
       </div>
-    </ExternalAgentGuideSceneFrame>
+    </GuideSceneFrame>
   )
 }
 

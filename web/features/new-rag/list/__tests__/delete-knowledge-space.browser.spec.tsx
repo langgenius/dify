@@ -1,4 +1,5 @@
 import type { consoleClient } from '@/service/console'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -81,7 +82,7 @@ async function setup(ids: string[]) {
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
-        <NewKnowledgeList />
+        <NewKnowledgeList guideDialog={createDialogHandle()} />
       </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
