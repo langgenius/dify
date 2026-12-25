@@ -137,8 +137,6 @@ it('scrolls to a node added outside the viewport after the canvas loads', async 
 
 it('keeps the expanded LLM chat prompt editor visible inside the node panel without collapsing', async () => {
   const screen = await renderEditor({
-    withLayout: true,
-    docked: false,
     nodes: [
       createNode({
         id: 'review-llm',

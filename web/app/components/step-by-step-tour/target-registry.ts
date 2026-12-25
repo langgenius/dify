@@ -428,7 +428,6 @@ const isStepByStepTourHomeGuideGroup = (
 const isStepByStepTourStudioGuideGroup = (
   guideGroup?: StepByStepTourGuideGroup,
 ): guideGroup is StudioGuideGroup =>
-  guideGroup === 'studioEmpty' ||
   guideGroup === 'studioEmptyLegacy' ||
   guideGroup === 'studioWithApps' ||
   guideGroup === 'studioNoCreateEmpty' ||
