@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { CrawlPreviewPage as PreviewPage } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'

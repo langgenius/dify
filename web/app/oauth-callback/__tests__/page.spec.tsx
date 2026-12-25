@@ -27,7 +27,6 @@ describe('OAuthCallback page', () => {
   it('renders a success message when opened in a new tab with a subscription_id (#39752)', () => {
     vi.mocked(useOAuthCallback).mockReturnValue({
       hasOpener: false,
-      finished: true,
       error: null,
       errorDescription: null,
     })
@@ -43,7 +42,6 @@ describe('OAuthCallback page', () => {
   it('renders an error message with the provider description when the provider reported an error (#39752)', () => {
     vi.mocked(useOAuthCallback).mockReturnValue({
       hasOpener: false,
-      finished: true,
       error: 'access_denied',
       errorDescription: 'Please re-authorize the app.',
     })
@@ -56,7 +54,6 @@ describe('OAuthCallback page', () => {
   it('falls back to a generic error hint when the provider did not supply an error_description', () => {
     vi.mocked(useOAuthCallback).mockReturnValue({
       hasOpener: false,
-      finished: true,
       error: 'server_error',
       errorDescription: null,
     })

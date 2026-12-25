@@ -1,4 +1,3 @@
-'use client'
 import type { BlockEnum } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
@@ -9,10 +8,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useMarketplace } from '@/features/marketplace/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -287,7 +286,7 @@ function AllStartBlocks({
                 'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 isPanelVariant && 'gap-1',
               )}
-              href={marketplace.category(PluginCategoryEnum.trigger)}
+              to={marketplace.category(PluginCategoryEnum.trigger)}
               target="_blank"
               rel="noopener noreferrer"
             >

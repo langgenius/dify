@@ -1,27 +1,23 @@
 import json
-import uuid
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, override
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.common import workflow_response_converter
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter, WorkflowVariableMapping
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
-from core.app.apps.workflow_app_runner import dispatch_human_input_form_delivery_task
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     NodeExecutionSnapshot,
-    QueueEvent,
     QueueHumanInputFormFilledEvent,
     QueueHumanInputFormTimeoutEvent,
     QueueIterationCompletedEvent,
@@ -48,19 +44,14 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
-from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
-from graphon.enums import BuiltinNodeTypes, NodeType, WorkflowNodeExecutionMetadataKey
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated]
+from graphon.enums import BuiltinNodeTypes, NodeType, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variable_loader import DUMMY_VARIABLE_LOADER
 from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
-from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
-from graphon.variables.variables import Variable
+from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
-from models import Account as _workflow_response_converter_truncation_Account
-from models.account import Account as _workflow_pause_events_Account
-from models.account import Account as _workflow_response_converter_human_input_Account
-from models.account import Account as _workflow_response_converter_resumption_Account
+from models import Account
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
@@ -70,244 +61,124 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 _QUEUE_WORKFLOW_STARTED_ADAPTER: TypeAdapter[QueueWorkflowStartedEvent] = TypeAdapter(QueueWorkflowStartedEvent)
 
 
-class TestWorkflowResponseConverterCases:
-    class TestWorkflowResponseConverterFetchFilesFromVariableValue:
-        """Test class for WorkflowResponseConverter._fetch_files_from_variable_value method"""
+def _file(file_id: str) -> File:
+    return File(
+        file_id=file_id,
+        file_type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        related_id="related_123",
+        filename=f"{file_id}.txt",
+        extension=".txt",
+        mime_type="text/plain",
+        size=1024,
+        storage_key="storage_key_123",
+    )
 
-        def create_test_file(self, file_id: str = "test_file_1") -> File:
-            """Create a test File object"""
-            return File(
-                file_id=file_id,
-                file_type=FileType.DOCUMENT,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                related_id="related_123",
-                filename=f"{file_id}.txt",
-                extension=".txt",
-                mime_type="text/plain",
-                size=1024,
-                storage_key="storage_key_123",
-            )
 
-        def create_file_dict(self, file_id: str = "test_file_dict") -> dict[str, int | str | None]:
-            """Serialize a real File for the legacy mapping branch."""
-            return dict(self.create_test_file(file_id).to_dict())
+def _file_dict(file_id: str) -> dict[str, str | int]:
+    return {
+        "dify_model_identity": FILE_MODEL_IDENTITY,
+        "id": file_id,
+        "tenant_id": "test_tenant",
+        "type": "document",
+        "transfer_method": "local_file",
+        "related_id": "related_456",
+        "filename": f"{file_id}.txt",
+        "extension": ".txt",
+        "mime_type": "text/plain",
+        "size": 2048,
+        "url": "http://example.com/file.txt",
+    }
 
-        def test_fetch_files_from_variable_value_with_none(self) -> None:
-            """None is accepted and normalized to an empty file list."""
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(None)
-            assert result == []
 
-        def test_fetch_files_from_variable_value_with_empty_dict(self) -> None:
-            """Test with empty dictionary"""
-            result = WorkflowResponseConverter._fetch_files_from_variable_value({})
-            assert result == []
+class TestFetchFilesFromVariableValue:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(None, id="none"),
+            pytest.param({}, id="empty-dict"),
+            pytest.param([], id="empty-list"),
+            pytest.param(ArrayFileSegment(value=[]), id="empty-file-array"),
+            pytest.param(StringSegment(value="text"), id="non-file-segment"),
+            pytest.param([42, "string", None], id="list-of-scalars"),
+            pytest.param([[_file_dict("nested_file"), ["inner_list"]], {"nested": "dict"}], id="nested-list"),
+            pytest.param(
+                {"dify_model_identity": "wrong_identity", "id": "invalid_file", "filename": "test.txt"},
+                id="dict-with-wrong-identity",
+            ),
+            pytest.param({"id": "no_identity_file", "filename": "test.txt"}, id="dict-without-identity"),
+            pytest.param({"file_key": _file("dict_obj_file")}, id="file-inside-dict"),
+        ],
+    )
+    def test_values_without_a_direct_file_return_nothing(
+        self, value: File | Segment | dict[Any, Any] | list[Any] | None
+    ) -> None:
+        assert WorkflowResponseConverter._fetch_files_from_variable_value(value) == []
 
-        def test_fetch_files_from_variable_value_with_empty_list(self) -> None:
-            """Test with empty list"""
-            result = WorkflowResponseConverter._fetch_files_from_variable_value([])
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_file_segment(self) -> None:
-            """Test with valid FileSegment"""
-            test_file = self.create_test_file("segment_file")
-            file_segment = FileSegment(value=test_file)
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(file_segment)
-
-            assert len(result) == 1
-            assert isinstance(result[0], dict)
-            assert result[0]["id"] == "segment_file"
-            assert result[0]["dify_model_identity"] == FILE_MODEL_IDENTITY
-
-        def test_fetch_files_from_variable_value_with_array_file_segment_single(self) -> None:
-            """Test with ArrayFileSegment containing single file"""
-            test_file = self.create_test_file("array_file_1")
-            array_segment = ArrayFileSegment(value=[test_file])
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(array_segment)
-
-            assert len(result) == 1
-            assert isinstance(result[0], dict)
-            assert result[0]["id"] == "array_file_1"
-
-        def test_fetch_files_from_variable_value_with_array_file_segment_multiple(self) -> None:
-            """Test with ArrayFileSegment containing multiple files"""
-            test_file_1 = self.create_test_file("array_file_1")
-            test_file_2 = self.create_test_file("array_file_2")
-            array_segment = ArrayFileSegment(value=[test_file_1, test_file_2])
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(array_segment)
-
-            assert len(result) == 2
-            assert result[0]["id"] == "array_file_1"
-            assert result[1]["id"] == "array_file_2"
-
-        def test_fetch_files_from_variable_value_with_array_file_segment_empty(self) -> None:
-            """Test with ArrayFileSegment containing empty array"""
-            array_segment = ArrayFileSegment(value=[])
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(array_segment)
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_list_of_file_dicts(self) -> None:
-            """Test with list containing file dictionaries"""
-            file_dict_1 = self.create_file_dict("list_file_1")
-            file_dict_2 = self.create_file_dict("list_file_2")
-            test_list = [file_dict_1, file_dict_2]
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(test_list)
-
-            assert len(result) == 2
-            assert result[0]["id"] == "list_file_1"
-            assert result[1]["id"] == "list_file_2"
-
-        def test_fetch_files_from_variable_value_with_list_of_file_objects(self) -> None:
-            """Test with list containing File objects"""
-            file_obj_1 = self.create_test_file("list_obj_1")
-            file_obj_2 = self.create_test_file("list_obj_2")
-            test_list = [file_obj_1, file_obj_2]
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(test_list)
-
-            assert len(result) == 2
-            assert result[0]["id"] == "list_obj_1"
-            assert result[1]["id"] == "list_obj_2"
-
-        def test_fetch_files_from_variable_value_with_list_mixed_valid_invalid(self) -> None:
-            """Test with list containing mix of valid files and invalid items"""
-            file_dict = self.create_file_dict("mixed_file")
-            invalid_dict = {"not_a_file": "value"}
-            test_list = [file_dict, invalid_dict, "string_item", 123]
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(test_list)
-
-            assert len(result) == 1
-            assert result[0]["id"] == "mixed_file"
-
-        def test_fetch_files_from_variable_value_with_list_nested_structures(self) -> None:
-            """Test with list containing nested structures"""
-            file_dict = self.create_file_dict("nested_file")
-            nested_list = [file_dict, ["inner_list"]]
-            test_list = [nested_list, {"nested": "dict"}]
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(test_list)
-
-            # Should not process nested structures in list items
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_dict_incorrect_identity(self) -> None:
-            """Test with dictionary having incorrect dify_model_identity"""
-            invalid_dict = {"dify_model_identity": "wrong_identity", "id": "invalid_file", "filename": "test.txt"}
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(invalid_dict)
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_dict_missing_identity(self) -> None:
-            """Test with dictionary missing dify_model_identity"""
-            invalid_dict = {"id": "no_identity_file", "filename": "test.txt"}
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(invalid_dict)
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_dict_file_object(self) -> None:
-            """Test with dictionary containing File object"""
-            file_obj = self.create_test_file("dict_obj_file")
-            test_dict = {"file_key": file_obj}
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(test_dict)
-
-            # Should not extract File objects from dict values
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_mixed_data_types(self) -> None:
-            """Test with various mixed data types"""
-            mixed_data = {"string": "text", "number": 42, "boolean": True, "null": None, "dify_model_identity": "wrong"}
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(mixed_data)
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_invalid_objects(self) -> None:
-            """Test with invalid objects that are not supported types"""
-            # Test with an invalid dict that doesn't match expected patterns
-            invalid_dict = {"custom_key": "custom_value"}
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(invalid_dict)
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_string_input(self) -> None:
-            """Test with string input (unsupported type)"""
-            # Since method expects Union[dict, list, Segment], test with empty list instead
-            result = WorkflowResponseConverter._fetch_files_from_variable_value([])
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_with_number_input(self) -> None:
-            """Test with number input (unsupported type)"""
-            # Test with list containing numbers (should be ignored)
-            result = WorkflowResponseConverter._fetch_files_from_variable_value([42, "string", None])
-
-            assert result == []
-
-        def test_fetch_files_from_variable_value_return_type_is_sequence(self) -> None:
-            """Test that return type is Sequence[Mapping[str, Any]]"""
-            file_dict = self.create_file_dict("type_test_file")
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(file_dict)
-
-            assert isinstance(result, Sequence)
-            assert len(result) == 1
-            assert isinstance(result[0], Mapping)
-            assert all(isinstance(key, str) for key in result[0])
-
-        def test_fetch_files_from_variable_value_preserves_file_properties(self) -> None:
-            """Test that all file properties are preserved in the result"""
-            original_file = self.create_test_file("property_test")
-            file_segment = FileSegment(value=original_file)
-
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(file_segment)
-
-            assert len(result) == 1
-            file_dict = result[0]
-            assert file_dict["id"] == "property_test"
-            assert "tenant_id" not in file_dict
-            assert file_dict["type"] == "document"
-            assert file_dict["transfer_method"] == "local_file"
-            assert file_dict["filename"] == "property_test.txt"
-            assert file_dict["extension"] == ".txt"
-            assert file_dict["mime_type"] == "text/plain"
-            assert file_dict["size"] == 1024
-
-        def test_fetch_files_from_variable_value_with_complex_nested_scenario(self) -> None:
-            """Test complex scenario with nested valid and invalid data"""
-            file_dict = self.create_file_dict("complex_file")
-            file_obj = self.create_test_file("complex_obj")
-
-            # Complex nested structure
-            complex_data = [
-                file_dict,  # Valid file dict
-                file_obj,  # Valid file object
-                {  # Invalid dict
-                    "not_file": "data",
-                    "nested": {"deep": "value"},
-                },
-                [  # Nested list (should be ignored)
-                    self.create_file_dict("nested_file")
+    @pytest.mark.parametrize(
+        ("value", "expected_ids"),
+        [
+            pytest.param(_file("file_obj"), ["file_obj"], id="file"),
+            pytest.param(ArrayFileSegment(value=[_file("array_file_1")]), ["array_file_1"], id="one-file-array"),
+            pytest.param(
+                ArrayFileSegment(value=[_file("array_file_1"), _file("array_file_2")]),
+                ["array_file_1", "array_file_2"],
+                id="two-file-array",
+            ),
+            pytest.param(
+                [_file_dict("list_file_1"), _file_dict("list_file_2")],
+                ["list_file_1", "list_file_2"],
+                id="list-of-file-dicts",
+            ),
+            pytest.param([_file("list_obj_1"), _file("list_obj_2")], ["list_obj_1", "list_obj_2"], id="list-of-files"),
+            pytest.param(
+                [_file_dict("mixed_file"), {"not_a_file": "value"}, "string_item", 123],
+                ["mixed_file"],
+                id="one-file-among-other-items",
+            ),
+            pytest.param(
+                [
+                    _file_dict("complex_file"),
+                    _file("complex_obj"),
+                    {"not_file": "data", "nested": {"deep": "value"}},
+                    [_file_dict("nested_file")],
+                    "string",
+                    None,
+                    42,
                 ],
-                "string",  # Invalid string
-                None,  # None value
-                42,  # Invalid number
-            ]
+                ["complex_file", "complex_obj"],
+                id="mixed-files-among-other-items",
+            ),
+        ],
+    )
+    def test_files_are_returned_in_order(
+        self, value: File | Segment | dict[Any, Any] | list[Any] | None, expected_ids: list[str]
+    ) -> None:
+        result = WorkflowResponseConverter._fetch_files_from_variable_value(value)
 
-            result = WorkflowResponseConverter._fetch_files_from_variable_value(complex_data)
+        assert [file["id"] for file in result] == expected_ids
+        assert all(isinstance(file, dict) for file in result)
 
-            assert len(result) == 2
-            assert result[0]["id"] == "complex_file"
-            assert result[1]["id"] == "complex_obj"
+    def test_file_dict_is_returned_unchanged(self) -> None:
+        result = WorkflowResponseConverter._fetch_files_from_variable_value(_file_dict("type_test_file"))
+
+        assert result == [_file_dict("type_test_file")]
+
+    def test_file_segment_preserves_file_properties(self) -> None:
+        result = WorkflowResponseConverter._fetch_files_from_variable_value(FileSegment(value=_file("property_test")))
+
+        assert len(result) == 1
+        file_dict = result[0]
+        assert isinstance(file_dict, dict)
+        assert file_dict["dify_model_identity"] == FILE_MODEL_IDENTITY
+        assert file_dict["id"] == "property_test"
+        assert "tenant_id" not in file_dict
+        assert file_dict["type"] == "document"
+        assert file_dict["transfer_method"] == "local_file"
+        assert file_dict["filename"] == "property_test.txt"
+        assert file_dict["extension"] == ".txt"
+        assert file_dict["mime_type"] == "text/plain"
+        assert file_dict["size"] == 1024
 
 
 def _workflow_response_converter_human_input_build_converter() -> WorkflowResponseConverter:
@@ -332,7 +203,7 @@ def _workflow_response_converter_human_input_build_converter() -> WorkflowRespon
         user_id="user-1",
         stream=True,
     )
-    account = _workflow_response_converter_human_input_Account(name="tester", email="tester@example.com")
+    account = Account(name="tester", email="tester@example.com")
     account.id = "acc-1"
     return WorkflowResponseConverter(
         application_generate_entity=app_entity,
@@ -343,7 +214,25 @@ def _workflow_response_converter_human_input_build_converter() -> WorkflowRespon
 
 class TestWorkflowResponseConverterHumanInputCases:
     @staticmethod
-    def test_human_input_form_filled_stream_response_contains_rendered_content() -> None:
+    @pytest.mark.parametrize(
+        ("submitted_fields", "expected_submitted_data"),
+        [
+            pytest.param({}, None, id="without-submitted-data"),
+            pytest.param(
+                {
+                    "submitted_data": {
+                        "decision": StringSegment(value="approve"),
+                        "comment": StringSegment(value="looks good"),
+                    }
+                },
+                {"decision": "approve", "comment": "looks good"},
+                id="with-submitted-data",
+            ),
+        ],
+    )
+    def test_human_input_form_filled_stream_response(
+        submitted_fields: dict[str, Any], expected_submitted_data: dict[str, str] | None
+    ) -> None:
         converter = _workflow_response_converter_human_input_build_converter()
         converter.workflow_start_to_stream_response(
             task_id="task-1",
@@ -358,48 +247,23 @@ class TestWorkflowResponseConverterHumanInputCases:
             node_type="human-input",
             node_title="Human Input",
             rendered_content="# Title\nvalue",
-            action_id="Approve",
+            action_id="approve",
             action_text="Approve",
+            **submitted_fields,
         )
 
         resp = converter.human_input_form_filled_to_stream_response(event=queue_event, task_id="task-1")
 
+        assert resp.task_id == "task-1"
         assert resp.workflow_run_id == "run-1"
-        assert resp.data.form_id == "form-1"
-        assert resp.data.node_id == "node-1"
-        assert resp.data.node_title == "Human Input"
-        assert resp.data.rendered_content.startswith("# Title")
-        assert resp.data.action_id == "Approve"
-
-    @staticmethod
-    def test_human_input_form_filled_stream_response_serializes_submitted_data() -> None:
-        converter = _workflow_response_converter_human_input_build_converter()
-        converter.workflow_start_to_stream_response(
-            task_id="task-1",
-            workflow_run_id="run-1",
-            workflow_id="wf-1",
-            reason=WorkflowStartReason.INITIAL,
-        )
-
-        queue_event = QueueHumanInputFormFilledEvent(
-            form_id="form-1",
-            node_id="node-1",
-            node_type="human-input",
-            node_title="Human Input",
-            rendered_content="# Title\nvalue",
-            action_id="Approve",
-            action_text="Approve",
-            submitted_data={
-                "decision": StringSegment(value="approve"),
-                "comment": StringSegment(value="looks good"),
-            },
-        )
-
-        resp = converter.human_input_form_filled_to_stream_response(event=queue_event, task_id="task-1")
-
-        assert resp.data.submitted_data == {
-            "decision": "approve",
-            "comment": "looks good",
+        assert resp.data.model_dump() == {
+            "form_id": "form-1",
+            "node_id": "node-1",
+            "node_title": "Human Input",
+            "rendered_content": "# Title\nvalue",
+            "action_id": "approve",
+            "action_text": "Approve",
+            "submitted_data": expected_submitted_data,
         }
 
     @staticmethod
@@ -429,64 +293,19 @@ class TestWorkflowResponseConverterHumanInputCases:
         assert resp.data.expiration_time == 1735689600
 
 
-def _workflow_response_converter_resumption_build_converter() -> WorkflowResponseConverter:
-    """Construct a minimal WorkflowResponseConverter for testing."""
-    system_variables = build_system_variables(
-        files=[],
-        user_id="user-1",
-        app_id="app-1",
-        workflow_id="wf-1",
-        workflow_execution_id="run-1",
-    )
-    app_entity = WorkflowAppGenerateEntity(
-        user_from=UserFrom.ACCOUNT,
-        task_id="task-1",
-        app_config=WorkflowUIBasedAppConfig(
-            app_id="app-1", tenant_id="tenant-1", workflow_id="wf-1", app_mode=AppMode.WORKFLOW
-        ),
-        invoke_from=InvokeFrom.EXPLORE,
-        files=[],
-        inputs={},
-        workflow_execution_id="run-1",
-        call_depth=0,
-        user_id="user-1",
-        stream=True,
-    )
-    account = _workflow_response_converter_resumption_Account(name="tester", email="tester@example.com")
-    account.id = "acc-1"
-    return WorkflowResponseConverter(
-        application_generate_entity=app_entity,
-        user=account,
-        system_variables=system_variables,
-    )
-
-
 class TestWorkflowResponseConverterResumptionCases:
     @staticmethod
-    def test_workflow_start_stream_response_carries_resumption_reason() -> None:
-        converter = _workflow_response_converter_resumption_build_converter()
+    @pytest.mark.parametrize("reason", [WorkflowStartReason.INITIAL, WorkflowStartReason.RESUMPTION])
+    def test_workflow_start_stream_response_carries_reason(reason: WorkflowStartReason) -> None:
+        converter = _workflow_response_converter_human_input_build_converter()
         resp = converter.workflow_start_to_stream_response(
-            task_id="task-1",
-            workflow_run_id="run-1",
-            workflow_id="wf-1",
-            reason=WorkflowStartReason.RESUMPTION,
+            task_id="task-1", workflow_run_id="run-1", workflow_id="wf-1", reason=reason
         )
-        assert resp.data.reason is WorkflowStartReason.RESUMPTION
-
-    @staticmethod
-    def test_workflow_start_stream_response_carries_initial_reason() -> None:
-        converter = _workflow_response_converter_resumption_build_converter()
-        resp = converter.workflow_start_to_stream_response(
-            task_id="task-1",
-            workflow_run_id="run-1",
-            workflow_id="wf-1",
-            reason=WorkflowStartReason.INITIAL,
-        )
-        assert resp.data.reason is WorkflowStartReason.INITIAL
+        assert resp.data.reason is reason
 
     @staticmethod
     def test_node_start_preserves_the_allocated_index_when_events_arrive_out_of_order() -> None:
-        converter = _workflow_response_converter_resumption_build_converter()
+        converter = _workflow_response_converter_human_input_build_converter()
         converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="wf-1", reason=WorkflowStartReason.INITIAL
         )
@@ -509,11 +328,11 @@ class TestWorkflowResponseConverterResumptionCases:
 
     @staticmethod
     @pytest.mark.parametrize("provider_type", ["workflow", "builtin"])
-    def test_workflow_tool_detail_hint_in_live_and_saved_traces(provider_type: str) -> None:
-        converter = _workflow_response_converter_resumption_build_converter()
-        provider_id = "workflow-1"
-        if provider_type == "builtin":
-            provider_id = next(workflow_response_converter.ToolManager.list_hardcoded_providers()).entity.identity.name
+    def test_workflow_tool_detail_hint_in_live_and_saved_traces(
+        monkeypatch: pytest.MonkeyPatch, provider_type: str
+    ) -> None:
+        monkeypatch.setattr(workflow_response_converter.ToolManager, "get_tool_icon", lambda **_kwargs: "icon")
+        converter = _workflow_response_converter_human_input_build_converter()
         converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="wf-1", reason=WorkflowStartReason.INITIAL
         )
@@ -526,13 +345,12 @@ class TestWorkflowResponseConverterResumptionCases:
                 node_type=BuiltinNodeTypes.TOOL,
                 start_at=datetime(2026, 9, 7),
                 provider_type=provider_type,
-                provider_id=provider_id,
+                provider_id="provider-1",
             ),
         )
         saved = WorkflowNodeExecutionModel(
             node_type=BuiltinNodeTypes.TOOL,
-            tenant_id="tenant-1",
-            execution_metadata=json.dumps({"tool_info": {"provider_type": provider_type, "provider_id": provider_id}}),
+            execution_metadata=json.dumps({"tool_info": {"provider_type": provider_type, "provider_id": "provider-1"}}),
         )
         assert response is not None
         assert response.data.extras == saved.extras
@@ -542,7 +360,7 @@ class TestWorkflowResponseConverterResumptionCases:
     @pytest.mark.parametrize("next_node_already_persisted", [False, True])
     def test_resumed_node_metadata_and_sequence(next_node_already_persisted: bool) -> None:
         started_at = datetime(2026, 9, 7)
-        converter = _workflow_response_converter_resumption_build_converter()
+        converter = _workflow_response_converter_human_input_build_converter()
         converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="wf-1", reason=WorkflowStartReason.INITIAL
         )
@@ -579,7 +397,7 @@ class TestWorkflowResponseConverterResumptionCases:
             )
         )
 
-        converter = _workflow_response_converter_resumption_build_converter()
+        converter = _workflow_response_converter_human_input_build_converter()
         converter.workflow_start_to_stream_response(
             task_id="task-1",
             workflow_run_id="run-1",
@@ -608,21 +426,6 @@ class TestWorkflowResponseConverterResumptionCases:
             )
             assert response is not None
             assert response.data.index == index
-
-
-"""
-Unit tests for WorkflowResponseConverter focusing on process_data truncation functionality.
-"""
-
-
-@dataclass
-class TestCase:
-    """Test case data for table-driven tests."""
-
-    name: str
-    invoke_from: InvokeFrom
-    expected_truncation_enabled: bool
-    description: str
 
 
 class _ConfiguredVariableTruncator(DummyVariableTruncator):
@@ -656,886 +459,340 @@ class _ConfiguredVariableTruncator(DummyVariableTruncator):
         return self._output_mapping, self._truncated
 
 
-class TestConverterTruncationCases:
-    class TestWorkflowResponseConverter:
-        """Test truncation in WorkflowResponseConverter."""
-
-        def create_generate_entity(self) -> WorkflowAppGenerateEntity:
-            """Create a validated workflow invocation for response conversion."""
-            return WorkflowAppGenerateEntity(
-                user_from=UserFrom.END_USER,
-                app_config=WorkflowUIBasedAppConfig(
-                    tenant_id="test-tenant-id", app_id="app", workflow_id="wf-id", app_mode=AppMode.WORKFLOW
-                ),
-                task_id="task",
-                workflow_execution_id="initial-run-id",
-                user_id="test-user-id",
-                invoke_from=InvokeFrom.WEB_APP,
-                inputs={},
-                files=[],
-                stream=True,
-            )
-
-        def create_workflow_response_converter(
-            self, *, truncator: BaseTruncator | None = None
-        ) -> WorkflowResponseConverter:
-            """Create a converter with an optional injected truncator."""
-
-            entity = self.create_generate_entity()
-            mock_user = _workflow_response_converter_truncation_Account(
-                name="Test User",
-                email="test@example.com",
-            )
-            mock_user.id = "test-user-id"
-
-            system_variables = build_system_variables(workflow_id="wf-id", workflow_execution_id="initial-run-id")
-            return WorkflowResponseConverter(
-                application_generate_entity=entity,
-                user=mock_user,
-                system_variables=system_variables,
-                truncator=truncator,
-            )
-
-        def create_node_started_event(self, *, node_execution_id: str | None = None) -> QueueNodeStartedEvent:
-            """Create a QueueNodeStartedEvent for testing."""
-            return QueueNodeStartedEvent(
-                node_execution_id=node_execution_id or str(uuid.uuid4()),
-                node_id="test-node-id",
-                node_title="Test Node",
-                node_type=BuiltinNodeTypes.CODE,
-                start_at=naive_utc_now(),
-                in_iteration_id=None,
-                in_loop_id=None,
-                provider_type="built-in",
-                provider_id="code",
-            )
-
-        def create_node_succeeded_event(
-            self,
-            *,
-            node_execution_id: str,
-            process_data: WorkflowVariableMapping | None = None,
-        ) -> QueueNodeSucceededEvent:
-            """Create a QueueNodeSucceededEvent for testing."""
-            return QueueNodeSucceededEvent(
-                node_id="test-node-id",
-                node_type=BuiltinNodeTypes.CODE,
-                node_execution_id=node_execution_id,
-                start_at=naive_utc_now(),
-                in_iteration_id=None,
-                in_loop_id=None,
-                inputs={},
-                process_data=process_data or {},
-                outputs={},
-                execution_metadata={},
-            )
-
-        def create_node_retry_event(
-            self,
-            *,
-            node_execution_id: str,
-            process_data: WorkflowVariableMapping | None = None,
-        ) -> QueueNodeRetryEvent:
-            """Create a QueueNodeRetryEvent for testing."""
-            return QueueNodeRetryEvent(
-                inputs={"data": "inputs"},
-                outputs={"data": "outputs"},
-                process_data=process_data or {},
-                error="oops",
-                retry_index=1,
-                node_id="test-node-id",
-                node_type=BuiltinNodeTypes.CODE,
-                node_title="test code",
-                provider_type="built-in",
-                provider_id="code",
-                node_execution_id=node_execution_id,
-                start_at=naive_utc_now(),
-                in_iteration_id=None,
-                in_loop_id=None,
-            )
-
-        @pytest.mark.parametrize("mapping", [None, {}])
-        def test_truncate_mapping_preserves_none_and_empty_mappings(
-            self, mapping: WorkflowVariableMapping | None, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            truncator = _ConfiguredVariableTruncator()
-            converter = self.create_workflow_response_converter(truncator=truncator)
-            adapter = MagicMock()
-            monkeypatch.setattr(workflow_response_converter, "_WORKFLOW_VARIABLE_MAPPING_ADAPTER", adapter)
-
-            assert converter._truncate_mapping(mapping) == (mapping, False)
-            adapter.validate_python.assert_not_called()
-            assert not truncator.mapping_calls
-
-        def test_truncate_mapping_validates_once_before_truncation(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            raw_mapping: WorkflowVariableMapping = {"value": "raw"}
-            calls: list[str] = []
-            truncator = _ConfiguredVariableTruncator(input_mapping=raw_mapping, call_log=calls)
-            converter = self.create_workflow_response_converter(truncator=truncator)
-            adapter = workflow_response_converter._WORKFLOW_VARIABLE_MAPPING_ADAPTER
-            original_validate_python = TypeAdapter.validate_python
-
-            def validate_python_spy(
-                instance: TypeAdapter[WorkflowVariableMapping], value: object
-            ) -> WorkflowVariableMapping:
-                if instance is adapter:
-                    calls.append("validate")
-                return original_validate_python(instance, value)
-
-            monkeypatch.setattr(TypeAdapter, "validate_python", validate_python_spy)
-
-            result = converter._truncate_mapping(raw_mapping)
-
-            assert result == (raw_mapping, False)
-            assert calls == ["validate", "truncate"]
-            assert calls.count("validate") == 1
-
-        def test_truncate_mapping_propagates_validation_error_without_truncating(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            # Any models malformed encoder output; the test value uses the production alias.
-            malformed_output: Any = {"invalid": object()}
-            encoded_mapping: WorkflowVariableMapping = malformed_output
-            truncator = _ConfiguredVariableTruncator()
-            converter = self.create_workflow_response_converter(truncator=truncator)
-            encoder = MagicMock()
-            encoder.return_value.to_json_encodable.return_value = encoded_mapping
-            monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
-
-            with pytest.raises(ValidationError):
-                converter._truncate_mapping({"value": "raw"})
-
-            encoder.assert_called_once_with()
-            encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
-            assert not truncator.mapping_calls
-
-        def test_truncate_mapping_propagates_encoding_error_without_truncating(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            encoding_error = RuntimeError("workflow encoding failed")
-            truncator = _ConfiguredVariableTruncator()
-            converter = self.create_workflow_response_converter(truncator=truncator)
-            encoding_calls: list[Mapping[str, Any] | None] = []
-
-            def fail_to_json_encodable(
-                _converter: workflow_response_converter.WorkflowRuntimeTypeConverter,
-                value: Mapping[str, Any] | None,
-            ) -> Mapping[str, Any] | None:
-                encoding_calls.append(value)
-                raise encoding_error
-
-            monkeypatch.setattr(
-                workflow_response_converter.WorkflowRuntimeTypeConverter,
-                "to_json_encodable",
-                fail_to_json_encodable,
-            )
-
-            with pytest.raises(RuntimeError, match="workflow encoding failed") as exc_info:
-                converter._truncate_mapping({"value": "raw"})
-
-            assert exc_info.value is encoding_error
-            assert encoding_calls == [{"value": "raw"}]
-            assert not truncator.mapping_calls
-
-        def test_workflow_node_finish_response_uses_truncated_process_data(self) -> None:
-            """Test that node finish response uses get_response_process_data()."""
-            original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
-            truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
-            converter = self.create_workflow_response_converter(
-                truncator=_ConfiguredVariableTruncator(
-                    input_mapping=original_data, output_mapping=truncated_data, truncated=True
-                )
-            )
-
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            start_event = self.create_node_started_event()
-            converter.workflow_node_start_to_stream_response(
-                event=start_event,
-                task_id="test-task-id",
-            )
-
-            event = self.create_node_succeeded_event(
-                node_execution_id=start_event.node_execution_id,
-                process_data=original_data,
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            # Response should use truncated data, not original
-            assert response is not None
-            assert response.data.process_data == truncated_data
-            assert response.data.process_data != original_data
-            assert response.data.process_data_truncated is True
-
-        def test_workflow_node_finish_response_without_truncation(self) -> None:
-            """Test node finish response when no truncation is applied."""
-            original_data: WorkflowVariableMapping = {"small": "data"}
-            converter = self.create_workflow_response_converter(
-                truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
-            )
-
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            start_event = self.create_node_started_event()
-            converter.workflow_node_start_to_stream_response(
-                event=start_event,
-                task_id="test-task-id",
-            )
-
-            event = self.create_node_succeeded_event(
-                node_execution_id=start_event.node_execution_id,
-                process_data=original_data,
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            # Response should use original data
-            assert response is not None
-            assert response.data.process_data == original_data
-            assert response.data.process_data_truncated is False
-
-        def test_workflow_node_finish_response_with_none_process_data(self) -> None:
-            """Test node finish response when process_data is None."""
-            converter = self.create_workflow_response_converter(truncator=_ConfiguredVariableTruncator())
-
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            start_event = self.create_node_started_event()
-            converter.workflow_node_start_to_stream_response(
-                event=start_event,
-                task_id="test-task-id",
-            )
-
-            event = self.create_node_succeeded_event(
-                node_execution_id=start_event.node_execution_id,
-                process_data=None,
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            # Response should normalize missing process_data to an empty mapping
-            assert response is not None
-            assert response.data.process_data == {}
-            assert response.data.process_data_truncated is False
-
-        def test_workflow_node_finish_response_prefers_event_finished_at(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            """Finished timestamps should come from the event, not delayed queue processing time."""
-            converter = self.create_workflow_response_converter()
-            start_at = datetime(2024, 1, 1, 0, 0, 0, tzinfo=UTC).replace(tzinfo=None)
-            finished_at = datetime(2024, 1, 1, 0, 0, 2, tzinfo=UTC).replace(tzinfo=None)
-            delayed_processing_time = datetime(2024, 1, 1, 0, 0, 10, tzinfo=UTC).replace(tzinfo=None)
-
-            monkeypatch.setattr(
-                "core.app.apps.common.workflow_response_converter.naive_utc_now",
-                lambda: delayed_processing_time,
-            )
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-
-            event = QueueNodeSucceededEvent(
-                node_id="test-node-id",
-                node_type=BuiltinNodeTypes.CODE,
-                node_execution_id="node-exec-1",
-                start_at=start_at,
-                finished_at=finished_at,
-                in_iteration_id=None,
-                in_loop_id=None,
-                inputs={},
-                process_data={},
-                outputs={},
-                execution_metadata={},
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            assert response is not None
-            assert response.data.elapsed_time == 2.0
-            assert response.data.finished_at == int(finished_at.timestamp())
-
-        def test_workflow_node_retry_response_uses_truncated_process_data(self) -> None:
-            """Test that node retry response uses get_response_process_data()."""
-            original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
-            truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
-            converter = self.create_workflow_response_converter(
-                truncator=_ConfiguredVariableTruncator(
-                    input_mapping=original_data, output_mapping=truncated_data, truncated=True
-                )
-            )
-
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            start_event = self.create_node_started_event()
-            converter.workflow_node_start_to_stream_response(
-                event=start_event,
-                task_id="test-task-id",
-            )
-
-            event = self.create_node_retry_event(
-                node_execution_id=start_event.node_execution_id,
-                process_data=original_data,
-            )
-
-            response = converter.workflow_node_retry_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            # Response should use truncated data, not original
-            assert response is not None
-            assert response.data.process_data == truncated_data
-            assert response.data.process_data != original_data
-            assert response.data.process_data_truncated is True
-
-        def test_workflow_node_retry_response_without_truncation(self) -> None:
-            """Test node retry response when no truncation is applied."""
-            original_data: WorkflowVariableMapping = {"small": "data"}
-            converter = self.create_workflow_response_converter(
-                truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
-            )
-
-            converter.workflow_start_to_stream_response(
-                task_id="bootstrap",
-                workflow_run_id="run-id",
-                workflow_id="wf-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            start_event = self.create_node_started_event()
-            converter.workflow_node_start_to_stream_response(
-                event=start_event,
-                task_id="test-task-id",
-            )
-
-            event = self.create_node_retry_event(
-                node_execution_id=start_event.node_execution_id,
-                process_data=original_data,
-            )
-
-            response = converter.workflow_node_retry_to_stream_response(
-                event=event,
-                task_id="test-task-id",
-            )
-
-            assert response is not None
-            assert response.data.process_data == original_data
-            assert response.data.process_data_truncated is False
-
-        def test_iteration_and_loop_nodes_return_none(self) -> None:
-            """Test that iteration and loop nodes return None (no streaming events)."""
-            converter = self.create_workflow_response_converter()
-
-            iteration_event = QueueNodeSucceededEvent(
-                node_id="iteration-node",
-                node_type=BuiltinNodeTypes.ITERATION,
-                node_execution_id=str(uuid.uuid4()),
-                start_at=naive_utc_now(),
-                in_iteration_id=None,
-                in_loop_id=None,
-                inputs={},
-                process_data={},
-                outputs={},
-                execution_metadata={},
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=iteration_event,
-                task_id="test-task-id",
-            )
-            assert response is None
-
-            loop_event = replace(iteration_event, node_type=BuiltinNodeTypes.LOOP)
-            response = converter.workflow_node_finish_to_stream_response(
-                event=loop_event,
-                task_id="test-task-id",
-            )
-            assert response is None
-
-        def test_finish_without_start_raises(self) -> None:
-            """Ensure finish responses require a prior workflow start."""
-            converter = self.create_workflow_response_converter()
-            event = self.create_node_succeeded_event(
-                node_execution_id=str(uuid.uuid4()),
-                process_data={},
-            )
-
-            with pytest.raises(ValueError, match="workflow_run_id missing before streaming workflow events"):
-                converter.workflow_node_finish_to_stream_response(
-                    event=event,
-                    task_id="test-task-id",
-                )
-
-    class TestWorkflowResponseConverterServiceApiTruncation:
-        """Test class for Service API truncation functionality in WorkflowResponseConverter."""
-
-        def create_test_app_generate_entity(self, invoke_from: InvokeFrom) -> WorkflowAppGenerateEntity:
-            """Create a test WorkflowAppGenerateEntity with specified invoke_from."""
-            # Create a minimal WorkflowUIBasedAppConfig for testing
-            app_config = WorkflowUIBasedAppConfig(
-                tenant_id="test_tenant",
-                app_id="test_app",
-                app_mode=AppMode.WORKFLOW,
-                workflow_id="test_workflow_id",
-            )
-
-            entity = WorkflowAppGenerateEntity(
-                user_from=UserFrom.END_USER,
-                task_id="test_task_id",
-                app_id="test_app_id",
-                app_config=app_config,
-                tenant_id="test_tenant",
-                app_mode=AppMode.WORKFLOW,
-                invoke_from=invoke_from,
-                inputs={"test_input": "test_value"},
-                user_id="test_user_id",
-                stream=True,
-                files=[],
-                workflow_execution_id="test_workflow_exec_id",
-            )
-            return entity
-
-        def create_test_user(self) -> _workflow_response_converter_truncation_Account:
-            """Create a test user account."""
-            account = _workflow_response_converter_truncation_Account(
-                name="Test User",
-                email="test@example.com",
-            )
-            # Manually set the ID for testing purposes
-            account.id = "test_user_id"
-            return account
-
-        def create_test_system_variables(self) -> list[Variable]:
-            """Create test system variables."""
-            return build_system_variables()
-
-        def create_test_converter(self, invoke_from: InvokeFrom) -> WorkflowResponseConverter:
-            """Create WorkflowResponseConverter with specified invoke_from."""
-            entity = self.create_test_app_generate_entity(invoke_from)
-            user = self.create_test_user()
-            system_variables = self.create_test_system_variables()
-
-            converter = WorkflowResponseConverter(
-                application_generate_entity=entity,
-                user=user,
-                system_variables=system_variables,
-            )
-            # ensure `workflow_run_id` is set.
-            converter.workflow_start_to_stream_response(
-                task_id="test-task-id",
-                workflow_run_id="test-workflow-run-id",
-                workflow_id="test-workflow-id",
-                reason=WorkflowStartReason.INITIAL,
-            )
-            return converter
-
-        @pytest.mark.parametrize(
-            "test_case",
-            [
-                TestCase(
-                    name="service_api_truncation_disabled",
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    expected_truncation_enabled=False,
-                    description="Service API calls should have truncation disabled",
-                ),
-                TestCase(
-                    name="web_app_truncation_enabled",
-                    invoke_from=InvokeFrom.WEB_APP,
-                    expected_truncation_enabled=True,
-                    description="Web app calls should have truncation enabled",
-                ),
-                TestCase(
-                    name="debugger_truncation_enabled",
-                    invoke_from=InvokeFrom.DEBUGGER,
-                    expected_truncation_enabled=True,
-                    description="Debugger calls should have truncation enabled",
-                ),
-                TestCase(
-                    name="explore_truncation_enabled",
-                    invoke_from=InvokeFrom.EXPLORE,
-                    expected_truncation_enabled=True,
-                    description="Explore calls should have truncation enabled",
-                ),
-                TestCase(
-                    name="published_pipeline_truncation_enabled",
-                    invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
-                    expected_truncation_enabled=True,
-                    description="Published pipeline calls should have truncation enabled",
-                ),
-            ],
-            ids=lambda x: x.name,
+def _build_truncation_converter(
+    invoke_from: InvokeFrom, *, truncator: BaseTruncator | None = None
+) -> WorkflowResponseConverter:
+    entity = WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
+        app_config=WorkflowUIBasedAppConfig(
+            tenant_id="test-tenant-id", app_id="app", workflow_id="wf-id", app_mode=AppMode.WORKFLOW
+        ),
+        task_id="task",
+        workflow_execution_id="initial-run-id",
+        user_id="test-user-id",
+        invoke_from=invoke_from,
+        inputs={"test_input": "test_value"},
+        files=[],
+        stream=True,
+    )
+    user = Account(name="Test User", email="test@example.com")
+    user.id = "test-user-id"
+    return WorkflowResponseConverter(
+        application_generate_entity=entity,
+        user=user,
+        system_variables=build_system_variables(workflow_id="wf-id", workflow_execution_id="initial-run-id"),
+        truncator=truncator,
+    )
+
+
+def _build_started_truncation_converter(
+    invoke_from: InvokeFrom, *, truncator: BaseTruncator | None = None
+) -> WorkflowResponseConverter:
+    converter = _build_truncation_converter(invoke_from, truncator=truncator)
+    converter.workflow_start_to_stream_response(
+        task_id="bootstrap",
+        workflow_run_id="run-id",
+        workflow_id="wf-id",
+        reason=WorkflowStartReason.INITIAL,
+    )
+    return converter
+
+
+def _node_started_event() -> QueueNodeStartedEvent:
+    return QueueNodeStartedEvent(
+        node_execution_id="node-exec-1",
+        node_id="test-node-id",
+        node_title="Test Node",
+        node_type=BuiltinNodeTypes.CODE,
+        start_at=naive_utc_now(),
+        provider_type="built-in",
+        provider_id="code",
+    )
+
+
+def _node_succeeded_event(
+    *,
+    inputs: Mapping[str, object] | None = None,
+    process_data: Mapping[str, object] | None = None,
+    outputs: Mapping[str, object] | None = None,
+    execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, object] | None = None,
+) -> QueueNodeSucceededEvent:
+    return QueueNodeSucceededEvent(
+        node_execution_id="node-exec-1",
+        node_id="test-node-id",
+        node_type=BuiltinNodeTypes.CODE,
+        start_at=naive_utc_now(),
+        inputs=inputs or {},
+        process_data=process_data or {},
+        outputs=outputs or {},
+        execution_metadata=execution_metadata,
+    )
+
+
+def _node_retry_event(
+    *, inputs: Mapping[str, object], process_data: Mapping[str, object], outputs: Mapping[str, object]
+) -> QueueNodeRetryEvent:
+    return QueueNodeRetryEvent(
+        node_execution_id="node-exec-1",
+        node_id="test-node-id",
+        node_title="test code",
+        node_type=BuiltinNodeTypes.CODE,
+        start_at=naive_utc_now(),
+        provider_type="built-in",
+        provider_id="code",
+        error="oops",
+        retry_index=1,
+        inputs=inputs,
+        process_data=process_data,
+        outputs=outputs,
+    )
+
+
+class TestWorkflowResponseConverterTruncation:
+    """The default truncator keeps the first 1000 items of each list."""
+
+    @pytest.mark.parametrize("mapping", [None, {}], ids=["none", "empty"])
+    def test_truncate_mapping_preserves_none_and_empty_mappings(
+        self, mapping: WorkflowVariableMapping | None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        truncator = _ConfiguredVariableTruncator()
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP, truncator=truncator)
+        adapter = MagicMock()
+        monkeypatch.setattr(workflow_response_converter, "_WORKFLOW_VARIABLE_MAPPING_ADAPTER", adapter)
+
+        assert converter._truncate_mapping(mapping) == (mapping, False)
+        adapter.validate_python.assert_not_called()
+        assert not truncator.mapping_calls
+
+    def test_truncate_mapping_validates_once_before_truncation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        raw_mapping: WorkflowVariableMapping = {"value": "raw"}
+        calls: list[str] = []
+        truncator = _ConfiguredVariableTruncator(input_mapping=raw_mapping, call_log=calls)
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP, truncator=truncator)
+        adapter = workflow_response_converter._WORKFLOW_VARIABLE_MAPPING_ADAPTER
+        original_validate_python = TypeAdapter.validate_python
+
+        def validate_python_spy(
+            instance: TypeAdapter[WorkflowVariableMapping], value: object
+        ) -> WorkflowVariableMapping:
+            if instance is adapter:
+                calls.append("validate")
+            return original_validate_python(instance, value)
+
+        monkeypatch.setattr(TypeAdapter, "validate_python", validate_python_spy)
+
+        result = converter._truncate_mapping(raw_mapping)
+
+        assert result == (raw_mapping, False)
+        assert calls == ["validate", "truncate"]
+        assert calls.count("validate") == 1
+
+    def test_truncate_mapping_propagates_validation_error_without_truncating(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Any models malformed encoder output; the test value uses the production alias.
+        malformed_output: Any = {"invalid": object()}
+        encoded_mapping: WorkflowVariableMapping = malformed_output
+        truncator = _ConfiguredVariableTruncator()
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP, truncator=truncator)
+        encoder = MagicMock()
+        encoder.return_value.to_json_encodable.return_value = encoded_mapping
+        monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
+
+        with pytest.raises(ValidationError):
+            converter._truncate_mapping({"value": "raw"})
+
+        encoder.assert_called_once_with()
+        encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
+        assert not truncator.mapping_calls
+
+    def test_truncate_mapping_propagates_encoding_error_without_truncating(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        encoding_error = RuntimeError("workflow encoding failed")
+        truncator = _ConfiguredVariableTruncator()
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP, truncator=truncator)
+        encoding_calls: list[Mapping[str, Any] | None] = []
+
+        def fail_to_json_encodable(
+            _converter: workflow_response_converter.WorkflowRuntimeTypeConverter,
+            value: Mapping[str, Any] | None,
+        ) -> Mapping[str, Any] | None:
+            encoding_calls.append(value)
+            raise encoding_error
+
+        monkeypatch.setattr(
+            workflow_response_converter.WorkflowRuntimeTypeConverter,
+            "to_json_encodable",
+            fail_to_json_encodable,
         )
-        def test_truncator_selection_based_on_invoke_from(self, test_case: TestCase) -> None:
-            """Test that the correct truncator is selected based on invoke_from."""
-            converter = self.create_test_converter(test_case.invoke_from)
 
-            # Test truncation behavior instead of checking private attribute
+        with pytest.raises(RuntimeError, match="workflow encoding failed") as exc_info:
+            converter._truncate_mapping({"value": "raw"})
 
-            # Create a test event with large data
-            large_value = {"key": ["x"] * 2000}  # Large data that would be truncated
+        assert exc_info.value is encoding_error
+        assert encoding_calls == [{"value": "raw"}]
+        assert not truncator.mapping_calls
 
-            event = QueueNodeSucceededEvent(
-                node_execution_id="test_node_exec_id",
-                node_id="test_node",
-                node_type=BuiltinNodeTypes.LLM,
-                start_at=naive_utc_now(),
-                inputs=large_value,
-                process_data=large_value,
-                outputs=large_value,
-                error=None,
-                execution_metadata=None,
-                in_iteration_id=None,
-                in_loop_id=None,
-            )
+    @pytest.mark.parametrize("is_retry", [False, True], ids=["finish", "retry"])
+    @pytest.mark.parametrize("large_field", [None, "inputs", "process_data", "outputs"])
+    def test_node_response_truncates_and_flags_each_field_separately(
+        self, is_retry: bool, large_field: str | None
+    ) -> None:
+        values: dict[str, dict[str, object]] = {
+            "inputs": {"small": "inputs"},
+            "process_data": {"small": "process data"},
+            "outputs": {"small": "outputs"},
+        }
+        expected = {field: dict(value) for field, value in values.items()}
+        if large_field is not None:
+            values[large_field] = {"large_field": ["x"] * 2000, "metadata": "info"}
+            expected[large_field] = {"large_field": ["x"] * 1000, "metadata": "info"}
+        converter = _build_started_truncation_converter(InvokeFrom.WEB_APP)
+        converter.workflow_node_start_to_stream_response(event=_node_started_event(), task_id="test-task-id")
 
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test_task",
-            )
-
-            # Verify response is not None
-            assert response is not None
-
-            # Verify truncation behavior matches expectations
-            if test_case.expected_truncation_enabled:
-                # Truncation should be enabled for non-service-api calls
-                assert response.data.inputs_truncated
-                assert response.data.process_data_truncated
-                assert response.data.outputs_truncated
-            else:
-                # SERVICE_API should not truncate
-                assert not response.data.inputs_truncated
-                assert not response.data.process_data_truncated
-                assert not response.data.outputs_truncated
-
-        def test_service_api_truncator_no_op_mapping(self) -> None:
-            """Test that Service API truncator doesn't truncate variable mappings."""
-            converter = self.create_test_converter(InvokeFrom.SERVICE_API)
-
-            # Create a test event with large data
-            large_value: dict[str, Any] = {
-                "large_string": "x" * 10000,  # Large string
-                "large_list": list(range(2000)),  # Large array
-                "nested_data": {"deep_nested": {"very_deep": {"value": "x" * 5000}}},
-            }
-
-            event = QueueNodeSucceededEvent(
-                node_execution_id="test_node_exec_id",
-                node_id="test_node",
-                node_type=BuiltinNodeTypes.LLM,
-                start_at=naive_utc_now(),
-                inputs=large_value,
-                process_data=large_value,
-                outputs=large_value,
-                error=None,
-                execution_metadata=None,
-                in_iteration_id=None,
-                in_loop_id=None,
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test_task",
-            )
-
-            # Verify response is not None
-            assert response is not None
-            data = response.data
-            assert data.inputs == large_value
-            assert data.process_data == large_value
-            assert data.outputs == large_value
-            # Service API should not truncate
-            assert data.inputs_truncated is False
-            assert data.process_data_truncated is False
-            assert data.outputs_truncated is False
-
-        def test_web_app_truncator_works_normally(self) -> None:
-            """Test that web app truncator still works normally."""
-            converter = self.create_test_converter(InvokeFrom.WEB_APP)
-
-            # Create a test event with large data
-            large_value = {
-                "large_string": "x" * 10000,  # Large string
-                "large_list": list(range(2000)),  # Large array
-            }
-
-            event = QueueNodeSucceededEvent(
-                node_execution_id="test_node_exec_id",
-                node_id="test_node",
-                node_type=BuiltinNodeTypes.LLM,
-                start_at=naive_utc_now(),
-                inputs=large_value,
-                process_data=large_value,
-                outputs=large_value,
-                error=None,
-                execution_metadata=None,
-                in_iteration_id=None,
-                in_loop_id=None,
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test_task",
-            )
-
-            # Verify response is not None
-            assert response is not None
-
-            # Web app should truncate
-            data = response.data
-            assert data.inputs != large_value
-            assert data.process_data != large_value
-            assert data.outputs != large_value
-            # The exact behavior depends on VariableTruncator implementation
-            # Just verify that truncation flags are present
-            assert data.inputs_truncated is True
-            assert data.process_data_truncated is True
-            assert data.outputs_truncated is True
-
-        @staticmethod
-        def _create_event_by_type(
-            type_: QueueEvent, inputs: Mapping[str, Any], process_data: Mapping[str, Any], outputs: Mapping[str, Any]
-        ) -> QueueNodeSucceededEvent | QueueNodeFailedEvent | QueueNodeExceptionEvent:
-            if type_ == QueueEvent.NODE_SUCCEEDED:
-                return QueueNodeSucceededEvent(
-                    node_execution_id="test_node_exec_id",
-                    node_id="test_node",
-                    node_type=BuiltinNodeTypes.LLM,
-                    start_at=naive_utc_now(),
-                    inputs=inputs,
-                    process_data=process_data,
-                    outputs=outputs,
-                    error=None,
-                    execution_metadata=None,
-                    in_iteration_id=None,
-                    in_loop_id=None,
-                )
-            elif type_ == QueueEvent.NODE_FAILED:
-                return QueueNodeFailedEvent(
-                    node_execution_id="test_node_exec_id",
-                    node_id="test_node",
-                    node_type=BuiltinNodeTypes.LLM,
-                    start_at=naive_utc_now(),
-                    inputs=inputs,
-                    process_data=process_data,
-                    outputs=outputs,
-                    error="oops",
-                    execution_metadata=None,
-                    in_iteration_id=None,
-                    in_loop_id=None,
-                )
-            elif type_ == QueueEvent.NODE_EXCEPTION:
-                return QueueNodeExceptionEvent(
-                    node_execution_id="test_node_exec_id",
-                    node_id="test_node",
-                    node_type=BuiltinNodeTypes.LLM,
-                    start_at=naive_utc_now(),
-                    inputs=inputs,
-                    process_data=process_data,
-                    outputs=outputs,
-                    error="oops",
-                    execution_metadata=None,
-                    in_iteration_id=None,
-                    in_loop_id=None,
-                )
-            else:
-                raise Exception("unknown type.")
-
-        @pytest.mark.parametrize(
-            "event_type",
-            [
-                QueueEvent.NODE_SUCCEEDED,
-                QueueEvent.NODE_FAILED,
-                QueueEvent.NODE_EXCEPTION,
-            ],
-        )
-        def test_service_api_node_finish_event_no_truncation(self, event_type: QueueEvent) -> None:
-            """Test that Service API doesn't truncate node finish events."""
-            converter = self.create_test_converter(InvokeFrom.SERVICE_API)
-            # Create test event with large data
-            large_inputs = {"input1": "x" * 5000, "input2": list(range(2000))}
-            large_process_data = {"process1": "y" * 5000, "process2": {"nested": ["z"] * 2000}}
-            large_outputs = {"output1": "result" * 1000, "output2": list(range(2000))}
-
-            event = (
-                TestConverterTruncationCases.TestWorkflowResponseConverterServiceApiTruncation._create_event_by_type(
-                    event_type, large_inputs, large_process_data, large_outputs
-                )
-            )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test_task",
-            )
-
-            # Verify response is not None
-            assert response is not None
-
-            # Verify response contains full data (not truncated)
-            assert response.data.inputs == large_inputs
-            assert response.data.process_data == large_process_data
-            assert response.data.outputs == large_outputs
-            assert not response.data.inputs_truncated
-            assert not response.data.process_data_truncated
-            assert not response.data.outputs_truncated
-
-        def test_service_api_node_retry_event_no_truncation(self) -> None:
-            """Test that Service API doesn't truncate node retry events."""
-            converter = self.create_test_converter(InvokeFrom.SERVICE_API)
-
-            # Create test event with large data
-            large_inputs = {"retry_input": "x" * 5000}
-            large_process_data = {"retry_process": "y" * 5000}
-            large_outputs = {"retry_output": "z" * 5000}
-
-            # First, we need to store a snapshot by simulating a start event
-            start_event = QueueNodeStartedEvent(
-                node_execution_id="test_node_exec_id",
-                node_id="test_node",
-                node_type=BuiltinNodeTypes.LLM,
-                node_title="Test Node",
-                node_run_index=1,
-                start_at=naive_utc_now(),
-                in_iteration_id=None,
-                in_loop_id=None,
-                agent_strategy=None,
-                provider_type="plugin",
-                provider_id="test/test_plugin",
-            )
-            converter.workflow_node_start_to_stream_response(event=start_event, task_id="test_task")
-
-            # Now create retry event
-            event = QueueNodeRetryEvent(
-                node_execution_id="test_node_exec_id",
-                node_id="test_node",
-                node_type=BuiltinNodeTypes.LLM,
-                node_title="Test Node",
-                node_run_index=1,
-                start_at=naive_utc_now(),
-                inputs=large_inputs,
-                process_data=large_process_data,
-                outputs=large_outputs,
-                error="Retry error",
-                execution_metadata=None,
-                in_iteration_id=None,
-                in_loop_id=None,
-                retry_index=1,
-                provider_type="plugin",
-                provider_id="test/test_plugin",
-            )
-
+        if is_retry:
             response = converter.workflow_node_retry_to_stream_response(
-                event=event,
-                task_id="test_task",
+                event=_node_retry_event(
+                    inputs=values["inputs"], process_data=values["process_data"], outputs=values["outputs"]
+                ),
+                task_id="test-task-id",
+            )
+        else:
+            response = converter.workflow_node_finish_to_stream_response(
+                event=_node_succeeded_event(
+                    inputs=values["inputs"], process_data=values["process_data"], outputs=values["outputs"]
+                ),
+                task_id="test-task-id",
             )
 
-            # Verify response is not None
-            assert response is not None
+        assert response is not None
+        data = response.data
+        assert {"inputs": data.inputs, "process_data": data.process_data, "outputs": data.outputs} == expected
+        assert data.inputs_truncated is (large_field == "inputs")
+        assert data.process_data_truncated is (large_field == "process_data")
+        assert data.outputs_truncated is (large_field == "outputs")
 
-            # Verify response contains full data (not truncated)
-            assert response.data.inputs == large_inputs
-            assert response.data.process_data == large_process_data
-            assert response.data.outputs == large_outputs
-            assert not response.data.inputs_truncated
-            assert not response.data.process_data_truncated
-            assert not response.data.outputs_truncated
+    @pytest.mark.parametrize(
+        ("process_data", "expected", "truncated"),
+        [
+            pytest.param({}, {}, False, id="empty"),
+            pytest.param({"small": "data"}, {"small": "data"}, False, id="small"),
+            pytest.param({"large_field": ["x"] * 2000}, {"large_field": ["x"] * 1000}, True, id="large"),
+        ],
+    )
+    def test_node_finish_response_with_only_process_data(
+        self, process_data: Mapping[str, object], expected: dict[str, object], truncated: bool
+    ) -> None:
+        converter = _build_started_truncation_converter(InvokeFrom.WEB_APP)
+        converter.workflow_node_start_to_stream_response(event=_node_started_event(), task_id="test-task-id")
 
-        def test_service_api_iteration_events_no_truncation(self) -> None:
-            """Test that Service API doesn't truncate iteration events."""
-            converter = self.create_test_converter(InvokeFrom.SERVICE_API)
+        response = converter.workflow_node_finish_to_stream_response(
+            event=_node_succeeded_event(inputs={}, process_data=process_data, outputs={}, execution_metadata={}),
+            task_id="test-task-id",
+        )
 
-            # Test iteration start event
-            large_value = {"iteration_input": ["x"] * 2000}
+        assert response is not None
+        assert response.data.process_data == expected
+        assert response.data.process_data_truncated is truncated
+        assert response.data.inputs == {}
+        assert response.data.inputs_truncated is False
+        assert response.data.outputs == {}
+        assert response.data.outputs_truncated is False
 
-            start_event = QueueIterationStartEvent(
-                node_execution_id="test_iter_exec_id",
-                node_id="test_iteration",
-                node_type=BuiltinNodeTypes.ITERATION,
-                node_title="Test Iteration",
-                start_at=naive_utc_now(),
-                inputs=large_value,
-                metadata={},
-            )
+    def test_workflow_node_finish_response_prefers_event_finished_at(self) -> None:
+        """Finished timestamps should come from the event, not delayed queue processing time."""
+        # Both times are long past, so using the current time instead would give a far larger duration.
+        start_at = datetime(2024, 1, 1, 0, 0, 0)
+        finished_at = datetime(2024, 1, 1, 0, 0, 2)
+        converter = _build_started_truncation_converter(InvokeFrom.WEB_APP)
 
-            response = converter.workflow_iteration_start_to_stream_response(
-                task_id="test_task",
-                workflow_execution_id="test_workflow_exec_id",
-                event=start_event,
-            )
+        response = converter.workflow_node_finish_to_stream_response(
+            event=replace(_node_succeeded_event(), start_at=start_at, finished_at=finished_at),
+            task_id="test-task-id",
+        )
 
-            assert response is not None
-            assert response.data.inputs == large_value
-            assert not response.data.inputs_truncated
+        assert response is not None
+        assert response.data.elapsed_time == 2.0
+        assert response.data.finished_at == int(finished_at.timestamp())
 
-        def test_service_api_loop_events_no_truncation(self) -> None:
-            """Test that Service API doesn't truncate loop events."""
-            converter = self.create_test_converter(InvokeFrom.SERVICE_API)
+    @pytest.mark.parametrize("node_type", [BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP])
+    def test_iteration_and_loop_nodes_return_none(self, node_type: NodeType) -> None:
+        """Container nodes emit no node finish response, even before the workflow start is recorded."""
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP)
 
-            # Test loop start event
-            large_inputs = {"loop_input": ["x"] * 2000}
+        response = converter.workflow_node_finish_to_stream_response(
+            event=replace(_node_succeeded_event(), node_type=node_type), task_id="test-task-id"
+        )
 
-            start_event = QueueLoopStartEvent(
-                node_execution_id="test_loop_exec_id",
-                node_id="test_loop",
-                node_type=BuiltinNodeTypes.LOOP,
-                node_title="Test Loop",
-                start_at=naive_utc_now(),
-                inputs=large_inputs,
-                metadata={},
-            )
+        assert response is None
 
-            response = converter.workflow_loop_start_to_stream_response(
-                task_id="test_task",
-                workflow_execution_id="test_workflow_exec_id",
-                event=start_event,
-            )
+    def test_finish_without_start_raises(self) -> None:
+        """Ensure finish responses require a prior workflow start."""
+        converter = _build_truncation_converter(InvokeFrom.WEB_APP)
 
-            assert response is not None
-            assert response.data.inputs == large_inputs
-            assert not response.data.inputs_truncated
+        with pytest.raises(ValueError, match="workflow_run_id missing before streaming workflow events"):
+            converter.workflow_node_finish_to_stream_response(event=_node_succeeded_event(), task_id="test-task-id")
 
-        def test_web_app_node_finish_event_truncation_works(self) -> None:
-            """Test that web app still truncates node finish events."""
-            converter = self.create_test_converter(InvokeFrom.WEB_APP)
+    @pytest.mark.parametrize(
+        ("invoke_from", "truncates"),
+        [
+            (InvokeFrom.SERVICE_API, False),
+            (InvokeFrom.WEB_APP, True),
+            (InvokeFrom.DEBUGGER, True),
+            (InvokeFrom.EXPLORE, True),
+            (InvokeFrom.PUBLISHED_PIPELINE, True),
+        ],
+    )
+    def test_truncator_selection_based_on_invoke_from(self, invoke_from: InvokeFrom, truncates: bool) -> None:
+        converter = _build_started_truncation_converter(invoke_from)
 
-            # Create test event with large data that should be truncated
-            large_inputs = {"input1": ["x"] * 2000}
-            large_process_data = {"process1": ["y"] * 2000}
-            large_outputs = {"output1": ["z"] * 2000}
+        response = converter.workflow_node_finish_to_stream_response(
+            event=_node_succeeded_event(
+                inputs={"large_string": "x" * 10000, "large_list": list(range(2000))},
+                process_data={"process1": ["y"] * 2000},
+                outputs={"output1": ["z"] * 2000},
+            ),
+            task_id="test-task-id",
+        )
 
+        assert response is not None
+        length = 1000 if truncates else 2000
+        assert response.data.inputs == {"large_string": "x" * 10000, "large_list": list(range(length))}
+        assert response.data.process_data == {"process1": ["y"] * length}
+        assert response.data.outputs == {"output1": ["z"] * length}
+        assert response.data.inputs_truncated is truncates
+        assert response.data.process_data_truncated is truncates
+        assert response.data.outputs_truncated is truncates
+
+    @pytest.mark.parametrize(
+        ("event_class", "error", "expected_status"),
+        [
+            pytest.param(QueueNodeSucceededEvent, None, WorkflowNodeExecutionStatus.SUCCEEDED, id="succeeded"),
+            pytest.param(QueueNodeFailedEvent, "node failed", WorkflowNodeExecutionStatus.FAILED, id="failed"),
+            pytest.param(
+                QueueNodeExceptionEvent, "node exception", WorkflowNodeExecutionStatus.EXCEPTION, id="exception"
+            ),
+        ],
+    )
+    def test_service_api_node_finish_event_no_truncation(
+        self,
+        event_class: type[QueueNodeSucceededEvent | QueueNodeFailedEvent | QueueNodeExceptionEvent],
+        error: str | None,
+        expected_status: WorkflowNodeExecutionStatus,
+    ) -> None:
+        """Service API responses carry the full values for every node outcome."""
+        converter = _build_started_truncation_converter(InvokeFrom.SERVICE_API)
+        large_inputs = {"input1": "x" * 10000, "input2": list(range(2000))}
+        large_process_data = {"process1": "y" * 5000, "process2": {"nested": ["z"] * 2000}}
+        large_outputs = {
+            "output1": "result" * 1000,
+            "output2": list(range(2000)),
+            "output3": {"deep_nested": {"very_deep": {"value": "x" * 5000}}},
+        }
+
+        event: QueueNodeSucceededEvent | QueueNodeFailedEvent | QueueNodeExceptionEvent
+        if event_class is QueueNodeSucceededEvent:
             event = QueueNodeSucceededEvent(
                 node_execution_id="test_node_exec_id",
                 node_id="test_node",
@@ -1544,44 +801,108 @@ class TestConverterTruncationCases:
                 inputs=large_inputs,
                 process_data=large_process_data,
                 outputs=large_outputs,
-                error=None,
-                execution_metadata=None,
-                in_iteration_id=None,
-                in_loop_id=None,
             )
-
-            response = converter.workflow_node_finish_to_stream_response(
-                event=event,
-                task_id="test_task",
+        else:
+            assert error is not None
+            event = event_class(
+                node_execution_id="test_node_exec_id",
+                node_id="test_node",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=naive_utc_now(),
+                inputs=large_inputs,
+                process_data=large_process_data,
+                outputs=large_outputs,
+                error=error,
             )
+        response = converter.workflow_node_finish_to_stream_response(
+            event=event,
+            task_id="test_task",
+        )
 
-            # Verify response is not None
-            assert response is not None
+        assert response is not None
+        assert response.data.status == expected_status
+        assert response.data.error == error
+        assert response.data.inputs == large_inputs
+        assert response.data.process_data == large_process_data
+        assert response.data.outputs == large_outputs
+        assert response.data.inputs_truncated is False
+        assert response.data.process_data_truncated is False
+        assert response.data.outputs_truncated is False
 
-            # Verify response contains truncated data
-            # The exact behavior depends on VariableTruncator implementation
-            # Just verify truncation flags are set correctly (may or may not be truncated depending on size)
-            # At minimum, the truncation mechanism should work
-            assert isinstance(response.data.inputs, dict)
-            assert response.data.inputs_truncated
-            assert isinstance(response.data.process_data, dict)
-            assert response.data.process_data_truncated
-            assert isinstance(response.data.outputs, dict)
-            assert response.data.outputs_truncated
+    def test_service_api_node_retry_event_no_truncation(self) -> None:
+        """Test that Service API doesn't truncate node retry events."""
+        converter = _build_started_truncation_converter(InvokeFrom.SERVICE_API)
+        converter.workflow_node_start_to_stream_response(event=_node_started_event(), task_id="test_task")
+        large_inputs = {"retry_input": ["x"] * 2000}
+        large_process_data = {"retry_process": ["y"] * 2000}
+        large_outputs = {"retry_output": "z" * 5000, "retry_list": ["z"] * 2000}
 
+        response = converter.workflow_node_retry_to_stream_response(
+            event=_node_retry_event(inputs=large_inputs, process_data=large_process_data, outputs=large_outputs),
+            task_id="test_task",
+        )
 
-class _TestAppQueueManager(AppQueueManager):
-    """Use initialized in-memory queue state without writing to Redis."""
+        assert response is not None
+        assert response.data.inputs == large_inputs
+        assert response.data.process_data == large_process_data
+        assert response.data.outputs == large_outputs
+        assert response.data.inputs_truncated is False
+        assert response.data.process_data_truncated is False
+        assert response.data.outputs_truncated is False
 
-    def __init__(self) -> None:
-        """Initialize base state while suppressing only its Redis ownership write."""
-        with patch("core.app.apps.base_app_queue_manager.redis_client.setex"):
-            super().__init__(task_id="task-id", user_id="user-id", invoke_from=InvokeFrom.SERVICE_API)
+    def test_service_api_iteration_events_no_truncation(self) -> None:
+        """Test that Service API doesn't truncate iteration events."""
+        converter = _build_started_truncation_converter(InvokeFrom.SERVICE_API)
 
-    @override
-    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
-        """Discard queue events captured by the recording runner instead."""
-        return None
+        # Test iteration start event
+        large_value = {"iteration_input": ["x"] * 2000}
+
+        start_event = QueueIterationStartEvent(
+            node_execution_id="test_iter_exec_id",
+            node_id="test_iteration",
+            node_type=BuiltinNodeTypes.ITERATION,
+            node_title="Test Iteration",
+            start_at=naive_utc_now(),
+            inputs=large_value,
+            metadata={},
+        )
+
+        response = converter.workflow_iteration_start_to_stream_response(
+            task_id="test_task",
+            workflow_execution_id="test_workflow_exec_id",
+            event=start_event,
+        )
+
+        assert response is not None
+        assert response.data.inputs == large_value
+        assert not response.data.inputs_truncated
+
+    def test_service_api_loop_events_no_truncation(self) -> None:
+        """Test that Service API doesn't truncate loop events."""
+        converter = _build_started_truncation_converter(InvokeFrom.SERVICE_API)
+
+        # Test loop start event
+        large_inputs = {"loop_input": ["x"] * 2000}
+
+        start_event = QueueLoopStartEvent(
+            node_execution_id="test_loop_exec_id",
+            node_id="test_loop",
+            node_type=BuiltinNodeTypes.LOOP,
+            node_title="Test Loop",
+            start_at=naive_utc_now(),
+            inputs=large_inputs,
+            metadata={},
+        )
+
+        response = converter.workflow_loop_start_to_stream_response(
+            task_id="test_task",
+            workflow_execution_id="test_workflow_exec_id",
+            event=start_event,
+        )
+
+        assert response is not None
+        assert response.data.inputs == large_inputs
+        assert not response.data.inputs_truncated
 
 
 class _RecordingWorkflowAppRunner(WorkflowAppRunner):
@@ -1625,19 +946,16 @@ def _persist_human_input_form(
     return expiration_time
 
 
-def _build_runner() -> "_RecordingWorkflowAppRunner":
-    app_entity = WorkflowAppGenerateEntity(
-        user_from=UserFrom.END_USER,
-        app_config=WorkflowUIBasedAppConfig(
-            tenant_id="tenant-id", app_id="app-id", workflow_id="workflow-id", app_mode=AppMode.WORKFLOW
-        ),
-        task_id="task-id",
-        workflow_execution_id="run-id",
-        user_id="user-id",
-        invoke_from=InvokeFrom.SERVICE_API,
+def _build_runner() -> _RecordingWorkflowAppRunner:
+    app_entity = SimpleNamespace(
+        app_config=SimpleNamespace(app_id="app-id"),
         inputs={},
         files=[],
-        stream=True,
+        invoke_from=InvokeFrom.SERVICE_API,
+        single_iteration_run=None,
+        single_loop_run=None,
+        workflow_execution_id="run-id",
+        user_id="user-id",
     )
     workflow = Workflow.new(
         tenant_id="tenant-id",
@@ -1652,12 +970,12 @@ def _build_runner() -> "_RecordingWorkflowAppRunner":
         rag_pipeline_variables=[],
     )
     workflow.id = "workflow-id"
-    queue_manager = _TestAppQueueManager()
+    queue_manager = SimpleNamespace(publish=lambda event, pub_from: None)
     runner = _RecordingWorkflowAppRunner(
-        application_generate_entity=app_entity,
-        queue_manager=queue_manager,
+        application_generate_entity=app_entity,  # pyrefly: ignore[bad-argument-type]
+        queue_manager=queue_manager,  # pyrefly: ignore[bad-argument-type]
         knowledge_retrieval=make_knowledge_retriever(),
-        variable_loader=DUMMY_VARIABLE_LOADER,
+        variable_loader=MagicMock(),
         workflow=workflow,
         system_user_id="sys-user",
         root_node_id=None,
@@ -1690,7 +1008,7 @@ def _workflow_pause_events_build_converter(
         workflow_id="workflow-id",
         workflow_execution_id="run-id",
     )
-    user = _workflow_pause_events_Account(name="Tester", email="tester@example.com")
+    user = Account(name="Tester", email="tester@example.com")
     user.id = "account-id"
     return WorkflowResponseConverter(
         application_generate_entity=application_generate_entity,
@@ -1807,7 +1125,7 @@ class TestWorkflowPauseEventsCases:
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import _workflow_entry
 
         runner = _build_runner()
-        graph_reason = HitlRequired(  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        graph_reason = HitlRequired(  # pyrefly: ignore[deprecated]
             session_id="form-1",
             node_id=source_node_id,
             node_title="Human Step",
@@ -1823,11 +1141,7 @@ class TestWorkflowPauseEventsCases:
             node_id="node-human",
             node_title="Human Step",
         )
-
-        def ignore_delivery_enqueue(*_args: object, **_kwargs: object) -> None:
-            return None
-
-        monkeypatch.setattr(dispatch_human_input_form_delivery_task, "apply_async", ignore_delivery_enqueue)
+        monkeypatch.setattr("core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task", MagicMock())
 
         runner.handle_event(workflow_entry, event, pause_reasons=[enriched_reason])
 
@@ -1840,11 +1154,6 @@ class TestWorkflowPauseEventsCases:
         assert graph_reason.node_id == source_node_id
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(HumanInputForm, HumanInputFormRecipient)],
-        indirect=True,
-    )
     def test_queue_workflow_paused_event_to_stream_responses(sqlite_pause_session: Session) -> None:
         converter = _workflow_pause_events_build_converter()
         converter.workflow_start_to_stream_response(
@@ -1903,11 +1212,6 @@ class TestWorkflowPauseEventsCases:
         assert hi_resp.data.expiration_time == int(expiration_time.timestamp())
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(HumanInputForm, HumanInputFormRecipient)],
-        indirect=True,
-    )
     def test_openapi_pause_without_web_app_recipient_emits_approval_channels(sqlite_pause_session: Session) -> None:
         responses = _build_paused_human_input_response(
             sqlite_pause_session,
@@ -1926,11 +1230,6 @@ class TestWorkflowPauseEventsCases:
         assert pause_resp.data.reasons[0]["approval_channels"] == ["console", "email"]
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(HumanInputForm, HumanInputFormRecipient)],
-        indirect=True,
-    )
     def test_openapi_pause_with_web_app_recipient_sets_token_and_channels(sqlite_pause_session: Session) -> None:
         responses = _build_paused_human_input_response(
             sqlite_pause_session,
@@ -1949,11 +1248,6 @@ class TestWorkflowPauseEventsCases:
         assert pause_resp.data.reasons[0]["approval_channels"] == ["console"]
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(HumanInputForm, HumanInputFormRecipient)],
-        indirect=True,
-    )
     def test_queue_workflow_paused_event_resolves_variable_select_options(sqlite_pause_session: Session) -> None:
         converter = _workflow_pause_events_build_converter()
         converter.workflow_start_to_stream_response(
@@ -1998,16 +1292,15 @@ class TestWorkflowPauseEventsCases:
 
         assert isinstance(responses[0], HumanInputRequiredResponse)
         hi_resp = responses[0]
-        input_config = hi_resp.data.inputs[0]
-        assert isinstance(input_config, SelectInputConfig)
-        assert input_config.option_source.value == ["approve", "reject"]
+        first_input = hi_resp.data.inputs[0]
+        assert isinstance(first_input, SelectInputConfig)
+        assert first_input.option_source.value == ["approve", "reject"]
 
         assert isinstance(responses[-1], WorkflowPauseStreamResponse)
         pause_resp = responses[-1]
         assert pause_resp.data.reasons[0]["inputs"][0]["option_source"]["value"] == ["approve", "reject"]
 
 
-@pytest.mark.parametrize("sqlite_session", [(HumanInputForm, HumanInputFormRecipient)], indirect=True)
 def test_mixed_human_input_versions_preserve_order_and_wire_payloads(sqlite_pause_session: Session) -> None:
     from pydantic import SecretStr
 

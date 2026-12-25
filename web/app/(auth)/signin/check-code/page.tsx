@@ -1,4 +1,3 @@
-'use client'
 import type { TurnstileActions } from '../_components/turnstile'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
@@ -7,6 +6,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -16,7 +16,6 @@ import { TURNSTILE_SITE_KEY } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { encryptVerificationCode } from '@/utils/encryption'
@@ -32,10 +31,10 @@ type CheckCodeFormValues = {
 
 export default function CheckCode() {
   const { t, i18n } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
   const invite_token = isEndUserSignIn(searchParams)
@@ -92,10 +91,10 @@ export default function CheckCode() {
 
         if (invite_token) {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-          router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+          void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
         } else {
           if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
       }
     } catch (error) {
@@ -126,7 +125,7 @@ export default function CheckCode() {
         setCountdownGeneration((value) => value + 1)
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.data))
-        router.replace(`/signin/check-code?${params.toString()}`)
+        void navigate(`/signin/check-code?${params.toString()}`, { replace: true })
       }
     } catch (error) {
       console.error(error)
@@ -241,7 +240,7 @@ export default function CheckCode() {
       </div>
       <button
         type="button"
-        onClick={() => router.back()}
+        onClick={() => void navigate(-1)}
         className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full bg-background-default-dimmed p-1">

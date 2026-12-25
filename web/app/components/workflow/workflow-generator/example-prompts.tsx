@@ -1,4 +1,3 @@
-'use client'
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'

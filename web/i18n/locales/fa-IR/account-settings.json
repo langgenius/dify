@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "اتصال {{name}} قطع شود؟",
   "mcpServer.endsIfUnused": "پایان در صورت عدم استفاده",
   "mcpServer.noAgents": "هیچ عاملی متصل نیست",
-  "mcpServer.offDescription": "تا زمانی که مدیر آن را روشن نکند، عامل‌ها نمی‌توانند متصل شوند. تا وقتی خاموش است، اتصال‌های موجود هم کار نمی‌کنند.",
+  "mcpServer.offDescription": "تا زمانی که سرور MCP خاموش است، عامل‌ها نمی‌توانند متصل شوند و اتصال‌های موجود هم کار نمی‌کنند.",
   "mcpServer.offTitle": "سرور MCP در این استقرار خاموش است",
   "mcpServer.statusOff": "MCP: خاموش",
   "mcpServer.statusOn": "MCP: روشن",

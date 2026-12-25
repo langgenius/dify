@@ -5,19 +5,26 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import DocumentSettings from '../document-settings'
 
-const { getDocument, title, push, back, renderStepTwo } = vi.hoisted(() => ({
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
+const { getDocument, title, renderStepTwo } = vi.hoisted(() => ({
   getDocument: vi.fn(),
   title: vi.fn(),
-  push: vi.fn(),
-  back: vi.fn(),
   renderStepTwo: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push, back }) }))
 vi.mock('@/hooks/use-document-title', () => ({ default: title }))
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
   useDefaultModel: () => ({ data: { model: 'text-embedding-ada-002' } }),
@@ -104,7 +111,7 @@ it('returns to the owning document after a successful save', async () => {
   setup()
   await waitFor(() => expect(renderStepTwo).toHaveBeenCalled())
   act(() => formProps().onSave!())
-  expect(push).toHaveBeenCalledWith('/datasets/dataset-1/documents/document-1')
+  expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/document-1')
 })
 
 it('opens provider settings and leaves the draft without saving when canceled', async () => {
@@ -115,8 +122,8 @@ it('opens provider settings and leaves the draft without saving when canceled', 
     expect(onUrlUpdate.mock.lastCall![0].searchParams.get('settings')).toBe('provider'),
   )
   act(() => formProps().onCancel!())
-  expect(back).toHaveBeenCalledOnce()
-  expect(push).not.toHaveBeenCalled()
+  expect(navigation.router.back).toHaveBeenCalledOnce()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
 })
 

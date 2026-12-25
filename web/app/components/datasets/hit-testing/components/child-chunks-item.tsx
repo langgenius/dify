@@ -1,4 +1,3 @@
-'use client'
 import type { HitTestingChildChunk } from '@dify/contracts/api/console/datasets/types.gen'
 import { memo } from 'react'
 import { SliceContent } from '../../formatted-text/flavours/shared'

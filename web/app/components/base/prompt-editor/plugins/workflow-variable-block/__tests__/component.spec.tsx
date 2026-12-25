@@ -110,6 +110,18 @@ describe('WorkflowVariableBlockComponent', () => {
     await waitFor(() => expect(flowStore.getState().transform).toEqual([0, 140, 2]))
   })
 
+  it('jumps to where the referenced node was moved', async () => {
+    const user = userEvent.setup()
+    const { flowStore } = renderVariables([
+      { variables: ['node-1', 'output'], workflowNodesMap: nodeMap, availableVariables },
+    ])
+    act(() =>
+      flowStore.getState().setNodes([{ id: 'node-1', data: {}, position: { x: 150, y: 180 } }]),
+    )
+    await user.click(await screen.findByText('output'))
+    await waitFor(() => expect(flowStore.getState().transform).toEqual([-200, -60, 2]))
+  })
+
   it('updates every rendered variable after a workflow node-map broadcast', async () => {
     const user = userEvent.setup()
     const { editor } = renderVariables([
@@ -174,6 +186,29 @@ describe('WorkflowVariableBlockComponent', () => {
     expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(
       '{{#node-1.output#}}',
     )
+  })
+
+  it('previews the type from the latest resolver after a broadcast', async () => {
+    const user = userEvent.setup()
+    const { editor } = renderVariables([
+      {
+        variables: ['node-1', 'output', 'field'],
+        workflowNodesMap: nodeMap,
+        availableVariables,
+        getVarType: () => Type.number,
+      },
+    ])
+    await screen.findByText('field')
+    act(() => {
+      editor.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, {
+        workflowNodesMap: nodeMap,
+        availableVariables,
+        getVarType: () => Type.boolean,
+      })
+    })
+    await user.hover(screen.getByText('field'))
+    expect(await screen.findByText('boolean')).toBeInTheDocument()
+    expect(screen.queryByText('number')).not.toBeInTheDocument()
   })
 
   it('shows the nested path and computed type in the real preview', async () => {

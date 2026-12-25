@@ -1,7 +1,7 @@
 import axe from 'axe-core'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ChangePasswordForm from '../page'
 
 it('inherits the dark shell surface instead of forcing a white form background in dark mode', async () => {

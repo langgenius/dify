@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetImportResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEventHandler } from 'react'
 import {
@@ -28,13 +26,13 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { getImportedToolGraph } from '@/app/components/workflow/nodes/tool/authorization-config'
 import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { Uploader } from '@/features/dsl-import/uploader'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { fetchSnippetDraftWorkflow } from '@/service/snippet-queries'
 import { getErrorMessage } from '@/utils/error-message'
@@ -149,7 +147,7 @@ function SnippetDSLConfirmDialog({
 
 function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps) {
   const { t } = useTranslation(['common', 'snippet'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
   const { mutateAsync: confirmSnippetImport, isPending: isConfirmingImport } = useMutation(
@@ -182,7 +180,7 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
 
       if (isImportComplete(response)) {
         handleClose()
-        if (response.snippet_id) push(`/snippets/${response.snippet_id}/orchestrate`)
+        if (response.snippet_id) void navigate(`/snippets/${response.snippet_id}/orchestrate`)
         return
       }
 
@@ -198,7 +196,7 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
 
       if (response.error) toast.error(response.error)
     },
-    [handleClose, push],
+    [handleClose, navigate],
   )
 
   const handleConfirmImport: MouseEventHandler = useCallback(async () => {

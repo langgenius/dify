@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Yalnız xarici biliklərdən istifadə edərkən istifadəçi Rerank modelini aktivləşdirib-aktivləşdirməməyi seçə bilər. Aktivləşdirilmədikdə, əldə edilən fraqmentlər ballara əsasən sıralanacaq. Müxtəlif bilik bazalarının məlumat axtarışı strategiyaları fərqli olduqda, nəticə qeyri-dəqiq olacaq.",
   "allKnowledge": "Bütün biliklər",
-  "allKnowledgeDescription": "Bu iş məkanındakı bütün bilikləri göstərmək üçün seçin. Bütün bilikləri yalnız iş məkanının sahibi idarə edə bilər.",
+  "allKnowledgeDescription": "Bu iş məkanındakı bütün bilik bazalarını göstərmək üçün seçin. İdarəetmə əməliyyatları hər bir bilik bazasına girişinizdən asılıdır.",
   "appCount": " əlaqəli tətbiq",
   "batchAction.archive": "Arxivləşdir",
   "batchAction.cancel": "Ləğv et",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Artıq bilik bazanız var? Məlumatları köçürmədən API vasitəsilə qoşulun.",
   "firstEmpty.createDescription": "Sənədləri yükləyin və qalanını Dify-a həvalə edin. Başlamağın ən sürətli yolu.",
   "firstEmpty.createTitle": "İstifadəyə hazır bilik bazası yarat",
-  "firstEmpty.noCreatePermission": "Əlçatan bilik bazası yoxdur.\nGiriş istəmək üçün resursa cavabdeh şəxslə və ya iş məkanınızın sahibi ilə əlaqə saxlayın.",
+  "firstEmpty.noCreatePermission": "Sizin üçün əlçatan bilik bazası yoxdur.\nSizə lazım olan bilik bazasını idarə edən şəxsdən giriş istəyin.",
   "firstEmpty.or": "və ya",
   "firstEmpty.pipelineDescription": "Çevik düyünlər və addımlarla fərdi məlumat emalı iş axını qurun.",
   "firstEmpty.pipelineTitle": "Fərdi bilik bazası qur",

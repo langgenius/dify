@@ -1,4 +1,3 @@
-'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'

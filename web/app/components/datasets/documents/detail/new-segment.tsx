@@ -7,11 +7,11 @@ import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
 import { ActionButtons } from './completed/common/action-buttons'
@@ -40,7 +40,7 @@ const NewSegmentModal = ({
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [attachments, setAttachments] = useState<FileEntity[]>([])
-  const { datasetId, documentId } = useParams<{ datasetId: string; documentId: string }>()
+  const { datasetId = '', documentId = '' } = useParams<{ datasetId: string; documentId: string }>()
   const [keywords, setKeywords] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)

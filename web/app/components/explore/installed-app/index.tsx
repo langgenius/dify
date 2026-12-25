@@ -1,26 +1,21 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useEffect } from 'react'
+import { lazy, memo, Suspense, useEffect } from 'react'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TextGenerationApp from '@/app/components/share/text-generation'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
-import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
 import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
 
-const ChatWithHistory = dynamic(() => import('@/app/components/base/chat/chat-with-history'), {
-  ssr: false,
-})
+const ChatWithHistory = lazy(() => import('@/app/components/base/chat/chat-with-history'))
 
 const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedded: boolean }) => (
   <div className={cn('h-full bg-background-body', !embedded && 'ps-2 pt-2')}>{children}</div>
@@ -264,13 +259,15 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
   return (
     <InstalledAppFrame embedded={embedded}>
       {surface === 'chat' && (
-        <ChatWithHistory
-          installedAppInfo={installedApp}
-          className={cn(
-            'overflow-hidden',
-            !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
-          )}
-        />
+        <Suspense fallback={null}>
+          <ChatWithHistory
+            installedAppInfo={installedApp}
+            className={cn(
+              'overflow-hidden',
+              !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
+            )}
+          />
+        </Suspense>
       )}
       {surface === 'completion' && (
         <InstalledTextGenerationSurface embedded={embedded}>

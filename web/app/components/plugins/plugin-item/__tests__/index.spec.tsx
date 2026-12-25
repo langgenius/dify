@@ -1,14 +1,12 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { PluginDeclaration, PluginDetail } from '../../types'
-import { screen, within } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import { PluginPageContext } from '../../plugin-page/context'
 import { PluginCategoryEnum, PluginSource } from '../../types'
-import PluginItem from '../index'
+import Item from '../index'
 
 const mockEnableMarketplace = vi.fn(() => true)
 
@@ -16,7 +14,6 @@ const mockTheme = vi.fn(() => 'light')
 vi.mock('@/features/theme/hooks', () => ({
   useResolvedTheme: () => mockTheme(),
 }))
-const PluginPageContextProvider = PluginPageContext.Provider
 
 const mockLangGeniusVersionInfo = vi.fn(() => ({
   current_env: '',
@@ -34,38 +31,21 @@ const createLangGeniusVersionInfo = (currentVersion: string) => ({
   version: '',
 })
 
-function PluginPageBoundary({ children }: { children: ReactNode }) {
-  const [selectedItem, setSelectedItem] = useState<
-    { type: 'plugin'; id: string } | { type: 'builtinTool'; id: string }
-  >()
-  return (
-    <PluginPageContextProvider
-      value={{
-        selectedItem,
-        setSelectedItem,
-        filters: { categories: [], tags: [], searchQuery: '' },
-        setFilters: () => {},
-      }}
-    >
-      <output aria-label="selected plugin">
-        {selectedItem ? `${selectedItem.type}:${selectedItem.id}` : 'none'}
-      </output>
-      {children}
-    </PluginPageContextProvider>
-  )
-}
+const noop = () => {}
+const PluginItem = (props: Partial<ComponentProps<typeof Item>> & { plugin: PluginDetail }) => (
+  <Item isSelected={false} onDelete={noop} onSelect={noop} {...props} />
+)
 
-const render = createNuqsTestRenderer((ui: ReactElement) => {
-  const wrap = (element: ReactElement) => <PluginPageBoundary>{element}</PluginPageBoundary>
-  const rendered = renderWithConsoleQuery(wrap(ui), {
+const render = createNuqsTestRenderer((ui: ReactElement, permissionKeys: string[] = []) =>
+  renderWithConsoleQuery(ui, {
     features: { plugin_github_install_enabled: true },
     accountProfileMeta: {
       currentVersion: mockLangGeniusVersionInfo().current_version,
     },
     systemFeatures: { enable_marketplace: mockEnableMarketplace() },
-  })
-  return { ...rendered, rerender: (element: ReactElement) => rendered.rerender(wrap(element)) }
-})
+    workspacePermissionKeys: permissionKeys,
+  }),
+)
 
 const createPluginDeclaration = (
   overrides: Partial<PluginDeclaration> = {},
@@ -238,43 +218,21 @@ describe('Installed plugin card', () => {
   it('selects the plugin from the card and keeps its actions separate', async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
-    render(
-      <>
-        <section aria-label="Other plugin card">
-          <PluginItem
-            plugin={createPluginDetail({
-              id: 'plugin-2',
-              plugin_id: 'plugin-2',
-              declaration: createPluginDeclaration({
-                name: 'other-plugin',
-                label: { en_US: 'Other Plugin' } as PluginDeclaration['label'],
-              }),
-            })}
-          />
-        </section>
-        <section aria-label="Test plugin card">
-          <PluginItem plugin={createPluginDetail()} onDelete={onDelete} />
-        </section>
-      </>,
-    )
-    const otherPlugin = within(screen.getByRole('region', { name: 'Other plugin card' }))
-    const testPlugin = within(screen.getByRole('region', { name: 'Test plugin card' }))
-    const otherCard = otherPlugin.getByRole('button', { name: 'Other Plugin' })
+    const onSelect = vi.fn()
+    render(<PluginItem plugin={createPluginDetail()} onDelete={onDelete} onSelect={onSelect} />, [
+      'plugin.delete',
+    ])
+    const card = screen.getByRole('button', { name: 'Test Plugin' })
     await user.tab()
-    expect(otherCard).toHaveFocus()
+    expect(card).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('status', { name: 'selected plugin' })).toHaveTextContent(
-      'plugin:plugin-2',
-    )
-    const card = testPlugin.getByRole('button', { name: 'Test Plugin' })
-    const action = testPlugin.getByRole('button', { name: 'plugin.action.delete' })
+    expect(onSelect).toHaveBeenCalledOnce()
+    const action = screen.getByRole('button', { name: 'plugin.action.delete' })
     expect(card).not.toContainElement(action)
-    expect(card).not.toContainElement(testPlugin.getByRole('link', { name: /marketplace/ }))
+    expect(card).not.toContainElement(screen.getByRole('link', { name: /marketplace/ }))
     await user.click(action)
     expect(onDelete).toHaveBeenCalledOnce()
-    expect(screen.getByRole('status', { name: 'selected plugin' })).toHaveTextContent(
-      'plugin:plugin-2',
-    )
+    expect(onSelect).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -290,13 +248,10 @@ describe('Installed plugin card', () => {
   ])(
     'exposes permitted actions for $source (delete: $canDelete, update: $canUpdate)',
     ({ source, canDelete, canUpdate, update, info }) => {
-      render(
-        <PluginItem
-          plugin={createPluginDetail({ source })}
-          canDeletePlugin={canDelete}
-          canUpdatePlugin={canUpdate}
-        />,
-      )
+      render(<PluginItem plugin={createPluginDetail({ source })} />, [
+        ...(canDelete ? ['plugin.delete'] : []),
+        ...(canUpdate ? ['plugin.install'] : []),
+      ])
       expect(!!screen.queryByRole('button', { name: 'plugin.action.delete' })).toBe(canDelete)
       expect(!!screen.queryByRole('button', { name: 'plugin.action.checkForUpdates' })).toBe(update)
       expect(!!screen.queryByRole('button', { name: 'plugin.action.pluginInfo' })).toBe(info)

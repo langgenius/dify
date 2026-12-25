@@ -1,11 +1,9 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { useIntegrationNav } from './hooks/use-integration-nav'
 import { buildIntegrationPath, toolCategoryBySection } from './routes'
 import { IntegrationSidebarNavItem } from './sidebar-nav-item'
@@ -26,7 +24,7 @@ export function IntegrationsDesktopNav({
   titleId,
 }: IntegrationsDesktopNavProps) {
   const { t } = useTranslation(['navigation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const { providerItem, remainingItems, toolItems } = useIntegrationNav(section)
 
   const isToolSection = Boolean(toolCategoryBySection[section])
@@ -44,7 +42,7 @@ export function IntegrationsDesktopNav({
       onSectionChange('builtin')
       return
     }
-    router.push(buildIntegrationPath('builtin'))
+    void navigate(buildIntegrationPath('builtin'))
   }
 
   return (

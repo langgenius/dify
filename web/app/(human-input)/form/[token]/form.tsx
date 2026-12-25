@@ -1,8 +1,8 @@
-'use client'
 import { ORPCError } from '@orpc/client'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { getProcessedHumanInputFormInputs } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 import {
   FileUploadContext,
@@ -15,7 +15,6 @@ import LoadedFormContent from '@/features/human-input/form/loaded-form-content'
 import { normalizeLegacyHumanInputForm } from '@/features/human-input/form/normalize-legacy-definition'
 import { createLegacyFormUploadStrategy } from '@/features/human-input/public/legacy-upload'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useParams } from '@/next/navigation'
 import { humanInputFormQueryOptions } from '@/service/share-queries'
 import LegacyLoadedFormContent from './loaded-form-content'
 import { useFormSubmit } from './use-form-submit'
@@ -23,7 +22,7 @@ import { useFormSubmit } from './use-form-submit'
 const FormContent = () => {
   const { t } = useTranslation(['common', 'share'])
 
-  const { token } = useParams<{ token: string }>()
+  const { token = '' } = useParams<{ token: string }>()
   const inheritedUploadContext = useFileUploadContext()
   const uploadContext = useMemo(
     () => ({

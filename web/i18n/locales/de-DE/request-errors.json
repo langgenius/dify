@@ -116,7 +116,7 @@
   "code.no_audio_uploaded": "Laden Sie eine Audiodatei hoch.",
   "code.no_file_uploaded": "Laden Sie eine Datei hoch.",
   "code.normalized_email_already_in_use": "Ein Konto mit einer gleichwertigen E-Mail-Adresse existiert bereits.",
-  "code.not_allowed_create_workspace": "Sie gehören zu keinem Arbeitsbereich. Bitten Sie einen Administrator, Sie einzuladen.",
+  "code.not_allowed_create_workspace": "Sie gehören noch keinem Arbeitsbereich an. Bitten Sie eine Person, die Mitglieder einladen darf, Ihnen eine Einladung zu senden.",
   "code.not_chat_app": "Diese Aktion ist nur für Chat-Apps verfügbar.",
   "code.not_completion_app": "Diese Aktion ist nur für Textgenerierungs-Apps verfügbar.",
   "code.not_init_validated": "Die Initialisierungsprüfung wurde noch nicht abgeschlossen. Schließen Sie sie zuerst ab.",

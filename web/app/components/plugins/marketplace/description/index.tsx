@@ -1,5 +1,3 @@
-'use client'
-
 import type { MotionValue } from 'motion/react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { domAnimation, LazyMotion, useMotionValue, useSpring, useTransform } from 'motion/react'

@@ -59,6 +59,8 @@
   "dataset.create_and_management": "สร้างฐานความรู้",
   "dataset.external.connect": "เชื่อมต่อฐานความรู้ภายนอก",
   "dataset.tag.manage": "จัดการแท็กฐานความรู้",
+  "ip_policy.manage": "สร้าง แก้ไข และลบนโยบาย IP",
+  "ip_policy.view": "ดูนโยบาย IP",
   "mcp.manage": "จัดการ MCP",
   "plugin.debug": "ดีบักปลั๊กอิน",
   "plugin.delete": "ลบปลั๊กอิน",

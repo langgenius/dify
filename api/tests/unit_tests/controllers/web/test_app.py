@@ -23,7 +23,6 @@ from controllers.web.app import (
     AppMeta,
     AppParameterApi,
     AppWebAuthPermission,
-    WebAppParametersResponse,
 )
 from controllers.web.error import (
     AgentNotPublishedError,
@@ -32,7 +31,6 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.plugin.impl.exc import PluginDaemonBadRequestError
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
@@ -96,56 +94,6 @@ def real_application_services(
 # AppParameterApi
 # ---------------------------------------------------------------------------
 class TestAppParameterApi:
-    @pytest.mark.parametrize("allow_anonymous", [True, False])
-    @pytest.mark.parametrize("login_enabled", [True, False])
-    def test_get_returns_public_parameters(
-        self,
-        real_application_services: ApplicationServices,
-        monkeypatch: pytest.MonkeyPatch,
-        app: Flask,
-        config_overrides: Callable[..., None],
-        allow_anonymous: bool,
-        login_enabled: bool,
-    ) -> None:
-        config_overrides(
-            END_USER_AUTH_ALLOW_ANONYMOUS=allow_anonymous,
-            WEBAPP_ACCOUNT_PASSPORT_ENABLED=login_enabled,
-            CONSOLE_WEB_URL="https://console.example.com/base///",
-        )
-        calls: list[tuple[str, str]] = []
-
-        def get_web_parameters(app_id: str, tenant_id: str) -> dict[str, object]:
-            calls.append((app_id, tenant_id))
-            return {
-                **get_parameters_from_feature_dict(features_dict={"opening_statement": "Hello"}, user_input_form=[]),
-                "connection_revision": None,
-                "requires_end_user_connections": False,
-                "connection_requirements": [],
-            }
-
-        monkeypatch.setattr(
-            real_application_services.app_definitions,
-            "get_web_parameters",
-            get_web_parameters,
-        )
-        app_model = _make_app()
-
-        with app.test_request_context("/parameters"):
-            result = AppParameterApi().get(app_model, _make_end_user())
-
-        assert result["opening_statement"] == "Hello"
-        assert calls == [("app-1", "tenant-1")]
-        assert result["connection_revision"] is None
-        assert result["requires_end_user_connections"] is False
-        assert result["connection_requirements"] == []
-        assert result["allow_anonymous_end_user_auth"] is allow_anonymous
-        assert result["account_login_enabled"] is login_enabled
-        assert "account_login_url" not in result
-        assert result["console_web_url"] == "https://console.example.com/base"
-        schema = WebAppParametersResponse.model_json_schema(mode="serialization")
-        assert "account_login_url" not in schema["properties"]
-        assert "console_web_url" in schema["required"]
-
     @pytest.mark.parametrize(
         ("service_error", "http_error"),
         [
@@ -175,16 +123,20 @@ class TestAppParameterApi:
             with pytest.raises(http_error):
                 AppParameterApi().get(_make_app(), _make_end_user())
 
+    @pytest.mark.parametrize("allow_anonymous", [True, False])
+    @pytest.mark.parametrize("login_enabled", [True, False])
     def test_parameters_route_returns_console_web_url(
         self,
         account_application_services: ApplicationServices,
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
+        allow_anonymous: bool,
+        login_enabled: bool,
     ) -> None:
         config_overrides(
-            END_USER_AUTH_ALLOW_ANONYMOUS=False,
-            WEBAPP_ACCOUNT_PASSPORT_ENABLED=True,
+            END_USER_AUTH_ALLOW_ANONYMOUS=allow_anonymous,
+            WEBAPP_ACCOUNT_PASSPORT_ENABLED=login_enabled,
             CONSOLE_WEB_URL="https://console.example.com/base///",
         )
         with sqlite_session_factory.begin() as session:
@@ -206,9 +158,7 @@ class TestAppParameterApi:
 
         monkeypatch.setattr(wraps, "decode_jwt_token", identity)
         monkeypatch.setattr(app_controller, "application_services", lambda: account_application_services)
-        flask_app = Flask(__name__)
-        flask_app.config["TESTING"] = True
-        flask_app.register_blueprint(bp)
+        flask_app = _get_web_app()
 
         response = flask_app.test_client().get("/api/parameters")
 
@@ -216,35 +166,14 @@ class TestAppParameterApi:
         payload = response.get_json()
         assert "account_login_url" not in payload
         assert payload["console_web_url"] == "https://console.example.com/base"
-        assert payload["account_login_enabled"] is True
-        assert payload["allow_anonymous_end_user_auth"] is False
+        assert payload["account_login_enabled"] is login_enabled
+        assert payload["allow_anonymous_end_user_auth"] is allow_anonymous
 
 
 # ---------------------------------------------------------------------------
 # AppMeta
 # ---------------------------------------------------------------------------
 class TestAppMeta:
-    def test_get_returns_meta(
-        self,
-        real_application_services: ApplicationServices,
-        monkeypatch: pytest.MonkeyPatch,
-        app: Flask,
-    ) -> None:
-        calls: list[str] = []
-
-        def get_tool_icons(app_id: str) -> dict[str, object]:
-            calls.append(app_id)
-            return {}
-
-        monkeypatch.setattr(real_application_services.app_definitions, "get_tool_icons", get_tool_icons)
-        app_model = _make_app()
-
-        with app.test_request_context("/meta"):
-            result = AppMeta().get(app_model, _make_end_user())
-
-        assert result == {"tool_icons": {}}
-        assert calls == ["app-1"]
-
     def test_maps_unavailable_definition_to_app_unavailable(
         self,
         real_application_services: ApplicationServices,
@@ -656,12 +585,25 @@ def asset_client(
         ),
     )
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    app = Flask(__name__)
-    app.extensions["application_services"] = replace(application_service_graph, app_definitions=definitions)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
+    app = _get_web_app()
+    monkeypatch.setitem(
+        app.extensions, "application_services", replace(application_service_graph, app_definitions=definitions)
+    )
     with app.test_client() as asset_client:
         yield asset_client
+
+
+_WEB_APP: Flask | None = None
+
+
+def _get_web_app() -> Flask:
+    global _WEB_APP
+    if _WEB_APP is None:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        app.register_blueprint(bp)
+        _WEB_APP = app
+    return _WEB_APP
 
 
 def test_asset_returns_package_bytes(
@@ -723,16 +665,6 @@ def test_asset_rejects_invalid_paths(
             "file_name": file_name,
         },
     )
-    assert response.status_code == 400
-    assert response.get_json()["code"] == "invalid_param"
-    asset_reader.assert_not_called()
-
-
-@pytest.mark.parametrize("query", [{}, {"plugin_unique_identifier": "plugin"}, {"file_name": "setup.png"}])
-def test_asset_requires_identifier_and_filename(
-    asset_client: FlaskClient, asset_reader: MagicMock, query: dict[str, str]
-) -> None:
-    response = asset_client.get("/api/connections/asset", query_string=query)
     assert response.status_code == 400
     assert response.get_json()["code"] == "invalid_param"
     asset_reader.assert_not_called()

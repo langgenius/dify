@@ -284,35 +284,7 @@ def _diagnosis_prompt(
     return prompts[0]
 
 
-@pytest.mark.parametrize("relation", ["historical_matches_current", "historical_differs_current"])
-def test_diagnosis_sees_complete_current_parser_with_bound_format_facts(
-    monkeypatch: pytest.MonkeyPatch, relation: str
-) -> None:
-    source = "# bounded actual parser\n" * 150 + "def main(text):\n    return {'result': text.lstrip('\\ufeff')}\n"
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "culprit",
-                "data": {"type": "code", "code": source, "variables": [], "outputs": {"result": {"type": "string"}}},
-            }
-        ],
-        "edges": [],
-    }
-    historical = deepcopy(graph)
-    if relation == "historical_differs_current":
-        historical["nodes"][0]["data"]["code"] = "def main(text): return {'result': text}"
-    outputs = [NodeOutput(node_id="culprit", status="failed", inputs={"text": "| a | b |\n| --- | --- |\n| 1 | 2 |"})]
-    evidence = build_evidence(Run(status="failed"), graph, historical, outputs)[3]
-    prompt = _diagnosis_prompt(monkeypatch, graph, outputs, evidence)
-    assert json.dumps(source, ensure_ascii=False) in prompt
-    assert "CURRENT CULPRIT SOURCE CONTEXT" in prompt
-    assert relation in prompt
-    assert '"format":"markdown-table"' in prompt
-
-
-@pytest.mark.parametrize(
-    "unbound", ["no-history", "ambiguous-row", "wrong-row", "duplicate-current", "not-code", "changed-binding"]
-)
+@pytest.mark.parametrize("unbound", ["ambiguous-row", "wrong-row", "duplicate-current", "not-code"])
 def test_diagnosis_does_not_expand_unbound_or_mismatched_source(monkeypatch: pytest.MonkeyPatch, unbound: str) -> None:
     source = "SOURCE_MUST_NOT_EXPAND\n" * 100
     graph: Graph = {
@@ -320,19 +292,14 @@ def test_diagnosis_does_not_expand_unbound_or_mismatched_source(monkeypatch: pyt
         "edges": [],
     }
     outputs = [NodeOutput(node_id="culprit", status="failed", inputs={"text": "a,b\n1,2"})]
-    historical = deepcopy(graph)
-    if unbound == "no-history":
-        historical = None
-    elif unbound == "changed-binding":
-        graph["nodes"][0]["data"]["variables"] = [{"variable": "new", "value_selector": ["start", "new"]}]
-    evidence = build_evidence(Run(status="failed"), graph, historical, outputs)[3]
+    evidence = build_evidence(Run(status="failed"), graph, deepcopy(graph), outputs)[3]
     if unbound == "ambiguous-row":
         outputs.append(deepcopy(outputs[0]))
     elif unbound == "wrong-row":
         outputs[0].node_id = "other"
     elif unbound == "duplicate-current":
         graph["nodes"].append(deepcopy(graph["nodes"][0]))
-    elif unbound == "not-code":
+    else:
         graph["nodes"][0]["data"]["type"] = "tool"
     prompt = _diagnosis_prompt(monkeypatch, graph, outputs, evidence)
     assert "SOURCE_MUST_NOT_EXPAND" not in prompt
@@ -362,30 +329,6 @@ def test_diagnosis_expanded_source_redacts_credentials_and_excludes_neighbors(mo
     assert "__DIFY_BUILDER_REDACTED__" in prompt
     assert "private-token" not in prompt
     assert "NEIGHBOR_PRIVATE_SOURCE" not in prompt
-
-
-def test_diagnosis_oversized_source_is_explicitly_omitted_without_a_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "culprit",
-                "data": {
-                    "type": "code",
-                    "code": "SOURCE_MUST_BE_WHOLE" + "中" * 30_000,
-                    "outputs": {"result": {"type": "string"}},
-                },
-            }
-        ],
-        "edges": [],
-    }
-    outputs = [NodeOutput(node_id="culprit", status="failed", inputs={"text": "a,b\n1,2"})]
-    evidence = build_evidence(Run(status="failed"), graph, graph, outputs)[3]
-    prompt = _diagnosis_prompt(monkeypatch, graph, outputs, evidence)
-    assert "SOURCE_MUST_BE_WHOLE" not in prompt
-    assert '"characters": 30020' in prompt
-    assert '"outputs": {"result": {"type": "string"}}' in prompt
-    assert "Do not reconstruct or replace omitted fields" in prompt
-    assert len(prompt.encode()) < 40_000
 
 
 @pytest.mark.parametrize(

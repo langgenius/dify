@@ -1,11 +1,8 @@
-'use client'
-
 import type { AccountSettingTab } from './constants'
 import type { SettingsDestination } from './query-params'
 import type { IntegrationSection } from '@/app/components/integrations/routes'
 import { useQueryState } from 'nuqs'
-import { startTransition, useState } from 'react'
-import dynamic from '@/next/dynamic'
+import { lazy, startTransition, Suspense, useState } from 'react'
 import {
   isAccountSettingDestination,
   isIntegrationSettingDestination,
@@ -15,12 +12,8 @@ import {
 
 // This controller is mounted globally, so concrete settings surfaces must stay lazy and only
 // load after the URL selects their destination.
-const AccountSetting = dynamic(() => import('@/app/components/header/account-setting'), {
-  ssr: false,
-})
-const IntegrationsSettingModal = dynamic(() => import('@/app/components/integrations/modal'), {
-  ssr: false,
-})
+const AccountSetting = lazy(() => import('@/app/components/header/account-setting'))
+const IntegrationsSettingModal = lazy(() => import('@/app/components/integrations/modal'))
 
 export function SettingsModal() {
   const [destination, setDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
@@ -53,20 +46,24 @@ export function SettingsModal() {
   return (
     <>
       {retainedAccountTab && (
-        <AccountSetting
-          open={isAccountOpen}
-          activeTab={retainedAccountTab}
-          onCancelAction={handleClose}
-          onTabChangeAction={handleDestinationChange}
-        />
+        <Suspense fallback={null}>
+          <AccountSetting
+            open={isAccountOpen}
+            activeTab={retainedAccountTab}
+            onCancelAction={handleClose}
+            onTabChangeAction={handleDestinationChange}
+          />
+        </Suspense>
       )}
       {retainedIntegrationSection && (
-        <IntegrationsSettingModal
-          open={isIntegrationOpen}
-          section={retainedIntegrationSection}
-          onCancel={handleClose}
-          onSectionChange={handleDestinationChange}
-        />
+        <Suspense fallback={null}>
+          <IntegrationsSettingModal
+            open={isIntegrationOpen}
+            section={retainedIntegrationSection}
+            onCancel={handleClose}
+            onSectionChange={handleDestinationChange}
+          />
+        </Suspense>
       )}
     </>
   )

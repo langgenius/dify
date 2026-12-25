@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ApiKeyValues } from './api-key-form'
 import type { RequiredConnectionService } from './required-services'
@@ -98,7 +96,7 @@ function AccountActions({
         }
       />
       <MenuContent
-        className="w-50 max-w-(--available-width)"
+        className="w-50"
         align="end"
         finalFocus={() => (transferringFocusRef.current ? false : returnFocus.current)}
       >

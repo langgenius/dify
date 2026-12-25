@@ -1,5 +1,6 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import {
   AlertDialog,
@@ -13,6 +14,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef } from 'react'
@@ -44,10 +46,10 @@ export function ItemSkeleton() {
 
 type ItemProps = {
   apiBasedExtension: ApiBasedExtensionResponse
-  onEdit: (apiBasedExtension: ApiBasedExtensionResponse) => void
-  canManage?: boolean
+  canManage: boolean
+  dialogHandle: DialogHandle<ApiBasedExtensionResponse | undefined>
 }
-export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps) {
+export function Item({ apiBasedExtension, canManage, dialogHandle }: ItemProps) {
   const { t } = useTranslation(['common'])
   const nameId = useId()
   const editLabelId = useId()
@@ -57,11 +59,6 @@ export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps)
     consoleQuery.apiBasedExtension.byId.delete.mutationOptions(),
   )
 
-  const handleOpenApiBasedExtensionModal = () => {
-    if (!canManage) return
-
-    onEdit(apiBasedExtension)
-  }
   const handleDeleteApiBasedExtension = () => {
     if (!canManage) return
 
@@ -86,14 +83,16 @@ export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps)
         <div className="truncate text-xs text-text-tertiary">{apiBasedExtension.api_endpoint}</div>
       </div>
       <div className="pointer-events-none flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-        <Button
+        <DialogTrigger
+          handle={dialogHandle}
+          payload={apiBasedExtension}
           aria-labelledby={`${editLabelId} ${nameId}`}
           disabled={!canManage}
-          onClick={handleOpenApiBasedExtensionModal}
+          render={<Button />}
         >
           <span className="i-ri-edit-line size-4" aria-hidden="true" />
           <span id={editLabelId}>{t(($) => $['operation.edit'], { ns: 'common' })}</span>
-        </Button>
+        </DialogTrigger>
         <AlertDialog actionsRef={actionsRef}>
           <AlertDialogTrigger
             aria-labelledby={`${deleteLabelId} ${nameId}`}

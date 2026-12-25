@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -88,11 +89,15 @@ const releases = [
     assets: [{ downloadUrl: 'https://github.com/owner/repo/releases/download/v0.9.0/old.difypkg' }],
   },
 ]
-const renderInstaller = (props: Partial<ComponentProps<typeof InstallFromGitHub>> = {}) => {
+const renderInstaller = (
+  props: Partial<ComponentProps<typeof InstallFromGitHub>> = {},
+  options: ConsoleQueryTestOptions = { workspacePermissionKeys: ['plugin.install'] },
+) => {
   const onSuccess = vi.fn()
   const onClose = vi.fn()
   const { queryClient } = renderWithConsoleQuery(
     <InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />,
+    options,
   )
   return { onSuccess, onClose, queryClient }
 }
@@ -414,6 +419,27 @@ it('waits for the installed version before upgrading the package selected from G
   })
   expect(onSuccess).toHaveBeenCalledOnce()
   expect(install).not.toHaveBeenCalled()
+})
+
+it('does not upgrade an installed package for a member who may not update', async () => {
+  const user = userEvent.setup()
+  const existing = createPluginEntity({
+    plugin_id: 'test/github',
+    plugin_unique_identifier: 'test/github:0.9.0',
+  })
+  existing.declaration.version = '0.9.0'
+  installed.mockResolvedValue({ plugins: [existing] })
+  upload.mockResolvedValueOnce({
+    ...uploadedPackage,
+    manifest: { ...manifest, plugin_id: 'test/github' },
+  })
+  renderInstaller(
+    {},
+    { systemFeatures: { rbac_enabled: true }, workspacePermissionKeys: ['plugin.install'] },
+  )
+  const button = await loadPackage(user)
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(button).toBeDisabled()
 })
 
 it('finishes without an install or upgrade when the selected GitHub package is already installed', async () => {

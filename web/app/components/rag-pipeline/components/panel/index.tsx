@@ -1,23 +1,13 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
-import { memo, useMemo } from 'react'
+import { lazy, memo, Suspense, useMemo } from 'react'
 import Panel from '@/app/components/workflow/panel'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import dynamic from '@/next/dynamic'
 
-const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
-  ssr: false,
-})
-const TestRunPanel = dynamic(() => import('./test-run'), {
-  ssr: false,
-})
-const InputFieldPanel = dynamic(() => import('./input-field'), {
-  ssr: false,
-})
-const GlobalVariablePanel = dynamic(
+const Record = lazy(() => import('@/app/components/workflow/panel/record'))
+const TestRunPanel = lazy(() => import('./test-run'))
+const InputFieldPanel = lazy(() => import('./input-field'))
+const GlobalVariablePanel = lazy(
   () => import('@/app/components/workflow/panel/global-variable-panel'),
-  {
-    ssr: false,
-  },
 )
 const RagPipelinePanelOnRight = () => {
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
@@ -26,16 +16,32 @@ const RagPipelinePanelOnRight = () => {
 
   return (
     <>
-      {historyWorkflowData && <Record />}
-      {showDebugAndPreviewPanel && <TestRunPanel />}
-      {showGlobalVariablePanel && <GlobalVariablePanel />}
+      {historyWorkflowData && (
+        <Suspense fallback={null}>
+          <Record />
+        </Suspense>
+      )}
+      {showDebugAndPreviewPanel && (
+        <Suspense fallback={null}>
+          <TestRunPanel />
+        </Suspense>
+      )}
+      {showGlobalVariablePanel && (
+        <Suspense fallback={null}>
+          <GlobalVariablePanel />
+        </Suspense>
+      )}
     </>
   )
 }
 
 const RagPipelinePanelOnLeft = () => {
   const showInputFieldPanel = useStore((s) => s.showInputFieldPanel)
-  return showInputFieldPanel ? <InputFieldPanel /> : null
+  return showInputFieldPanel ? (
+    <Suspense fallback={null}>
+      <InputFieldPanel />
+    </Suspense>
+  ) : null
 }
 
 const RagPipelinePanel = () => {

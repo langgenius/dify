@@ -1,5 +1,3 @@
-'use client'
-
 import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -8,10 +6,10 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
@@ -26,7 +24,7 @@ export default function SkillsPage() {
   const titleId = useId()
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { canDelete, canEdit } = useSkillPermissions()
   const [importHandle] = useState(() => createDialogHandle())
   const [tagManagementHandle] = useState(() => createDialogHandle())
@@ -67,7 +65,7 @@ export default function SkillsPage() {
       },
       {
         onSuccess: (skill) => {
-          router.push(`/skills/${skill.id}`)
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           toast.error(
@@ -95,7 +93,7 @@ export default function SkillsPage() {
       {
         onSuccess: (skill) => {
           importHandle.close()
-          router.push(`/skills/${skill.id}`)
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           const errorCode = getSkillErrorCode(error)

@@ -45,7 +45,7 @@
   "studio.accessControl.description": "Beheer de toegang tot deze app door een IP-beleid toe te passen.",
   "studio.accessControl.downgradeDescription": "Toegangsbeheer is beschikbaar in de Professional- en Team-abonnementen.",
   "studio.accessControl.downgradeTitle": "Deze app is niet meer beschermd",
-  "studio.accessControl.emptyPoliciesReadOnly": "Vraag een eigenaar of beheerder van de werkruimte om een IP-beleid aan te maken.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Vraag een werkruimtelid dat IP-beleid kan beheren om er een aan te maken.",
   "studio.accessControl.emptyPoliciesTitle": "Deze werkruimte heeft nog geen IP-beleid",
   "studio.accessControl.entryLabel": "Toegangsbeheer",
   "studio.accessControl.ipPolicy": "IP-beleid",

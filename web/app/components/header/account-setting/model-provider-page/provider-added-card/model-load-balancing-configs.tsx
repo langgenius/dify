@@ -16,7 +16,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -28,8 +28,8 @@ import { ConfigurationMethodEnum } from '../declarations'
 import CooldownTimer from './cooldown-timer'
 
 type ModelLoadBalancingConfigsProps = {
-  draftConfig?: ModelLoadBalancingConfig
-  setDraftConfig: Dispatch<SetStateAction<ModelLoadBalancingConfig | undefined>>
+  draftConfig: ModelLoadBalancingConfig
+  setDraftConfig: Dispatch<SetStateAction<ModelLoadBalancingConfig>>
   provider: ModelProvider
   configurationMethod: ConfigurationMethodEnum
   withSwitch?: boolean
@@ -67,100 +67,44 @@ const ModelLoadBalancingConfigs = ({
     }),
   )
 
-  const updateConfigEntry = useCallback(
-    (
-      index: number,
-      modifier: (entry: ModelLoadBalancingConfigEntry) => ModelLoadBalancingConfigEntry | undefined,
-    ) => {
-      setDraftConfig((prev) => {
-        if (!prev) return prev
-        const newConfigs = [...prev.configs]
-        const modifiedConfig = modifier(newConfigs[index]!)
-        if (modifiedConfig) newConfigs[index] = modifiedConfig
-        else newConfigs.splice(index, 1)
-        return {
-          ...prev,
-          configs: newConfigs,
-        }
-      })
-    },
-    [setDraftConfig],
-  )
+  const updateConfigEntry = (
+    index: number,
+    modifier: (entry: ModelLoadBalancingConfigEntry) => ModelLoadBalancingConfigEntry | undefined,
+  ) => {
+    setDraftConfig((previous) => {
+      const configs = [...previous.configs]
+      const modifiedConfig = modifier(configs[index]!)
+      if (modifiedConfig) configs[index] = modifiedConfig
+      else configs.splice(index, 1)
+      return { ...previous, configs }
+    })
+  }
 
-  const addConfigEntry = useCallback(
-    (credential: Credential) => {
-      setDraftConfig((prev: any) => {
-        if (!prev) return prev
-        return {
-          ...prev,
-          configs: [
-            ...prev.configs,
-            {
-              credential_id: credential.credential_id,
-              enabled: true,
-              name: credential.credential_name,
-            },
-          ],
-        }
-      })
-    },
-    [setDraftConfig],
-  )
+  const addConfigEntry = ({ credential_id, credential_name = '' }: Credential) => {
+    setDraftConfig((previous) => ({
+      ...previous,
+      configs: [
+        ...previous.configs,
+        { credential_id, enabled: true, name: credential_name, credentials: {} },
+      ],
+    }))
+  }
 
-  const toggleModalBalancing = useCallback(
-    (enabled: boolean) => {
-      if ((modelLoadBalancingEnabled || !enabled) && draftConfig) {
-        setDraftConfig({
-          ...draftConfig,
-          enabled,
-        })
-      }
-    },
-    [draftConfig, modelLoadBalancingEnabled, setDraftConfig],
-  )
+  const toggleModalBalancing = (enabled: boolean) => {
+    if (modelLoadBalancingEnabled || !enabled) setDraftConfig({ ...draftConfig, enabled })
+  }
 
-  const toggleConfigEntryEnabled = useCallback(
-    (index: number, state?: boolean) => {
-      updateConfigEntry(index, (entry) => ({
-        ...entry,
-        enabled: typeof state === 'boolean' ? state : !entry.enabled,
-      }))
-    },
-    [updateConfigEntry],
-  )
+  const clearCountdown = (index: number) => {
+    updateConfigEntry(index, ({ ttl: _ttl, ...entry }) => ({ ...entry, in_cooldown: false }))
+  }
 
-  const clearCountdown = useCallback(
-    (index: number) => {
-      updateConfigEntry(index, (entry) => {
-        const updatedEntry = {
-          ...entry,
-          in_cooldown: false,
-        }
-        delete updatedEntry.ttl
-        return updatedEntry
-      })
-    },
-    [updateConfigEntry],
-  )
-
-  const validDraftConfigList = useMemo(() => {
-    if (!draftConfig) return []
-    return draftConfig.configs
-  }, [draftConfig])
-
-  const draftConfigs = draftConfig?.configs
-  const handleRemove = useCallback(
-    (credentialId: string) => {
-      const index = draftConfigs?.findIndex(
-        (item) => item.credential_id === credentialId && item.name !== '__inherit__',
-      )
-      if (typeof index === 'number' && index > -1) updateConfigEntry(index, () => undefined)
-      onRemove?.(credentialId)
-    },
-    [draftConfigs, updateConfigEntry, onRemove],
-  )
-
-  if (!draftConfig) return null
+  const handleRemove = (credentialId: string) => {
+    const index = draftConfig.configs.findIndex(
+      (item) => item.credential_id === credentialId && item.name !== '__inherit__',
+    )
+    if (index > -1) updateConfigEntry(index, () => undefined)
+    onRemove?.(credentialId)
+  }
 
   return (
     <>
@@ -221,7 +165,7 @@ const ModelLoadBalancingConfigs = ({
         </div>
         {draftConfig.enabled && (
           <div className="flex flex-col gap-1 px-3 pb-3">
-            {validDraftConfigList.map((config, index) => {
+            {draftConfig.configs.map((config, index) => {
               const isProviderManaged = config.name === '__inherit__'
               const entryLabelId = `${loadBalancingLabelId}-entry-${index}`
               const removeLabelId = `${loadBalancingLabelId}-remove-${index}`
@@ -308,7 +252,9 @@ const ModelLoadBalancingConfigs = ({
                           checked={credential?.not_allowed_to_use ? false : Boolean(config.enabled)}
                           size="md"
                           className="justify-self-end"
-                          onCheckedChange={(value) => toggleConfigEntryEnabled(index, value)}
+                          onCheckedChange={(enabled) =>
+                            updateConfigEntry(index, (entry) => ({ ...entry, enabled }))
+                          }
                           disabled={credential?.not_allowed_to_use}
                           data-testid={`load-balancing-switch-${config.id || index}`}
                         />
@@ -329,7 +275,7 @@ const ModelLoadBalancingConfigs = ({
             />
           </div>
         )}
-        {draftConfig.enabled && validDraftConfigList.length < 2 && (
+        {draftConfig.enabled && draftConfig.configs.length < 2 && (
           <div className="flex h-8.5 items-center rounded-b-xl border-t border-t-divider-subtle bg-components-panel-bg px-6 text-xs text-text-secondary">
             <div className="me-1 i-custom-vender-solid-alertsAndFeedback-alert-triangle h-3 w-3 text-[#f79009]" />
             {t(($) => $['modelProvider.loadBalancingLeastKeyWarning'], { ns: 'modelProvider' })}

@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import {

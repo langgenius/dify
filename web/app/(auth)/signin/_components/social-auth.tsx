@@ -1,9 +1,9 @@
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { API_PREFIX } from '@/config'
-import { useSearchParams } from '@/next/navigation'
 import { getPurifyHref } from '@/utils'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { basePath } from '@/utils/var'
@@ -12,7 +12,7 @@ import style from '../page.module.css'
 
 export default function SocialAuth() {
   const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const locale = useLocale()
 
   const getOAuthLink = (href: string) => {

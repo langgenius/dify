@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetDetail } from '@/models/snippet'
 import {
   AlertDialog,
@@ -17,6 +15,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
 import {
   canCreateAndModifySnippets,
@@ -24,7 +23,6 @@ import {
 } from '@/app/components/snippets/utils/permission'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -35,7 +33,7 @@ type SnippetInfoMenuProps = {
 
 const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   const { t } = useTranslation(['snippet', 'common'])
-  const { replace } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
@@ -117,14 +115,14 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
         onSuccess: () => {
           toast.success(t(($) => $.deleted))
           setIsDeleteDialogOpen(false)
-          replace('/snippets')
+          void navigate('/snippets', { replace: true })
         },
         onError: (error) => {
           toast.error(getErrorMessage(error) ?? t(($) => $.deleteFailed))
         },
       },
     )
-  }, [deleteSnippet, replace, snippet.id, t])
+  }, [deleteSnippet, navigate, snippet.id, t])
 
   if (!canShowOperations) return null
 

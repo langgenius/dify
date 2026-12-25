@@ -1,12 +1,11 @@
 import { useDeferredValue } from 'react'
-import { Navigate } from 'react-router'
+import { Navigate, useParams, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { MARKETPLACE_CONTAINER_ID } from '@/app/components/plugins/marketplace/constants'
 import { EmbeddedTemplatesMarketplace } from '@/app/components/plugins/marketplace/templates'
 import { TemplateDetailRouteProvider } from '@/app/components/plugins/marketplace/templates/template-detail-route'
 import { parseTemplatesRoute } from '@/app/components/plugins/marketplace/templates/template-links'
-import { useParams, useSearchParams } from '@/next/navigation'
-import { searchParamsToRecord } from '@/utils/url-path'
+import { searchParamsToRecord, splitSplat } from '@/utils/url-path'
 
 const TEMPLATE_SORT_FIELDS = new Set(['usage_count', 'created_at'])
 const TEMPLATE_SORT_ORDERS = new Set(['ASC', 'DESC'])
@@ -25,16 +24,17 @@ const parsePage = (value: string | null) => {
 }
 
 export default function TemplatesPage() {
-  const params = useParams<{ category?: string[] }>()
+  const { '*': splat } = useParams()
+  const [currentSearchParams] = useSearchParams()
   // Keeps the current results on screen while the next filter loads.
-  const searchParams = useDeferredValue(useSearchParams())
+  const searchParams = useDeferredValue(currentSearchParams)
   const locale = useLocale()
   const templateId = searchParams.get('tid')
 
   if (templateId)
     return <Navigate to={`/apps?template-id=${encodeURIComponent(templateId)}`} replace />
 
-  const { category, selection } = parseTemplatesRoute(params.category)
+  const { category, selection } = parseTemplatesRoute(splitSplat(splat))
 
   return (
     <div
