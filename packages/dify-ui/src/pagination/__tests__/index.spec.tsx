@@ -507,6 +507,32 @@ describe('Pagination primitive', () => {
     expect(onPageChange).not.toHaveBeenCalled()
   })
 
+  it('starts over from the new page when the page changes while editing', async () => {
+    const onPageChange = vi.fn()
+    const renderJump = (page: number) => (
+      <Pagination page={page} totalPages={200} onPageChange={onPageChange}>
+        <PaginationPageJump />
+      </Pagination>
+    )
+    const screen = await render(renderJump(2))
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+
+    // The stepped value must not survive as a pending commit when it matches the new page.
+    await screen.rerender(renderJump(3))
+    await expect.element(input).toHaveValue('3')
+    await expect.element(input).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+
+    await expect
+      .element(screen.getByRole('button', { name: '3/200: Edit page number' }))
+      .toHaveFocus()
+    expect(onPageChange).not.toHaveBeenCalled()
+  })
+
   it('exits edit mode without committing when PaginationPageJump becomes disabled', async () => {
     const onPageChange = vi.fn()
     const renderJump = (disabled: boolean) => (
