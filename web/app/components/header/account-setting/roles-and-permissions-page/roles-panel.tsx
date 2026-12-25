@@ -41,10 +41,6 @@ export function RolesPanel() {
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   const duplicateRole = (role: RbacRole) => {
-    if (requiresUpgrade) {
-      openPricing()
-      return
-    }
     if (!canManage) return
     if (client.isMutating(roleDuplicationFilter(role.id))) return
     const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
@@ -69,14 +65,8 @@ export function RolesPanel() {
           ref={addRoleRef}
           variant="primary"
           className="shrink-0"
-          disabled={!canManage && !requiresUpgrade}
-          onClick={() => {
-            if (requiresUpgrade) {
-              openPricing()
-              return
-            }
-            editorHandle.openWithPayload({})
-          }}
+          disabled={!canManage}
+          onClick={() => editorHandle.openWithPayload({})}
         >
           <span aria-hidden className="i-ri-add-line size-4" />
           {t(($) => $['role.addRole'])}
@@ -97,6 +87,7 @@ export function RolesPanel() {
           <RoleViewer
             role={role}
             requiresUpgrade={requiresUpgrade}
+            duplicateDisabled={readOnly}
             onDuplicate={() => {
               // The copy shows up in the list.
               if (viewerCoversList) viewerHandle.close()

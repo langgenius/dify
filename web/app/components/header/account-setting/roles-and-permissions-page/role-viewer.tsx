@@ -7,10 +7,12 @@ import { ViewerContent } from './viewer-sheet'
 export function RoleViewer({
   role,
   requiresUpgrade = false,
+  duplicateDisabled = false,
   onDuplicate,
 }: {
   role: RbacRole
   requiresUpgrade?: boolean
+  duplicateDisabled?: boolean
   onDuplicate: () => void
 }) {
   const { t } = useTranslation(['permission'])
@@ -29,6 +31,7 @@ export function RoleViewer({
           : t(($) => $['role.builtinHint'])
       }
       duplicationFilter={roleDuplicationFilter(role.id)}
+      duplicateDisabled={duplicateDisabled}
       onDuplicate={onDuplicate}
     >
       <RoleDetails role={role} keys={new Set(role.permission_keys)} />

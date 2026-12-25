@@ -15,8 +15,13 @@ export function PermissionSetViewer({
   resourceType,
   policy,
   requiresUpgrade = false,
+  duplicateDisabled = false,
   onDuplicate,
-}: PermissionSetViewerTarget & { requiresUpgrade?: boolean; onDuplicate: () => void }) {
+}: PermissionSetViewerTarget & {
+  requiresUpgrade?: boolean
+  duplicateDisabled?: boolean
+  onDuplicate: () => void
+}) {
   const { t } = useTranslation(['permission'])
 
   return (
@@ -29,6 +34,7 @@ export function PermissionSetViewer({
           : t(($) => $['permissionSet.builtinHint'])
       }
       duplicationFilter={permissionSetDuplicationFilter(policy.id)}
+      duplicateDisabled={duplicateDisabled}
       onDuplicate={onDuplicate}
     >
       <SettingsBoundary key={resourceType} fallback={<LoadingPlaceholder className="py-10" />}>

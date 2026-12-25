@@ -39,7 +39,7 @@ export function ItemMenu({
             ? t(($) => $['operation.view'], { ns: 'common' })
             : t(($) => $['operation.edit'], { ns: 'common' })}
         </MenuItem>
-        <MenuItem onClick={onDuplicate}>
+        <MenuItem disabled={readOnly} onClick={onDuplicate}>
           {t(($) => $['common.duplicateAction'], { ns: 'permission' })}
         </MenuItem>
         {!isReadOnly && (

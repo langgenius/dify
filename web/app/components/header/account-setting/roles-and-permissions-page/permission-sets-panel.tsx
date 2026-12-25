@@ -45,10 +45,6 @@ export function PermissionSetsPanel() {
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   const duplicateSet = (policy: AccessPolicy) => {
-    if (requiresUpgrade) {
-      openPricing()
-      return
-    }
     if (!canManage) return
     if (client.isMutating(permissionSetDuplicationFilter(policy.id))) return
     duplication.mutate(
@@ -98,13 +94,7 @@ export function PermissionSetsPanel() {
             </MenuContent>
           </Menu>
         ) : (
-          <Button
-            ref={addSetRef}
-            variant="primary"
-            className="shrink-0"
-            disabled={!requiresUpgrade}
-            onClick={openPricing}
-          >
+          <Button ref={addSetRef} variant="primary" className="shrink-0" disabled>
             <span aria-hidden className="i-ri-add-line size-4" />
             {t(($) => $['accessRule.newPermissionSet'])}
           </Button>
@@ -145,6 +135,7 @@ export function PermissionSetsPanel() {
           <PermissionSetViewer
             {...target}
             requiresUpgrade={requiresUpgrade}
+            duplicateDisabled={readOnly}
             onDuplicate={() => {
               // The copy shows up in the list.
               if (viewerCoversList) viewerHandle.close()

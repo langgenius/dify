@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from flask import Flask
 from flask_restx import Resource
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, ServiceUnavailable
@@ -240,6 +240,11 @@ def test_language_normalization_is_owned_by_transport(app: Flask, value: str, ex
         assert rbac_language() == expected
 
 
+def _invoke_resource_method(resource_cls: type[Resource], method_name: str, **kwargs: object) -> object:
+    handler: Callable[..., object] = getattr(resource_cls(), method_name)
+    return handler(**kwargs)
+
+
 def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], object]]]:
     item_id = UUID("00000000-0000-0000-0000-000000000001")
     invocations: list[tuple[str, str, Callable[[], object]]] = [
@@ -267,26 +272,34 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
                 (
                     f"{kind.value}-whitelist",
                     "PUT",
-                    lambda apis=apis, id_param=id_param: apis.whitelist().put(**{id_param: item_id}),
+                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
+                        apis.whitelist, "put", **{id_param: item_id}
+                    ),
                 ),
                 (
                     f"{kind.value}-user-policy",
                     "PUT",
-                    lambda apis=apis, id_param=id_param: apis.user_access_policy_assignment().put(
-                        target_account_id=item_id, **{id_param: item_id}
+                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
+                        apis.user_access_policy_assignment,
+                        "put",
+                        target_account_id=item_id,
+                        **{id_param: item_id},
                     ),
                 ),
                 (
                     f"{kind.value}-member-bindings-delete",
                     "DELETE",
-                    lambda apis=apis, id_param=id_param: apis.member_bindings().delete(
-                        policy_id=str(item_id), **{id_param: item_id}
+                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
+                        apis.member_bindings,
+                        "delete",
+                        policy_id=str(item_id),
+                        **{id_param: item_id},
                     ),
                 ),
                 (
                     f"{kind.value}-workspace-bindings",
                     "PUT",
-                    lambda apis=apis: apis.workspace_bindings().put(policy_id=item_id),
+                    lambda apis=apis: _invoke_resource_method(apis.workspace_bindings, "put", policy_id=item_id),
                 ),
             ]
         )
@@ -335,21 +348,27 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
 ) -> None:
     _stub_authenticated_rbac_actor(monkeypatch, domain)
     monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
-    domain.transport.responses["/rbac/roles"] = {"data": []}
-    domain.transport.responses["/rbac/access-policies"] = {"data": []}
-    domain.transport.responses["/rbac/my-permissions"] = {"workspace": {"permission_keys": []}}
+    empty_items: list[JsonValue] = []
+    domain.transport.responses["/rbac/roles"] = {"data": empty_items}
+    domain.transport.responses["/rbac/access-policies"] = {"data": empty_items}
+    domain.transport.responses["/rbac/my-permissions"] = {"workspace": {"permission_keys": empty_items}}
 
     with app.test_request_context("/"):
         assert roles.RBACRolesApi().get() == {"data": [], "pagination": None}
         assert policies.RBACAccessPoliciesApi().get() == {"data": [], "pagination": None}
-        assert members.RBACMyPermissionsApi().get()["workspace"]["permission_keys"] == []
+        my_permissions: object = members.RBACMyPermissionsApi().get()
+        assert isinstance(my_permissions, dict)
+        assert my_permissions["workspace"]["permission_keys"] == []
 
     domain.transport.requests.clear()
     domain.transport.responses["/rbac/roles"] = {"id": "role-paid", "type": "workspace", "name": "Paid Role"}
     monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
     with app.test_request_context("/", method="POST", json={"name": "Paid Role"}):
-        created, status = roles.RBACRolesApi().post()
+        created_response: object = roles.RBACRolesApi().post()
+    assert isinstance(created_response, tuple)
+    created, status = created_response
     assert status == 201
+    assert isinstance(created, dict)
     assert created["id"] == "role-paid"
 
     domain.transport.requests.clear()
@@ -361,8 +380,11 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
     )
     monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", schemas.FeatureService.get_workspace_plan)
     with app.test_request_context("/", method="POST", json={"name": "Enterprise Role"}):
-        created_ee, status_ee = roles.RBACRolesApi().post()
+        created_ee_response: object = roles.RBACRolesApi().post()
+    assert isinstance(created_ee_response, tuple)
+    created_ee, status_ee = created_ee_response
     assert status_ee == 201
+    assert isinstance(created_ee, dict)
     assert created_ee["id"] == "role-paid"
 
 
@@ -395,7 +417,8 @@ def test_cloud_sandbox_member_roles_preserves_legacy_mode_when_rbac_disabled(
     )
 
     with app.test_request_context("/", method="PUT", json={"role_ids": ["editor"]}):
-        result = members.RBACMemberRolesApi().put(member_id="member")
+        result: object = members.RBACMemberRolesApi().put(member_id="member")
+    assert isinstance(result, dict)
     assert result["account_id"] == "member"
     assert [role["role_tag"] for role in result["roles"]] == ["editor"]
 

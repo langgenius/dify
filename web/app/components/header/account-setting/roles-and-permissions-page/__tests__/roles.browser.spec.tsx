@@ -375,7 +375,7 @@ it('keeps the list usable beside a system role and hands over to the editor', as
   await expect.poll(() => editor.element().contains(document.activeElement)).toBe(true)
 })
 
-it('shows the upgrade banner and keeps roles read-only on Cloud Sandbox', async () => {
+it('shows the upgrade banner, disables mutations, and keeps roles read-only on Cloud Sandbox', async () => {
   const { screen, onUrlUpdate } = await renderPage({
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
     features: { billing: { subscription: { plan: 'sandbox' } } },
@@ -389,6 +389,9 @@ it('shows the upgrade banner and keeps roles read-only on Cloud Sandbox', async 
       'href',
       'https://docs.dify.ai/en/cloud/use-dify/workspace/permission-reference',
     )
+  await expect
+    .element(screen.getByRole('button', { name: 'permission.role.addRole' }))
+    .toBeDisabled()
 
   await screen.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' }).click()
   expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
@@ -399,6 +402,9 @@ it('shows the upgrade banner and keeps roles read-only on Cloud Sandbox', async 
   await expect
     .element(sheet.getByRole('button', { name: 'common.operation.save' }))
     .not.toBeInTheDocument()
+  await expect
+    .element(sheet.getByRole('button', { name: 'permission.common.duplicateAction' }))
+    .toBeDisabled()
   await sheet.getByRole('button', { name: 'common.operation.close' }).click()
 
   await screen.getByRole('button', { name: 'common.operation.moreActions Support' }).click()
@@ -406,42 +412,12 @@ it('shows the upgrade banner and keeps roles read-only on Cloud Sandbox', async 
     .element(screen.getByRole('menuitem', { name: 'common.operation.view' }))
     .toBeVisible()
   await expect
+    .element(screen.getByRole('menuitem', { name: 'permission.common.duplicateAction' }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await expect
     .element(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
     .not.toBeInTheDocument()
-})
 
-it.each([
-  {
-    action: 'creating a role',
-    trigger: async (screen: Screen) => {
-      await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
-      await expect
-        .element(screen.getByRole('dialog', { name: 'permission.role.modal.create.title' }))
-        .not.toBeInTheDocument()
-    },
-  },
-  {
-    action: 'duplicating from the role viewer',
-    trigger: async (screen: Screen) => {
-      const sheet = await openRole(screen, 'Support')
-      await sheet.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
-    },
-  },
-  {
-    action: 'duplicating from the row menu',
-    trigger: async (screen: Screen) => {
-      await openMenu(screen, 'Support', 'permission.common.duplicateAction')
-    },
-  },
-])('opens pricing instead of mutating when $action on Cloud Sandbox', async ({ trigger }) => {
-  const { screen, onUrlUpdate } = await renderPage({
-    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
-    features: { billing: { subscription: { plan: 'sandbox' } } },
-  })
-
-  await trigger(screen)
-
-  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
   expect(roles().post).not.toHaveBeenCalled()
   expect(roles().byRoleId.copy.post).not.toHaveBeenCalled()
 })
