@@ -5487,6 +5487,31 @@ Get the internal node executions of one workflow tool invocation
 | 404 | Workflow run not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses
+**Read only the initiator's direct calls in a Workflow draft test or Chatflow preview**
+
+A parent finish event is not a child stop confirmation. Restart pagination
+on each poll. Missing calls do not imply success, failure or a confirmed stop.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| limit | query |  | No | integer, <br>**Default:** 100 |
+| app_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct child states for the current account's draft run | **application/json**: [PreviewCallStatusPage](#previewcallstatuspage)<br> |
+| 400 | Invalid status page query | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 403 | App test permission required | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Draft run or cursor unavailable | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files
 List a directory in a workflow Agent node sandbox
 
@@ -41841,6 +41866,38 @@ Verification of the plugin.
 | plugin_missing | boolean |  | No |
 | title | string |  | Yes |
 | unconnected | boolean |  | No |
+
+#### PreviewCallStatus
+
+Only execution identities and lifecycle facts, never the contents of a handoff.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| graph_node_execution_id | string | Graph attempt ID used by the live stream, when retained. | Yes |
+| node_execution_id | string | Persisted Workflow node execution record ID. | Yes |
+| node_id | string |  | Yes |
+| status | [CallStatus](#callstatus) | Child lifecycle, independent of the parent result. A stop request is not confirmation. | Yes |
+| stop_confirmed_at | string |  | Yes |
+| stop_requested_at | string |  | Yes |
+| terminal_at | string |  | Yes |
+
+#### PreviewCallStatusPage
+
+One ordered read of an admitted draft run. Start each fresh poll without a cursor.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [PreviewCallStatus](#previewcallstatus) ] |  | Yes |
+| next_call_id | string | Pass as after_call_id for the next page of this poll. Null on the last page. | Yes |
+| workflow_run_id | string |  | Yes |
+
+#### PreviewCallStatusQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after_call_id | string |  | No |
+| limit | integer, <br>**Default:** 100 |  | No |
 
 #### PreviewDetail
 

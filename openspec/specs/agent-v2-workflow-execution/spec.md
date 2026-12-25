@@ -251,6 +251,23 @@ Chatflow conversation logs SHALL show the recorded Agent activity for each answe
 - **THEN** the answer remains readable without an empty Thinking section
 - **AND** a missing, deleted, or unrelated conversation cannot be used to inspect delegated calls or their files
 
+### Requirement: Read child call status after a draft run ends
+
+An editor allowed to run an app SHALL be able to recheck the direct child calls of their own Workflow draft test or Chatflow preview after the parent stops. The check SHALL identify the originating run, node execution and call without returning message content, target configuration or nested calls. It SHALL NOT require the parent stream to be open or the user to have access to published logs.
+
+#### Scenario: Recheck a stopped preview with mixed child results
+
+- **GIVEN** one child completed before the parent stopped and another child has a pending cancellation
+- **WHEN** the initiator checks the same run before and after cancellation is confirmed
+- **THEN** the completed child keeps its result status and the other child reports stopped only after confirmation
+- **AND** a cancellation receipt or an unknown outcome alone does not establish that the child stopped
+
+#### Scenario: Restrict preview statuses to the exact draft execution
+
+- **WHEN** a reader requests another account's run, a different app, a different workspace or a published run
+- **THEN** the check does not disclose any calls or confirm the run's existence
+- **AND** the caller's access to run the app is checked again on each request
+
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.

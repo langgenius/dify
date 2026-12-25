@@ -1404,6 +1404,12 @@ export type WorkflowToolNodeExecutionListResponse = {
   data: Array<WorkflowToolNodeExecutionResponse>
 }
 
+export type PreviewCallStatusPage = {
+  items: Array<PreviewCallStatus>
+  next_call_id: string | null
+  workflow_run_id: string
+}
+
 export type SandboxListResponse = {
   entries?: Array<SandboxFileEntryResponse>
   path: string
@@ -3094,6 +3100,17 @@ export type WorkflowToolNodeExecutionResponse = {
   retry_index?: number | null
   status?: string | null
   title?: string | null
+}
+
+export type PreviewCallStatus = {
+  call_id: string
+  graph_node_execution_id: string | null
+  node_execution_id: string
+  node_id: string
+  status: CallStatus
+  stop_confirmed_at: string | null
+  stop_requested_at: string | null
+  terminal_at: string | null
 }
 
 export type SandboxFileEntryResponse = {
@@ -9849,6 +9866,36 @@ export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChil
 
 export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponse =
   GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponses[keyof GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponses]
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_run_id: string
+  }
+  query?: {
+    after_call_id?: string
+    limit?: number
+  }
+  url: '/apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses'
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors = {
+  400: ErrorResponse
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesError =
+  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors]
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses = {
+  200: PreviewCallStatusPage
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponse =
+  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses]
 
 export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesData = {
   body?: never

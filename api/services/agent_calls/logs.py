@@ -26,6 +26,31 @@ CALL_TOOL_NAMES = frozenset(
 )
 
 
+class PreviewCallStatus(BaseModel):
+    """Only execution identities and lifecycle facts, never the contents of a handoff."""
+
+    call_id: str
+    node_id: str
+    node_execution_id: str = Field(description="Persisted Workflow node execution record ID.")
+    graph_node_execution_id: str | None = Field(description="Graph attempt ID used by the live stream, when retained.")
+    status: CallStatus = Field(
+        description="Child lifecycle, independent of the parent result. A stop request is not confirmation."
+    )
+    stop_requested_at: datetime | None
+    stop_confirmed_at: datetime | None
+    terminal_at: datetime | None
+
+
+class PreviewCallStatusPage(BaseModel):
+    """One ordered read of an admitted draft run. Start each fresh poll without a cursor."""
+
+    workflow_run_id: str
+    items: list[PreviewCallStatus]
+    next_call_id: str | None = Field(
+        description="Pass as after_call_id for the next page of this poll. Null on the last page."
+    )
+
+
 class CallLogStatus(StrEnum):
     QUEUED = "queued"
     DISPATCHING = "dispatching"
