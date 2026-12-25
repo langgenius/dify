@@ -2,7 +2,7 @@
 
 import inspect
 from collections.abc import Callable
-from typing import Protocol, cast
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 import pytest
@@ -241,12 +241,26 @@ def test_language_normalization_is_owned_by_transport(app: Flask, value: str, ex
         assert rbac_language() == expected
 
 
+@runtime_checkable
 class _PutResource(Protocol):
     def put(self, **kwargs: object) -> object: ...
 
 
+@runtime_checkable
 class _DeleteResource(Protocol):
     def delete(self, **kwargs: object) -> object: ...
+
+
+def _invoke_put(resource_cls: type[Resource], **kwargs: object) -> object:
+    instance = resource_cls()
+    assert isinstance(instance, _PutResource)
+    return instance.put(**kwargs)
+
+
+def _invoke_delete(resource_cls: type[Resource], **kwargs: object) -> object:
+    instance = resource_cls()
+    assert isinstance(instance, _DeleteResource)
+    return instance.delete(**kwargs)
 
 
 def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], object]]]:
@@ -271,21 +285,18 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
     ):
         apis = resources._RESOURCE_ACCESS_APIS[kind]
         id_param = kind.route.id_param
-        whitelist_api = cast(type[_PutResource], apis.whitelist)
-        user_policy_api = cast(type[_PutResource], apis.user_access_policy_assignment)
-        member_bindings_api = cast(type[_DeleteResource], apis.member_bindings)
-        workspace_bindings_api = cast(type[_PutResource], apis.workspace_bindings)
         invocations.extend(
             [
                 (
                     f"{kind.value}-whitelist",
                     "PUT",
-                    lambda api=whitelist_api, id_param=id_param: api().put(**{id_param: item_id}),
+                    lambda apis=apis, id_param=id_param: _invoke_put(apis.whitelist, **{id_param: item_id}),
                 ),
                 (
                     f"{kind.value}-user-policy",
                     "PUT",
-                    lambda api=user_policy_api, id_param=id_param: api().put(
+                    lambda apis=apis, id_param=id_param: _invoke_put(
+                        apis.user_access_policy_assignment,
                         target_account_id=item_id,
                         **{id_param: item_id},
                     ),
@@ -293,7 +304,8 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
                 (
                     f"{kind.value}-member-bindings-delete",
                     "DELETE",
-                    lambda api=member_bindings_api, id_param=id_param: api().delete(
+                    lambda apis=apis, id_param=id_param: _invoke_delete(
+                        apis.member_bindings,
                         policy_id=str(item_id),
                         **{id_param: item_id},
                     ),
@@ -301,7 +313,7 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
                 (
                     f"{kind.value}-workspace-bindings",
                     "PUT",
-                    lambda api=workspace_bindings_api: api().put(policy_id=item_id),
+                    lambda apis=apis: _invoke_put(apis.workspace_bindings, policy_id=item_id),
                 ),
             ]
         )
