@@ -184,9 +184,9 @@ const WaterCrawl = ({
         }
       } catch (e) {
         setCrawlFailure({ error: e })
-      } finally {
-        setStep(Step.finished)
       }
+
+      setStep(Step.finished)
     },
     [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
   )

@@ -34,6 +34,7 @@ import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { getHumanInputFormDependencySelectors, isOutput } from '../../utils'
 import EmailInput from './recipient/email-input'
 
@@ -242,15 +243,18 @@ const EmailSenderContent = ({
       return
     }
     setSendingEmail(true)
-    try {
-      await testEmailSender({
-        params: { app_id: appId, node_id: nodeId },
-        body: { delivery_method_id: deliveryId, inputs: formattedValues },
-      })
-      setDone(true)
-    } finally {
-      setSendingEmail(false)
-    }
+    await runWithCleanup(
+      async () => {
+        await testEmailSender({
+          params: { app_id: appId, node_id: nodeId },
+          body: { delivery_method_id: deliveryId, inputs: formattedValues },
+        })
+        setDone(true)
+      },
+      () => {
+        setSendingEmail(false)
+      },
+    )
   }, [confirmChecked, generatedInputs, inputs, testEmailSender, appId, nodeId, deliveryId, t])
 
   const hasBody =

@@ -41,9 +41,9 @@ const BatchAction = ({
       deleteConfirmActionsRef.current?.close()
     } catch {
       // The owner reports the failure; the dialog stays open so the user can retry.
-    } finally {
-      setIsDeleting(false)
     }
+
+    setIsDeleting(false)
   }
   return (
     <div className={cn('pointer-events-none flex w-full justify-center gap-x-2', className)}>

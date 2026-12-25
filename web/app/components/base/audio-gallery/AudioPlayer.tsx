@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type AudioPlayerProps = {
   src?: string // Keep backward compatibility
@@ -46,49 +47,54 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     }
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
     const samples = 70
-    try {
-      // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
-      const response = await fetch(audioSrc, { mode: 'cors' })
-      if (!response || !response.ok) {
-        if (isCurrent()) setIsAudioAvailable(false)
-        return null
-      }
-      const arrayBuffer = await response.arrayBuffer()
-      const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
-      const channelData = audioBuffer.getChannelData(0)
-      const blockSize = Math.max(1, Math.floor(channelData.length / samples))
-      const waveformData: number[] = []
-      for (let i = 0; i < samples; i++) {
-        let sum = 0
-        for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
-        // Apply nonlinear scaling to enhance small amplitudes
-        waveformData.push((sum / blockSize) * 5)
-      }
-      // Normalized waveform data
-      const maxAmplitude = Math.max(...waveformData) || 1
-      const normalizedWaveform = waveformData.map((amp) => amp / maxAmplitude)
-      if (isCurrent()) {
-        setWaveformData(normalizedWaveform)
-        setIsAudioAvailable(true)
-      }
-    } catch {
-      const waveform: number[] = []
-      let prevValue = Math.random()
-      for (let i = 0; i < samples; i++) {
-        const targetValue = Math.random()
-        const interpolatedValue = prevValue + (targetValue - prevValue) * 0.3
-        waveform.push(interpolatedValue)
-        prevValue = interpolatedValue
-      }
-      const maxAmplitude = Math.max(...waveform)
-      const randomWaveform = waveform.map((amp) => amp / maxAmplitude)
-      if (isCurrent()) {
-        setWaveformData(randomWaveform)
-        setIsAudioAvailable(true)
-      }
-    } finally {
-      await audioContext.close()
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
+          const response = await fetch(audioSrc, { mode: 'cors' })
+          if (!response || !response.ok) {
+            if (isCurrent()) setIsAudioAvailable(false)
+            return null
+          }
+          const arrayBuffer = await response.arrayBuffer()
+          const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
+          const channelData = audioBuffer.getChannelData(0)
+          const blockSize = Math.max(1, Math.floor(channelData.length / samples))
+          const waveformData: number[] = []
+          for (let i = 0; i < samples; i++) {
+            let sum = 0
+            for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
+            // Apply nonlinear scaling to enhance small amplitudes
+            waveformData.push((sum / blockSize) * 5)
+          }
+          // Normalized waveform data
+          const maxAmplitude = Math.max(...waveformData) || 1
+          const normalizedWaveform = waveformData.map((amp) => amp / maxAmplitude)
+          if (isCurrent()) {
+            setWaveformData(normalizedWaveform)
+            setIsAudioAvailable(true)
+          }
+        } catch {
+          const waveform: number[] = []
+          let prevValue = Math.random()
+          for (let i = 0; i < samples; i++) {
+            const targetValue = Math.random()
+            const interpolatedValue = prevValue + (targetValue - prevValue) * 0.3
+            waveform.push(interpolatedValue)
+            prevValue = interpolatedValue
+          }
+          const maxAmplitude = Math.max(...waveform)
+          const randomWaveform = waveform.map((amp) => amp / maxAmplitude)
+          if (isCurrent()) {
+            setWaveformData(randomWaveform)
+            setIsAudioAvailable(true)
+          }
+        }
+      },
+      async () => {
+        await audioContext.close()
+      },
+    )
   }
   useEffect(() => {
     const audio = audioRef.current

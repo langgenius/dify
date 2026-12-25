@@ -95,9 +95,9 @@ const ConnectionActions = ({
       setDeleteOpen(false)
     } catch {
       setRemovalFailed(true)
-    } finally {
-      setIsRemoving(false)
     }
+
+    setIsRemoving(false)
   }
   const editConnection = (credential: Credential) => {
     if (!canEditConnection(credential)) return

@@ -87,9 +87,9 @@ const ConfigParamModal = ({
       )
     } catch (error) {
       toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
-    } finally {
-      setLoading(false)
     }
+
+    setLoading(false)
   }
   return (
     <Dialog

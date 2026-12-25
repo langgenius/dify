@@ -202,9 +202,9 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
       toast.error(
         getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
-    } finally {
-      setLoading(false)
     }
+
+    setLoading(false)
   }
 
   const showMultiModalTip = useMemo(() => {

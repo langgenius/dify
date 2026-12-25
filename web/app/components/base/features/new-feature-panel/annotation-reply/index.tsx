@@ -75,9 +75,9 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
           await handleDisableAnnotation(embeddingModel as any)
         } catch (error) {
           toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
-        } finally {
-          setIsDisabling(false)
         }
+
+        setIsDisabling(false)
       }
     },
     [embeddingModel, handleDisableAnnotation, isDisabling, setIsShowAnnotationConfigInit, t],

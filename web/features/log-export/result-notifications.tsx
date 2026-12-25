@@ -38,6 +38,15 @@ function resultInput(result: Result, query: LogExportResultScope): LogExportResu
   return logExportResultInput(result.kind, result.app_id, result.task_id, query)
 }
 
+function dismissToast(id: string, programmatic: Set<string>) {
+  programmatic.add(id)
+  try {
+    toast.dismiss(id)
+  } finally {
+    programmatic.delete(id)
+  }
+}
+
 function canRetryRead(error: unknown) {
   return getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
 }
@@ -168,12 +177,7 @@ function LogExportResultTracker({
     const programmatic = programmaticDismissIdsRef.current
 
     function dismissProgrammatically(id: string) {
-      programmatic.add(id)
-      try {
-        toast.dismiss(id)
-      } finally {
-        programmatic.delete(id)
-      }
+      dismissToast(id, programmatic)
       synced.delete(id)
     }
 
@@ -336,12 +340,7 @@ function LogExportResultTracker({
     const programmatic = programmaticDismissIdsRef.current
     return () => {
       for (const id of synced.keys()) {
-        programmatic.add(id)
-        try {
-          toast.dismiss(id)
-        } finally {
-          programmatic.delete(id)
-        }
+        dismissToast(id, programmatic)
       }
       synced.clear()
     }

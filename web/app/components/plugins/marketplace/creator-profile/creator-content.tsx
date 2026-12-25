@@ -143,9 +143,9 @@ export default function CreatorContent({
       onRecordsLoaded?.(records)
     } catch {
       setLoadMoreFailed(true)
-    } finally {
-      setIsLoadingMore(false)
     }
+
+    setIsLoadingMore(false)
   }
 
   return (

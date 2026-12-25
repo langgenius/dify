@@ -26,6 +26,7 @@ import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import ModelIcon from '../model-icon'
@@ -146,35 +147,40 @@ function Popup({
       const [org, name] = pluginId.split('/')
       if (!org || !name) return
       setInstallingProvider(key)
-      try {
-        const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
-        const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
-        if (!uniqueIdentifier) return
-        const { all_installed, task_id } = await installPackageFromMarketPlace({
-          body: { plugin_unique_identifiers: [uniqueIdentifier] },
-        })
-        if (!all_installed) {
-          const { check } = checkTaskStatus()
-          let status: TaskStatus
+      return await runWithCleanup(
+        async () => {
           try {
-            ;({ status } = await check({
-              taskId: task_id,
-              pluginUniqueIdentifier: uniqueIdentifier,
-            }))
+            const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
+            const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
+            if (!uniqueIdentifier) return
+            const { all_installed, task_id } = await installPackageFromMarketPlace({
+              body: { plugin_unique_identifiers: [uniqueIdentifier] },
+            })
+            if (!all_installed) {
+              const { check } = checkTaskStatus()
+              let status: TaskStatus
+              try {
+                ;({ status } = await check({
+                  taskId: task_id,
+                  pluginUniqueIdentifier: uniqueIdentifier,
+                }))
+              } catch (error) {
+                // The install request is a mutation and reports its own failure; the status poll is not.
+                reportRequestError(error)
+                return
+              }
+              if (status !== TaskStatus.success) return
+            }
+            refreshPluginList({ category: PluginCategoryEnum.model })
           } catch (error) {
-            // The install request is a mutation and reports its own failure; the status poll is not.
+            // The marketplace lookup is a plain request; the install mutation already reported itself.
             reportRequestError(error)
-            return
           }
-          if (status !== TaskStatus.success) return
-        }
-        refreshPluginList({ category: PluginCategoryEnum.model })
-      } catch (error) {
-        // The marketplace lookup is a plain request; the install mutation already reported itself.
-        reportRequestError(error)
-      } finally {
-        setInstallingProvider(null)
-      }
+        },
+        () => {
+          setInstallingProvider(null)
+        },
+      )
     },
     [
       marketplace,

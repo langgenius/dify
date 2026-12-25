@@ -87,9 +87,9 @@ function GoldenPromotionDialogBody({
       onClose()
     } catch (mutationError) {
       setError({ error: mutationError })
-    } finally {
-      onPendingChange(undefined)
     }
+
+    onPendingChange(undefined)
   }
 
   return (

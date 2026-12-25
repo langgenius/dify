@@ -486,9 +486,10 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
         toast.success(tCommon(($) => $['operation.downloadSuccess']))
       } catch {
         // The request failure is already reported.
-      } finally {
-        setDownloadActionLoadingTarget(null)
       }
+
+      setDownloadActionLoadingTarget(null)
+
       return
     }
 
@@ -509,9 +510,9 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
       toast.success(tCommon(($) => $['operation.downloadSuccess']))
     } catch {
       // The request failure is already reported.
-    } finally {
-      setDownloadActionLoadingTarget(null)
     }
+
+    setDownloadActionLoadingTarget(null)
   }
 
   return (

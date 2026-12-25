@@ -79,11 +79,12 @@ export default function ConnectionDetailsForm({
       saved = true
     } catch {
       setFailed(true)
-    } finally {
-      savingRef.current = false
-      setSaving(false)
-      onSavingChange(false)
     }
+
+    savingRef.current = false
+    setSaving(false)
+    onSavingChange(false)
+
     if (saved) onCancel()
   }
 

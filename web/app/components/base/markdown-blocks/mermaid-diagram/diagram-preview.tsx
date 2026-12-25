@@ -77,9 +77,9 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
       copyResetTimeout.start(2000, () => setCopyState('idle'))
     } catch {
       setCopyState('error')
-    } finally {
-      copyingRef.current = false
     }
+
+    copyingRef.current = false
   }
 
   const downloadImage = () => {

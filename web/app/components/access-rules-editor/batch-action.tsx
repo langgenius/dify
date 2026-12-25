@@ -42,9 +42,9 @@ export default function AccessRulesBatchAction({
       setIsDeleteConfirmOpen(false)
     } catch {
       setHasDeleteError(true)
-    } finally {
-      setIsDeleting(false)
     }
+
+    setIsDeleting(false)
   }
 
   return (

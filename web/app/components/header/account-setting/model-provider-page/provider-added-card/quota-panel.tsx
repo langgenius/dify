@@ -22,6 +22,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { PreferredProviderTypeEnum } from '../declarations'
 import { ProviderLogo } from '../provider-logo'
 import { MODEL_PROVIDER_QUOTA_GET_PAID, modelNameMap, providerKeyToPluginId } from '../utils'
@@ -159,28 +160,33 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
         if (!org || !name) return
 
         setLoadingPluginId(pluginId)
-        try {
-          const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
-          const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
-          if (!uniqueIdentifier) return
-          const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
-          setSelectedPlugin({
-            manifest: {
-              ...manifest.data.plugin,
-              org,
-              name,
-              from: 'marketplace',
-              icon: manifest.data.plugin.icon || 'marketplace',
-            },
-            uniqueIdentifier,
-          })
-          setInstallingPluginId(pluginId)
-        } catch (error) {
-          // Keep the provider actionable so the user can retry the marketplace request.
-          reportRequestError(error)
-        } finally {
-          setLoadingPluginId(null)
-        }
+        return await runWithCleanup(
+          async () => {
+            try {
+              const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
+              const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
+              if (!uniqueIdentifier) return
+              const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
+              setSelectedPlugin({
+                manifest: {
+                  ...manifest.data.plugin,
+                  org,
+                  name,
+                  from: 'marketplace',
+                  icon: manifest.data.plugin.icon || 'marketplace',
+                },
+                uniqueIdentifier,
+              })
+              setInstallingPluginId(pluginId)
+            } catch (error) {
+              // Keep the provider actionable so the user can retry the marketplace request.
+              reportRequestError(error)
+            }
+          },
+          () => {
+            setLoadingPluginId(null)
+          },
+        )
       }
     },
     [canInstallPlugin, loadingPluginId, providerMap],

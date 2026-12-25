@@ -135,9 +135,9 @@ export const EnvironmentTable = memo(
         setUndeploySession((session) => session && { ...session, open: false })
       } catch {
         // The request layer reports the error; keep the dialog open so the user can retry.
-      } finally {
-        setIsUndeploying(false)
       }
+
+      setIsUndeploying(false)
     }
 
     return (

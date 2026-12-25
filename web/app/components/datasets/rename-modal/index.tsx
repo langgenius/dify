@@ -145,9 +145,9 @@ function RenameDatasetForm({
       toast.error(
         getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
-    } finally {
-      onLoadingChange(false)
     }
+
+    onLoadingChange(false)
   }, [
     appIcon,
     description,

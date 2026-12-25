@@ -156,9 +156,9 @@ const GenerationItem = ({
       setChildMessageId(res.id)
     } catch (error) {
       reportRequestError(error)
-    } finally {
-      setIsQuerying(false)
     }
+
+    setIsQuerying(false)
   }
 
   const [prevControlClearMoreLikeThis, setPrevControlClearMoreLikeThis] =

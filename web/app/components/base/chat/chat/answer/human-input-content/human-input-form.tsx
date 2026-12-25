@@ -49,9 +49,9 @@ const HumanInputFormContent = ({ formData, disabled = false, onSubmit }: HumanIn
     } catch (error) {
       if (error instanceof HumanInputSubmissionPreparationError)
         setSubmissionError(t(($) => $['api.actionFailed'], { ns: 'common' }))
-    } finally {
-      setIsSubmitting(false)
     }
+
+    setIsSubmitting(false)
   }
 
   const isActionDisabled =

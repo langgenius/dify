@@ -103,9 +103,9 @@ export function SkillDisplayNameEditor({
           ),
         )
       }
-    } finally {
-      submittingRef.current = false
     }
+
+    submittingRef.current = false
   }
 
   if (readonly) {

@@ -33,10 +33,10 @@ const GetSchema = ({ onChange }: Props) => {
       onChange(schema)
     } catch (error) {
       reportRequestError(error)
-    } finally {
-      setIsParsing(false)
-      setShowImportFromUrl(false)
     }
+
+    setIsParsing(false)
+    setShowImportFromUrl(false)
   }
 
   return (

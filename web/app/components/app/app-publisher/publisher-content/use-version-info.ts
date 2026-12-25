@@ -50,9 +50,9 @@ export function useVersionInfo({
         getErrorMessage(error) ??
           t(($) => $['versionHistory.action.updateFailure'], { ns: 'workflowHistory' }),
       )
-    } finally {
-      setIsOpen(false)
     }
+
+    setIsOpen(false)
   }
 
   return {

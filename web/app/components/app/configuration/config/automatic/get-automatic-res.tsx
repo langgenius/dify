@@ -253,9 +253,9 @@ const GetAutomaticRes = ({
       if (!hasError) addVersion(apiRes)
     } catch (error) {
       reportRequestError(error)
-    } finally {
-      setIsLoading(false)
     }
+
+    setIsLoading(false)
   }
 
   const isShowAutoPromptResPlaceholder = () => {

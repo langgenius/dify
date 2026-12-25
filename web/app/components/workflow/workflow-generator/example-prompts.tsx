@@ -69,11 +69,11 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
       if (requestId === requestIdRef.current && next.length) setCached(next)
     } catch {
       // Silent: the static fallback keeps the row populated.
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setIsLoading(false)
-        abortRef.current = null
-      }
+    }
+
+    if (requestId === requestIdRef.current) {
+      setIsLoading(false)
+      abortRef.current = null
     }
   }, [mode, i18n.language, setCached])
 

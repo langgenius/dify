@@ -192,9 +192,9 @@ const FormInputItem = ({
         } catch (error) {
           console.error('Failed to fetch dynamic options:', error)
           setToolsOptions([])
-        } finally {
-          setIsLoadingToolsOptions(false)
         }
+
+        setIsLoadingToolsOptions(false)
       }
     }
 

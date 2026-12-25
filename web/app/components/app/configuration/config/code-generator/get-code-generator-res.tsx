@@ -169,9 +169,9 @@ export const GetCodeGeneratorResModal = ({
       }
     } catch (error) {
       reportRequestError(error)
-    } finally {
-      setIsLoading(false)
     }
+
+    setIsLoading(false)
   }
 
   const renderLoading = (

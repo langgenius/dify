@@ -6,6 +6,7 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 
 export function useSourceMutationRunner() {
@@ -22,42 +23,45 @@ export function useSourceMutationRunner() {
   ) => {
     if (pendingAction) return false
     setPendingAction(action)
-    try {
-      if (beforeAction && !(await beforeAction())) return false
-      let result: Result
-      try {
-        result = await mutation()
-      } catch (error) {
-        const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-        toast.error(
-          messageKey
-            ? tError(($) => $[messageKey])
-            : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
-        )
+    return await runWithCleanup(
+      async () => {
+        if (beforeAction && !(await beforeAction())) return false
+        let result: Result
         try {
-          await invalidateQueryKeys(queryClient, [
-            consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          ])
-        } catch {
+          result = await mutation()
+        } catch (error) {
+          const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+          toast.error(
+            messageKey
+              ? tError(($) => $[messageKey])
+              : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
+          )
+          try {
+            await invalidateQueryKeys(queryClient, [
+              consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+            ])
+          } catch {
+            return false
+          }
           return false
         }
-        return false
-      }
-      onAccepted?.(result)
+        onAccepted?.(result)
 
-      try {
-        await invalidateQueryKeys(
-          queryClient,
-          [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
-          { throwOnError: true },
-        )
-      } catch {
-        // The accepted mutation is already reflected by the feature graph.
-      }
-      return true
-    } finally {
-      setPendingAction(undefined)
-    }
+        try {
+          await invalidateQueryKeys(
+            queryClient,
+            [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
+            { throwOnError: true },
+          )
+        } catch {
+          // The accepted mutation is already reflected by the feature graph.
+        }
+        return true
+      },
+      () => {
+        setPendingAction(undefined)
+      },
+    )
   }
 
   return { pendingAction, runAction }

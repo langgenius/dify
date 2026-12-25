@@ -9,6 +9,7 @@ import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type DoSyncWorkflowDraft = HooksStoreShape['doSyncWorkflowDraft']
 
@@ -39,44 +40,49 @@ export function usePipelineDslExport(doSyncWorkflowDraft: DoSyncWorkflowDraft) {
       if (!pipelineId || isExportingRef.current || isCheckingRef.current) return false
 
       isExportingRef.current = true
-      try {
-        const { knowledgeName } = workflowStore.getState()
-        let syncFailed = false
-        let syncError: unknown
-        await doSyncWorkflowDraft(undefined, {
-          onError: (error) => {
-            syncFailed = true
-            syncError = error
-          },
-        })
-        if (syncFailed) {
-          toast.error(
-            describeRequestError(
-              syncError,
-              t(($) => $.exportFailed, { ns: 'app' }),
-            ),
-          )
-          return false
-        }
+      return await runWithCleanup(
+        async () => {
+          try {
+            const { knowledgeName } = workflowStore.getState()
+            let syncFailed = false
+            let syncError: unknown
+            await doSyncWorkflowDraft(undefined, {
+              onError: (error) => {
+                syncFailed = true
+                syncError = error
+              },
+            })
+            if (syncFailed) {
+              toast.error(
+                describeRequestError(
+                  syncError,
+                  t(($) => $.exportFailed, { ns: 'app' }),
+                ),
+              )
+              return false
+            }
 
-        const { data } = await consoleClient.rag.pipelines.byPipelineId.exports.get({
-          params: { pipeline_id: pipelineId },
-          query: { include_secret: String(include) },
-        })
-        const file = new Blob([data], { type: 'application/yaml' })
-        downloadBlob({ data: file, fileName: `${knowledgeName}.pipeline` })
-        return true
-      } catch (error) {
-        toast.error(
-          describeRequestError(
-            error,
-            t(($) => $.exportFailed, { ns: 'app' }),
-          ),
-        )
-        return false
-      } finally {
-        isExportingRef.current = false
-      }
+            const { data } = await consoleClient.rag.pipelines.byPipelineId.exports.get({
+              params: { pipeline_id: pipelineId },
+              query: { include_secret: String(include) },
+            })
+            const file = new Blob([data], { type: 'application/yaml' })
+            downloadBlob({ data: file, fileName: `${knowledgeName}.pipeline` })
+            return true
+          } catch (error) {
+            toast.error(
+              describeRequestError(
+                error,
+                t(($) => $.exportFailed, { ns: 'app' }),
+              ),
+            )
+            return false
+          }
+        },
+        () => {
+          isExportingRef.current = false
+        },
+      )
     },
     [describeRequestError, doSyncWorkflowDraft, pipelineId, t, workflowStore],
   )
@@ -85,27 +91,34 @@ export function usePipelineDslExport(doSyncWorkflowDraft: DoSyncWorkflowDraft) {
     if (!pipelineId || isExportingRef.current || isCheckingRef.current) return { status: 'failed' }
 
     isCheckingRef.current = true
-    try {
-      const workflowDraft = await consoleClient.rag.pipelines.byPipelineId.workflows.draft.get({
-        params: { pipeline_id: pipelineId },
-      })
-      if (!isMountedRef.current) return { status: 'cancelled' }
-      const secretEnvList = workflowDraft.environment_variables.filter(
-        (env) => env.value_type === 'secret',
-      )
-      if (secretEnvList.length > 0) return { status: 'confirmation-required', secretEnvList }
-    } catch (error) {
-      if (!isMountedRef.current) return { status: 'cancelled' }
-      toast.error(
-        describeRequestError(
-          error,
-          t(($) => $.exportFailed, { ns: 'app' }),
-        ),
-      )
-      return { status: 'failed' }
-    } finally {
-      isCheckingRef.current = false
-    }
+    const earlyResult = await runWithCleanup(
+      async (): Promise<PipelineDslDraftExportResult | undefined> => {
+        try {
+          const workflowDraft = await consoleClient.rag.pipelines.byPipelineId.workflows.draft.get({
+            params: { pipeline_id: pipelineId },
+          })
+          if (!isMountedRef.current) return { status: 'cancelled' }
+          const secretEnvList = workflowDraft.environment_variables.filter(
+            (env) => env.value_type === 'secret',
+          )
+          if (secretEnvList.length > 0) return { status: 'confirmation-required', secretEnvList }
+        } catch (error) {
+          if (!isMountedRef.current) return { status: 'cancelled' }
+          toast.error(
+            describeRequestError(
+              error,
+              t(($) => $.exportFailed, { ns: 'app' }),
+            ),
+          )
+          return { status: 'failed' }
+        }
+        return undefined
+      },
+      () => {
+        isCheckingRef.current = false
+      },
+    )
+    if (earlyResult) return earlyResult
 
     return (await exportDSL()) ? { status: 'exported' } : { status: 'failed' }
   }, [describeRequestError, exportDSL, pipelineId, t])

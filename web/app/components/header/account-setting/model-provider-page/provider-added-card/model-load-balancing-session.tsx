@@ -32,6 +32,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useRevealProviderModels } from '../atoms'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
 import SwitchCredentialInLoadBalancing from '../model-auth/switch-credential-in-load-balancing'
@@ -268,13 +269,16 @@ function ModelLoadBalancingForm({
     updateDraft?: (credentials: ModelCredentialResponse['available_credentials']) => void,
   ) => {
     setPendingDraftSyncs((count) => count + 1)
-    try {
-      const credentials = await onRefresh()
-      if (credentials.length) updateDraft?.(credentials)
-      else onClose()
-    } finally {
-      setPendingDraftSyncs((count) => count - 1)
-    }
+    await runWithCleanup(
+      async () => {
+        const credentials = await onRefresh()
+        if (credentials.length) updateDraft?.(credentials)
+        else onClose()
+      },
+      () => {
+        setPendingDraftSyncs((count) => count - 1)
+      },
+    )
   }
   const handleCredentialSaved: CredentialSaved = (edited, { name }) => {
     void syncCredentials((credentials) => {

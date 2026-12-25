@@ -28,6 +28,7 @@ import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/age
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentField } from './agent-field'
 import { externalAgentDefaultWaitLimit, getExternalAgentDeclaredOutputs } from './defaults'
@@ -138,26 +139,31 @@ export function ExternalAgentWorkflowPreviewPanel({
     setHasStartFromScratchError(false)
     const { debouncedSyncWorkflowDraft, setOpenInlineAgentPanelNodeId } = workflowStore.getState()
     debouncedSyncWorkflowDraft.cancel?.()
-    try {
-      // Persist the external node before the composer replaces its binding.
-      const saved = await doSyncWorkflowDraft(true)
-      if (!saved?.hash) {
-        setHasStartFromScratchError(true)
-        return
-      }
-      await createInlineAgentBinding(id, {
-        onError: () => setHasStartFromScratchError(true),
-        onSuccess: (binding) => {
-          switchToDifyAgent(binding)
-          void doSyncWorkflowDraft(true)
-          setOpenInlineAgentPanelNodeId(id)
-        },
-      })
-    } catch {
-      setHasStartFromScratchError(true)
-    } finally {
-      setIsStartingFromScratch(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          // Persist the external node before the composer replaces its binding.
+          const saved = await doSyncWorkflowDraft(true)
+          if (!saved?.hash) {
+            setHasStartFromScratchError(true)
+            return
+          }
+          await createInlineAgentBinding(id, {
+            onError: () => setHasStartFromScratchError(true),
+            onSuccess: (binding) => {
+              switchToDifyAgent(binding)
+              void doSyncWorkflowDraft(true)
+              setOpenInlineAgentPanelNodeId(id)
+            },
+          })
+        } catch {
+          setHasStartFromScratchError(true)
+        }
+      },
+      () => {
+        setIsStartingFromScratch(false)
+      },
+    )
   }, [createInlineAgentBinding, doSyncWorkflowDraft, id, switchToDifyAgent, workflowStore])
   const task = data.agent_task ?? ''
   const outputs = getExternalAgentDeclaredOutputs(data.agent_declared_outputs)

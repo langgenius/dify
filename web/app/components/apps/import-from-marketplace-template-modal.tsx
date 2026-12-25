@@ -98,10 +98,10 @@ function ImportFromMarketplaceTemplateModalContent({
           t(($) => $['marketplace.template.importFailed'], { ns: 'app' }),
         ),
       )
-    } finally {
-      setImporting(false)
-      isImportingRef.current = false
     }
+
+    setImporting(false)
+    isImportingRef.current = false
   }, [templateId, onConfirm, t, describeRequestError])
 
   return (

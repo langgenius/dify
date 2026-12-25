@@ -66,9 +66,9 @@ export function useQueryImageUploads() {
       if (!controller.signal.aborted) commit({ id: item.id, uploadFileId: result.id })
     } catch {
       if (!controller.signal.aborted) update({ id: item.id, status: 'failed' })
-    } finally {
-      requestsRef.current.delete(item.id)
     }
+
+    requestsRef.current.delete(item.id)
   }
 
   return {

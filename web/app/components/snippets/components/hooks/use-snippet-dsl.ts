@@ -37,9 +37,9 @@ export const useSnippetDSL = ({ snippetId, snippetName }: UseSnippetDSLOptions) 
         downloadBlob({ data: file, fileName: `${snippetName}.yml` })
       } catch (error) {
         toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed))
-      } finally {
-        isExportingRef.current = false
       }
+
+      isExportingRef.current = false
     },
     [exportSnippet, snippetId, snippetName, t],
   )

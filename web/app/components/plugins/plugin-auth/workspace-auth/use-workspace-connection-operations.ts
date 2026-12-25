@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { CredentialTypeEnum } from '../types'
 
 type WorkspaceConnectionOperationsProps = {
@@ -62,26 +63,29 @@ export const useWorkspaceConnectionOperations = ({
           pendingDefaultRenameRef.current = undefined
         },
         save: async ({ credential, name, setDefault }) => {
-          try {
-            if (
-              pendingDefaultRenameRef.current?.id !== credential.id ||
-              pendingDefaultRenameRef.current.name !== name
-            ) {
-              await renameCredential.mutateAsync({
-                params,
-                body: { credential_id: credential.id, name },
-              })
-              pendingDefaultRenameRef.current = { id: credential.id, name }
-            }
-            if (setDefault) {
-              await setDefaultCredential.mutateAsync({ params, body: { id: credential.id } })
-            }
-            pendingDefaultRenameRef.current = undefined
-            toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-          } finally {
-            // A rename can succeed even when setting the default connection fails.
-            onUpdate()
-          }
+          await runWithCleanup(
+            async () => {
+              if (
+                pendingDefaultRenameRef.current?.id !== credential.id ||
+                pendingDefaultRenameRef.current.name !== name
+              ) {
+                await renameCredential.mutateAsync({
+                  params,
+                  body: { credential_id: credential.id, name },
+                })
+                pendingDefaultRenameRef.current = { id: credential.id, name }
+              }
+              if (setDefault) {
+                await setDefaultCredential.mutateAsync({ params, body: { id: credential.id } })
+              }
+              pendingDefaultRenameRef.current = undefined
+              toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+            },
+            () => {
+              // A rename can succeed even when setting the default connection fails.
+              onUpdate()
+            },
+          )
         },
       },
     },

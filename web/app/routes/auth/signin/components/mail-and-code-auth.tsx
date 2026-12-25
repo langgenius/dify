@@ -60,11 +60,11 @@ export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: Mail
       }
     } catch (error) {
       console.error(error)
-    } finally {
-      if (shouldResetTurnstile) {
-        setTurnstileToken('')
-        turnstileActionsRef.current?.reset()
-      }
+    }
+
+    if (shouldResetTurnstile) {
+      setTurnstileToken('')
+      turnstileActionsRef.current?.reset()
     }
   }
 

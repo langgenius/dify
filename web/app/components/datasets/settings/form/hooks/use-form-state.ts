@@ -237,9 +237,9 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
       toast.error(
         getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
-    } finally {
-      setLoading(false)
     }
+
+    setLoading(false)
   }
 
   // Computed values

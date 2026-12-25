@@ -4,6 +4,7 @@ import type { SpeechToTextTarget } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { transcribeAudio } from './api'
 import { startVoiceRecorder } from './recorder'
 
@@ -110,15 +111,20 @@ function VoiceInput({
     const file = new File([mp3Blob], 'temp.mp3', { type: 'audio/mp3' })
     const abortController = new AbortController()
     transcriptionAbortControllerRef.current = abortController
-    try {
-      const audioResponse = await transcribeAudio(target, file, abortController.signal)
-      if (mountedRef.current && !cancelledRef.current) onConverted(audioResponse.text)
-    } catch (error) {
-      if (mountedRef.current && !cancelledRef.current) onError?.(error)
-    } finally {
-      transcriptionAbortControllerRef.current = null
-      if (mountedRef.current && !cancelledRef.current) onCancel()
-    }
+    await runWithCleanup(
+      async () => {
+        try {
+          const audioResponse = await transcribeAudio(target, file, abortController.signal)
+          if (mountedRef.current && !cancelledRef.current) onConverted(audioResponse.text)
+        } catch (error) {
+          if (mountedRef.current && !cancelledRef.current) onError?.(error)
+        }
+      },
+      () => {
+        transcriptionAbortControllerRef.current = null
+        if (mountedRef.current && !cancelledRef.current) onCancel()
+      },
+    )
   }, [onBeforeTranscribe, onCancel, onConverted, onError, status, stopDrawing, target])
 
   const handleCancel = useCallback(() => {

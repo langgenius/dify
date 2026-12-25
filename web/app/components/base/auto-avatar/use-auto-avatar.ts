@@ -5,6 +5,7 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { renderAutoAvatarDataUrl, renderAutoAvatarPngFile } from './render'
 import { getAutoAvatarGenerator } from './runtime'
 import { buildAvatarDesc } from './spec'
@@ -330,14 +331,17 @@ export function useAutoAvatar<TManual extends IconPickerInputValue | undefined>(
       })()
 
       inFlightResolveRef.current = { requestKey: finalKey, promise }
-      try {
-        return await promise
-      } finally {
-        if (inFlightResolveRef.current?.promise === promise) {
-          inFlightResolveRef.current = null
-          if (mountedRef.current) setIsPreparingSubmit(false)
-        }
-      }
+      return await runWithCleanup(
+        async () => {
+          return await promise
+        },
+        () => {
+          if (inFlightResolveRef.current?.promise === promise) {
+            inFlightResolveRef.current = null
+            if (mountedRef.current) setIsPreparingSubmit(false)
+          }
+        },
+      )
     },
     [
       canAutoGenerate,

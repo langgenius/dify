@@ -27,6 +27,7 @@ import { ModelSelector } from '@/app/components/header/account-setting/model-pro
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { sendSkillAssistMessage, uploadSkillFile } from '../../client'
 import { isSkillErrorRecord } from '../../error'
 import { setSkillDetailCache } from '../cache'
@@ -563,39 +564,44 @@ function SkillBuilderSession({
     setIsUploadingAttachment(true)
     const uploadGeneration = attachmentUploadGenerationRef.current
     const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined
-    try {
-      const uploadedFile = await uploadSkillFile(file)
-      if (uploadGeneration !== attachmentUploadGenerationRef.current) {
-        if (previewUrl) URL.revokeObjectURL(previewUrl)
-        return
-      }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const uploadedFile = await uploadSkillFile(file)
+          if (uploadGeneration !== attachmentUploadGenerationRef.current) {
+            if (previewUrl) URL.revokeObjectURL(previewUrl)
+            return
+          }
 
-      setAttachments((currentAttachments) => [
-        ...currentAttachments,
-        {
-          id: uploadedFile.id,
-          mimeType: uploadedFile.mime_type || file.type || 'application/octet-stream',
-          name: uploadedFile.name || file.name,
-          previewUrl,
-          size: uploadedFile.size ?? file.size,
-          toolFileId: uploadedFile.id,
-        },
-      ])
-    } catch (error) {
-      if (uploadGeneration !== attachmentUploadGenerationRef.current) {
-        if (previewUrl) URL.revokeObjectURL(previewUrl)
-        return
-      }
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
-      toast.error(
-        getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.attachFailed']),
-      )
-    } finally {
-      if (uploadGeneration === attachmentUploadGenerationRef.current) {
-        setIsUploadingAttachment(false)
-        if (attachmentInputRef.current) attachmentInputRef.current.value = ''
-      }
-    }
+          setAttachments((currentAttachments) => [
+            ...currentAttachments,
+            {
+              id: uploadedFile.id,
+              mimeType: uploadedFile.mime_type || file.type || 'application/octet-stream',
+              name: uploadedFile.name || file.name,
+              previewUrl,
+              size: uploadedFile.size ?? file.size,
+              toolFileId: uploadedFile.id,
+            },
+          ])
+        } catch (error) {
+          if (uploadGeneration !== attachmentUploadGenerationRef.current) {
+            if (previewUrl) URL.revokeObjectURL(previewUrl)
+            return
+          }
+          if (previewUrl) URL.revokeObjectURL(previewUrl)
+          toast.error(
+            getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.attachFailed']),
+          )
+        }
+      },
+      () => {
+        if (uploadGeneration === attachmentUploadGenerationRef.current) {
+          setIsUploadingAttachment(false)
+          if (attachmentInputRef.current) attachmentInputRef.current.value = ''
+        }
+      },
+    )
   }
 
   const removeAttachment = (attachmentId: string) => {

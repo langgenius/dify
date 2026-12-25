@@ -157,10 +157,10 @@ export function usePublishController({
     } catch (error) {
       console.warn('[app-publisher] publish failed', error)
       setPublished(false)
-    } finally {
-      publishingRef.current = false
-      setIsPublishing(false)
     }
+
+    publishingRef.current = false
+    setIsPublishing(false)
   }
 
   async function handlePublishEvaluation(params?: AppPublisherPublishParams) {
@@ -172,10 +172,10 @@ export function usePublishController({
     } catch (error) {
       console.warn('[app-publisher] evaluation publish failed', error)
       setPublished(false)
-    } finally {
-      publishingRef.current = false
-      setIsPublishing(false)
     }
+
+    publishingRef.current = false
+    setIsPublishing(false)
   }
 
   async function publishWorkflowTool(params?: AppPublisherPublishParams) {

@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import { approveExternal, fetchApprovalContext } from '@/service/device-flow'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { approveErrorCopy } from '../utils/error-copy'
 
 type Props = {
@@ -49,14 +50,19 @@ const AuthorizeSSO = ({ onApproved, onError }: Props) => {
   const approve = async () => {
     if (!ctx) return
     setBusy(true)
-    try {
-      await approveExternal(ctx, ctx.user_code)
-      onApproved()
-    } catch (e) {
-      onError(approveErrorCopy(e, t))
-    } finally {
-      setBusy(false)
-    }
+    await runWithCleanup(
+      async () => {
+        try {
+          await approveExternal(ctx, ctx.user_code)
+          onApproved()
+        } catch (e) {
+          onError(approveErrorCopy(e, t))
+        }
+      },
+      () => {
+        setBusy(false)
+      },
+    )
   }
 
   // loadErr and loading states render without the icon-circle pattern intentionally —

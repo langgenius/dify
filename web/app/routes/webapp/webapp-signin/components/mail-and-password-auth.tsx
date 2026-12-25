@@ -80,9 +80,9 @@ export default function MailAndPasswordAuth({
       )
         toast.error(authenticationError.message)
       else reportRequestError(error)
-    } finally {
-      setIsLoading(false)
     }
+
+    setIsLoading(false)
   }
 
   return (

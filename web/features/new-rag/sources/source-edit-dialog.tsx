@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { ConnectedSourceEditForm } from './setup/connected-source-configuration'
 import { CrawlPreviewPageSelection } from './setup/crawl-selection'
 import { WebsiteDatasourceParameterForm } from './setup/datasource-parameter-form'
@@ -648,55 +649,60 @@ function WebsiteSourceEditDialogContent({
     setPreviewError(false)
     setPreviewPages([])
     setSelectedPageIds(new Set())
-    try {
-      const job = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.post({
-        body: {
-          credentialId,
-          datasource,
-          kind: 'website_crawl',
-          parameters: displayedParameters,
-          pluginId,
-          provider,
-          providerDisplayName: providerOption.label,
-        },
-      })
-      if (previewAttemptRef.current !== attempt) {
-        cancelPreviewJob(job.job_id)
-        return
-      }
-      previewJobIdRef.current = job.job_id
-      let response = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.byJobId.get({
-        params: { job_id: job.job_id },
-      })
-      while (
-        previewAttemptRef.current === attempt &&
-        !['completed', 'failed', 'canceled'].includes(response.status)
-      ) {
-        await new Promise((resolve) => globalThis.setTimeout(resolve, CRAWL_POLL_INTERVAL_MS))
-        if (previewAttemptRef.current !== attempt) return
-        response = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.byJobId.get({
-          params: { job_id: job.job_id },
-        })
-      }
-      if (previewAttemptRef.current !== attempt) return
-      previewJobIdRef.current = undefined
-      if (response.status !== 'completed' || !response.result) {
-        setPreviewError({})
-        return
-      }
-      setPreviewPages(
-        (response.result.pages ?? []).map((page) => ({
-          description: page.description ?? undefined,
-          pageId: page.source_url,
-          sourceUrl: page.source_url,
-          title: page.title ?? page.source_url,
-        })),
-      )
-    } catch (error) {
-      if (previewAttemptRef.current === attempt) setPreviewError({ error })
-    } finally {
-      if (previewAttemptRef.current === attempt) setPreviewing(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const job = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.post({
+            body: {
+              credentialId,
+              datasource,
+              kind: 'website_crawl',
+              parameters: displayedParameters,
+              pluginId,
+              provider,
+              providerDisplayName: providerOption.label,
+            },
+          })
+          if (previewAttemptRef.current !== attempt) {
+            cancelPreviewJob(job.job_id)
+            return
+          }
+          previewJobIdRef.current = job.job_id
+          let response = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.byJobId.get({
+            params: { job_id: job.job_id },
+          })
+          while (
+            previewAttemptRef.current === attempt &&
+            !['completed', 'failed', 'canceled'].includes(response.status)
+          ) {
+            await new Promise((resolve) => globalThis.setTimeout(resolve, CRAWL_POLL_INTERVAL_MS))
+            if (previewAttemptRef.current !== attempt) return
+            response = await consoleClient.knowledgeFs.sourceProviderPreview.jobs.byJobId.get({
+              params: { job_id: job.job_id },
+            })
+          }
+          if (previewAttemptRef.current !== attempt) return
+          previewJobIdRef.current = undefined
+          if (response.status !== 'completed' || !response.result) {
+            setPreviewError({})
+            return
+          }
+          setPreviewPages(
+            (response.result.pages ?? []).map((page) => ({
+              description: page.description ?? undefined,
+              pageId: page.source_url,
+              sourceUrl: page.source_url,
+              title: page.title ?? page.source_url,
+            })),
+          )
+        } catch (error) {
+          if (previewAttemptRef.current === attempt) setPreviewError({ error })
+        }
+      },
+      () => {
+        if (previewAttemptRef.current === attempt) setPreviewing(false)
+      },
+    )
   }
   const submitEdit = async () => {
     const name = nextName.trim()

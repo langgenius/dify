@@ -202,10 +202,10 @@ const JinaReader = ({
         }
       } catch (e) {
         setCrawlFailure({ error: e })
-      } finally {
-        setStep(Step.finished)
-        setControlFoldOptions(Date.now())
       }
+
+      setStep(Step.finished)
+      setControlFoldOptions(Date.now())
     },
     [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
   )

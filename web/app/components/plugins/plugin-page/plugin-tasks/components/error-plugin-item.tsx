@@ -64,9 +64,9 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
       setShowInstallModal(true)
     } catch (error) {
       reportRequestError(error)
-    } finally {
-      setIsFetching(false)
     }
+
+    setIsFetching(false)
   }, [plugin.plugin_id, plugin.labels, plugin.icon])
 
   const errorMsgKey:

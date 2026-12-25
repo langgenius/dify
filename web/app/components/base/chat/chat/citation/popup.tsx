@@ -13,6 +13,7 @@ import { consoleQuery } from '@/service/console'
 import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { downloadUrl } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import ProgressTooltip from './progress-tooltip'
 import Tooltip from './tooltip'
 
@@ -32,30 +33,35 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
   const handleOpen = async () => {
     if (isResolving) return
     setIsResolving(true)
-    try {
-      const citation = await resolveLogicalDocumentCitation({
-        documentAssetId: source.document_asset_id ?? source.document_id,
-        documentVersion: source.document_version ?? undefined,
-        knowledgeSpaceId: source.dataset_id,
-      })
-      if (!citation) {
-        toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
-        return
-      }
-      void navigate(
-        newKnowledgeDocumentDetailPath(source.dataset_id, citation.documentId, {
-          chunkId: source.segment_id,
-          revision: citation.revision,
-        }),
-      )
-    } catch (error) {
-      toast.error(
-        getErrorMessage(error) ??
-          t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
-      )
-    } finally {
-      setIsResolving(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const citation = await resolveLogicalDocumentCitation({
+            documentAssetId: source.document_asset_id ?? source.document_id,
+            documentVersion: source.document_version ?? undefined,
+            knowledgeSpaceId: source.dataset_id,
+          })
+          if (!citation) {
+            toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
+            return
+          }
+          void navigate(
+            newKnowledgeDocumentDetailPath(source.dataset_id, citation.documentId, {
+              chunkId: source.segment_id,
+              revision: citation.revision,
+            }),
+          )
+        } catch (error) {
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
+          )
+        }
+      },
+      () => {
+        setIsResolving(false)
+      },
+    )
   }
 
   return (

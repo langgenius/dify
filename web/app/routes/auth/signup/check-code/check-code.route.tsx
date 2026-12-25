@@ -48,9 +48,9 @@ export function Component() {
       }
     } catch (error) {
       console.error(error)
-    } finally {
-      setLoading(false)
     }
+
+    setLoading(false)
   }
 
   const resendCode = async () => {

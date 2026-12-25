@@ -33,6 +33,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { ChatflowAgentLog } from './chatflow-agent-log'
 import {
   applyAnnotationAdded,
@@ -139,49 +140,54 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
     setIsLoading(true)
 
-    try {
-      const params: GetAppsByAppIdChatMessagesData['query'] = {
-        conversation_id: detail.id,
-        limit: 10,
-      }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const params: GetAppsByAppIdChatMessagesData['query'] = {
+            conversation_id: detail.id,
+            limit: 10,
+          }
 
-      // Use ref for pagination anchor to avoid stale closure issues
-      if (oldestAnswerId) {
-        params.first_id = oldestAnswerId
-      }
+          // Use ref for pagination anchor to avoid stale closure issues
+          if (oldestAnswerId) {
+            params.first_id = oldestAnswerId
+          }
 
-      const messageRes = await consoleClient.apps.byAppId.chatMessages.get({
-        params: { app_id: appDetail.id },
-        query: params,
-      })
+          const messageRes = await consoleClient.apps.byAppId.chatMessages.get({
+            params: { app_id: appDetail.id },
+            query: params,
+          })
 
-      if (!messageRes.data || messageRes.data.length === 0) {
-        setHasMore(false)
-        return
-      }
+          if (!messageRes.data || messageRes.data.length === 0) {
+            setHasMore(false)
+            return
+          }
 
-      if (messageRes.data.length > 0) {
-        const varValues = getStringInputs(messageRes.data.at(-1)!.inputs)
-        setVarValues(varValues)
-      }
+          if (messageRes.data.length > 0) {
+            const varValues = getStringInputs(messageRes.data.at(-1)!.inputs)
+            setVarValues(varValues)
+          }
 
-      setHasMore(messageRes.has_more)
+          setHasMore(messageRes.has_more)
 
-      const newItems = getFormattedChatList(
-        messageRes.data,
-        detail.id,
-        timezone!,
-        t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
-      )
+          const newItems = getFormattedChatList(
+            messageRes.data,
+            detail.id,
+            timezone!,
+            t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
+          )
 
-      setAllChatItems((items) => mergeUniqueChatItems(items, newItems))
-    } catch (error) {
-      console.error(error)
-      reportRequestError(error)
-      setHasMore(false)
-    } finally {
-      setIsLoading(false)
-    }
+          setAllChatItems((items) => mergeUniqueChatItems(items, newItems))
+        } catch (error) {
+          console.error(error)
+          reportRequestError(error)
+          setHasMore(false)
+        }
+      },
+      () => {
+        setIsLoading(false)
+      },
+    )
   }, [detail.id, hasMore, isLoading, timezone, t, appDetail, oldestAnswerId])
 
   const handleScroll = useCallback(() => {

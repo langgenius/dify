@@ -88,10 +88,10 @@ const Publisher = () => {
           getErrorMessage(error) ??
             t(($) => $['publishTemplate.error.message'], { ns: 'datasetPipeline' }),
         )
-      } finally {
-        setIsPublishingAsCustomizedPipeline(false)
-        hidePublishAsKnowledgePipelineModal()
       }
+
+      setIsPublishingAsCustomizedPipeline(false)
+      hidePublishAsKnowledgePipelineModal()
     },
     [docLink, hidePublishAsKnowledgePipelineModal, pipelineId, publishAsCustomizedPipeline, t],
   )

@@ -14,6 +14,7 @@ import {
 } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type AgentFormField = 'description' | 'name' | 'role'
 
@@ -175,22 +176,27 @@ export function useAgentFormAutoAvatar<TManual extends IconPickerInputValue | un
     submittingRef.current = true
     onPreparingChange?.(true)
     void (async () => {
-      try {
-        const resolved = await autoAvatar.resolveForSubmit(formValues)
-        if (!mountedRef.current) return
-        onResolved(resolved)
-      } catch (error) {
-        if (!mountedRef.current) return
-        toast.error(
-          describeRequestError(
-            error,
-            tCommon(($) => $['imageUploader.uploadFromComputerUploadError']),
-          ),
-        )
-      } finally {
-        submittingRef.current = false
-        onPreparingChangeRef.current?.(false)
-      }
+      return await runWithCleanup(
+        async () => {
+          try {
+            const resolved = await autoAvatar.resolveForSubmit(formValues)
+            if (!mountedRef.current) return
+            onResolved(resolved)
+          } catch (error) {
+            if (!mountedRef.current) return
+            toast.error(
+              describeRequestError(
+                error,
+                tCommon(($) => $['imageUploader.uploadFromComputerUploadError']),
+              ),
+            )
+          }
+        },
+        () => {
+          submittingRef.current = false
+          onPreparingChangeRef.current?.(false)
+        },
+      )
     })()
   }
 

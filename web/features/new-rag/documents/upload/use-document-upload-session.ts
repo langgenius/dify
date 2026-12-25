@@ -5,6 +5,7 @@ import type {
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { createRequestId } from '../../request-id'
 import {
   discardKnowledgeFsStagedUpload,
@@ -157,54 +158,57 @@ export function useDocumentUploadSession() {
       if (uploadPendingRef.current) return 'canceled'
       uploadPendingRef.current = true
       setUploading(true)
-      try {
-        if (!(await prepare())) return 'canceled'
-        const uploads = files.map((file) => {
-          const fingerprint = `${knowledgeSpaceId}:${documentUploadFingerprint(file)}`
-          const id = uploadRequestIdsRef.current.get(fingerprint) ?? createRequestId()
-          uploadRequestIdsRef.current.set(fingerprint, id)
-          const uploadId = stagedUploadIdsRef.current.get(file)
-          if (!uploadId) throw new Error('KnowledgeFS file was not staged')
-          return { file, id, uploadId }
-        })
-        const result = await uploadKnowledgeFsDocuments(
-          knowledgeSpaceId,
-          uploads,
-          uploadProgress,
-          (file: File, phase: KnowledgeFsUploadPhase) => {
-            setProgress((current) => {
-              const next = new Map(current)
-              next.set(file, phase)
-              return next
-            })
-          },
-        )
-        for (const { file } of uploads) failuresRef.current.delete(file)
-        for (const { failure, upload } of result.failures)
-          failuresRef.current.set(upload.file, failure)
-        publishFailures()
-        // A single-file retry must not end the session while other files still need attention.
-        const everyStagedFileCompleted = [...stagedUploadIdsRef.current.keys()].every((file) => {
-          const fingerprint = `${knowledgeSpaceId}:${documentUploadFingerprint(file)}`
-          const requestId = uploadRequestIdsRef.current.get(fingerprint)
-          return requestId !== undefined && uploadProgress.get(requestId)?.phase === 'completed'
-        })
-        if (failuresRef.current.size || !everyStagedFileCompleted) return 'partial'
-        uploadProgress.clear()
-        uploadRequestIdsRef.current.clear()
-        stagedUploadIdsRef.current.clear()
-        setProgress(new Map())
-        return 'completed'
-      } finally {
-        uploadPendingRef.current = false
-        setUploading(false)
-        setProgress(
-          (current) =>
-            new Map(
-              [...current].filter(([, phase]) => phase === 'completed' || phase === 'failed'),
-            ),
-        )
-      }
+      return await runWithCleanup(
+        async () => {
+          if (!(await prepare())) return 'canceled'
+          const uploads = files.map((file) => {
+            const fingerprint = `${knowledgeSpaceId}:${documentUploadFingerprint(file)}`
+            const id = uploadRequestIdsRef.current.get(fingerprint) ?? createRequestId()
+            uploadRequestIdsRef.current.set(fingerprint, id)
+            const uploadId = stagedUploadIdsRef.current.get(file)
+            if (!uploadId) throw new Error('KnowledgeFS file was not staged')
+            return { file, id, uploadId }
+          })
+          const result = await uploadKnowledgeFsDocuments(
+            knowledgeSpaceId,
+            uploads,
+            uploadProgress,
+            (file: File, phase: KnowledgeFsUploadPhase) => {
+              setProgress((current) => {
+                const next = new Map(current)
+                next.set(file, phase)
+                return next
+              })
+            },
+          )
+          for (const { file } of uploads) failuresRef.current.delete(file)
+          for (const { failure, upload } of result.failures)
+            failuresRef.current.set(upload.file, failure)
+          publishFailures()
+          // A single-file retry must not end the session while other files still need attention.
+          const everyStagedFileCompleted = [...stagedUploadIdsRef.current.keys()].every((file) => {
+            const fingerprint = `${knowledgeSpaceId}:${documentUploadFingerprint(file)}`
+            const requestId = uploadRequestIdsRef.current.get(fingerprint)
+            return requestId !== undefined && uploadProgress.get(requestId)?.phase === 'completed'
+          })
+          if (failuresRef.current.size || !everyStagedFileCompleted) return 'partial'
+          uploadProgress.clear()
+          uploadRequestIdsRef.current.clear()
+          stagedUploadIdsRef.current.clear()
+          setProgress(new Map())
+          return 'completed'
+        },
+        () => {
+          uploadPendingRef.current = false
+          setUploading(false)
+          setProgress(
+            (current) =>
+              new Map(
+                [...current].filter(([, phase]) => phase === 'completed' || phase === 'failed'),
+              ),
+          )
+        },
+      )
     },
     [knowledgeSpaceId, publishFailures, setUploading, uploadProgress],
   )

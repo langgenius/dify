@@ -16,6 +16,7 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { handleUpload } from '../../hooks'
 
 const i18nPrefix = 'installFromGitHub'
@@ -61,19 +62,26 @@ const SelectPackage = ({
   const handleUploadPackage = async () => {
     if (isUploading) return
     setIsUploading(true)
-    try {
-      const repo = repoUrl.replace('https://github.com/', '')
-      await handleUpload(repo, selectedVersion, selectedPackage, (GitHubPackage) => {
-        onUploaded({
-          uniqueIdentifier: GitHubPackage.unique_identifier,
-          manifest: GitHubPackage.manifest,
-        })
-      })
-    } catch (e) {
-      onFailed(getErrorMessage(e) ?? t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }))
-    } finally {
-      setIsUploading(false)
-    }
+    await runWithCleanup(
+      async () => {
+        try {
+          const repo = repoUrl.replace('https://github.com/', '')
+          await handleUpload(repo, selectedVersion, selectedPackage, (GitHubPackage) => {
+            onUploaded({
+              uniqueIdentifier: GitHubPackage.unique_identifier,
+              manifest: GitHubPackage.manifest,
+            })
+          })
+        } catch (e) {
+          onFailed(
+            getErrorMessage(e) ?? t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }),
+          )
+        }
+      },
+      () => {
+        setIsUploading(false)
+      },
+    )
   }
 
   return (

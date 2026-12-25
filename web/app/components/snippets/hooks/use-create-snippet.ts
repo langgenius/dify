@@ -62,9 +62,9 @@ export const useCreateSnippet = () => {
       void navigate(`/snippets/${snippet.id}/orchestrate`)
     } catch {
       // The API client surfaces the response message. Avoid showing a second generic create-failed toast here.
-    } finally {
-      setIsCreatingSnippet(false)
     }
+
+    setIsCreatingSnippet(false)
   }
 
   return {

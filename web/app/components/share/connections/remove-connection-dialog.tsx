@@ -50,10 +50,10 @@ export default function RemoveConnectionDialog({
       actionsRef.current?.close()
     } catch (error) {
       if (!isAbortError(error)) toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-    } finally {
-      pendingRef.current = false
-      setPending(false)
     }
+
+    pendingRef.current = false
+    setPending(false)
   }
 
   return (

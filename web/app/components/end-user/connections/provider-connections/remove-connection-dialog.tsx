@@ -51,10 +51,10 @@ export default function RemoveConnectionDialog({
       actionsRef.current?.close()
     } catch {
       setFailed(true)
-    } finally {
-      pendingRef.current = false
-      setPending(false)
     }
+
+    pendingRef.current = false
+    setPending(false)
   }
 
   return (

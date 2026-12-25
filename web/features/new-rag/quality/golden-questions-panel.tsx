@@ -30,6 +30,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
 import { GoldenQuestionDialogContent } from './golden-question-dialog'
 import { GoldenQuestionImportDialogContent } from './golden-question-import-dialog'
@@ -178,10 +179,10 @@ function GoldenQuestionEditorContent({
       onClose()
     } catch (mutationError) {
       setError(getErrorMessage(mutationError) ?? t(($) => $.unknownError, { ns: 'dataset' }))
-    } finally {
-      setSubmitting(false)
-      onPendingChange(false)
     }
+
+    setSubmitting(false)
+    onPendingChange(false)
   }
 
   return (
@@ -224,44 +225,49 @@ function DeleteGoldenQuestionsContent({
   const deleteGolden = async () => {
     setSubmitting(true)
     onPendingChange(true)
-    try {
-      const ids = remainingIds
-      const results = await Promise.allSettled(
-        [...ids].map((questionId) =>
-          deleteMutation
-            .mutateAsync({
-              params: { control_space_id: knowledgeSpaceId, question_id: questionId },
-            })
-            .then(() => questionId),
-        ),
-      )
-      const deletedIds = new Set(
-        results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-      )
-      const failedIds = new Set([...ids].filter((id) => !deletedIds.has(id)))
-      onDeletedIds(deletedIds)
-      if (failedIds.size > 0) {
-        // A rejected delete may still have reached the server; the delete policy already invalidates onSettled.
-        setRemainingIds(failedIds)
-        const rejection = results.find((result) => result.status === 'rejected')
-        toast.error(
-          describeRequestError(
-            rejection?.reason,
-            t(($) => $.unknownError, { ns: 'dataset' }),
-          ),
-        )
-        return
-      }
-      toast.success(
-        t(($) => $['qualityPage.deletedToast'], { ns: 'knowledgeQuality', count: ids.size }),
-      )
-      onClose()
-    } catch (error) {
-      toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
-    } finally {
-      setSubmitting(false)
-      onPendingChange(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const ids = remainingIds
+          const results = await Promise.allSettled(
+            [...ids].map((questionId) =>
+              deleteMutation
+                .mutateAsync({
+                  params: { control_space_id: knowledgeSpaceId, question_id: questionId },
+                })
+                .then(() => questionId),
+            ),
+          )
+          const deletedIds = new Set(
+            results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
+          )
+          const failedIds = new Set([...ids].filter((id) => !deletedIds.has(id)))
+          onDeletedIds(deletedIds)
+          if (failedIds.size > 0) {
+            // A rejected delete may still have reached the server; the delete policy already invalidates onSettled.
+            setRemainingIds(failedIds)
+            const rejection = results.find((result) => result.status === 'rejected')
+            toast.error(
+              describeRequestError(
+                rejection?.reason,
+                t(($) => $.unknownError, { ns: 'dataset' }),
+              ),
+            )
+            return
+          }
+          toast.success(
+            t(($) => $['qualityPage.deletedToast'], { ns: 'knowledgeQuality', count: ids.size }),
+          )
+          onClose()
+        } catch (error) {
+          toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
+        }
+      },
+      () => {
+        setSubmitting(false)
+        onPendingChange(false)
+      },
+    )
   }
 
   return (

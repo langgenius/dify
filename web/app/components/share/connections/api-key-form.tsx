@@ -107,24 +107,25 @@ export function ApiKeyForm({
       await onSave({ name: name.trim(), credentials })
       saved = true
     } catch (error) {
-      if (isAbortError(error)) return
-      const message =
-        error instanceof ORPCError && error.message !== error.code
-          ? error.message.trim()
-          : undefined
-      if (error instanceof ORPCError && error.code === 'connection_credentials_invalid') {
-        setCredentialRejection({
-          credentials,
-          message: message || t(($) => $['connections.apiKeys.validationError'], { ns: 'share' }),
-        })
-      } else {
-        toast.error(message || t(($) => $['api.actionFailed'], { ns: 'common' }))
+      if (!isAbortError(error)) {
+        const message =
+          error instanceof ORPCError && error.message !== error.code
+            ? error.message.trim()
+            : undefined
+        if (error instanceof ORPCError && error.code === 'connection_credentials_invalid') {
+          setCredentialRejection({
+            credentials,
+            message: message || t(($) => $['connections.apiKeys.validationError'], { ns: 'share' }),
+          })
+        } else {
+          toast.error(message || t(($) => $['api.actionFailed'], { ns: 'common' }))
+        }
       }
-    } finally {
-      savingRef.current = false
-      setSaving(false)
-      onSavingChange?.(false)
     }
+
+    savingRef.current = false
+    setSaving(false)
+    onSavingChange?.(false)
     if (saved) onClose()
   }
 

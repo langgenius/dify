@@ -397,9 +397,9 @@ export function useAgentConfigureBuildDraftActions({
       if (await exitBuildDraftMode(true)) toast.success(tCommon(($) => $['api.actionSuccess']))
     } catch {
       // Each failed request already reports its backend error.
-    } finally {
-      setIsApplyingBuildDraftWorkflow(false)
     }
+
+    setIsApplyingBuildDraftWorkflow(false)
   }
 
   const discardBuildDraft = async () => {

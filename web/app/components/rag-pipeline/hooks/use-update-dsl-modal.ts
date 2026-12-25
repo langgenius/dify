@@ -13,6 +13,7 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { prepareImportedPipelineDraft } from '../utils/imported-draft'
 
 type VersionInfo = {
@@ -141,26 +142,31 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const handleImport: MouseEventHandler = useCallback(async () => {
     if (isCreatingRef.current) return
     isCreatingRef.current = true
-    try {
-      if (!currentFile || !pipelineId || !fileContent) return
-      setLoading(true)
-      const response = await importDSL({
-        body: {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: fileContent,
-          pipeline_id: pipelineId,
-        },
-      })
-      const { id, status, pipeline_id, imported_dsl_version, current_dsl_version } = response
-      if (isCompletedStatus(status)) await completeImport(pipeline_id, status)
-      else if (status === DSLImportStatus.PENDING)
-        showVersionMismatch(id, imported_dsl_version, current_dsl_version)
-      else notifyError(response.error)
-    } catch (error) {
-      notifyError(getErrorMessage(error)?.trim() || undefined)
-    } finally {
-      isCreatingRef.current = false
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          if (!currentFile || !pipelineId || !fileContent) return
+          setLoading(true)
+          const response = await importDSL({
+            body: {
+              mode: DSLImportMode.YAML_CONTENT,
+              yaml_content: fileContent,
+              pipeline_id: pipelineId,
+            },
+          })
+          const { id, status, pipeline_id, imported_dsl_version, current_dsl_version } = response
+          if (isCompletedStatus(status)) await completeImport(pipeline_id, status)
+          else if (status === DSLImportStatus.PENDING)
+            showVersionMismatch(id, imported_dsl_version, current_dsl_version)
+          else notifyError(response.error)
+        } catch (error) {
+          notifyError(getErrorMessage(error)?.trim() || undefined)
+        }
+      },
+      () => {
+        isCreatingRef.current = false
+      },
+    )
   }, [
     currentFile,
     fileContent,

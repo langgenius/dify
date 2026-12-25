@@ -80,9 +80,9 @@ export default function MailAndPasswordAuth({
     } catch (error) {
       if (hasErrorCode(error, 'authentication_failed'))
         toast.error(t(($) => $['error.invalidEmailOrPassword'], { ns: 'login' }))
-    } finally {
-      setIsLoading(false)
     }
+
+    setIsLoading(false)
   }
 
   return (

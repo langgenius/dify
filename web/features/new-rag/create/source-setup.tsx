@@ -204,9 +204,9 @@ function CreateSourceSetupSession({
       // Keep the job handle and running state so Stop can be retried and unmount
       // cleanup can still revoke a task whose cancellation response was lost.
       setCrawlState('running')
-    } finally {
-      setStoppingPreview(false)
     }
+
+    setStoppingPreview(false)
   }
   const resetPreview = () => {
     cancelPreviewBestEffort()

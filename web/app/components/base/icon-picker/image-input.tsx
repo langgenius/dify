@@ -15,6 +15,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import Cropper from 'react-easy-crop'
 import { useTranslation } from 'react-i18next'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { checkIsAnimatedImage } from './image-crop'
 
 export type ImageIconInputValue =
@@ -76,19 +77,24 @@ export function ImageIconInput({
     setError('')
     setInputImage(undefined)
     onChange?.(null)
-    try {
-      const animated = await checkIsAnimatedImage(file)
-      if (selection !== selectionRef.current) return
-      setCrop({ x: 0, y: 0 })
-      setZoom(1)
-      setInputImage({ file, url: URL.createObjectURL(file), animated })
-      if (animated) onChange?.({ type: 'file', file })
-    } catch {
-      if (selection === selectionRef.current)
-        setError(t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }))
-    } finally {
-      if (selection === selectionRef.current) setPending(false)
-    }
+    return await runWithCleanup(
+      async () => {
+        try {
+          const animated = await checkIsAnimatedImage(file)
+          if (selection !== selectionRef.current) return
+          setCrop({ x: 0, y: 0 })
+          setZoom(1)
+          setInputImage({ file, url: URL.createObjectURL(file), animated })
+          if (animated) onChange?.({ type: 'file', file })
+        } catch {
+          if (selection === selectionRef.current)
+            setError(t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }))
+        }
+      },
+      () => {
+        if (selection === selectionRef.current) setPending(false)
+      },
+    )
   }
   const showPreview = !inputImage && !!previewUrl
   const handleImageError = () => {

@@ -72,10 +72,10 @@ const EmptyDatasetCreationContent = ({
           t(($) => $['stepOne.modal.failed'], { ns: 'datasetCreation' }),
         ),
       )
-    } finally {
-      onPendingChange(false)
-      setIsSubmitting(false)
     }
+
+    onPendingChange(false)
+    setIsSubmitting(false)
   }
   return (
     <>

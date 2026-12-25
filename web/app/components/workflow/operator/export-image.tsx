@@ -19,6 +19,7 @@ import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { downloadUrl } from '@/utils/download'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import TipPopup from './tip-popup'
 
@@ -123,36 +124,38 @@ const ExportImage = memo(() => {
             zoom,
           })
 
-          try {
-            await new Promise((resolve) => setTimeout(resolve, 300))
+          dataUrl = await runWithCleanup(
+            async () => {
+              await new Promise((resolve) => setTimeout(resolve, 300))
 
-            const padding = 50
-            const contentWidth = nodesBounds.width + padding * 2
-            const contentHeight = nodesBounds.height + padding * 2
+              const padding = 50
+              const contentWidth = nodesBounds.width + padding * 2
+              const contentHeight = nodesBounds.height + padding * 2
 
-            const exportOptions = {
-              backgroundColor: '#1a1a1a',
-              pixelRatio: 2,
-              width: contentWidth,
-              height: contentHeight,
-              style: {
-                width: `${contentWidth}px`,
-                height: `${contentHeight}px`,
-                transform: `translate(${padding - nodesBounds.x}px, ${padding - nodesBounds.y}px)`,
-                transformOrigin: 'top left',
-              },
-            }
+              const exportOptions = {
+                backgroundColor: '#1a1a1a',
+                pixelRatio: 2,
+                width: contentWidth,
+                height: contentHeight,
+                style: {
+                  width: `${contentWidth}px`,
+                  height: `${contentHeight}px`,
+                  transform: `translate(${padding - nodesBounds.x}px, ${padding - nodesBounds.y}px)`,
+                  transformOrigin: 'top left',
+                },
+              }
 
-            dataUrl = await captureWorkflow(
-              flowElement,
-              type,
-              type === 'svg' ? undefined : exportOptions,
-            )
-
-            filename += '-whole-workflow'
-          } finally {
-            reactFlow.setViewport(currentViewport)
-          }
+              return await captureWorkflow(
+                flowElement,
+                type,
+                type === 'svg' ? undefined : exportOptions,
+              )
+            },
+            () => {
+              reactFlow.setViewport(currentViewport)
+            },
+          )
+          filename += '-whole-workflow'
         } else {
           dataUrl = await captureWorkflow(flowElement, type)
         }

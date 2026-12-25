@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { connectedInitialSource } from './connected-source-selection'
 import { DatasourceParameterForm } from './datasource-parameter-form'
 import {
@@ -228,69 +229,76 @@ function ConnectedSourceConfigurationFields({
       const session = previewSessionRef.current
       append ? setLoadingMore(true) : setLoading(true)
       setError(false)
-      try {
-        const response = await consoleClient.knowledgeFs.sourceProviderPreview.post({
-          body: {
-            credentialId,
-            datasource,
-            kind: driveTransport ? 'online_drive' : 'online_document',
-            parameters: {
-              ...parameters,
-              ...(bucket ? { bucket } : {}),
-              ...(prefix ? { prefix } : {}),
-              ...(nextPage ? { next_page_parameters: nextPage } : {}),
-            },
-            pluginId,
-            provider,
-          },
-        })
-        if (previewSessionRef.current !== session) return
-        const nextResources: PreviewResource[] = driveTransport
-          ? (response.files ?? []).map((file) => ({
-              depth,
-              file,
-              key: `file:${file.provider_item_id}`,
-              kind: 'file' as const,
-              parentKey,
-            }))
-          : (response.documents ?? []).map((document) => ({
-              depth,
-              document,
-              key: `document:${document.provider_item_id}`,
-              kind: 'document' as const,
-              parentKey,
-            }))
-        setResources((current) => {
-          const next = new Map((append ? current : []).map((resource) => [resource.key, resource]))
-          for (const resource of nextResources) next.set(resource.key, resource)
-          return [...next.values()]
-        })
-        if (parentKey) setExpanded((current) => new Set(current).add(parentKey))
-        setNextPageRequests((current) => {
-          const next = append ? new Map(current) : new Map<string, NextPageRequest>()
-          const scope = parentKey ?? ROOT_PAGE_SCOPE
-          if (response.next_page_parameters) {
-            next.set(scope, {
-              bucket,
-              depth,
-              nextPage: response.next_page_parameters,
-              parentKey,
-              prefix,
+      return await runWithCleanup(
+        async () => {
+          try {
+            const response = await consoleClient.knowledgeFs.sourceProviderPreview.post({
+              body: {
+                credentialId,
+                datasource,
+                kind: driveTransport ? 'online_drive' : 'online_document',
+                parameters: {
+                  ...parameters,
+                  ...(bucket ? { bucket } : {}),
+                  ...(prefix ? { prefix } : {}),
+                  ...(nextPage ? { next_page_parameters: nextPage } : {}),
+                },
+                pluginId,
+                provider,
+              },
             })
-          } else {
-            next.delete(scope)
+            if (previewSessionRef.current !== session) return
+            const nextResources: PreviewResource[] = driveTransport
+              ? (response.files ?? []).map((file) => ({
+                  depth,
+                  file,
+                  key: `file:${file.provider_item_id}`,
+                  kind: 'file' as const,
+                  parentKey,
+                }))
+              : (response.documents ?? []).map((document) => ({
+                  depth,
+                  document,
+                  key: `document:${document.provider_item_id}`,
+                  kind: 'document' as const,
+                  parentKey,
+                }))
+            setResources((current) => {
+              const next = new Map(
+                (append ? current : []).map((resource) => [resource.key, resource]),
+              )
+              for (const resource of nextResources) next.set(resource.key, resource)
+              return [...next.values()]
+            })
+            if (parentKey) setExpanded((current) => new Set(current).add(parentKey))
+            setNextPageRequests((current) => {
+              const next = append ? new Map(current) : new Map<string, NextPageRequest>()
+              const scope = parentKey ?? ROOT_PAGE_SCOPE
+              if (response.next_page_parameters) {
+                next.set(scope, {
+                  bucket,
+                  depth,
+                  nextPage: response.next_page_parameters,
+                  parentKey,
+                  prefix,
+                })
+              } else {
+                next.delete(scope)
+              }
+              return next
+            })
+            setPreviewed(true)
+          } catch (error) {
+            if (previewSessionRef.current === session) setError({ error })
           }
-          return next
-        })
-        setPreviewed(true)
-      } catch (error) {
-        if (previewSessionRef.current === session) setError({ error })
-      } finally {
-        if (previewSessionRef.current === session) {
-          setLoading(false)
-          setLoadingMore(false)
-        }
-      }
+        },
+        () => {
+          if (previewSessionRef.current === session) {
+            setLoading(false)
+            setLoadingMore(false)
+          }
+        },
+      )
     },
     [
       driveTransport,

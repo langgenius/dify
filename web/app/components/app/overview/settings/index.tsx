@@ -643,10 +643,10 @@ export function SettingsDialog({
       if ((await onSave(params)) === true) actionsRef.current?.close()
     } catch {
       // Request owners report failures; keep the draft on unexpected rejection too.
-    } finally {
-      pendingRef.current = false
-      setPending(false)
     }
+
+    pendingRef.current = false
+    setPending(false)
   }
 
   if (!appInfo) return trigger

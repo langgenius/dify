@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { ExportSecretsDialogContent } from '@/app/components/app/export-secrets-dialog'
 import UpdateDSLModal from '@/app/components/workflow/update-dsl-modal'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export type WorkflowDslDialogHandles = {
   export: AlertDialogHandle<EnvironmentVariableItemResponse[]>
@@ -31,12 +32,15 @@ function ExportSecretsAlertDialog({ handle, onExport }: ExportSecretsAlertDialog
   const handleConfirm = async (includeSecret: boolean) => {
     if (isSubmittingRef.current) return
     isSubmittingRef.current = true
-    try {
-      const exported = await exportWithSecrets(includeSecret)
-      if (exported) handle.close()
-    } finally {
-      isSubmittingRef.current = false
-    }
+    await runWithCleanup(
+      async () => {
+        const exported = await exportWithSecrets(includeSecret)
+        if (exported) handle.close()
+      },
+      () => {
+        isSubmittingRef.current = false
+      },
+    )
   }
 
   return (

@@ -271,9 +271,9 @@ const FormBody = ({
       )
     } catch {
       setSubmissionError(true)
-    } finally {
-      setPendingAction(undefined)
     }
+
+    setPendingAction(undefined)
   }
 
   return (

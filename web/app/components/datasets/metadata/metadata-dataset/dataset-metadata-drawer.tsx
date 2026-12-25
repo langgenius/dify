@@ -80,9 +80,9 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
       deleteActionsRef.current?.close()
     } catch {
       // The owner reports the failure; keep the dialog open so the user can retry.
-    } finally {
-      setIsDeleting(false)
     }
+
+    setIsDeleting(false)
   }, [isDeleting, onDelete])
 
   return (

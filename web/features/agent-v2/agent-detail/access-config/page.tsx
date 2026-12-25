@@ -10,6 +10,7 @@ import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
+import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export function AgentAccessConfigPage({ agentId }: { agentId: string }) {
   const { t } = useTranslation(['common', 'permission', 'navigation'])
@@ -80,21 +81,24 @@ export function AgentAccessConfigPage({ agentId }: { agentId: string }) {
     if (!canChangeMembership || isBusy) return
     setIsRemoving(true)
     let removedCount = 0
-    try {
-      // Keep each successful removal visible even if a later policy group fails.
-      for (const { accessPolicyId, accountIds } of removals) {
-        await removeMembers.mutateAsync({
-          params: { ...params, policy_id: accessPolicyId },
-          body: { account_ids: accountIds },
-        })
-        removedCount += accountIds.length
-      }
-    } finally {
-      if (page > 1 && removedCount > 0 && removedCount >= (users.data?.data?.length ?? 0)) {
-        setPage((current) => (current === page ? page - 1 : current))
-      }
-      setIsRemoving(false)
-    }
+    await runWithCleanup(
+      async () => {
+        // Keep each successful removal visible even if a later policy group fails.
+        for (const { accessPolicyId, accountIds } of removals) {
+          await removeMembers.mutateAsync({
+            params: { ...params, policy_id: accessPolicyId },
+            body: { account_ids: accountIds },
+          })
+          removedCount += accountIds.length
+        }
+      },
+      () => {
+        if (page > 1 && removedCount > 0 && removedCount >= (users.data?.data?.length ?? 0)) {
+          setPage((current) => (current === page ? page - 1 : current))
+        }
+        setIsRemoving(false)
+      },
+    )
   }
 
   if (!canAccessConfig) return null
