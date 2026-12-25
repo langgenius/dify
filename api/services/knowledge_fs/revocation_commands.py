@@ -11,10 +11,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from models.knowledge_fs import (
-    KnowledgeFSAuthorizationRevision,
     KnowledgeFSCapabilityIssuanceAudit,
     KnowledgeFSCapabilityIssuanceReservation,
-    KnowledgeFSControlSpace,
     KnowledgeFSLifecycleOperation,
     KnowledgeFSLifecycleOutbox,
     KnowledgeFSRevokeCommandPayload,
@@ -22,6 +20,7 @@ from models.knowledge_fs import (
 from repositories.sqlalchemy_knowledge_fs_lifecycle_outbox_repository import (
     SQLAlchemyKnowledgeFSLifecycleOutboxRepository,
 )
+from services.knowledge_fs.admission_locks import lock_authorization_revision, lock_control_space
 
 _REASON_CODE = re.compile(r"^[a-z0-9_.:-]{1,64}$")
 
@@ -82,23 +81,17 @@ class KnowledgeFSRevocationCommandProducer:
         if not _REASON_CODE.fullmatch(reason_code):
             raise KnowledgeFSRevocationCommandError("Revocation reason code is invalid")
 
-        control_space = session.scalar(
-            sa.select(KnowledgeFSControlSpace)
-            .where(
-                KnowledgeFSControlSpace.tenant_id == tenant_id,
-                KnowledgeFSControlSpace.id == control_space_id,
-            )
-            .with_for_update()
+        control_space = lock_control_space(
+            session,
+            tenant_id=tenant_id,
+            control_space_id=control_space_id,
         )
         if control_space is None:
             raise KnowledgeFSRevocationCommandError("KnowledgeFS control-space was not found")
-        revision = session.scalar(
-            sa.select(KnowledgeFSAuthorizationRevision)
-            .where(
-                KnowledgeFSAuthorizationRevision.tenant_id == tenant_id,
-                KnowledgeFSAuthorizationRevision.control_space_id == control_space_id,
-            )
-            .with_for_update()
+        revision = lock_authorization_revision(
+            session,
+            tenant_id=tenant_id,
+            control_space_id=control_space_id,
         )
         if revision is None:
             raise KnowledgeFSRevocationCommandError("KnowledgeFS authorization revision is missing")
@@ -244,6 +237,20 @@ class KnowledgeFSRevocationCommandProducer:
             raise KnowledgeFSRevocationCommandError("Control-space revocation requires a caller kind")
         if not _REASON_CODE.fullmatch(reason_code):
             raise KnowledgeFSRevocationCommandError("Revocation reason code is invalid")
+        if (
+            lock_control_space(
+                session,
+                tenant_id=tenant_id,
+                control_space_id=control_space_id,
+            )
+            is None
+        ):
+            raise KnowledgeFSRevocationCommandError("KnowledgeFS control-space was not found")
+        lock_authorization_revision(
+            session,
+            tenant_id=tenant_id,
+            control_space_id=control_space_id,
+        )
         claims_summary_column = KnowledgeFSCapabilityIssuanceAudit.claims_summary
         statement = (
             sa.select(KnowledgeFSCapabilityIssuanceAudit)

@@ -17,6 +17,7 @@ from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
 )
 from models.model import App, AppMode
+from services.knowledge_fs.admission_locks import lock_authorization_revision, lock_control_space
 from services.knowledge_fs.errors import (
     KnowledgeFSAppBindingManagementError,
 )
@@ -204,10 +205,17 @@ class KnowledgeFSAppBindingManagementService:
                 caller_kind=payload.caller_kind,
             ):
                 raise KnowledgeFSAppBindingManagementError("App is not eligible for this KnowledgeFS caller channel")
+            if (
+                lock_control_space(
+                    session,
+                    tenant_id=tenant_id,
+                    control_space_id=control_space_id,
+                )
+                is None
+            ):
+                raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space was not found")
             authorization_revision = _authorization_revision(
-                session,
-                tenant_id=tenant_id,
-                control_space_id=control_space_id,
+                session, tenant_id=tenant_id, control_space_id=control_space_id
             )
             binding = session.scalar(
                 sa.select(AppKnowledgeFSSpaceJoin)
@@ -368,12 +376,32 @@ class KnowledgeFSAppBindingManagementService:
             raise KnowledgeFSAppBindingManagementError("App is not eligible for this KnowledgeFS caller channel")
         existing = tuple(
             session.scalars(
+                sa.select(AppKnowledgeFSSpaceJoin).where(
+                    AppKnowledgeFSSpaceJoin.tenant_id == tenant_id,
+                    AppKnowledgeFSSpaceJoin.app_id == app_id,
+                    AppKnowledgeFSSpaceJoin.join_type == caller_kind,
+                )
+            )
+        )
+        locked_space_ids = sorted({binding.control_space_id for binding in existing} | desired)
+        for space_id in locked_space_ids:
+            if lock_control_space(session, tenant_id=tenant_id, control_space_id=space_id) is None:
+                raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space was not found")
+        authorization_revisions: dict[str, KnowledgeFSAuthorizationRevision] = {}
+        for space_id in locked_space_ids:
+            revision = lock_authorization_revision(session, tenant_id=tenant_id, control_space_id=space_id)
+            if revision is None:
+                raise KnowledgeFSAppBindingManagementError("KnowledgeFS authorization revision is missing")
+            authorization_revisions[space_id] = revision
+        existing = tuple(
+            session.scalars(
                 sa.select(AppKnowledgeFSSpaceJoin)
                 .where(
                     AppKnowledgeFSSpaceJoin.tenant_id == tenant_id,
                     AppKnowledgeFSSpaceJoin.app_id == app_id,
                     AppKnowledgeFSSpaceJoin.join_type == caller_kind,
                 )
+                .order_by(AppKnowledgeFSSpaceJoin.id)
                 .with_for_update()
             )
         )
@@ -381,12 +409,8 @@ class KnowledgeFSAppBindingManagementService:
 
         for control_space_id in normalized_space_ids:
             binding = bindings_by_space.get(control_space_id)
+            authorization_revision = authorization_revisions[control_space_id]
             if binding is None:
-                authorization_revision = _authorization_revision(
-                    session,
-                    tenant_id=tenant_id,
-                    control_space_id=control_space_id,
-                )
                 binding = AppKnowledgeFSSpaceJoin(
                     tenant_id=tenant_id,
                     control_space_id=control_space_id,
@@ -399,11 +423,6 @@ class KnowledgeFSAppBindingManagementService:
                 authorization_revision.external_access_epoch += 1
                 bindings_by_space[control_space_id] = binding
             elif binding.status is KnowledgeFSAppSpaceJoinStatus.REVOKED:
-                authorization_revision = _authorization_revision(
-                    session,
-                    tenant_id=tenant_id,
-                    control_space_id=control_space_id,
-                )
                 binding.status = KnowledgeFSAppSpaceJoinStatus.ACTIVE
                 binding.revision += 1
                 binding.revoked_at = None
@@ -414,11 +433,7 @@ class KnowledgeFSAppBindingManagementService:
         for binding in existing:
             if binding.control_space_id in desired or binding.status is KnowledgeFSAppSpaceJoinStatus.REVOKED:
                 continue
-            authorization_revision = _authorization_revision(
-                session,
-                tenant_id=tenant_id,
-                control_space_id=binding.control_space_id,
-            )
+            authorization_revision = authorization_revisions[binding.control_space_id]
             binding.status = KnowledgeFSAppSpaceJoinStatus.REVOKED
             binding.revision += 1
             binding.revoked_at = naive_utc_now()
@@ -450,10 +465,17 @@ class KnowledgeFSAppBindingManagementService:
             control_space_id=control_space_id,
         )
         with self._session_maker.begin() as session:
+            if (
+                lock_control_space(
+                    session,
+                    tenant_id=tenant_id,
+                    control_space_id=control_space_id,
+                )
+                is None
+            ):
+                raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space was not found")
             authorization_revision = _authorization_revision(
-                session,
-                tenant_id=tenant_id,
-                control_space_id=control_space_id,
+                session, tenant_id=tenant_id, control_space_id=control_space_id
             )
             binding = session.scalar(
                 sa.select(AppKnowledgeFSSpaceJoin)
@@ -530,13 +552,10 @@ def _authorization_revision(
     tenant_id: str,
     control_space_id: str,
 ) -> KnowledgeFSAuthorizationRevision:
-    revision = session.scalar(
-        sa.select(KnowledgeFSAuthorizationRevision)
-        .where(
-            KnowledgeFSAuthorizationRevision.tenant_id == tenant_id,
-            KnowledgeFSAuthorizationRevision.control_space_id == control_space_id,
-        )
-        .with_for_update()
+    revision = lock_authorization_revision(
+        session,
+        tenant_id=tenant_id,
+        control_space_id=control_space_id,
     )
     if revision is None:
         raise KnowledgeFSAppBindingManagementError("KnowledgeFS authorization revision is missing")
