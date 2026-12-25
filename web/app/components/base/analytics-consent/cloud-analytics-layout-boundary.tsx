@@ -1,7 +1,7 @@
-import type { RouteHandle } from '@/app/route-handle'
 import { useLocation, useMatches } from 'react-router'
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
 import { Script } from '@/app/components/base/script'
+import { getMatchedRouteGroup } from '@/app/routes/handle'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
@@ -21,12 +21,10 @@ export function CloudAnalyticsLayoutBoundary({
   webAppOnly = false,
   isEmbedded = false,
 }: CloudAnalyticsLayoutBoundaryProps) {
-  const routeGroup = useMatches()
-    .map(({ handle }) => (handle as RouteHandle | undefined)?.routeGroup)
-    .find((group) => group !== undefined)
+  const routeGroup = getMatchedRouteGroup(useMatches())
   const [route, childRoute] = useLocation().pathname.split('/').filter(Boolean)
-  const isWebApp = routeGroup === '(webapp)'
-  const isConsumer = isWebApp || routeGroup === '(end-user)'
+  const isWebApp = routeGroup === 'webapp'
+  const isConsumer = isWebApp || routeGroup === 'end-user'
   const isTrackedWebApp =
     PUBLISHED_WEB_APP_ROUTES.some((publishedRoute) => publishedRoute === route) ||
     (route === 'environment' && (childRoute === 'chat' || childRoute === 'workflow'))
