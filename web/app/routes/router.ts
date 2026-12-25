@@ -70,10 +70,30 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
   },
 ])
 
+/**
+ * Clones object-form `lazy` descriptors before passing routes to `createBrowserRouter`.
+ * React Router v8 shallow-copies route objects and clears `route.lazy[key] = undefined` in place
+ * as each lazy property resolves, which would otherwise mutate module-level `appRoutes` across
+ * HMR reloads or multiple router instances.
+ */
+function cloneLazyRouteObjects(routes: RouteObject[]): RouteObject[] {
+  return routes.map((route) => {
+    const lazy = route.lazy && typeof route.lazy === 'object' ? { ...route.lazy } : route.lazy
+    if (!route.children) {
+      return lazy === route.lazy ? route : { ...route, lazy }
+    }
+    return {
+      ...route,
+      ...(lazy !== route.lazy ? { lazy } : undefined),
+      children: cloneLazyRouteObjects(route.children),
+    }
+  })
+}
+
 export function createAppRouter() {
   captureOAuthRegistrationSignal()
   setPreloadableRoutes(appRoutes)
-  return createBrowserRouter(appRoutes, {
+  return createBrowserRouter(cloneLazyRouteObjects(appRoutes), {
     basename: env.NEXT_PUBLIC_BASE_PATH || '/',
   })
 }

@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { Outlet } from 'react-router'
 import { IntegrationsRoutePage } from '@/app/components/integrations/route-page'
 
@@ -6,7 +7,9 @@ export function Component() {
   return (
     <>
       <IntegrationsRoutePage />
-      <Outlet />
+      <Suspense fallback={null}>
+        <Outlet />
+      </Suspense>
     </>
   )
 }

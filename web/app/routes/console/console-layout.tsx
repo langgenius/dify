@@ -1,4 +1,4 @@
-import { createElement, Fragment } from 'react'
+import { createElement, Fragment, Suspense } from 'react'
 import { useMatches, useRouteError } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Zendesk } from '@/app/components/base/zendesk'
@@ -25,7 +25,13 @@ export function Component() {
       <ConsoleRuntimeProviders>
         <div className="flex h-dvh flex-col overflow-clip">
           <ConsoleContextProviders>
-            <MainNavLayout detailSidebar={DetailSidebar ? createElement(DetailSidebar) : null}>
+            <MainNavLayout
+              detailSidebar={
+                DetailSidebar ? (
+                  <Suspense fallback={null}>{createElement(DetailSidebar)}</Suspense>
+                ) : null
+              }
+            >
               <RouteOutlet />
             </MainNavLayout>
             <ConsoleGlobalMounts />

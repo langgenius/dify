@@ -85,8 +85,9 @@ export function collectRoutePreloads(
         continue
       }
 
-      // Skip catch-all 404s and pure redirect routes that have no page chunk of their own.
-      if (node.path === '*' || !node.preloadModules?.length) continue
+      // Skip root catch-all 404s and pure redirect routes that have no page chunk of their own.
+      // Nested splat routes (e.g. `/integrations/*`, `/templates/*`) have real page chunks and stay.
+      if (routePath === '/*' || !node.preloadModules?.length) continue
 
       const files = new Set(entryFiles)
       for (const modulePath of modules) collect(chunkByModule.get(modulePath), files)

@@ -8,7 +8,7 @@ import type {
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { SERVER_ROUTE_PATHS } from '../../server/route-segments.ts'
+import { normalizePath } from 'vite'
 
 const VIRTUAL_ID = 'virtual:dify-route-manifest'
 const RESOLVED_ID = `\0${VIRTUAL_ID}`
@@ -157,16 +157,57 @@ function findDynamicImportSpecifiers(node: ts.Node): string[] {
   return found
 }
 
+function extractServerRouteSegments(
+  projectRoot: string,
+  onReadFile?: (filePath: string) => void,
+): string[] {
+  const segmentsFile = path.join(projectRoot, 'server/route-segments.ts')
+  if (!fs.existsSync(segmentsFile)) return []
+  onReadFile?.(segmentsFile)
+  const mod = parseModule(segmentsFile)
+  const pathsExpr = mod.declarations.get('SERVER_ROUTE_PATHS')
+  if (!pathsExpr) {
+    throw new Error(`Expected top-level "SERVER_ROUTE_PATHS" declaration in ${segmentsFile}`)
+  }
+  const unwrapped = unwrapExpression(pathsExpr)
+  if (!ts.isObjectLiteralExpression(unwrapped)) {
+    throw new Error(
+      `Expected object literal for SERVER_ROUTE_PATHS at ${formatLocation(projectRoot, mod, unwrapped)}`,
+    )
+  }
+  const segments = new Set<string>()
+  for (const prop of unwrapped.properties) {
+    if (!ts.isPropertyAssignment(prop)) {
+      throw new Error(
+        `Unsupported property in SERVER_ROUTE_PATHS at ${formatLocation(projectRoot, mod, prop)}`,
+      )
+    }
+    const routePath = getStringLiteral(projectRoot, mod, prop.initializer, 'SERVER_ROUTE_PATHS')
+    const segment = routePath.split('/').find(Boolean)
+    if (!segment || segment.startsWith(':') || segment === '*') {
+      throw new Error(
+        `Invalid server route path "${routePath}" at ${formatLocation(projectRoot, mod, prop.initializer)}`,
+      )
+    }
+    segments.add(segment)
+  }
+  return Array.from(segments).sort()
+}
+
 /**
- * Extracts a zero-React `RouteManifest` directly from `web/app/routes/router.ts` and its domain
- * `*.routes.ts` modules via strict TypeScript AST analysis, keeping `*.routes.ts` as the single
- * source of truth and failing fast on unsupported or dynamic route definitions.
+ * Extracts a zero-React `RouteManifest` directly from `web/app/routes/router.ts`, its domain
+ * `*.routes.ts` modules, and `web/server/route-segments.ts` via strict TypeScript AST analysis,
+ * keeping `*.routes.ts` as the single source of truth and failing fast on unsupported syntax.
  */
-export function extractRouteManifest(projectRoot: string): RouteManifest {
+export function extractRouteManifest(
+  projectRoot: string,
+  options: { onReadFile?: (filePath: string) => void } = {},
+): RouteManifest {
   const moduleCache = new Map<string, ParsedModule>()
   const getModule = (filePath: string) => {
     let mod = moduleCache.get(filePath)
     if (!mod) {
+      options.onReadFile?.(filePath)
       mod = parseModule(filePath)
       moduleCache.set(filePath, mod)
     }
@@ -176,15 +217,31 @@ export function extractRouteManifest(projectRoot: string): RouteManifest {
   const resolveBinding = (
     mod: ParsedModule,
     name: string,
+    seen: ReadonlySet<string> = new Set(),
   ): { mod: ParsedModule; expr: ts.Expression } | undefined => {
+    const visitKey = `${mod.filePath}#${name}`
+    if (seen.has(visitKey)) {
+      const rel = path.relative(projectRoot, mod.filePath).replaceAll('\\', '/')
+      throw new Error(`Circular route binding "${name}" detected in ${rel}`)
+    }
+    const nextSeen = new Set(seen)
+    nextSeen.add(visitKey)
+
     const local = mod.declarations.get(name)
-    if (local) return { mod, expr: local }
+    if (local) {
+      const unwrapped = unwrapExpression(local)
+      if (ts.isIdentifier(unwrapped)) {
+        const chained = resolveBinding(mod, unwrapped.text, nextSeen)
+        if (chained) return chained
+      }
+      return { mod, expr: local }
+    }
     const imp = mod.imports.get(name)
     if (!imp || (!imp.specifier.startsWith('.') && !imp.specifier.startsWith('@/')))
       return undefined
     const targetPath = resolveModuleFile(projectRoot, mod.filePath, imp.specifier)
     const targetMod = getModule(targetPath)
-    return resolveBinding(targetMod, imp.importedName)
+    return resolveBinding(targetMod, imp.importedName, nextSeen)
   }
 
   const toWebRelative = (mod: ParsedModule, specifier: string) =>
@@ -465,43 +522,55 @@ export function extractRouteManifest(projectRoot: string): RouteManifest {
 
     const lazyEntry = props.get('lazy')
     if (lazyEntry) {
-      const unwrappedLazy = unwrapExpression(lazyEntry.expr)
-      if (ts.isObjectLiteralExpression(unwrappedLazy)) {
-        const lazyProps = collectObjectProperties(lazyEntry.mod, unwrappedLazy, 'lazy')
-        const componentEntry = lazyProps.get('Component')
-        if (componentEntry) {
-          preloadModules.push(
-            ...collectDynamicImports(componentEntry.mod, componentEntry.expr, 'lazy.Component'),
+      let lazyMod = lazyEntry.mod
+      let lazyExpr = unwrapExpression(lazyEntry.expr)
+      if (ts.isIdentifier(lazyExpr)) {
+        const resolved = resolveBinding(lazyMod, lazyExpr.text)
+        if (!resolved) {
+          throw new Error(
+            `Could not resolve route.lazy identifier "${lazyExpr.text}" at ${formatLocation(projectRoot, lazyMod, lazyExpr)}`,
           )
         }
-        const lazyHandleEntry = lazyProps.get('handle')
-        if (lazyHandleEntry) {
-          if (handleEntry) {
-            throw new Error(
-              `Route defines both static handle and lazy.handle (React Router discards lazy.handle) at ${formatLocation(projectRoot, mod, unwrapped)}`,
-            )
-          }
-          const lazyHandleExpr = unwrapExpression(lazyHandleEntry.expr)
-          if (
-            !ts.isCallExpression(lazyHandleExpr) ||
-            !ts.isIdentifier(lazyHandleExpr.expression) ||
-            lazyHandleExpr.expression.text !== 'lazyDetailSidebarHandle' ||
-            lazyHandleExpr.arguments.length !== 2
-          ) {
-            throw new Error(
-              `Unsupported lazy.handle expression (use lazyDetailSidebarHandle) at ${formatLocation(projectRoot, lazyHandleEntry.mod, lazyHandleExpr)}`,
-            )
-          }
-          const [sidebarLoaderArg, metaArg] = lazyHandleExpr.arguments
-          preloadModules.push(
-            ...collectDynamicImports(lazyHandleEntry.mod, sidebarLoaderArg!, 'lazy.handle sidebar'),
+        lazyMod = resolved.mod
+        lazyExpr = unwrapExpression(resolved.expr)
+      }
+      if (!ts.isObjectLiteralExpression(lazyExpr)) {
+        throw new Error(
+          `Expected React Router v8 object literal for route.lazy (e.g. lazy: { Component, handle }) at ${formatLocation(projectRoot, lazyMod, lazyExpr)}`,
+        )
+      }
+      const lazyProps = collectObjectProperties(lazyMod, lazyExpr, 'lazy')
+      const componentEntry = lazyProps.get('Component')
+      if (componentEntry) {
+        preloadModules.push(
+          ...collectDynamicImports(componentEntry.mod, componentEntry.expr, 'lazy.Component'),
+        )
+      }
+      const lazyHandleEntry = lazyProps.get('handle')
+      if (lazyHandleEntry) {
+        if (handleEntry) {
+          throw new Error(
+            `Route defines both static handle and lazy.handle (React Router discards lazy.handle) at ${formatLocation(projectRoot, mod, unwrapped)}`,
           )
-          const parsed = extractHandleMetadata(lazyHandleEntry.mod, metaArg!)
-          startup = parsed.startup
-          i18nPreload = parsed.i18nPreload
         }
-      } else {
-        preloadModules.push(...collectDynamicImports(lazyEntry.mod, unwrappedLazy, 'route.lazy'))
+        const lazyHandleExpr = unwrapExpression(lazyHandleEntry.expr)
+        if (
+          !ts.isCallExpression(lazyHandleExpr) ||
+          !ts.isIdentifier(lazyHandleExpr.expression) ||
+          lazyHandleExpr.expression.text !== 'lazyDetailSidebarHandle' ||
+          lazyHandleExpr.arguments.length !== 2
+        ) {
+          throw new Error(
+            `Unsupported lazy.handle expression (use lazyDetailSidebarHandle) at ${formatLocation(projectRoot, lazyHandleEntry.mod, lazyHandleExpr)}`,
+          )
+        }
+        const [sidebarLoaderArg, metaArg] = lazyHandleExpr.arguments
+        preloadModules.push(
+          ...collectDynamicImports(lazyHandleEntry.mod, sidebarLoaderArg!, 'lazy.handle sidebar'),
+        )
+        const parsed = extractHandleMetadata(lazyHandleEntry.mod, metaArg!)
+        startup = parsed.startup
+        i18nPreload = parsed.i18nPreload
       }
     }
 
@@ -535,29 +604,16 @@ export function extractRouteManifest(projectRoot: string): RouteManifest {
     throw new Error(`Expected top-level "rootChildren" declaration in ${routerFile}`)
   }
 
-  const serverRouteSegments = Array.from(
-    new Set(
-      Object.values(SERVER_ROUTE_PATHS).map((routePath) => {
-        const segment = routePath.split('/').find(Boolean)
-        if (!segment || segment.startsWith(':') || segment === '*') {
-          throw new Error(
-            `Invalid server route path "${routePath}": expected a static first segment`,
-          )
-        }
-        return segment
-      }),
-    ),
-  ).sort()
-
   return {
-    serverRouteSegments,
+    serverRouteSegments: extractServerRouteSegments(projectRoot, options.onReadFile),
     routes: extractRouteArray(routerMod, rootChildrenExpr),
   }
 }
 
 export function routeManifestPlugin(projectRoot: string): Plugin {
-  const routesDir = path.join(projectRoot, 'app/routes')
-  const serverRouteSegmentsFile = path.join(projectRoot, 'server/route-segments.ts')
+  const routesDirPrefix = `${normalizePath(path.join(projectRoot, 'app/routes'))}/`
+  const routerFile = normalizePath(path.join(projectRoot, 'app/routes/router.ts'))
+  const serverRouteSegmentsFile = normalizePath(path.join(projectRoot, 'server/route-segments.ts'))
 
   return {
     name: 'dify-route-manifest',
@@ -566,15 +622,18 @@ export function routeManifestPlugin(projectRoot: string): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_ID) return
-      const manifest = extractRouteManifest(projectRoot)
+      const manifest = extractRouteManifest(projectRoot, {
+        onReadFile: (filePath) => this.addWatchFile(filePath),
+      })
       return `export const routeManifest = ${JSON.stringify(manifest)};\n`
     },
     configureServer(server) {
       const onFileChange = (file: string) => {
+        const normalized = normalizePath(file)
         if (
-          file === serverRouteSegmentsFile ||
-          (file.startsWith(routesDir) &&
-            (file.endsWith('.routes.ts') || file.endsWith('/router.ts')))
+          normalized === serverRouteSegmentsFile ||
+          normalized === routerFile ||
+          (normalized.startsWith(routesDirPrefix) && normalized.endsWith('.routes.ts'))
         ) {
           const mod = server.moduleGraph.getModuleById(RESOLVED_ID)
           if (mod) server.moduleGraph.invalidateModule(mod)

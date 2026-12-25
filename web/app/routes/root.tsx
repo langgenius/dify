@@ -77,9 +77,14 @@ function RouteTitleSync({ applicationTitle }: { applicationTitle: string }) {
     async function syncTitle() {
       if (!language) return
       const matchedTitle = getMatchedRouteTitle(matches)
-      const resolvedTitle = matchedTitle
-        ? await resolveRouteTitle(matchedTitle, { params, searchParams })
-        : null
+      let resolvedTitle: string | null = null
+      if (matchedTitle) {
+        try {
+          resolvedTitle = await resolveRouteTitle(matchedTitle, { params, searchParams })
+        } catch {
+          resolvedTitle = null
+        }
+      }
 
       await Promise.resolve()
       if (cancelled || hasActiveClientDocumentTitle()) return

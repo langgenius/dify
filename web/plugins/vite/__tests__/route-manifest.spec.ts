@@ -100,5 +100,48 @@ describe('extractRouteManifest', () => {
         const rootChildren = [{ path: 'apps', handle: { startup: { shell: dynamicShell } } }]
       `),
     ).toThrow(/Expected string literal for startup\.shell/)
+
+    expect(() =>
+      withTempRouteProject(`
+        const a = b
+        const b = a
+        const rootChildren = a
+      `),
+    ).toThrow(/Circular route binding/)
+
+    expect(() =>
+      withTempRouteProject(
+        `
+        const rootChildren = [{ path: 'apps', lazy: () => import('./page') }]
+      `,
+        { 'app/routes/page.tsx': 'export const Component = () => null' },
+      ),
+    ).toThrow(/Expected React Router v8 object literal for route\.lazy/)
+  })
+
+  it('resolves identifier-bound lazy objects and extracts handle metadata from them', () => {
+    const manifest = withTempRouteProject(
+      `
+      const detailLazy = {
+        Component: () => import('./page'),
+        handle: lazyDetailSidebarHandle(() => import('./sidebar'), {
+          startup: { shell: 'detail', panel: true },
+        }),
+      }
+      const rootChildren = [{ path: 'apps/:appId', lazy: detailLazy }]
+    `,
+      {
+        'app/routes/page.tsx': 'export const Component = () => null',
+        'app/routes/sidebar.tsx': 'export const Component = () => null',
+      },
+    )
+
+    expect(manifest.routes).toEqual([
+      {
+        path: 'apps/:appId',
+        preloadModules: ['app/routes/page.tsx', 'app/routes/sidebar.tsx'],
+        startup: { shell: 'detail', panel: true },
+      },
+    ])
   })
 })

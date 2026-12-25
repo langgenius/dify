@@ -32,7 +32,7 @@ import {
   ParamBoundary,
   RootErrorBoundary,
 } from '../routes/helpers'
-import { appRoutes } from '../routes/router'
+import { appRoutes, createAppRouter } from '../routes/router'
 
 describe('ParamBoundary & Console detailSidebar routing', () => {
   it('remounts the page when route params change, but preserves state on query changes', async () => {
@@ -179,6 +179,22 @@ describe('ParamBoundary & Console detailSidebar routing', () => {
       }
     },
   )
+
+  it('clones object-form lazy descriptors in createAppRouter so appRoutes is never mutated', () => {
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/webapp-unavailable')
+    const router = createAppRouter()
+    try {
+      const appLeaf = matchRoutes(appRoutes, '/apps')?.at(-1)?.route
+      const routerLeaf = matchRoutes(router.routes, '/apps')?.at(-1)?.route
+      expect(appLeaf?.lazy).toBeTypeOf('object')
+      expect(routerLeaf?.lazy).toBeTypeOf('object')
+      expect(routerLeaf?.lazy).not.toBe(appLeaf?.lazy)
+    } finally {
+      router.dispose()
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
 
   it('catches console page errors below the console layout', async () => {
     const matches = matchRoutes(appRoutes, '/apps') ?? []

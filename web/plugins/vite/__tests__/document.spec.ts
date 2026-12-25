@@ -48,6 +48,7 @@ it('lists the layouts, detail sidebars, shared files and translations of each ma
     chunk('app-layout.js', 'app/routes/console/app-detail/app-detail-layout.tsx'),
     chunk('app-sidebar.js', 'app/components/app-sidebar/app-detail-sidebar.tsx'),
     chunk('logs.js', 'app/routes/console/app-detail/logs.route.tsx', { imports: ['shared.js'] }),
+    chunk('integrations.js', 'app/routes/console/integrations/integrations.route.tsx'),
     chunk('auth-layout.js', 'app/routes/auth/auth-layout.tsx'),
     chunk('signin.js', 'app/routes/auth/signin/signin.route.tsx'),
     chunk('de.js', 'i18n/locale-resources/de-DE.ts'),
@@ -83,6 +84,15 @@ it('lists the layouts, detail sidebars, shared files and translations of each ma
             },
           ],
         },
+        {
+          path: 'integrations',
+          children: [
+            {
+              path: '*',
+              preloadModules: ['app/routes/console/integrations/integrations.route.tsx'],
+            },
+          ],
+        },
         { path: '*', i18nPreload: 'none' },
       ],
     },
@@ -109,12 +119,13 @@ it('lists the layouts, detail sidebars, shared files and translations of each ma
       '/base/react.js',
       '/base/shared.js',
     ]),
+    '/integrations/*': new Set([...entry, '/base/console.js', '/base/integrations.js']),
     '/signin': new Set([...entry, '/base/auth-layout.js', '/base/signin.js']),
   })
   expect(
     translations.map((group) => ({ routes: group.routes, file: files[group.files['de-DE']!] })),
   ).toEqual([
     { routes: ['/signin'], file: '/base/de.js' },
-    { routes: ['/app/:appId/logs'], file: '/base/de-bundle.js' },
+    { routes: ['/app/:appId/logs', '/integrations/*'], file: '/base/de-bundle.js' },
   ])
 })
