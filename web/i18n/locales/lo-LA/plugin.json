@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "ຕິດຕັ້ງຈາກ Marketplace",
   "detailPanel.configureModel": "ຕັ້ງຄ່າໂມເດວ",
   "detailPanel.configureTool": "ຕັ້ງຄ່າເຄື່ອງມື",
-  "detailPanel.deprecation.fullMessage": "ການເຊື່ອມຕໍ່ນີ້ຖືກຍົກເລີກເນື່ອງຈາກ {{deprecatedReason}}, ແລະ ຈະບໍ່ມີການອັບເດດອີກຕໍ່ໄປ. ກະລຸນານຳໃຊ້ <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> ແທນ.",
+  "detailPanel.deprecation.fullMessage": "ການເຊື່ອມຕໍ່ນີ້ຖືກຍົກເລີກເນື່ອງຈາກ {{deprecatedReason}}, ແລະ ຈະບໍ່ມີການອັບເດດອີກຕໍ່ໄປ. ກະລຸນານຳໃຊ້ <CustomLink>{{-alternativePluginId}}</CustomLink> ແທນ.",
   "detailPanel.deprecation.noReason": "ການເຊື່ອມຕໍ່ນີ້ຖືກຍົກເລີກ ແລະ ຈະບໍ່ມີການອັບເດດອີກຕໍ່ໄປ.",
   "detailPanel.deprecation.onlyReason": "ການເຊື່ອມຕໍ່ນີ້ຖືກຍົກເລີກເນື່ອງຈາກ {{deprecatedReason}} ແລະ ຈະບໍ່ມີການອັບເດດອີກຕໍ່ໄປ.",
   "detailPanel.deprecation.reason.businessAdjustments": "ການປັບປຸງທາງທຸລະກິດ",

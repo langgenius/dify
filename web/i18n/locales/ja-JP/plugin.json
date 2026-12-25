@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "マーケットプレイスからインストールされました",
   "detailPanel.configureModel": "モデルを設定する",
   "detailPanel.configureTool": "ツールを設定する",
-  "detailPanel.deprecation.fullMessage": "このプラグインは{{deprecatedReason}}のため非推奨となり、新しいバージョンはリリースされません。代わりに<CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>をご利用ください。",
+  "detailPanel.deprecation.fullMessage": "このプラグインは{{deprecatedReason}}のため非推奨となり、新しいバージョンはリリースされません。代わりに<CustomLink>{{-alternativePluginId}}</CustomLink>をご利用ください。",
   "detailPanel.deprecation.noReason": "このプラグインは廃止されており、今後更新されることはありません。",
   "detailPanel.deprecation.onlyReason": "このプラグインは{{deprecatedReason}}のため非推奨となり、新しいバージョンはリリースされません。",
   "detailPanel.deprecation.reason.businessAdjustments": "事業調整",

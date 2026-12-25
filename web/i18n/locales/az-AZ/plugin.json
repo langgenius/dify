@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Mağazadan quraşdırılıb",
   "detailPanel.configureModel": "Modeli konfiqurasiya et",
   "detailPanel.configureTool": "Aləti konfiqurasiya et",
-  "detailPanel.deprecation.fullMessage": "Bu inteqrasiya {{deprecatedReason}} səbəbindən köhnəlmiş hesab olunur və artıq yenilənməyəcək. Əvəzində <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> inteqrasiyasından istifadə edin.",
+  "detailPanel.deprecation.fullMessage": "Bu inteqrasiya {{deprecatedReason}} səbəbindən köhnəlmiş hesab olunur və artıq yenilənməyəcək. Əvəzində <CustomLink>{{-alternativePluginId}}</CustomLink> inteqrasiyasından istifadə edin.",
   "detailPanel.deprecation.noReason": "Bu inteqrasiya köhnəlmiş hesab olunur və artıq yenilənməyəcək.",
   "detailPanel.deprecation.onlyReason": "Bu inteqrasiya {{deprecatedReason}} səbəbindən köhnəlmiş hesab olunur və artıq yenilənməyəcək.",
   "detailPanel.deprecation.reason.businessAdjustments": "biznes dəyişiklikləri",

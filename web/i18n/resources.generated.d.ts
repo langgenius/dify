@@ -6417,7 +6417,7 @@ export default interface Resources {
     'detailPanel.categoryTip.marketplace': 'Installed from Marketplace'
     'detailPanel.configureModel': 'Configure model'
     'detailPanel.configureTool': 'Configure tool'
-    'detailPanel.deprecation.fullMessage': "This integration has been deprecated due to {{deprecatedReason}}, and will no longer be updated. Please use <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> instead."
+    'detailPanel.deprecation.fullMessage': 'This integration has been deprecated due to {{deprecatedReason}}, and will no longer be updated. Please use <CustomLink>{{-alternativePluginId}}</CustomLink> instead.'
     'detailPanel.deprecation.noReason': 'This integration has been deprecated and will no longer be updated.'
     'detailPanel.deprecation.onlyReason': 'This integration has been deprecated due to {{deprecatedReason}} and will no longer be updated.'
     'detailPanel.deprecation.reason.businessAdjustments': 'business adjustments'

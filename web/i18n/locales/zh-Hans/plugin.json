@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "从 Marketplace 安装",
   "detailPanel.configureModel": "模型设置",
   "detailPanel.configureTool": "工具设置",
-  "detailPanel.deprecation.fullMessage": "由于{{deprecatedReason}}，此集成已被弃用，将不再发布新版本。请使用<CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>替代。",
+  "detailPanel.deprecation.fullMessage": "由于{{deprecatedReason}}，此集成已被弃用，将不再发布新版本。请使用<CustomLink>{{-alternativePluginId}}</CustomLink>替代。",
   "detailPanel.deprecation.noReason": "此集成已被弃用，将不再发布新版本。",
   "detailPanel.deprecation.onlyReason": "由于{{deprecatedReason}}，此集成已被弃用，将不再发布新版本。",
   "detailPanel.deprecation.reason.businessAdjustments": "业务调整",

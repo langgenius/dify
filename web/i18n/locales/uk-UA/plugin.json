@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Інстальовано з Marketplace",
   "detailPanel.configureModel": "Налаштування моделі",
   "detailPanel.configureTool": "Інструмент налаштування",
-  "detailPanel.deprecation.fullMessage": "Цей плагін був застарілий через {{deprecatedReason}}, і більше не буде оновлюватися. Будь ласка, використовуйте <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> замість цього.",
+  "detailPanel.deprecation.fullMessage": "Цей плагін був застарілий через {{deprecatedReason}}, і більше не буде оновлюватися. Будь ласка, використовуйте <CustomLink>{{-alternativePluginId}}</CustomLink> замість цього.",
   "detailPanel.deprecation.noReason": "Цей плагін було застаріло, і він більше не буде оновлюватися.",
   "detailPanel.deprecation.onlyReason": "Цей плагін було знято з підтримки через {{deprecatedReason}} і більше не буде оновлюватися.",
   "detailPanel.deprecation.reason.businessAdjustments": "бізнесові корективи",

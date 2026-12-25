@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "نصب شده از Marketplace",
   "detailPanel.configureModel": "مدل را پیکربندی کنید",
   "detailPanel.configureTool": "ابزار پیکربندی",
-  "detailPanel.deprecation.fullMessage": "این افزونه به دلیل {{deprecatedReason}} منسوخ شده است و دیگر به‌روزرسانی نخواهد شد. لطفا به‌جای آن از <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> استفاده کنید.",
+  "detailPanel.deprecation.fullMessage": "این افزونه به دلیل {{deprecatedReason}} منسوخ شده است و دیگر به‌روزرسانی نخواهد شد. لطفا به‌جای آن از <CustomLink>{{-alternativePluginId}}</CustomLink> استفاده کنید.",
   "detailPanel.deprecation.noReason": "این افزونه منسوخ شده است و دیگر به روز رسانی نخواهد شد.",
   "detailPanel.deprecation.onlyReason": "این افزونه به دلیل {{deprecatedReason}} منسوخ شده و دیگر به‌روزرسانی نخواهد شد.",
   "detailPanel.deprecation.reason.businessAdjustments": "تنظیمات کسب و کار",

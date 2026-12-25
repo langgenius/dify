@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Instalado desde Marketplace",
   "detailPanel.configureModel": "Configurar modelo",
   "detailPanel.configureTool": "Herramienta de configuración",
-  "detailPanel.deprecation.fullMessage": "Este complemento ha sido descontinuado debido a {{deprecatedReason}}, y ya no será actualizado. Por favor, utilice <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> en su lugar.",
+  "detailPanel.deprecation.fullMessage": "Este complemento ha sido descontinuado debido a {{deprecatedReason}}, y ya no será actualizado. Por favor, utilice <CustomLink>{{-alternativePluginId}}</CustomLink> en su lugar.",
   "detailPanel.deprecation.noReason": "Este complemento ha sido descontinuado y ya no se actualizará.",
   "detailPanel.deprecation.onlyReason": "Este complemento ha sido desaprobado debido a {{deprecatedReason}} y ya no se actualizará.",
   "detailPanel.deprecation.reason.businessAdjustments": "ajustes comerciales",

@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "مثبت من السوق",
   "detailPanel.configureModel": "تكوين النموذج",
   "detailPanel.configureTool": "تكوين الأداة",
-  "detailPanel.deprecation.fullMessage": "تم إهمال هذه الإضافة بسبب {{deprecatedReason}}، ولن يتم تحديثها بعد الآن. يرجى استخدام <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> بدلاً من ذلك.",
+  "detailPanel.deprecation.fullMessage": "تم إهمال هذه الإضافة بسبب {{deprecatedReason}}، ولن يتم تحديثها بعد الآن. يرجى استخدام <CustomLink>{{-alternativePluginId}}</CustomLink> بدلاً من ذلك.",
   "detailPanel.deprecation.noReason": "تم إهمال هذه الإضافة ولن يتم تحديثها بعد الآن.",
   "detailPanel.deprecation.onlyReason": "تم إهمال هذه الإضافة بسبب {{deprecatedReason}} ولن يتم تحديثها بعد الآن.",
   "detailPanel.deprecation.reason.businessAdjustments": "تعديلات الأعمال",

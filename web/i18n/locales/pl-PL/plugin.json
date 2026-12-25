@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Zainstalowano z witryny Marketplace",
   "detailPanel.configureModel": "Konfiguracja modelu",
   "detailPanel.configureTool": "Narzędzie konfiguracji",
-  "detailPanel.deprecation.fullMessage": "Ten plugin został wycofany z użycia z powodu {{deprecatedReason}} i nie będzie już aktualizowany. Proszę użyć zamiast tego <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>.",
+  "detailPanel.deprecation.fullMessage": "Ten plugin został wycofany z użycia z powodu {{deprecatedReason}} i nie będzie już aktualizowany. Proszę użyć zamiast tego <CustomLink>{{-alternativePluginId}}</CustomLink>.",
   "detailPanel.deprecation.noReason": "Ten wtyczka została przestarzała i nie będzie dłużej aktualizowana.",
   "detailPanel.deprecation.onlyReason": "Ten plugin został wycofany z użycia z powodu {{deprecatedReason}} i nie będzie już aktualizowany.",
   "detailPanel.deprecation.reason.businessAdjustments": "dostosowania biznesowe",

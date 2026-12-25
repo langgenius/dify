@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Установлено из Marketplace",
   "detailPanel.configureModel": "Настройка модели",
   "detailPanel.configureTool": "Инструмент настройки",
-  "detailPanel.deprecation.fullMessage": "Этот плагин больше не поддерживается по причине {{deprecatedReason}} и больше не будет обновляться. Пожалуйста, используйте <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> вместо этого.",
+  "detailPanel.deprecation.fullMessage": "Этот плагин больше не поддерживается по причине {{deprecatedReason}} и больше не будет обновляться. Пожалуйста, используйте <CustomLink>{{-alternativePluginId}}</CustomLink> вместо этого.",
   "detailPanel.deprecation.noReason": "Этот плагин был устаревшим и больше не будет обновляться.",
   "detailPanel.deprecation.onlyReason": "Этот плагин был устаревшим из-за {{deprecatedReason}} и больше не будет обновляться.",
   "detailPanel.deprecation.reason.businessAdjustments": "бизнес-правки",

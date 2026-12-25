@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "從 Marketplace 安裝",
   "detailPanel.configureModel": "配置模型",
   "detailPanel.configureTool": "配置工具",
-  "detailPanel.deprecation.fullMessage": "由於 {{deprecatedReason}}，此外掛已被棄用，將不再更新。請改用 <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>。",
+  "detailPanel.deprecation.fullMessage": "由於 {{deprecatedReason}}，此外掛已被棄用，將不再更新。請改用 <CustomLink>{{-alternativePluginId}}</CustomLink>。",
   "detailPanel.deprecation.noReason": "此外掛已被廢棄，將不再進行更新。",
   "detailPanel.deprecation.onlyReason": "此外掛因為 {{deprecatedReason}} 而被棄用，將不再更新。",
   "detailPanel.deprecation.reason.businessAdjustments": "業務調整",
