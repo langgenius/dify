@@ -3,9 +3,7 @@ import type { AgentDetailError, AgentV2NodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
@@ -103,26 +101,7 @@ function AgentNodeModel({
   )
 }
 
-// React Flow has to measure the handles again when output routes add or remove them.
-function HandleMeasurer({ id }: { id: string }) {
-  const updateNodeInternals = useUpdateNodeInternals()
-  useEffect(() => {
-    updateNodeInternals(id)
-  }, [id, updateNodeInternals])
-
-  return null
-}
-
 export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
-  return (
-    <>
-      <AgentV2NodeContent {...props} />
-      <HandleMeasurer key={JSON.stringify(props.data.agent_output_routes)} id={props.id} />
-    </>
-  )
-}
-
-function AgentV2NodeContent(props: NodeProps<AgentV2NodeType>) {
   const { data } = props
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const hasValidAgent = hasValidRosterAgentBinding(data)

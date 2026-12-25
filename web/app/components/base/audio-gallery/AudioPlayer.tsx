@@ -1,10 +1,59 @@
 import type { MouseEvent, TouchEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
+
+const WAVEFORM_SAMPLES = 70
+
+/** Resolves to `null` when the audio cannot be played. */
+async function loadWaveform(audioSrc: string): Promise<number[] | null> {
+  if (!window.AudioContext && !(window as any).webkitAudioContext) {
+    toast.error('Web Audio API is not supported in this browser')
+    return null
+  }
+  let url: URL
+  try {
+    url = new URL(audioSrc, window.location.href)
+  } catch {
+    return null
+  }
+  if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) return null
+
+  const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
+  try {
+    // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
+    const response = await fetch(audioSrc, { mode: 'cors' })
+    if (!response || !response.ok) return null
+    const arrayBuffer = await response.arrayBuffer()
+    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
+    const channelData = audioBuffer.getChannelData(0)
+    const blockSize = Math.max(1, Math.floor(channelData.length / WAVEFORM_SAMPLES))
+    const waveform: number[] = []
+    for (let i = 0; i < WAVEFORM_SAMPLES; i++) {
+      let sum = 0
+      for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
+      // Apply nonlinear scaling to enhance small amplitudes
+      waveform.push((sum / blockSize) * 5)
+    }
+    const maxAmplitude = Math.max(...waveform) || 1
+    return waveform.map((amp) => amp / maxAmplitude)
+  } catch {
+    // The audio may still play when it cannot be decoded, so show a random waveform.
+    const waveform: number[] = []
+    let prevValue = Math.random()
+    for (let i = 0; i < WAVEFORM_SAMPLES; i++) {
+      prevValue += (Math.random() - prevValue) * 0.3
+      waveform.push(prevValue)
+    }
+    const maxAmplitude = Math.max(...waveform)
+    return waveform.map((amp) => amp / maxAmplitude)
+  } finally {
+    void audioContext.close()
+  }
+}
 
 type AudioPlayerProps = {
   src?: string // Keep backward compatibility
@@ -25,71 +74,6 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
     ns: 'common',
   })
-  const generateWaveformData = useEffectEvent(
-    async (audioSrc: string, isCurrent: () => boolean) => {
-      if (!window.AudioContext && !(window as any).webkitAudioContext) {
-        setIsAudioAvailable(false)
-        toast.error('Web Audio API is not supported in this browser')
-        return null
-      }
-      let url: URL
-      try {
-        url = new URL(audioSrc, window.location.href)
-      } catch {
-        if (isCurrent()) setIsAudioAvailable(false)
-        return
-      }
-      if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) {
-        if (isCurrent()) setIsAudioAvailable(false)
-        return
-      }
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
-      const samples = 70
-      try {
-        // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
-        const response = await fetch(audioSrc, { mode: 'cors' })
-        if (!response || !response.ok) {
-          if (isCurrent()) setIsAudioAvailable(false)
-          return null
-        }
-        const arrayBuffer = await response.arrayBuffer()
-        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
-        const channelData = audioBuffer.getChannelData(0)
-        const blockSize = Math.max(1, Math.floor(channelData.length / samples))
-        const waveformData: number[] = []
-        for (let i = 0; i < samples; i++) {
-          let sum = 0
-          for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
-          // Apply nonlinear scaling to enhance small amplitudes
-          waveformData.push((sum / blockSize) * 5)
-        }
-        // Normalized waveform data
-        const maxAmplitude = Math.max(...waveformData) || 1
-        const normalizedWaveform = waveformData.map((amp) => amp / maxAmplitude)
-        if (isCurrent()) {
-          setWaveformData(normalizedWaveform)
-          setIsAudioAvailable(true)
-        }
-      } catch {
-        const waveform: number[] = []
-        let prevValue = Math.random()
-        for (let i = 0; i < samples; i++) {
-          const targetValue = Math.random()
-          const interpolatedValue = prevValue + (targetValue - prevValue) * 0.3
-          waveform.push(interpolatedValue)
-          prevValue = interpolatedValue
-        }
-        const maxAmplitude = Math.max(...waveform)
-        const randomWaveform = waveform.map((amp) => amp / maxAmplitude)
-        if (isCurrent()) {
-          setWaveformData(randomWaveform)
-          setIsAudioAvailable(true)
-        }
-      } finally {
-        await audioContext.close()
-      }
-    },
-  )
   useEffect(() => {
     const audio = audioRef.current
     /* v8 ignore next 2 - @preserve */
@@ -124,7 +108,11 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     const primarySrc = srcs?.[0] || src
     if (primarySrc) {
       waveformTimeout.start(1000, () => {
-        void generateWaveformData(primarySrc, () => active)
+        void loadWaveform(primarySrc).then((waveform) => {
+          if (!active) return
+          if (waveform) setWaveformData(waveform)
+          setIsAudioAvailable(waveform !== null)
+        })
       })
     }
     return () => {
