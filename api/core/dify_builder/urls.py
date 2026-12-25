@@ -4,7 +4,7 @@ Pure, no I/O, stdlib-only -- ``core/dify_builder`` must not import from
 ``services``, so this is the single shared definition of a URL's host
 position. Both ``services/dify_builder/agent`` (deciding whether a URL is
 user-supplied, and grounding an invented one) and
-``core/dify_builder/handlers_fix.py`` (``endpoint_variable_names``: which
+``services/dify_builder/application/handlers_fix.py`` (``endpoint_variable_names``: which
 start variables a mocked form must leave for the human) need the SAME rule,
 or a template grounding creates could be mocked, or a path/query data input
 could be withheld from mocking.
