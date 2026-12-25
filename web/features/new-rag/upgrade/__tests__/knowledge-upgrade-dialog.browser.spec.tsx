@@ -1,6 +1,6 @@
 import type { KnowledgeFsUpgradePreparationResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { useRef } from 'react'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
@@ -208,12 +208,19 @@ describe('KnowledgeUpgradeDialog', () => {
       unsupported_document_sources: ['local_file'],
       models: null,
     } satisfies KnowledgeFsUpgradePreparationResponse)
-    await startButton().click()
+    const cancelButton = page.getByRole('button', { name: 'common.operation.cancel' })
+    await expect.element(cancelButton).toHaveFocus()
+    await userEvent.keyboard('{Tab}')
+    await expect.element(startButton()).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
 
     await expect
       .element(page.getByRole('alert'))
       .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
     await expect.element(startButton()).toBeDisabled()
+    await expect.element(cancelButton).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).toHaveBeenCalledTimes(1)
   })
 

@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -61,6 +61,7 @@ function KnowledgeUpgradeSession({
   const { t: tModels } = useTranslation(['knowledgeSettings', 'modelProvider', 'knowledgeCreate'])
   const describeRequestError = useRequestErrorDescriber()
   const docLink = useDocLink()
+  const startRef = useRef<HTMLButtonElement>(null)
   const modelCostNoticeId = useId()
   // Network retries of the same model choice reuse the key; any model change starts a new intent.
   const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | undefined>(undefined)
@@ -96,6 +97,18 @@ function KnowledgeUpgradeSession({
   const modelsRejected =
     isDefinedError(startMutation.error) &&
     startMutation.error.code === 'knowledge_fs_upgrade_models_unavailable'
+
+  const sourceBlocked = unsupportedSources !== undefined
+  useLayoutEffect(() => {
+    if (!sourceBlocked || !startMutation.isError) return
+    const cancel = cancelRef.current
+    if (!cancel) return
+    const activeElement = cancel.ownerDocument.activeElement
+    // Refreshed eligibility can disable the focused Start button or remove the model controls.
+    // Restore focus inside the dialog without taking it from another active control.
+    if (activeElement === startRef.current || activeElement === cancel.ownerDocument.body)
+      cancel.focus()
+  }, [cancelRef, sourceBlocked, startMutation.isError])
 
   const startUpgrade = () => {
     if (
@@ -253,6 +266,7 @@ function KnowledgeUpgradeSession({
           {tCommon(($) => $['operation.cancel'])}
         </AlertDialogCancelButton>
         <AlertDialogConfirmButton
+          ref={startRef}
           tone="default"
           aria-describedby={modelCostNoticeId}
           loading={discoveryQuery.isFetching || startMutation.isPending}
