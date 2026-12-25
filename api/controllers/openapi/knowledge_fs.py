@@ -228,7 +228,15 @@ class KnowledgeFSEntryResponse(ResponseModel):
 
     @classmethod
     def from_product_entry(cls, response: ProductKnowledgeFSEntryResponse) -> KnowledgeFSEntryResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            kind=response.kind,
+            metadata=response.metadata,
+            name=response.name,
+            path=response.path,
+            resource_type=response.resource_type,
+            target_id=response.target_id,
+            version=response.version,
+        )
 
 
 class KnowledgeFSEntryListResponse(ResponseModel):
@@ -260,15 +268,19 @@ class KnowledgeFSEntryTreeNodeResponse(KnowledgeFSEntryResponse):
 
     @classmethod
     def from_product_tree_node(cls, response: ProductKnowledgeFSTreeNodeResponse) -> KnowledgeFSEntryTreeNodeResponse:
-        return cls.model_validate(
-            {
-                **response.model_dump(mode="python", exclude={"children"}),
-                "children": (
-                    None
-                    if response.children is None
-                    else [KnowledgeFSEntryTreeNodeResponse.from_product_tree_node(child) for child in response.children]
-                ),
-            }
+        return cls(
+            kind=response.kind,
+            metadata=response.metadata,
+            name=response.name,
+            path=response.path,
+            resource_type=response.resource_type,
+            target_id=response.target_id,
+            version=response.version,
+            children=(
+                None
+                if response.children is None
+                else [cls.from_product_tree_node(child) for child in response.children]
+            ),
         )
 
 
@@ -308,7 +320,16 @@ class KnowledgeFSEntryContentMatchResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: ProductKnowledgeFSGrepMatchResponse) -> KnowledgeFSEntryContentMatchResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            end_offset=response.end_offset,
+            kind=response.kind,
+            metadata=response.metadata,
+            node_id=response.node_id,
+            path=response.path,
+            segment_id=response.segment_id,
+            snippet=response.snippet,
+            start_offset=response.start_offset,
+        )
 
 
 class KnowledgeFSEntryContentSearchResponse(ResponseModel):
@@ -391,7 +412,44 @@ class KnowledgeFSEntryComparisonResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: KnowledgeFSDiffResponse) -> KnowledgeFSEntryComparisonResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            mode=response.mode,
+            new_path=response.new_path,
+            old_path=response.old_path,
+            operations=[
+                KnowledgeFSEntryComparisonOperationResponse(
+                    kind=op.kind,
+                    new_end=op.new_end,
+                    new_start=op.new_start,
+                    old_end=op.old_end,
+                    old_start=op.old_start,
+                    text=op.text,
+                )
+                for op in response.operations
+            ],
+            semantic=(
+                None
+                if response.semantic is None
+                else KnowledgeFSEntrySemanticSummaryResponse(
+                    changes=[
+                        KnowledgeFSEntrySemanticChangeResponse(
+                            category=change.category,
+                            evidence=change.evidence,
+                            summary=change.summary,
+                        )
+                        for change in response.semantic.changes
+                    ],
+                    metadata=response.semantic.metadata,
+                    model=response.semantic.model,
+                    summary=response.semantic.summary,
+                )
+            ),
+            stats=KnowledgeFSEntryComparisonStatsResponse(
+                delete=response.stats.delete,
+                equal=response.stats.equal,
+                insert=response.stats.insert,
+            ),
+        )
 
 
 class KnowledgeFSEntryMetadataResponse(ResponseModel):
@@ -409,7 +467,19 @@ class KnowledgeFSEntryMetadataResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: KnowledgeFSStatResponse) -> KnowledgeFSEntryMetadataResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            consistency_class=response.consistency_class,
+            content_type=response.content_type,
+            metadata=response.metadata,
+            parser_status=response.parser_status,
+            path=response.path,
+            preview=response.preview,
+            resource_type=response.resource_type,
+            sha256=response.sha256,
+            size_bytes=response.size_bytes,
+            target_id=response.target_id,
+            version=response.version,
+        )
 
 
 register_schema_models(

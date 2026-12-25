@@ -14,7 +14,7 @@ from core.plugin.entities.plugin_daemon import (
 )
 from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.impl.tool import PluginToolManager
-from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
+from tests.helpers.installed_tool_inventory import (
     FakeTool,
     FakeToolDaemon,
     provider_payload,
@@ -181,13 +181,13 @@ class TestPluginToolManager:
 
 
 def _daemon(monkeypatch: pytest.MonkeyPatch, **kwargs: Unpack[DaemonOptions]) -> FakeToolDaemon:
-    from tests.unit_tests.services.dify_builder.installed_tool_inventory import install_fake_daemon
+    from tests.helpers.installed_tool_inventory import install_fake_daemon
 
     return install_fake_daemon(monkeypatch, FakeToolDaemon(**kwargs))
 
 
 def _providers(count: int, prefix: str = "p") -> list[dict[str, object]]:
-    from tests.unit_tests.services.dify_builder.installed_tool_inventory import filler_providers
+    from tests.helpers.installed_tool_inventory import filler_providers
 
     return filler_providers(count, prefix=prefix)
 

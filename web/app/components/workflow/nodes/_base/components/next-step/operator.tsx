@@ -64,7 +64,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
       sideOffset={6}
       alignOffset={8}
       trigger={triggerElement}
-      popupClassName="w-[328px]!"
+      popupClassName="w-82!"
       availableBlocksTypes={intersection(availablePrevBlocks, availableNextBlocks).filter(
         (item) => item !== nodeCatalogType,
       )}

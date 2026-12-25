@@ -61,7 +61,26 @@ beforeEach(() => {
   )
 })
 const renderSets = async () =>
-  (await renderPage({ tab: ACCOUNT_SETTING_TAB.PERMISSION_SET })).screen
+  (
+    await renderPage({
+      tab: ACCOUNT_SETTING_TAB.PERMISSION_SET,
+      systemFeatures: { deployment_edition: 'ENTERPRISE' },
+    })
+  ).screen
+
+it('hides permission sets on Cloud and renders workspace roles directly', async () => {
+  const { screen } = await renderPage({
+    tab: ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS,
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+  })
+  await expect.element(screen.getByRole('button', { name: 'Editor', exact: true })).toBeVisible()
+  await expect
+    .element(screen.getByRole('tab', { name: 'navigation.settings.permissionSet' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('tab', { name: 'permission.role.tab' }))
+    .not.toBeInTheDocument()
+})
 
 it.each(resourceTypes)('creates a permission set for the chosen %s resource', async (type) => {
   const screen = await renderSets()
@@ -214,7 +233,11 @@ it('does not hold back the other resource types while a failed one is tried agai
   fake.console.workspaces.current.rbac.workspace.apps.accessPolicy.get.mockRejectedValue(
     apiError({ status: 500, message: 'Unavailable' }),
   )
-  const { screen } = await renderPage({ tab: ACCOUNT_SETTING_TAB.PERMISSION_SET, retry: true })
+  const { screen } = await renderPage({
+    tab: ACCOUNT_SETTING_TAB.PERMISSION_SET,
+    systemFeatures: { deployment_edition: 'ENTERPRISE' },
+    retry: true,
+  })
   await expect
     .element(screen.getByRole('button', { name: 'dataset full', exact: true }))
     .toBeVisible()

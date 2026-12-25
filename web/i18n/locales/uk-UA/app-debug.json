@@ -153,7 +153,7 @@
   "otherError.historyNoBeEmpty": "Історію розмови необхідно встановити у підказці",
   "otherError.promptNoBeEmpty": "Команда не може бути порожньою",
   "otherError.queryNoBeEmpty": "Запит має бути встановлений у підказці",
-  "pageTitle.line1": "PROMPT",
+  "pageTitle.line1": "ПРОМПТ",
   "promptMode.advanced": "Експертний режим",
   "promptMode.contextMissing": "Компонент контексту відсутній, ефективність підказки може бути не найкращою.",
   "promptMode.operation.addMessage": "Додати повідомлення",

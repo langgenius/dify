@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
 import { useMemo } from 'react'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { ChatContext, ChatListContext, ChatRespondingContext, EMPTY_CHAT_LIST } from './context'
+import { ChatContext, ChatRespondingContext } from './context'
 import { useStableCallback } from './use-stable-callback'
 
 type ChatContextProviderProps = {
@@ -14,11 +13,8 @@ export const ChatContextProvider = ({
   readonly = false,
   config,
   isResponding,
-  chatList,
   onOpenLog,
   canOpenLog,
-  questionIcon,
-  answerIcon,
   onSend,
   onRegenerate,
   showRegenerate,
@@ -43,8 +39,6 @@ export const ChatContextProvider = ({
       readonly,
       onOpenLog: stableOnOpenLog,
       canOpenLog,
-      questionIcon,
-      answerIcon,
       onSend: stableOnSend,
       onRegenerate: stableOnRegenerate,
       showRegenerate,
@@ -60,8 +54,6 @@ export const ChatContextProvider = ({
       readonly,
       stableOnOpenLog,
       canOpenLog,
-      questionIcon,
-      answerIcon,
       stableOnSend,
       stableOnRegenerate,
       showRegenerate,
@@ -74,13 +66,9 @@ export const ChatContextProvider = ({
     ],
   )
 
-  const normalizedChatList = chatList ?? EMPTY_CHAT_LIST
-
   return (
-    <ContextSelectorProvider context={ChatContext} value={configContextValue}>
-      <ChatRespondingContext value={isResponding}>
-        <ChatListContext value={normalizedChatList}>{children}</ChatListContext>
-      </ChatRespondingContext>
-    </ContextSelectorProvider>
+    <ChatContext value={configContextValue}>
+      <ChatRespondingContext value={isResponding}>{children}</ChatRespondingContext>
+    </ChatContext>
   )
 }

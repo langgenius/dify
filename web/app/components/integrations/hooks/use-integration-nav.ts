@@ -68,7 +68,7 @@ export function useIntegrationNav(section: IntegrationSection) {
         section: 'builtin',
         label: t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-tools',
-        iconClassName: 'h-[14px] w-[12.5px]',
+        iconClassName: 'h-3.5 w-[12.5px]',
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginNav,
       },
     ]

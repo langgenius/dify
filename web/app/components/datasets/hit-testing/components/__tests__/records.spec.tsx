@@ -2,7 +2,6 @@ import type { DatasetQueryDetailResponse } from '@dify/contracts/api/console/dat
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import Records from '../records'
 
 vi.mock('@/hooks/use-timestamp', () => ({
@@ -112,5 +111,3 @@ describe('Records', () => {
     expect(mockOnClick).toHaveBeenCalledExactlyOnceWith(records[0])
   })
 })
-
-beforeEach(() => mockFixtureImageFetch())

@@ -1,4 +1,5 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
@@ -86,7 +87,9 @@ async function setup(
   onTestFinished(fake)
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   const open = async (id: string) => {

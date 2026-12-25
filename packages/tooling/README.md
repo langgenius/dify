@@ -71,17 +71,17 @@ vp check --fix-dangerously packages/dify-ui/src/button
 ```
 
 Run only the Web JSX accessibility rules for selected files or directories with
-`lint:a11y`. Quote paths that contain shell metacharacters such as parentheses:
+`lint:a11y`:
 
 ```sh
-vp run dify-web#lint:a11y 'app/(console)/app/[appId]/layout.tsx'
+vp run dify-web#lint:a11y app/routes/console/app-detail/app-detail-layout.tsx
 ```
 
 Use dependency mode to resolve an entry file's transitive local imports, including path aliases,
 re-exports, and dynamic imports, and then lint the resulting JSX and TSX files:
 
 ```sh
-vp run dify-web#lint:a11y --deps 'app/(console)/app/[appId]/layout.tsx'
+vp run dify-web#lint:a11y --deps app/routes/console/app-detail/app-detail-layout.tsx
 ```
 
 This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains owned by `packages/tooling/lint/a11y.ts` (re-exported via `packages/tooling/lint.config.ts`) and enforced by `vp check`.

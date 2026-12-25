@@ -5,12 +5,13 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
+import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
@@ -20,13 +21,14 @@ import ChunkContent from './completed/common/chunk-content'
 import Dot from './completed/common/dot'
 import Keywords from './completed/common/keywords'
 import { SegmentIndexTag } from './completed/common/segment-index-tag'
-import { useSegmentListContext } from './completed/segment-list-context'
 
 type NewSegmentModalProps = {
   onCancel: () => void
   docForm: ChunkingMode
   onSave: () => void
   viewNewlyAddedChunk: () => void
+  fullScreen?: boolean
+  onToggleFullScreen?: () => void
 }
 
 const NewSegmentModal = ({
@@ -34,6 +36,8 @@ const NewSegmentModal = ({
   docForm,
   onSave,
   viewNewlyAddedChunk,
+  fullScreen = false,
+  onToggleFullScreen = noop,
 }: NewSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -44,11 +48,8 @@ const NewSegmentModal = ({
   const [keywords, setKeywords] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
-  const indexingTechnique = useDatasetDetailContextWithSelector(
-    (s) => s.dataset?.indexing_technique,
-  )
+  const { dataset } = useDatasetDetailContext()
+  const indexingTechnique = dataset?.indexing_technique
   const [imageUploaderKey, setImageUploaderKey] = useState(() => Date.now())
 
   const handleCancel = useCallback(
@@ -182,7 +183,7 @@ const NewSegmentModal = ({
             })}
             size="lg"
             className="me-1"
-            onClick={toggleFullScreen}
+            onClick={onToggleFullScreen}
           >
             <span
               aria-hidden="true"

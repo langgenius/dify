@@ -5,6 +5,8 @@ import { supportedLocales } from '@/i18n/locale'
 import enUS from '@/i18n/locales/en-US/workflow.json'
 import zhHans from '@/i18n/locales/zh-Hans/workflow.json'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 const MIGRATION_PREFIX = 'nodes.humanInputMigration.'
 const HUMAN_INPUT_KEYS = Object.keys(enUS).filter(
   (key) =>

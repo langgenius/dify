@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "با مسئول نگهداری عامل تماس بگیرید.",
+  "nodes.agent.checklist.incomplete": "بررسی ارجاع‌ها به عامل‌ها کامل نشد. پیش از انتشار دوباره تلاش کنید.",
   "nodes.agent.clickToViewParameterSchema": "برای مشاهده طرح پارامتر کلیک کنید",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> دارای {{original}} نویسه است و از حد {{limit}} نویسه برای هر متغیر فراتر می‌رود. عامل فقط {{sent}} نویسهٔ اول را دریافت کرد.",
   "nodes.agent.installPlugin.cancel": "لغو",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "یک پیکربندی یک‌باره که فقط در این گره وجود دارد",
   "nodes.agent.roster.inlineSetup.name": "پیکربندی inline",
   "nodes.agent.roster.inlineSetup.type": "فقط در این گره",
+  "nodes.agent.roster.loadFailed": "جزئیات عامل بارگذاری نشد",
   "nodes.agent.roster.makeCopy": "ایجاد کپی",
   "nodes.agent.roster.openPanel": "باز کردن جزئیات {{name}}",
   "nodes.agent.roster.panelLabel": "جزئیات {{name}}",
+  "nodes.agent.roster.unavailable": "عامل در دسترس نیست",
   "nodes.agent.sessionContinuity.description": "در حالت روشن، عامل تاریخچه خود را در این گفتگو حفظ می‌کند. در حالت خاموش، برای هر پیام کاربر یک جلسه جدید آغاز می‌کند.",
   "nodes.agent.sessionContinuity.title": "ادامه جلسه عامل",
   "nodes.agent.strategy.configureTip": "لطفاً استراتژی عامل را پیکربندی کنید.",

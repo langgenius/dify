@@ -169,7 +169,11 @@ def test_exact_workflow_draft_path_bypasses_csrf() -> None:
         "/console/api/workflow-run-archives/downloads/5923ce20291444af45f0580fb49f1cc9/file/extra",
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports",
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8",
-        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/file/extra",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/file",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/download-url",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/workflow-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/download-url",
+        "/console/api/agent/5923ce20-2914-44af-45f0-580fb49f1cc9/log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/file",
+        "/console/api/agent/5923ce20-2914-44af-45f0-580fb49f1cc9/log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/download-url",
     ],
 )
 def test_whitelist_prefix_paths_still_require_csrf(path: str) -> None:

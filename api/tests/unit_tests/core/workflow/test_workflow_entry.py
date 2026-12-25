@@ -1927,3 +1927,87 @@ def _single_node_workflow(data: dict[str, object]) -> Workflow:
     )
     workflow.id = "workflow"
     return workflow
+
+
+@pytest.mark.parametrize(
+    ("node_data", "expected_message"),
+    [
+        (
+            {
+                "type": "code",
+                "title": "Transform",
+                "code_language": "unsupported",
+                "code": "",
+                "variables": [],
+                "outputs": {},
+            },
+            "Node 'Transform' (node) has an unsupported value for code_language.",
+        ),
+        (
+            {
+                "type": "http-request",
+                "title": "Call",
+                "method": "get",
+                "url": "https://example.com",
+                "authorization": {"type": "unsupported"},
+                "headers": "",
+                "params": "",
+            },
+            "Node 'Call' (node) has an unsupported value for authorization.type.",
+        ),
+        (
+            {
+                "type": "human-input",
+                "version": "2",
+                "title": "Approval",
+                "recipients_spec": [{"type": "invalid_target"}],
+                "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                "form_content": "Please approve",
+                "inputs": [],
+                "user_actions": [{"id": "approve", "title": "Approve"}],
+            },
+            "Node 'Approval' (node) has an unsupported value for recipients_spec[0].type.",
+        ),
+        (
+            {
+                "type": "human-input",
+                "version": "2",
+                "title": "Approval",
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                "form_content": "Please approve",
+                "inputs": [],
+                "user_actions": [{"id": "approve", "title": "Approve"}],
+                "delivery_methods": [{"type": "webapp", "enabled": True, "id": "webapp"}],
+            },
+            "Node 'Approval' (node) requires a valid UUID for delivery_methods[0].id.",
+        ),
+    ],
+)
+def test_single_step_run_formats_node_schema_validation_errors(
+    node_data: dict[str, object],
+    expected_message: str,
+) -> None:
+    from pydantic import ValidationError
+
+    from core.workflow.node_validation_error import NodeConfigValidationError
+
+    workflow = _single_node_workflow(node_data)
+
+    with pytest.raises(NodeConfigValidationError) as exc_info:
+        workflow_entry.WorkflowEntry.single_step_run(
+            workflow=workflow,
+            node_id="node",
+            user_id="user-id",
+            user_inputs={},
+            variable_pool=VariablePool(),
+            variable_loader=workflow_entry.DUMMY_VARIABLE_LOADER,
+            knowledge_retrieval=make_knowledge_retriever(),
+            execution_driver=None,
+        )
+
+    assert str(exc_info.value) == expected_message
+    assert isinstance(exc_info.value.__cause__, ValidationError)
+    assert "errors.pydantic.dev" not in str(exc_info.value)

@@ -120,7 +120,7 @@ type SetNodesAnomalyLogEntry = {
   newStartNodeIds: string[]
   oldNodeIds: string[]
   newNodeIds: string[]
-  visibilityState: DocumentVisibilityState | 'unknown'
+  visibilityState: DocumentVisibilityState
   meta: {
     leaderId: string | null
     isLeader: boolean
@@ -589,6 +589,19 @@ export class CollaborationManager {
       return
     }
     this.connect(appId, reactFlowStore)
+  }
+
+  /** Commit a single editor action that changes both nodes and edges as one undo step. */
+  applyGraphEdit(oldNodes: Node[], nodes: Node[], oldEdges: Edge[], edges: Edge[]): boolean {
+    if (!this.canApplyLocalGraphMutation() || this.isUndoRedoInProgress) return false
+    if (this.doc) {
+      this.seedCrdtGraphFromReactFlowIfNeeded()
+      this.captureSetNodesAnomaly(oldNodes, nodes, 'applyGraphEdit')
+      this.syncNodes(oldNodes, nodes)
+      this.syncEdges(oldEdges, edges)
+      this.doc.commit()
+    }
+    return true
   }
 
   setNodes = (
@@ -1116,7 +1129,7 @@ export class CollaborationManager {
   }
 
   private attachVisibilityListener(): void {
-    if (this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (this.visibilityListenerAttached) return
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = true
@@ -1124,7 +1137,7 @@ export class CollaborationManager {
   }
 
   private detachVisibilityListener(): void {
-    if (!this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (!this.visibilityListenerAttached) return
 
     document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = false
@@ -1750,7 +1763,7 @@ export class CollaborationManager {
       newStartNodeIds,
       oldNodeIds,
       newNodeIds,
-      visibilityState: typeof document === 'undefined' ? 'unknown' : document.visibilityState,
+      visibilityState: document.visibilityState,
       meta: {
         leaderId: this.leaderId,
         isLeader: this.isLeader,

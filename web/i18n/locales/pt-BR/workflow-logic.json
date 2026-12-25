@@ -44,7 +44,7 @@
   "nodes.ifElse.optionName.audio": "Áudio",
   "nodes.ifElse.optionName.doc": "Doc",
   "nodes.ifElse.optionName.image": "Imagem",
-  "nodes.ifElse.optionName.localUpload": "Local Upload",
+  "nodes.ifElse.optionName.localUpload": "Upload local",
   "nodes.ifElse.optionName.url": "URL",
   "nodes.ifElse.optionName.video": "Vídeo",
   "nodes.ifElse.or": "ou",

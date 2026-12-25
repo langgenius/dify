@@ -14,7 +14,7 @@ import {
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
-import { seedSystemFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { render as renderWithoutRouter } from '@/test/console/render'
 import {
@@ -81,16 +81,22 @@ const renderAccessPoint = ({
   environments = appEnvironments,
   searchParams = '',
   edition = 'ENTERPRISE',
+  enableAppDeploy = edition === 'ENTERPRISE',
 }: {
   environments?: AppEnvironment[]
   searchParams?: string
   edition?: DeploymentEdition
+  enableAppDeploy?: boolean
 } = {}) => {
   const queryClient = createTestQueryClient()
   seedAccessPointQueries(queryClient, 'app-1', ['staging', 'canary'])
   seedAccountProfileQuery(queryClient, mockConsoleState.userProfile)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: edition })
+  seedFeatures(queryClient)
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: enableAppDeploy,
+  })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient, { groups: [createNetworkAccessGroupFixture()] })
     seedAppNetworkAccessGroup(queryClient, 'app-1')
@@ -235,6 +241,22 @@ describe('AccessPoint', () => {
     expect(screen.getByRole('tab', { name: 'Built-in' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: 'Quality Assurance' })).not.toBeInTheDocument()
     expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
+  })
+
+  it('keeps only built-in Access Point settings when deployment is disabled', async () => {
+    const user = userEvent.setup()
+    appPublished = true
+    appPermissionKeys = [
+      AppACLPermission.AccessPointView,
+      AppACLPermission.AccessPointManage,
+      AppACLPermission.Deploy,
+    ]
+    renderAccessPoint({ enableAppDeploy: false, searchParams: '?environment=canary' })
+    expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /navigation.settings.settings/ }))
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('multiEnvironmentNotice')
   })
 
   it('hides environment tabs for app types without multi-environment support', () => {

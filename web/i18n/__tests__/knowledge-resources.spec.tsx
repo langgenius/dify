@@ -18,6 +18,7 @@ import chineseErrors from '../locales/zh-Hans/knowledge-errors.json'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.load }))
 
 beforeEach(async () => {

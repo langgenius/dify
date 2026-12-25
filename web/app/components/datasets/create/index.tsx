@@ -2,7 +2,7 @@ import type { DatasetAndDocumentResponse } from '@dify/contracts/api/console/dat
 import type { NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
@@ -17,12 +17,8 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -50,23 +46,14 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const datasetDetail = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset: datasetDetail } = useDatasetDetailContext()
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   const canAddDocumentsToDataset =
-    !datasetId ||
-    getDatasetACLCapabilities(datasetDetail?.permission_keys, {
-      currentUserId,
-      resourceMaintainer: datasetDetail?.maintainer,
-      workspacePermissionKeys,
-    }).canUse
+    !datasetId || getDatasetACLCapabilities(datasetDetail, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!datasetId && !!datasetDetail && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!datasetId && !!datasetDetail && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   const [dataSourceType, setDataSourceType] = useState<DataSourceType>(DataSourceType.FILE)
   const [step, setStep] = useState(1)
@@ -140,7 +127,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
       void navigate(`/datasets/${datasetId}/documents`, { replace: true })
   }, [datasetId, navigate, shouldRedirectToDocuments])
 
-  if ((!!datasetId && isLoadingWorkspacePermissionKeys) || shouldRedirectToDocuments)
+  if ((!!datasetId && isLoadingPermissionContext) || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   if (fetchingAuthedDataSourceListError)

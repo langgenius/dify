@@ -15,14 +15,16 @@ import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
-import { appRoutes } from '../router'
+import { appRoutes } from '../routes/router'
 import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
   pageDataLoader,
   systemFeaturesLoader,
-} from '../startup-data'
+} from '../routes/startup-loaders'
+
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
@@ -199,6 +201,12 @@ describe('startup data loaders', () => {
         '/workspaces/current/model-providers/credits',
       ],
     ],
+    [
+      '/integrations/*',
+      '/integrations/data-source',
+      { '*': 'data-source' },
+      ['/auth/plugin/datasource/list'],
+    ],
     ['/integrations/*', '/integrations/tools/mcp', { '*': 'tools/mcp' }, []],
   ] as const)('starts only the requests of %s for %s', async (route, path, params, expected) => {
     getQueryClient().setQueryData(
@@ -264,17 +272,27 @@ describe('startup data loaders', () => {
     it.each([
       { path: '/apps', getQueries: getStudioRouteQueries },
       { path: '/agents', getQueries: getRosterRouteQueries },
-    ])('has the content of $path ready before the app renders', async ({ path, getQueries }) => {
-      startUp()
-      fetchMock.mockImplementation(async () => json(listPage))
-      const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+      {
+        path: '/integrations/model-provider',
+        params: { '*': 'model-provider' },
+        getQueries: () => [
+          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+        ],
+      },
+    ])(
+      'has the content of $path ready before the app renders',
+      async ({ path, params, getQueries }) => {
+        startUp()
+        fetchMock.mockImplementation(async () => json(listPage))
+        const route = matchRoutes(appRoutes, path)!.at(-1)!.route
 
-      await runLoader(route as typeof accountLoader, path)
+        await runLoader(route as typeof accountLoader, path, params)
 
-      const queries = getQueries(new URLSearchParams())
-      expect(queries).not.toHaveLength(0)
-      for (const query of queries) expect(getStatus(query)).toBe('success')
-    })
+        const queries = getQueries(new URLSearchParams())
+        expect(queries).not.toHaveLength(0)
+        for (const query of queries) expect(getStatus(query)).toBe('success')
+      },
+    )
 
     it('has the content of Home ready before the app renders, without waiting for the lessons', async () => {
       startUp()

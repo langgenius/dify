@@ -5,6 +5,7 @@ import type {
   CustomParamSchema,
 } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   SheetBody,
@@ -19,7 +20,7 @@ import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import ConfigCredentials from './config-credentials'
+import { ConfigCredentialsDialogContent } from './config-credentials'
 
 type TestApiContentProps = {
   customCollection: CustomCollectionBackend
@@ -31,7 +32,7 @@ export function TestApiContent({ customCollection, tool }: TestApiContentProps) 
   const parameterId = useId()
   const locale = useLocale()
   const language = getPluginLanguage(locale)
-  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
+  const [credentialsDialog] = useState(() => createDialogHandle())
   const [tempCredential, setTempCredential] = useState<Credential>(customCollection.credentials)
   const [result, setResult] = useState<string>('')
   const { operation_id: toolName, parameters } = tool
@@ -80,10 +81,9 @@ export function TestApiContent({ customCollection, tool }: TestApiContentProps) 
               <div className="py-2 system-sm-medium text-text-primary">
                 {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
               </div>
-              <button
-                type="button"
-                className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={() => setCredentialsModalShow(true)}
+              <DialogTrigger
+                handle={credentialsDialog}
+                className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5"
               >
                 <span className="system-xs-regular text-text-primary">
                   {t(($) => $[`createTool.authMethod.types.${tempCredential.auth_type}`], {
@@ -94,7 +94,7 @@ export function TestApiContent({ customCollection, tool }: TestApiContentProps) 
                   aria-hidden="true"
                   className="i-ri-settings-2-line size-4 text-text-secondary"
                 />
-              </button>
+              </DialogTrigger>
             </div>
 
             <div>
@@ -166,12 +166,16 @@ export function TestApiContent({ customCollection, tool }: TestApiContentProps) 
           </div>
         </SheetBody>
       </form>
-      <ConfigCredentials
-        open={credentialsModalShow}
-        credential={tempCredential}
-        onChange={setTempCredential}
-        onHide={() => setCredentialsModalShow(false)}
-      />
+      {/* Outside the form: a submit inside the dialog would bubble to it and run the test. */}
+      <Dialog handle={credentialsDialog} disablePointerDismissal>
+        <ConfigCredentialsDialogContent
+          credential={tempCredential}
+          onSave={(credential) => {
+            setTempCredential(credential)
+            credentialsDialog.close()
+          }}
+        />
+      </Dialog>
     </>
   )
 }

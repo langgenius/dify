@@ -32,6 +32,7 @@
   "noPagesFound": "Aucune page trouvée sur {{host}}",
   "noPagesFoundDescription": "Le robot a atteint le site, mais n’a trouvé aucune page indexable. Essayez une autre URL ou élargissez les options d’exploration (sous-pages, profondeur, chemins à inclure).",
   "pagesCrawled": "{{count}} pages explorées sur {{host}}",
+  "pagesCrawled_many": "{{count}} de pages explorées sur {{host}}",
   "pagesCrawled_one": "{{count}} page explorée sur {{host}}",
   "pagesCrawled_other": "{{count}} pages explorées sur {{host}}",
   "pagesSelected": "{{count}} sélectionné(s)",

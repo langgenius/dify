@@ -8,7 +8,7 @@
   "analysis.avgUserInteractions.explanation": "İstifadəçilərin gündəlik istifadə tezliyini əks etdirir. Bu göstərici istifadəçilərin tətbiqdən nə dərəcədə davamlı istifadə etdiyini göstərir.",
   "analysis.avgUserInteractions.title": "İstifadəçinin orta qarşılıqlı əlaqə sayı",
   "analysis.ms": "ms",
-  "analysis.tokenPS": "Token/s",
+  "analysis.tokenPS": "Token/san",
   "analysis.tokenUsage.consumed": "Sərf olunub",
   "analysis.tokenUsage.explanation": "Tətbiqin dil modelinin gündəlik token istifadəsini əks etdirir və xərclərə nəzarət etməyə kömək edir.",
   "analysis.tokenUsage.title": "Token istifadəsi",

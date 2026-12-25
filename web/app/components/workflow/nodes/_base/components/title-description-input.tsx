@@ -1,7 +1,6 @@
 import type { Ref } from 'react'
 import { memo, useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { isImeComposing } from '@/utils/ime'
 
 type TitleInputProps = {
@@ -83,17 +82,17 @@ export const DescriptionInput = memo(({ value, onChange, inputRef }: Description
         {t(($) => $['common.nodeDescription'], { ns: 'workflow' })}
       </label>
       <div
-        className={`group flex max-h-15 overflow-y-auto rounded-lg bg-components-panel-bg px-2 py-1.25 leading-0 ${focus && 'shadow-xs!'} `}
+        className={`group flex max-h-15 min-w-0 overflow-y-auto rounded-lg bg-components-panel-bg px-2 py-1.25 leading-0 ${focus && 'shadow-xs!'} `}
       >
-        <Textarea
+        <textarea
           ref={inputRef}
           id={inputId}
+          rows={2}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          minRows={1}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          className={`w-full resize-none appearance-none bg-transparent text-xs leading-4.5 text-text-primary caret-[#295EFF] outline-hidden placeholder:text-text-quaternary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid`}
+          className="block field-sizing-content min-h-4.5 w-full min-w-0 resize-none appearance-none bg-transparent text-xs leading-4.5 text-text-primary caret-[#295EFF] outline-hidden placeholder:text-text-quaternary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
           placeholder={t(($) => $['common.addDescription'], { ns: 'workflow' })}
         />
       </div>
