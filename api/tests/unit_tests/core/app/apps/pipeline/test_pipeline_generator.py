@@ -1034,19 +1034,47 @@ def test_get_files_in_folder_recurses_and_collects(
     ]
 
 
-@pytest.mark.parametrize("truncated", [False, True], ids=["empty", "empty-but-truncated"])
 def test_get_files_in_folder_handles_empty_folder(
-    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture, truncated: bool
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
 ) -> None:
     browse = mocker.patch.object(
         drive_runtime,
         "online_drive_browse_files",
-        return_value=_drive_page(truncated=truncated, cursor={"page": 2} if truncated else None),
+        return_value=_drive_page(),
     )
     all_files: list[dict[str, object]] = []
     get_files_in_folder(drive_runtime, "empty", "b", "user", all_files, {})
     assert all_files == []
     browse.assert_called_once()
+
+
+def test_get_files_in_folder_follows_cursor_after_empty_page(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    browse = mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        side_effect=[
+            _drive_page(truncated=True, cursor={"page": 2}),
+            _drive_page(("f1", "report.pdf", "file")),
+        ],
+    )
+    all_files: list[dict[str, object]] = []
+    get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {})
+    assert [f["id"] for f in all_files] == ["f1"]
+    assert browse.call_count == 2
+
+
+def test_get_files_in_folder_empty_page_without_cursor_raises(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        return_value=_drive_page(truncated=True, cursor=None),
+    )
+    with pytest.raises(ValueError, match="repeated or missing page cursor"):
+        get_files_in_folder(drive_runtime, "root", "b", "user", [], {})
 
 
 def test_get_files_in_folder_handles_self_referencing_folder(

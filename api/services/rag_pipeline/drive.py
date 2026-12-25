@@ -83,11 +83,9 @@ def get_files_in_folder(
             provider_type=datasource_runtime.datasource_provider_type(),
         )
         is_truncated = False
-        has_files = False
         for result in result_generator:
             for files in result.result:
                 for file in files.files:
-                    has_files = True
                     if file.type == "folder":
                         if file.id in _visited_folder_ids:
                             continue
@@ -112,7 +110,10 @@ def get_files_in_folder(
                         )
                 is_truncated = files.is_truncated
                 next_page_parameters = files.next_page_parameters
-        if not is_truncated or not has_files:
+        # An empty page can still carry a continuation cursor (Microsoft
+        # Graph allows zero-result pages), so only the truncation flag and
+        # the cursor checks below decide whether to fetch another page.
+        if not is_truncated:
             return
         cursor = json.dumps(next_page_parameters, sort_keys=True)
         if not next_page_parameters or cursor in seen_cursors:
