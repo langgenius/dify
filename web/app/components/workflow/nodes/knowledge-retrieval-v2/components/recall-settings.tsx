@@ -1,16 +1,16 @@
-'use client'
-
 import type { KnowledgeRetrievalV2Mode, KnowledgeRetrievalV2RerankingModel } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMemo } from 'react'
@@ -78,7 +78,7 @@ const RecallSettings = ({
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
@@ -119,7 +119,7 @@ const RecallSettings = ({
                   </span>
                 ) : (
                   <Button
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRerankingModelChange(undefined)}
                   >
@@ -157,7 +157,10 @@ const RecallSettings = ({
                 <SelectLabel className="mb-1 block py-0 system-sm-semibold">
                   {t(($) => $[`${i18nPrefix}.mode.title`], { ns: 'workflow' })}
                 </SelectLabel>
-                <SelectTrigger className="w-full">{selectedMode.label}</SelectTrigger>
+                <SelectTrigger>
+                  <SelectValue>{selectedMode.label}</SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
                 <SelectContent>
                   {modes.map((item) => (
                     <SelectItem key={item.value} value={item.value}>

@@ -1,4 +1,3 @@
-'use client'
 import type { GetBillingSubscriptionData } from '@dify/contracts/api/console/billing/types.gen'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
@@ -19,9 +18,9 @@ import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
 import { ALL_PLANS } from '../../config'
+import { canChangePlanAtom, canManageBillingPortalAtom } from '../../permissions'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
 
@@ -41,7 +40,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   const permissionNoteId = useId()
   const redirectTo = ({ url }: { url: string }) => {
     if (url) window.location.href = url
@@ -75,18 +75,19 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const isCurrentSubscription =
     isCurrentPaidPlan && billingInterval === billing?.currentBillingInterval
   const isPlanDisabled =
-    !billing ||
-    (!isCurrentPaidPlan && billing.isEducationDiscountEligible === undefined) ||
-    (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+    !billing || (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+  const isEligibilityPending = !isCurrentPaidPlan && isEducationDiscountEligible === undefined
   const isEducationDiscountSupportedPlan = plan === 'professional' && isYearly
   const educationOffer = isEducationDiscountEligible && isEducationDiscountSupportedPlan
   const needsEducationNotice =
     isEducationDiscountEligible && !isFreePlan && !isEducationDiscountSupportedPlan
   const needsCycleNotice =
-    canManageBilling &&
+    canChangePlan &&
     isCurrentPaidPlan &&
     (billing?.currentBillingInterval === 'month' || billing?.currentBillingInterval === 'year') &&
     !isCurrentSubscription
+  const isPortalAction = isCurrentPaidPlan && !needsCycleNotice
+  const canManageBilling = isPortalAction ? canManageBillingPortal : canChangePlan
   const badge = isCurrentSubscription
     ? t(($) => $['plansCommon.currentPlan'], { ns: 'billing' })
     : currentPlan === 'sandbox' && plan === 'professional'
@@ -99,10 +100,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
 
   const showPlanButton =
     !isFreePlan &&
-    (!billing ||
-      (isCurrentPaidPlan
-        ? canManageBilling
-        : planInfo.level > ALL_PLANS[billing.currentPlan].level))
+    billing !== undefined &&
+    (isCurrentPaidPlan ? canManageBilling : planInfo.level > ALL_PLANS[billing.currentPlan].level)
   const buttonLabel = educationOffer
     ? t(($) => $.useEducationDiscount, { ns: 'education' })
     : isCurrentPaidPlan
@@ -112,24 +111,30 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
 
   const runPlanAction = (action: 'plan' | 'education') => {
-    if (pendingAction || isPlanDisabled || !canManageBilling || plan === 'sandbox') return
-    if (action === 'education')
+    if (pendingAction || isPlanDisabled || plan === 'sandbox') return
+    if (action === 'education') {
+      if (!canChangePlan) return
       educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
-    else if (isCurrentPaidPlan && !needsCycleNotice) billingPortal.mutate(undefined)
-    else planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    } else if (isPortalAction) {
+      if (!canManageBillingPortal) return
+      billingPortal.mutate(undefined)
+    } else {
+      if (!canChangePlan) return
+      planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    }
   }
   const planButton = (
     <Button
       data-plan={plan}
       variant="ghost"
-      disabled={isPlanDisabled || !canManageBilling}
-      focusableWhenDisabled={canManageBilling ? undefined : true}
+      disabled={isPlanDisabled || isEligibilityPending || !canManageBilling}
+      focusableWhenDisabled={canManageBilling && !isEligibilityPending ? undefined : true}
       aria-describedby={canManageBilling ? undefined : permissionNoteId}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(
         'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
-          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
+          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white outline-offset-2 hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
           : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
         (isPlanDisabled || !canManageBilling) &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',
@@ -215,7 +220,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         </div>
         <CloudPlanFeatures plan={plan} />
 
-        <DialogContent backdropProps={{ forceRender: true }} className="w-130">
+        <DialogContent className="w-130">
           <DialogHeader>
             <DialogTitle>
               {needsCycleNotice
@@ -245,11 +250,11 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
           <DialogFooter className="max-sm:flex-col max-sm:items-stretch">
             {needsCycleNotice ? (
               <>
-                <DialogClose render={<Button size="large" />}>
+                <DialogClose render={<Button size="lg" />}>
                   {t(($) => $['pricing.cycleNotice.back'], { ns: 'billing' })}
                 </DialogClose>
                 <Button
-                  size="large"
+                  size="lg"
                   variant="primary"
                   loading={pendingAction === 'plan'}
                   onClick={() => runPlanAction('plan')}
@@ -260,7 +265,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
             ) : (
               <>
                 <Button
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('plan')}
                   disabled={pendingAction === 'education'}
                   loading={pendingAction === 'plan'}
@@ -270,7 +275,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 </Button>
                 <Button
                   variant="primary"
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('education')}
                   disabled={pendingAction === 'plan'}
                   loading={pendingAction === 'education'}

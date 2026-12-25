@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocumentDisplayStatus } from '../model'
 import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import type { DocumentRowAction } from '../state/row-actions'
@@ -101,33 +99,30 @@ export function useRenameDocumentAction(document: LogicalDocument) {
     }),
   )
 
-  const run = useCallback(
-    async (title: string) => {
-      const normalizedTitle = title.trim()
-      if (!canEdit || !normalizedTitle || normalizedTitle === documentTitle(document) || !begin())
-        return false
-      try {
-        await renameDocument({
-          body: {
-            expectedRowVersion: document.rowVersion,
-            patch: { displayName: normalizedTitle },
-          },
-          params: { control_space_id: knowledgeSpaceId, document_id: document.id },
-        })
-        return true
-      } catch (error) {
-        if (getHttpErrorStatus(error) === 403) onWriteDenied()
-        else
-          toast.error(
-            getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
-          )
-        return false
-      } finally {
-        finish()
-      }
-    },
-    [begin, canEdit, document, finish, knowledgeSpaceId, onWriteDenied, renameDocument, t],
-  )
+  const run = async (title: string) => {
+    const normalizedTitle = title.trim()
+    if (!canEdit || !normalizedTitle || normalizedTitle === documentTitle(document) || !begin())
+      return false
+    try {
+      await renameDocument({
+        body: {
+          expectedRowVersion: document.rowVersion,
+          patch: { displayName: normalizedTitle },
+        },
+        params: { control_space_id: knowledgeSpaceId, document_id: document.id },
+      })
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else
+        toast.error(
+          getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+        )
+      return false
+    } finally {
+      finish()
+    }
+  }
 
   return { busy, pending, run }
 }
@@ -149,7 +144,7 @@ export function useDownloadDocumentAction(
       }),
   })
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (
       !canDownload ||
       documentSnapshotPending ||
@@ -175,7 +170,7 @@ export function useDownloadDocumentAction(
     } finally {
       finish()
     }
-  }, [begin, canDownload, document, downloadDocument, finish, status, t, documentSnapshotPending])
+  }
 
   return { busy, pending, run }
 }
@@ -195,7 +190,7 @@ export function useToggleDocumentAvailabilityAction(
     ),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !documentCanToggleAvailability(status) || !begin()) return false
     try {
       await toggleDocument({
@@ -204,7 +199,7 @@ export function useToggleDocumentAvailabilityAction(
       })
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else if (getHttpErrorStatus(error) === 409) {
         invalidateDocuments()
         toast.warning(t(($) => $.taskActionFailed))
@@ -213,18 +208,7 @@ export function useToggleDocumentAvailabilityAction(
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    document,
-    finish,
-    invalidateDocuments,
-    knowledgeSpaceId,
-    onWriteDenied,
-    status,
-    t,
-    toggleDocument,
-  ])
+  }
 
   return { busy, pending, run }
 }
@@ -265,7 +249,7 @@ export function useRemoveDocumentAction() {
       onDocumentRemoved(documentId)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
       return false
     } finally {
@@ -294,7 +278,7 @@ export function useRetryDocumentTaskAction(
     ),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !task || !taskCanRetry(task) || !begin()) return false
     try {
       const updated = backgroundTaskFromApi(
@@ -310,7 +294,7 @@ export function useRetryDocumentTaskAction(
         onTaskUpdated(updated as DocumentProcessingTask)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
@@ -326,19 +310,7 @@ export function useRetryDocumentTaskAction(
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    describeRequestError,
-    finish,
-    knowledgeSpaceId,
-    onTaskUpdated,
-    onWriteDenied,
-    retryTask,
-    t,
-    task,
-    tError,
-  ])
+  }
 
   return { busy, pending, run }
 }
@@ -358,7 +330,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
     }),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !documentCanReindex(status) || !begin()) return false
     try {
       if ((await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready')
@@ -380,7 +352,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
       } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
@@ -396,20 +368,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    describeRequestError,
-    document.id,
-    ensureModelReady,
-    finish,
-    knowledgeSpaceId,
-    onWriteDenied,
-    reindexDocument,
-    status,
-    t,
-    tError,
-  ])
+  }
 
   return { busy, pending, run }
 }

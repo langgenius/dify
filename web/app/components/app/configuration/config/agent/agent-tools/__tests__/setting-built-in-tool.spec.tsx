@@ -1,12 +1,13 @@
 import type { ComponentProps } from 'react'
 import type { Credential } from '@/app/components/plugins/plugin-auth/types'
 import { zToolApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { selectToolProvider } from '@/app/components/tools/utils/query-select'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
-import SettingBuiltInTool from '../setting-built-in-tool'
+import { SettingBuiltInToolContent } from '../setting-built-in-tool'
 
 const api = vi.hoisted(() => ({
   builtin:
@@ -71,19 +72,22 @@ const provider = createToolProviderFixture({
   allow_delete: false,
   tools: [tool],
 })
-const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInTool>> = {}) => {
+const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInToolContent>> = {}) => {
   const onSave = vi.fn()
   const onAuthorizationItemClick = vi.fn()
   renderWithConsoleQuery(
-    <SettingBuiltInTool
-      collection={selectToolProvider(provider)}
-      toolName="search"
-      setting={{ settingParam: 'value' }}
-      onHide={vi.fn()}
-      onSave={onSave}
-      onAuthorizationItemClick={onAuthorizationItemClick}
-      {...props}
-    />,
+    <Sheet open>
+      <SheetContent className="w-105">
+        <SettingBuiltInToolContent
+          collection={selectToolProvider(provider)}
+          toolName="search"
+          setting={{ settingParam: 'value' }}
+          onSave={onSave}
+          onAuthorizationItemClick={onAuthorizationItemClick}
+          {...props}
+        />
+      </SheetContent>
+    </Sheet>,
     { workspacePermissionKeys: ['credential.use'] },
   )
   return { onSave, onAuthorizationItemClick }
@@ -157,6 +161,28 @@ it('requires settings before saving and preserves the draft across the parameter
   expect(screen.getByRole('textbox', { name: /Setting Param/ })).toHaveValue('Unsaved draft')
   await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ settingParam: 'Unsaved draft' })
+})
+
+it('requires a new choice instead of saving an invalid Agent tool default', async () => {
+  const parameter = {
+    name: 'model',
+    label: { en_US: 'Model' },
+    type: 'select',
+    form: 'form',
+    required: true,
+    options: [{ value: 'active', label: { en_US: 'Active' } }],
+    default: 'retired',
+  }
+  const collection = selectToolProvider(
+    createToolProviderFixture({
+      ...provider,
+      tools: [zToolApiEntity.parse({ ...tool, parameters: [parameter] })],
+    }),
+  )
+  const { onSave } = renderTool({ agentV2: true, setting: {}, collection })
+  expect(await screen.findByText(/agentTool.invalidDefault/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+  expect(onSave).not.toHaveBeenCalled()
 })
 
 it('limits the default read-only view to action parameters', async () => {

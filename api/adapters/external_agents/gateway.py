@@ -10,6 +10,7 @@ import hashlib
 import ipaddress
 import json
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -749,21 +750,36 @@ class A2AGateway:
         describe only decoded initial direct Messages, never later events after
         a known Task; existing sequence, uncertainty and recovery rules remain.
         """
-        body = reply.body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-        blocks = body.split(b"\n\n")[:-1]
-        if len(blocks) > self._limits.sse_events:
+        body = reply.body
+        if b"\r" in body:
+            body = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        event_count = body.count(b"\n\n")
+        if event_count > self._limits.sse_events:
             raise ValueError("Too many stream events")
-        current: GatewayReceipt | None = None
-        for block in blocks:
+        direct: GatewayReceipt | None = None
+        task: TaskV1 | None = None
+        usage_carrier: GatewayUsageCarrier | None = None
+
+        def known_receipt() -> GatewayReceipt | None:
+            # Serialize the accumulated validated Task only at a return or a
+            # recoverable failure, not on every artifact/status update.
+            if task is None:
+                return direct
+            return replace(self._receipt(ResponseV1(task=task)), usage_carrier=usage_carrier)
+
+        start = 0
+        for _ in range(event_count):
+            end = body.index(b"\n\n", start)
             try:
-                text = block.decode("utf-8", errors="strict")
+                text = body[start:end].decode("utf-8", errors="strict")
             except UnicodeDecodeError:
                 raise GatewayError(
                     "invalid_stream_event",
                     "The stream is not valid UTF-8.",
-                    submission_unknown=current is None,
-                    known_receipt=current,
+                    submission_unknown=task is None and direct is None,
+                    known_receipt=known_receipt(),
                 ) from None
+            start = end + 2
             data = "\n".join(line[5:].lstrip(" ") for line in text.split("\n") if line.startswith("data:"))
             if data:
                 if len(data.encode()) > self._limits.sse_event_bytes:
@@ -773,24 +789,33 @@ class A2AGateway:
                     decoded = strict_json(data)
                     response = ResponseV1.model_validate(decoded)
                 except ValueError:
-                    issue = _response_issue(decoded) if current is None else None
+                    initial = task is None and direct is None
+                    issue = _response_issue(decoded) if initial else None
                     raise GatewayError(
                         "invalid_stream_event",
                         _response_issue_message(issue) if issue is not None else "The stream event is invalid.",
-                        submission_unknown=current is None,
-                        known_receipt=current,
+                        submission_unknown=initial,
+                        known_receipt=known_receipt(),
                         response_issue=issue,
                     ) from None
-                if current is None:
-                    current = self._receipt(response)
-                elif response.task is not None or response.message is not None or current.kind == "message":
+                if task is None and direct is None:
+                    if response.task is not None:
+                        task = response.task
+                        if "usage" in task.metadata:
+                            usage_carrier = GatewayUsageCarrier(
+                                source=GatewayUsageSource.TASK, value=task.metadata["usage"]
+                            )
+                    else:
+                        direct = self._receipt(response)
+                elif response.task is not None or response.message is not None or task is None:
                     raise GatewayError(
                         "invalid_stream_sequence",
                         "The stream changed its initial response shape.",
-                        known_receipt=current,
+                        known_receipt=known_receipt(),
                     )
                 else:
-                    current = self._apply_update(current, response)
+                    usage_carrier = self._apply_update(task, response, known_receipt)
+        current = known_receipt()
         if current is None:
             raise GatewayError(
                 "submission_unknown",
@@ -800,22 +825,28 @@ class A2AGateway:
         return current
 
     @staticmethod
-    def _apply_update(current: GatewayReceipt, response: ResponseV1) -> GatewayReceipt:
+    def _apply_update(
+        task: TaskV1, response: ResponseV1, known_receipt: Callable[[], GatewayReceipt | None]
+    ) -> GatewayUsageCarrier | None:
+        """Apply one validated, correlated event to the private accumulator.
+
+        All rejecting checks run before mutation, so error recovery serializes
+        the last accepted Task. Appended Parts are retained once, without
+        revalidating or copying the full accumulated wire payload on each event.
+        """
         event = response.statusUpdate or response.artifactUpdate
-        if (
-            event is None
-            or event.taskId != current.task_id
-            or (current.context_id and event.contextId != current.context_id)
-        ):
+        if event is None or event.taskId != task.id or (task.contextId and event.contextId != task.contextId):
             raise GatewayError(
-                "task_correlation_failed", "A stream update belongs to another task/context.", known_receipt=current
+                "task_correlation_failed",
+                "A stream update belongs to another task/context.",
+                known_receipt=known_receipt(),
             )
-        task = TaskV1.model_validate(current.payload)
         if task.status.state in _TERMINAL:
             raise GatewayError(
-                "event_after_terminal", "The stream reported activity after a terminal state.", known_receipt=current
+                "event_after_terminal",
+                "The stream reported activity after a terminal state.",
+                known_receipt=known_receipt(),
             )
-        task.contextId = event.contextId
         if response.statusUpdate:
             task.status = response.statusUpdate.status
         elif response.artifactUpdate:
@@ -824,20 +855,28 @@ class A2AGateway:
             if existing is None:
                 if update.append:
                     raise GatewayError(
-                        "invalid_artifact_append", "An append update requires a known artifact.", known_receipt=current
+                        "invalid_artifact_append",
+                        "An append update requires a known artifact.",
+                        known_receipt=known_receipt(),
                     )
-                task.artifacts = [*task.artifacts, update.artifact]
+                if "artifacts" not in task.model_fields_set:
+                    task.artifacts = [update.artifact]
+                else:
+                    task.artifacts.append(update.artifact)
             else:
-                replacement = update.artifact.model_copy(deep=True)
+                replacement = update.artifact
                 if update.append:
-                    replacement.parts = existing.parts + replacement.parts
-                task.artifacts = [replacement if a.artifactId == replacement.artifactId else a for a in task.artifacts]
+                    existing.parts.extend(replacement.parts)
+                    replacement.parts = existing.parts
+                for index, artifact in enumerate(task.artifacts):
+                    if artifact.artifactId == replacement.artifactId:
+                        task.artifacts[index] = replacement
+        task.contextId = event.contextId
         # Assembled Task metadata still belongs to the initial Task. Only the
         # current correlated status event can establish a final usage carrier.
         # Missing event usage clears any partial initial/intermediate counter.
-        usage_carrier = (
+        return (
             GatewayUsageCarrier(source=GatewayUsageSource.STATUS_UPDATE, value=response.statusUpdate.metadata["usage"])
             if response.statusUpdate is not None and "usage" in response.statusUpdate.metadata
             else None
         )
-        return replace(A2AGateway._receipt(ResponseV1(task=task)), usage_carrier=usage_carrier)

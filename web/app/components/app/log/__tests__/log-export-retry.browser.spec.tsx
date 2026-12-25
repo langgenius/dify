@@ -3,6 +3,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
@@ -53,6 +54,7 @@ const fake = setupFakeApi(() => {
   let nextTaskId = taskId
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },
@@ -127,7 +129,7 @@ async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
   })
 
   await trigger.click()
-  await dialog.getByRole('combobox', { name: 'appLog.export.annotationStatus' }).click()
+  await dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' }).click()
   await page.getByRole('option', { name: /^appLog.filter.annotation.annotated:/ }).click()
   await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()
@@ -164,7 +166,7 @@ it('checks latest without creating another export when the retry response is los
   lostRetry.reject(networkError())
 
   const retryStatus = progressDialog.getByRole('button', { name: 'common.operation.retry' })
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(progressAlert).toHaveTextContent('requestErrors.generic.network')
   await expect.element(retryExport).not.toBeInTheDocument()
   const statusCheck = hold(latest.get)
   await retryStatus.click()

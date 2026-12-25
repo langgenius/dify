@@ -24,7 +24,7 @@ from core.rbac import RBACPermission
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
 from core.tools.tool_manager import ToolManager
 from events.app_event import app_was_updated
-from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
@@ -44,8 +44,8 @@ from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepo
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError
 from services.agent.errors import (
-    AgentAccessNotReadyError,
     InvalidRosterAgentPackageError,
     RosterAgentPackageTooLargeError,
 )
@@ -87,7 +87,7 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppImportListModeMismatchError
+from services.errors.app import AppDeploymentCheckError, AppImportListModeMismatchError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -150,6 +150,7 @@ class Permissions:
 @dataclass
 class Access:
     paid: bool = True
+    deployment_refusal: Exception | None = None
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -159,10 +160,6 @@ class Access:
     def imported_permissions(self, context: RequestContext, app_id: str) -> list[str]:
         del context, app_id
         pytest.fail("Unexpected import permissions lookup")
-
-    def initialize_import_access(self, app_id: str) -> None:
-        del app_id
-        pytest.fail("Unexpected import access initialization")
 
     def permissions(self, context: RequestContext, *, app_id: str | None = None) -> Permissions:
         self.calls.append(("permissions", context, app_id))
@@ -185,6 +182,11 @@ class Access:
     def access_mode(self, app_id: str) -> str | None:
         del app_id
         return "private"
+
+    def require_undeployed(self, app_id: str) -> None:
+        self.calls.append(("deployed", app_id))
+        if self.deployment_refusal is not None:
+            raise self.deployment_refusal
 
     def can_export_version(self, workspace_id: str) -> bool:
         self.calls.append(("paid", workspace_id))
@@ -209,7 +211,7 @@ class Transfers:
         del source
         pytest.fail("Unexpected package read")
 
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]:
+    def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         del context, import_id
         pytest.fail("Unexpected import confirmation")
 
@@ -326,6 +328,31 @@ def ports() -> Ports:
         lifecycle=Lifecycle(),
     )
     return service, apps, access, transfers, creators
+
+
+@pytest.mark.parametrize("refusal", [AppStillDeployedError(), AppDeploymentCheckError()])
+def test_an_app_that_may_still_be_deployed_is_not_deleted(ports: Ports, refusal: Exception) -> None:
+    service, _, access, _, _ = ports
+    access.deployment_refusal = refusal
+
+    # ``Lifecycle.delete`` fails the test when it is reached.
+    with pytest.raises(type(refusal)):
+        service.delete(CONTEXT, "app")
+    assert access.calls == [("deployed", "app")]
+
+
+def test_deleting_an_app_of_another_workspace_says_nothing_about_its_deployments(
+    ports: Ports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, apps, access, _, _ = ports
+
+    def missing(_context: RequestContext, _app_id: str) -> AppReference:
+        raise ConsoleAppNotFoundError("App not found")
+
+    monkeypatch.setattr(apps, "get_reference", missing)
+    with pytest.raises(ConsoleAppNotFoundError):
+        service.delete(CONTEXT, "app")
+    assert access.calls == []
 
 
 def _admit_imports(access: Access) -> list[str]:
@@ -1133,7 +1160,7 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_e
     app_was_updated.connect(updated)
     set_enabled = service.set_site_enabled if surface == "site" else service.set_api_enabled
     try:
-        with pytest.raises(AgentAccessNotReadyError):
+        with pytest.raises(AgentAppAccessNotReadyError):
             set_enabled(context, app.id, True)
         assert signals == []
         with factory() as read:
@@ -1722,10 +1749,14 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     agent_packages = RosterAgentPackageExporter(
-        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),

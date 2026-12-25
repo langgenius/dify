@@ -1,7 +1,10 @@
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Statistics from '../statistics'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),

@@ -1,4 +1,3 @@
-'use client'
 import type { SetStateAction } from 'react'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'

@@ -122,6 +122,8 @@ export function LogExportSession<
     return (
       <LogExportProgress
         key={progressTask.task_id}
+        kind={kind}
+        targetId={targetId}
         open={open}
         byTaskId={exportsApi.byTaskId}
         params={{ ...params, task_id: progressTask.task_id }}

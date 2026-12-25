@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
 from datetime import datetime
 from functools import partial
 
@@ -13,7 +12,7 @@ from sqlalchemy.engine import Engine, ExecutionContext
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, IMIdentityId, IMSyncRunId, TenantId
+from core.human_input_v2.shared import AccountId, ContactId, IMIdentityId, IMSyncRunId, TenantId
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMBindingWorkspaceOverride
 from repositories.human_input_v2.im_binding_repository import (
     IMBinding,
@@ -21,7 +20,6 @@ from repositories.human_input_v2.im_binding_repository import (
     IMBindingConflictError,
     IMBindingIdentityNotFoundError,
     IMBindingKind,
-    IMBindingRepositoryError,
 )
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.im_identity_repository import IMIdentityObservation, OpaqueProviderPayload
@@ -70,26 +68,6 @@ def _assignment(
     return IMBindingAssignment(contact_id, identity_id, assigned_at)
 
 
-def test_binding_values_are_owner_free_and_expected_errors_share_a_direct_root() -> None:
-    binding = IMBinding(IMBindingId("binding-1"), IMBindingKind.DEFAULT, _CONTACT_ONE, _IDENTITY_ONE, _NOW, _NOW)
-
-    assert tuple(field.name for field in fields(IMBinding)) == (
-        "id",
-        "kind",
-        "contact_id",
-        "identity_id",
-        "created_at",
-        "updated_at",
-    )
-    assert tuple(field.name for field in fields(IMBindingAssignment)) == (
-        "contact_id",
-        "identity_id",
-        "assigned_at",
-    )
-    assert IMBindingRepositoryError.__bases__ == (Exception,)
-    assert isinstance(hash(binding), int)
-
-
 def test_default_create_is_idempotent_and_get_list_are_channel_scoped(sqlite_engine: Engine) -> None:
     _seed_identities(sqlite_engine, _CHANNEL_ONE, _IDENTITY_ONE)
     _seed_identities(sqlite_engine, _CHANNEL_TWO, _IDENTITY_TWO)
@@ -103,6 +81,10 @@ def test_default_create_is_idempotent_and_get_list_are_channel_scoped(sqlite_eng
         assert created.kind is IMBindingKind.DEFAULT
         assert first.get(created.id) == created
         assert first.list_all() == (created,)
+        assert first.list_all(contact_ids=(_CONTACT_ONE, _CONTACT_ONE, _CONTACT_THREE)) == (created,)
+        assert first.list_all(contact_ids=(_CONTACT_TWO,)) == ()
+        assert first.list_all(contact_ids=()) == ()
+        assert SQLAlchemyIMBindingRepository(session, _CHANNEL_TWO).list_all(contact_ids=(_CONTACT_ONE,)) == ()
         assert SQLAlchemyIMBindingRepository(session, _CHANNEL_TWO).get(created.id) is None
         record = session.get_one(HumanInputIMBinding, str(created.id))
         assert record.channel_id == str(_CHANNEL_ONE)

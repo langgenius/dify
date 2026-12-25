@@ -1,4 +1,3 @@
-'use client'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -159,15 +158,11 @@ export const CheckboxList = ({
               <div className="px-3 py-6 text-center text-sm text-text-tertiary">
                 {searchQuery ? (
                   <div className="flex flex-col items-center justify-center gap-2">
-                    <img alt="" src={SearchMenu.src} width={32} />
+                    <img alt="" src={SearchMenu} width={32} />
                     <span className="system-sm-regular text-text-secondary">
                       {t(($) => $['operation.noSearchResults'], { ns: 'common', content: title })}
                     </span>
-                    <Button
-                      variant="secondary-accent"
-                      size="small"
-                      onClick={() => setSearchQuery('')}
-                    >
+                    <Button variant="secondary-accent" size="sm" onClick={() => setSearchQuery('')}>
                       {t(($) => $['operation.resetKeywords'], { ns: 'common' })}
                     </Button>
                   </div>

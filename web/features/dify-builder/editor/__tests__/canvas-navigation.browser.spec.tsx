@@ -134,11 +134,10 @@ vi.mock('@/app/components/workflow/node-catalog', () => ({
   useWorkflowNodeCatalog: () => ({ nodes: [] }),
 }))
 // boundary: DSL export is outside this gesture contract.
-vi.mock('@/app/components/workflow-app/hooks/use-DSL', () => ({
-  useDSLByCanEdit: () => ({
-    exportCheck: async () => {},
-    handleExportDSL: async () => false,
-    isExporting: false,
+vi.mock('@/app/components/workflow-app/dsl/use-workflow-dsl-export', () => ({
+  useWorkflowDslExport: () => ({
+    exportDraft: async () => ({ status: 'failed' as const }),
+    exportDSL: async () => false,
   }),
 }))
 // boundary: run and trace links need a finished run; none happens here.
@@ -186,6 +185,7 @@ beforeEach(() => {
 
 const fake = setupFakeApi({
   console: {
+    workspaces: { current: { defaultModel: { get: () => ({ data: null }) } } },
     apps: {
       byAppId: {
         workflow: { comments: { get: () => ({ data: [] }) } },

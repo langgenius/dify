@@ -1,15 +1,8 @@
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import { generateMetadata as generateConnectMetadata } from '../connect/page'
 import { generateMetadata as generatePipelineMetadata } from '../create-from-pipeline/page'
 import { generateMetadata as generateCreateMetadata } from '../create/page'
 import { generateMetadata as generateNewKnowledgeMetadata } from '../new/create/page'
-
-vi.mock('server-only', () => ({}))
-
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
 
 describe('dataset creation document titles', () => {
   it.each([

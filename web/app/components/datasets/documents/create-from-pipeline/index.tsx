@@ -1,29 +1,26 @@
-'use client'
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DatasourceType } from '@/models/pipeline'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { useDataSourceStore } from './data-source/store'
+import { onlineDocumentsQueryOptions } from './data-source/online-documents/query'
+import { useDataSourceStore, useDataSourceStoreWithSelector } from './data-source/store'
 import DataSourceProvider from './data-source/store/provider'
 import { useAddDocumentsSteps } from './hooks/use-add-documents-steps'
 import { useDatasourceActions } from './hooks/use-datasource-actions'
@@ -42,7 +39,7 @@ import StepTwoContent from './steps/step-two-content'
 
 const CreateFormPipeline = () => {
   const { t } = useTranslation(['billing', 'datasetPipeline'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -52,20 +49,12 @@ const CreateFormPipeline = () => {
   )
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
   const pipelineId = dataset?.pipeline_id ?? undefined
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const dataSourceStore = useDataSourceStore()
-  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  }).canUse
+  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!dataset && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!dataset && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   // Core state
   const [datasource, setDatasource] = useState<Datasource>()
@@ -106,14 +95,20 @@ const CreateFormPipeline = () => {
   // Datasource-specific hooks
   const { localFileList, allFileLoaded, currentLocalFile, hidePreviewLocalFile } = useLocalFile()
 
-  const {
-    currentWorkspace,
-    onlineDocuments,
-    currentDocument,
-    PagesMapAndSelectedPagesId,
-    hidePreviewOnlineDocument,
-    clearOnlineDocumentData,
-  } = useOnlineDocument()
+  const { onlineDocuments, currentDocument, hidePreviewOnlineDocument, clearOnlineDocumentData } =
+    useOnlineDocument()
+  const currentCredentialId = useDataSourceStoreWithSelector((state) => state.currentCredentialId)
+  const { data: currentWorkspacePagesLength = 0 } = useQuery({
+    ...onlineDocumentsQueryOptions({
+      pipelineId,
+      nodeId: datasource?.nodeId ?? '',
+      isInPipeline: false,
+      parameters: datasource?.nodeData.datasource_parameters,
+      credentialId: currentCredentialId,
+    }),
+    enabled: datasource?.nodeData.provider_type === DatasourceType.onlineDocument,
+    select: (workspaces) => workspaces[0]?.pages.length ?? 0,
+  })
 
   const { websitePages, currentWebsite, hideWebsitePreview, clearWebsiteCrawlData } =
     useWebsiteCrawl()
@@ -166,11 +161,10 @@ const CreateFormPipeline = () => {
     onlineDriveFileList,
     isVectorSpaceFull,
     isCheckingVectorSpace: isCheckingVectorSpace || isVectorSpaceUnavailable,
-    currentWorkspacePagesLength: currentWorkspace?.pages.length ?? 0,
+    currentWorkspacePagesLength,
     fileUploadConfig,
   })
 
-  // Plan upgrade modal
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Next step with batch upload check
@@ -226,8 +220,6 @@ const CreateFormPipeline = () => {
     setBatchId,
     setDocuments,
     handleNextStep: doHandleNextStep,
-    PagesMapAndSelectedPagesId,
-    currentWorkspacePages: currentWorkspace?.pages,
     clearOnlineDocumentData,
     clearWebsiteCrawlData,
     clearOnlineDriveData,
@@ -237,13 +229,13 @@ const CreateFormPipeline = () => {
 
   useEffect(() => {
     if (shouldRedirectToDocuments && dataset?.id)
-      router.replace(`/datasets/${dataset.id}/documents`)
-  }, [dataset, router, shouldRedirectToDocuments])
+      void navigate(`/datasets/${dataset.id}/documents`, { replace: true })
+  }, [dataset, navigate, shouldRedirectToDocuments])
 
   // Only the first load: a background refetch must not unmount the form and its edits.
   if (isLoadingPipelineInfo) return <LoadingPlaceholder className="h-full" />
 
-  if (isLoadingWorkspacePermissionKeys || shouldRedirectToDocuments)
+  if (isLoadingPermissionContext || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   return (
@@ -324,15 +316,12 @@ const CreateFormPipeline = () => {
         />
       )}
 
-      {/* Plan Upgrade Modal */}
-      {isShowPlanUpgradeModal && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsShowPlanUpgradeModal(false)}
+      <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
     </div>
   )
 }

@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { useRender } from '@langgenius/dify-ui/use-render'

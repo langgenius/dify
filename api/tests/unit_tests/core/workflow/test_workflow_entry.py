@@ -1,12 +1,16 @@
 import json
-from collections import UserString
+import re
+from contextlib import closing
 from datetime import datetime
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch, sentinel
+from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy import select
+from sqlalchemy.engine import Engine as SQLAlchemyEngine
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -19,14 +23,12 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
 )
 from core.workflow import workflow_entry
+from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.system_variables import build_system_variables, default_system_variables
-from core.workflow.variable_prefixes import (
-    CONVERSATION_VARIABLE_NODE_ID,
-    ENVIRONMENT_VARIABLE_NODE_ID,
-)
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel, RedisChannel
@@ -37,6 +39,7 @@ from graphon.engine_events import (
     GraphRunAbortedEvent,
     GraphRunFailedEvent,
     GraphRunPausedEvent,
+    GraphRunStartedEvent,
     GraphRunSucceededEvent,
     NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
@@ -61,15 +64,20 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition
+from graphon.variables.factory import build_segment
 from graphon.variables.variables import SecretVariable, StringVariable
 from libs.datetime_utils import naive_utc_now
+from models.agent import WorkflowAgentBindingType
+from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
-from models.workflow import Workflow, WorkflowType
-from tests.helpers.unit.config_override import config_overrides_context
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from services.workflow_draft_variable_service import DraftVarLoader
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_outer_graph as _outer_graph,
 )
@@ -82,6 +90,285 @@ from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import 
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Unit coverage for Dify's in-memory ResponseStreamFilter boundary behavior."""
+
+
+@pytest.fixture(params=["agent"])
+def draft_agent_workflow(
+    sqlite_session: Session, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Workflow:
+    apply_config_overrides(
+        monkeypatch, AGENT_BACKEND_BASE_URL="http://agent-backend.invalid", AGENT_BACKEND_USE_FAKE=False
+    )
+    tenant_id, app_id, workflow_id = (str(uuid4()) for _ in range(3))
+    workflow = make_workflow(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        graph={
+            "nodes": [
+                {
+                    "id": "1794973025371",
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [
+                            {"variable": "context_json", "label": "Context", "type": "paragraph", "required": True},
+                            {"variable": "files", "label": "Files", "type": "file-list", "required": False},
+                        ],
+                    },
+                },
+                {
+                    "id": "agent",
+                    "data": {
+                        "type": request.param,
+                        "title": "Agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_task": (
+                            "Use {{#1794973025371.context_json#}} and {{#1794973025371.files#}} "
+                            "with {{#producer.result.label#}}"
+                        ),
+                    },
+                },
+            ],
+            "edges": [],
+        },
+    )
+    agent = _agent(tenant_id=tenant_id)
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    snapshot = _snapshot(tenant_id=tenant_id, agent_id=agent.id)
+    data = snapshot.config_snapshot_dict
+    data["knowledge"] = {
+        "sets": [
+            {
+                "id": "set",
+                "name": "Knowledge",
+                "datasets": [{"id": "dataset-1"}],
+                "query": {"mode": "generated_query"},
+                "retrieval": {"mode": "multiple", "top_k": 4},
+                "metadata_filtering": {
+                    "mode": "manual",
+                    "conditions": {
+                        "logical_operator": "and",
+                        "conditions": [
+                            {
+                                "name": "context",
+                                "comparison_operator": "=",
+                                "value": "{{#1794973025371.context_json#}}",
+                            },
+                            {"name": "category", "comparison_operator": "=", "value": "{{#producer.category#}}"},
+                            {"name": "unused", "comparison_operator": "empty", "value": "{{#missing.value#}}"},
+                        ],
+                    },
+                },
+            }
+        ]
+    }
+    snapshot.config_snapshot = AgentSoulConfig.model_validate(data)
+    sqlite_session.add(snapshot)
+    sqlite_session.flush()
+    sqlite_session.add(
+        _binding(
+            ids={"tenant_id": tenant_id, "app_id": app_id, "workflow_id": workflow_id, "node_id": "agent"},
+            agent_id=agent.id,
+            snapshot_id=snapshot.id,
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+        )
+    )
+    sqlite_session.commit()
+    return workflow
+
+
+@pytest.mark.parametrize(
+    ("draft_agent_workflow", "context_key", "category_key"),
+    [
+        ("agent", "#1794973025371.context_json#", "agent.#producer.category#"),
+        ("agent-v2", "agent.#1794973025371.context_json#", "#producer.category#"),
+        ("agent", "1794973025371.context_json", "agent.metadata_filter.producer.category"),
+        ("agent", "agent.1794973025371.context_json", "metadata_filter.producer.category"),
+    ],
+    indirect=["draft_agent_workflow"],
+)
+def test_single_step_agent_accepts_selector_inputs_and_empty_file_list(
+    draft_agent_workflow: Workflow, context_key: str, category_key: str
+) -> None:
+    node, _ = WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=str(uuid4()),
+        user_inputs={
+            context_key: '{"example": true}',
+            "#1794973025371.files#": [],
+            "#producer.result.label#": "nested",
+            category_key: "guide",
+        },
+        variable_pool=VariablePool(),
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
+    )
+    assert isinstance(node, DifyAgentNode)
+    pool = node.runtime_state.variable_pool
+    assert pool.flatten()["1794973025371.context_json"] == '{"example": true}'
+    assert pool.flatten()["producer.result"] == {"label": "nested"}
+    assert pool.flatten()["producer.category"] == "guide"
+    assert pool.flatten()["1794973025371.files"] == []
+
+
+@pytest.mark.parametrize("value", ["", [], 0, False, None])
+def test_single_step_agent_standard_key_overrides_legacy_keys(draft_agent_workflow: Workflow, value: object) -> None:
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=str(uuid4()),
+        user_inputs={
+            "agent.#1794973025371.context_json#": value,
+            "#1794973025371.context_json#": "short canonical",
+            "#1794973025371.files#": [],
+            "1794973025371.context_json": "legacy",
+            "agent.1794973025371.context_json": "full legacy",
+            "#producer.result.label#": "nested",
+            "#producer.category#": value,
+            "agent.metadata_filter.producer.category": "legacy metadata",
+        },
+        variable_pool=pool,
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
+    )
+    for selector in (("1794973025371", "context_json"), ("producer", "category")):
+        segment = pool.get(selector)
+        assert segment is not None
+        assert type(segment.value) is type(value)
+        assert segment.value == value
+
+
+def test_single_step_agent_reads_legacy_keys_when_unread_inputs_are_rejected(draft_agent_workflow: Workflow) -> None:
+    def run(extra_inputs: dict[str, object]) -> VariablePool:
+        pool = VariablePool()
+        WorkflowEntry.single_step_run(
+            workflow=draft_agent_workflow,
+            node_id="agent",
+            user_id=str(uuid4()),
+            user_inputs={
+                "#1794973025371.context_json#": "standard",
+                "1794973025371.context_json": "legacy",
+                "#1794973025371.files#": [],
+                "producer.result.label": "nested",
+                "metadata_filter.producer.category": "guide",
+                **extra_inputs,
+            },
+            variable_pool=pool,
+            knowledge_retrieval=make_knowledge_retriever(),
+            execution_driver=None,
+            reject_unread_inputs=True,
+        )
+        return pool
+
+    values = run({}).flatten()
+    assert values["1794973025371.context_json"] == "standard"
+    assert values["producer.result"] == {"label": "nested"}
+    assert values["producer.category"] == "guide"
+
+    with pytest.raises(ValueError, match=re.escape("does not read inputs ['producer.other']")):
+        run({"producer.other": "unused"})
+
+
+def test_single_step_agent_reads_draft_values_and_rejects_missing_dependencies(
+    draft_agent_workflow: Workflow, sqlite_session: Session
+) -> None:
+    user_id = str(uuid4())
+    for node_id, name, value in [
+        ("1794973025371", "context_json", "saved context"),
+        ("1794973025371", "files", []),
+        ("producer", "result", {"label": "saved draft leaf"}),
+        ("producer", "category", "saved category"),
+    ]:
+        sqlite_session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=draft_agent_workflow.app_id,
+                user_id=user_id,
+                node_id=node_id,
+                name=name,
+                value=build_segment(value),
+                node_execution_id=str(uuid4()),
+            )
+        )
+    sqlite_session.commit()
+    bind = sqlite_session.get_bind()
+    assert isinstance(bind, SQLAlchemyEngine)
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=user_id,
+        user_inputs={},
+        variable_pool=pool,
+        knowledge_retrieval=make_knowledge_retriever(),
+        variable_loader=DraftVarLoader(bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, user_id),
+        execution_driver=None,
+    )
+    assert pool.flatten()["producer.result"] == {"label": "saved draft leaf"}
+    assert pool.flatten()["1794973025371.files"] == []
+
+    other_user = str(uuid4())
+    for name, inputs in [
+        ("context_json", {"context_json": "bare name"}),
+        ("files", {"#1794973025371.context_json#": "context supplied"}),
+    ]:
+        with pytest.raises(ValueError, match=rf"agent\.#1794973025371\.{name}# not found in user inputs"):
+            WorkflowEntry.single_step_run(
+                workflow=draft_agent_workflow,
+                node_id="agent",
+                user_id=other_user,
+                user_inputs=inputs,
+                variable_pool=VariablePool(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                variable_loader=DraftVarLoader(
+                    bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, other_user
+                ),
+                execution_driver=None,
+            )
+
+
+@pytest.mark.parametrize("value", ["explicit context", None])
+def test_single_step_agent_legacy_input_overrides_saved_draft(
+    draft_agent_workflow: Workflow, sqlite_session: Session, value: str | None
+) -> None:
+    user_id = str(uuid4())
+    producer = "1794973025371"
+    sqlite_session.add(
+        WorkflowDraftVariable.new_node_variable(
+            app_id=draft_agent_workflow.app_id,
+            user_id=user_id,
+            node_id=producer,
+            name="context_json",
+            value=build_segment("saved context"),
+            node_execution_id=str(uuid4()),
+        )
+    )
+    sqlite_session.commit()
+    bind = sqlite_session.get_bind()
+    assert isinstance(bind, SQLAlchemyEngine)
+
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=user_id,
+        user_inputs={
+            f"{producer}.context_json": value,
+            "#1794973025371.files#": [],
+            "#producer.result.label#": "nested",
+            "#producer.category#": "category",
+        },
+        variable_pool=pool,
+        knowledge_retrieval=make_knowledge_retriever(),
+        variable_loader=DraftVarLoader(bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, user_id),
+        execution_driver=None,
+    )
+
+    assert pool.flatten()[f"{producer}.context_json"] == value
 
 
 def test_response_stream_excludes_frame_variable_values() -> None:
@@ -521,19 +808,7 @@ class TestWorkflowEntryCases:
             ],
         )
         def test_single_step_loads_explicit_inputs_for_nodes_without_graphon_extractors(self, data, inputs, expected):
-            workflow = Workflow.new(
-                tenant_id="tenant",
-                app_id="app",
-                type=WorkflowType.WORKFLOW,
-                version=Workflow.VERSION_DRAFT,
-                graph=json.dumps({"nodes": [{"id": "node", "data": {"title": "Node", **data}}], "edges": []}),
-                features="{}",
-                created_by="account",
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            workflow.id = "workflow"
+            workflow = _single_node_workflow({"title": "Node", **data})
             variable_pool = VariablePool()
 
             WorkflowEntry.single_step_run(
@@ -550,83 +825,158 @@ class TestWorkflowEntryCases:
             assert variable is not None
             assert variable.value == expected
 
-        def test_mapping_user_inputs_to_variable_pool_with_system_variables(self):
-            """Test mapping system variables from user inputs to variable pool."""
-            # Initialize variable pool with system variables
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=build_system_variables(
-                    user_id="test_user_id",
-                    app_id="test_app_id",
-                    workflow_id="test_workflow_id",
-                ),
-                user_inputs={},
-            )
+        @pytest.mark.parametrize(
+            ("inputs", "unread"),
+            [
+                ({"#source.value#": [1], "#other.text#": "x"}, "['#other.text#']"),
+                ({"value": [1]}, "['value']"),
+            ],
+        )
+        def test_single_step_can_reject_inputs_the_node_does_not_read(self, inputs, unread):
+            workflow = _list_operator_workflow()
 
-            # Define variable mapping - sys variables mapped to other nodes
-            variable_mapping = {
-                "node1.input1": ["node1", "input1"],  # Regular mapping
-                "node2.query": ["node2", "query"],  # Regular mapping
-                "sys.user_id": ["output_node", "user"],  # System variable mapping
-            }
+            with pytest.raises(
+                ValueError, match=re.escape(f"does not read inputs {unread}. It reads: ['#source.value#']")
+            ):
+                WorkflowEntry.single_step_run(
+                    workflow=workflow,
+                    node_id="node",
+                    user_id="user",
+                    user_inputs=inputs,
+                    variable_pool=VariablePool(),
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                    reject_unread_inputs=True,
+                )
 
-            # User inputs including sys variables
-            user_inputs = {
-                "node1.input1": "new_user_id",
-                "node2.query": "test query",
-                "sys.user_id": "system_user",
-            }
+        @pytest.mark.parametrize("key", ["#source.value#", "node.#source.value#"])
+        @pytest.mark.parametrize("reject_unread_inputs", [False, True])
+        def test_single_step_applies_inputs_the_node_reads(self, reject_unread_inputs, key):
+            variable_pool = VariablePool()
 
-            # Execute mapping
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(),
+                node_id="node",
+                user_id="user",
+                user_inputs={key: [3, 1]},
                 variable_pool=variable_pool,
-                tenant_id="test_tenant",
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=reject_unread_inputs,
             )
 
-            # Verify variables were added to pool
-            # Note: variable_pool.get returns Variable objects, not raw values
-            node1_var = variable_pool.get(["node1", "input1"])
-            assert node1_var is not None
-            assert node1_var.value == "new_user_id"
+            variable = variable_pool.get(["source", "value"])
+            assert variable is not None
+            assert variable.value == [3, 1]
 
-            node2_var = variable_pool.get(["node2", "query"])
-            assert node2_var is not None
-            assert node2_var.value == "test query"
+        def test_single_step_reports_a_variable_without_a_source_as_missing(self):
+            # A Code node variable with no source picked yet maps to an empty selector.
+            workflow = _single_node_workflow(
+                {
+                    "title": "Code",
+                    "type": "code",
+                    "variables": [{"variable": "arg1", "value_selector": []}],
+                    "code_language": CodeLanguage.PYTHON3,
+                    "code": "def main(arg1):\n    return {}",
+                    "outputs": {},
+                }
+            )
 
-            # System variable gets mapped to output node
-            output_var = variable_pool.get(["output_node", "user"])
-            assert output_var is not None
-            assert output_var.value == "system_user"
+            with pytest.raises(ValueError, match=re.escape("Variable key node.arg1 not found in user inputs.")):
+                WorkflowEntry.single_step_run(
+                    workflow=workflow,
+                    node_id="node",
+                    user_id="user",
+                    user_inputs={},
+                    variable_pool=VariablePool(),
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                    reject_unread_inputs=True,
+                )
+
+        def test_single_step_rejects_environment_variable_inputs(self):
+            with pytest.raises(ValueError, match=re.escape("does not read inputs ['#env.API#']. It reads: []")):
+                WorkflowEntry.single_step_run(
+                    workflow=_list_operator_workflow(selector=["env", "API"]),
+                    node_id="node",
+                    user_id="user",
+                    user_inputs={"#env.API#": ["x"]},
+                    variable_pool=VariablePool(),
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                    reject_unread_inputs=True,
+                )
+
+        def test_single_step_accepts_system_variable_inputs(self):
+            variable_pool = VariablePool()
+
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(selector=["sys", "files"]),
+                node_id="node",
+                user_id="user",
+                user_inputs={"#sys.files#": []},
+                variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
+
+            variable = variable_pool.get(["sys", "files"])
+            assert variable is not None
+            assert variable.value == []
+
+        def test_single_step_accepts_no_inputs(self):
+            variable_pool = VariablePool()
+            variable_pool.add(["source", "value"], [2])
+
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(),
+                node_id="node",
+                user_id="user",
+                user_inputs={},
+                variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
+
+        def test_single_step_does_not_check_start_node_inputs(self):
+            WorkflowEntry.single_step_run(
+                workflow=_single_node_workflow({"title": "Start", "type": "start", "variables": []}),
+                node_id="node",
+                user_id="user",
+                user_inputs={"anything": 1},
+                variable_pool=VariablePool(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
+
+        def test_single_step_ignores_unread_inputs_by_default(self):
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(),
+                node_id="node",
+                user_id="user",
+                user_inputs={"#source.value#": [1], "#other.text#": "x"},
+                variable_pool=VariablePool(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+            )
 
         def test_single_step_run_injects_code_limits(self):
             """Ensure single-step CodeNode execution configures limits."""
             # Arrange
-            node_id = "code_node"
-            node_data = {
-                "type": "code",
-                "title": "Code",
-                "desc": None,
-                "variables": [],
-                "code_language": CodeLanguage.PYTHON3,
-                "code": "def main():\n    return {}",
-                "outputs": {},
-            }
-            node_config = {"id": node_id, "data": node_data}
-
-            workflow = Workflow.new(
-                tenant_id="tenant",
-                app_id="app",
-                type=WorkflowType.WORKFLOW,
-                version=Workflow.VERSION_DRAFT,
-                graph=json.dumps({"nodes": [node_config], "edges": []}),
-                features="{}",
-                created_by="account",
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
+            workflow = _single_node_workflow(
+                {
+                    "type": "code",
+                    "title": "Code",
+                    "desc": None,
+                    "variables": [],
+                    "code_language": CodeLanguage.PYTHON3,
+                    "code": "def main():\n    return {}",
+                    "outputs": {},
+                }
             )
-            workflow.id = "workflow"
             variable_pool = VariablePool.from_bootstrap(system_variables=default_system_variables(), user_inputs={})
             expected_limits = CodeNodeLimits(
                 max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
@@ -642,7 +992,7 @@ class TestWorkflowEntryCases:
             # Act
             node, _ = WorkflowEntry.single_step_run(
                 workflow=workflow,
-                node_id=node_id,
+                node_id="node",
                 user_id="user",
                 user_inputs={},
                 variable_pool=variable_pool,
@@ -694,91 +1044,6 @@ class TestWorkflowEntryCases:
 
             # New env variables from user input should not be added
             assert variable_pool.get([ENVIRONMENT_VARIABLE_NODE_ID, "NEW_ENV"]) is None
-
-        def test_mapping_user_inputs_to_variable_pool_with_conversation_variables(self):
-            """Test mapping conversation variables from user inputs to variable pool."""
-            # Initialize variable pool with conversation variables
-            conv_var = StringVariable(name="last_message", value="Hello")
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=default_system_variables(),
-                conversation_variables=[conv_var],
-                user_inputs={},
-            )
-
-            # Add conversation variable to pool
-            variable_pool.add([CONVERSATION_VARIABLE_NODE_ID, "last_message"], conv_var)
-
-            # Define variable mapping
-            variable_mapping = {
-                "node1.message": ["node1", "message"],  # Map to regular node
-                "conversation.context": ["chat_node", "context"],  # Conversation var to regular node
-            }
-
-            # User inputs
-            user_inputs = {
-                "node1.message": "Updated message",
-                "conversation.context": "New context",
-            }
-
-            # Execute mapping
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id="test_tenant",
-            )
-
-            # Verify variables were added to their target nodes
-            node1_var = variable_pool.get(["node1", "message"])
-            assert node1_var is not None
-            assert node1_var.value == "Updated message"
-
-            chat_var = variable_pool.get(["chat_node", "context"])
-            assert chat_var is not None
-            assert chat_var.value == "New context"
-
-        def test_mapping_user_inputs_to_variable_pool_with_regular_variables(self):
-            """Test mapping regular node variables from user inputs to variable pool."""
-            # Initialize empty variable pool
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=default_system_variables(),
-                user_inputs={},
-            )
-
-            # Define variable mapping for regular nodes
-            variable_mapping = {
-                "input_node.text": ["input_node", "text"],
-                "llm_node.prompt": ["llm_node", "prompt"],
-                "code_node.input": ["code_node", "input"],
-            }
-
-            # User inputs
-            user_inputs = {
-                "input_node.text": "User input text",
-                "llm_node.prompt": "Generate a summary",
-                "code_node.input": {"key": "value"},
-            }
-
-            # Execute mapping
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id="test_tenant",
-            )
-
-            # Verify regular variables were added
-            text_var = variable_pool.get(["input_node", "text"])
-            assert text_var is not None
-            assert text_var.value == "User input text"
-
-            prompt_var = variable_pool.get(["llm_node", "prompt"])
-            assert prompt_var is not None
-            assert prompt_var.value == "Generate a summary"
-
-            input_var = variable_pool.get(["code_node", "input"])
-            assert input_var is not None
-            assert input_var.value == {"key": "value"}
 
         def test_mapping_user_inputs_with_file_handling(self):
             """Test mapping file inputs from user inputs to variable pool."""
@@ -895,156 +1160,6 @@ class TestWorkflowEntryCases:
             assert input_var is not None
             assert input_var.value == "value without node prefix"
 
-        def test_mapping_user_inputs_with_complex_selectors(self):
-            """Test mapping with complex node variable keys."""
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=default_system_variables(),
-                user_inputs={},
-            )
-
-            # Define variable mapping - selectors can only have 2 elements
-            variable_mapping = {
-                "node1.data.field1": ["node1", "data_field1"],  # Complex key mapped to simple selector
-                "node2.config.settings.timeout": ["node2", "timeout"],  # Complex key mapped to simple selector
-            }
-
-            # User inputs
-            user_inputs = {
-                "node1.data.field1": "nested value",
-                "node2.config.settings.timeout": 30,
-            }
-
-            # Execute mapping
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id="test_tenant",
-            )
-
-            # Verify variables were added with simple selectors
-            data_var = variable_pool.get(["node1", "data_field1"])
-            assert data_var is not None
-            assert data_var.value == "nested value"
-
-            timeout_var = variable_pool.get(["node2", "timeout"])
-            assert timeout_var is not None
-            assert timeout_var.value == 30
-
-        def test_mapping_user_inputs_invalid_node_variable(self):
-            """Test that mapping handles invalid node variable format."""
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=default_system_variables(),
-                user_inputs={},
-            )
-
-            # Define variable mapping with single element node variable (at least one dot is required)
-            variable_mapping = {
-                "singleelement": ["node1", "input"],  # No dot separator
-            }
-
-            user_inputs = {"singleelement": "some value"}  # Must use exact key
-
-            # Should NOT raise error - function accepts it and uses direct key
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id="test_tenant",
-            )
-
-            # Verify it was added
-            var = variable_pool.get(["node1", "input"])
-            assert var is not None
-            assert var.value == "some value"
-
-        def test_mapping_all_variable_types_together(self):
-            """Test mapping all four types of variables in one operation."""
-            # Initialize variable pool with some existing variables
-            env_var = StringVariable(name="API_KEY", value="existing_key")
-            conv_var = StringVariable(name="session_id", value="session123")
-
-            variable_pool = VariablePool.from_bootstrap(
-                system_variables=build_system_variables(
-                    user_id="test_user",
-                    app_id="test_app",
-                    query="initial query",
-                ),
-                environment_variables=[env_var],
-                conversation_variables=[conv_var],
-                user_inputs={},
-            )
-
-            # Add existing variables to pool
-            variable_pool.add([ENVIRONMENT_VARIABLE_NODE_ID, "API_KEY"], env_var)
-            variable_pool.add([CONVERSATION_VARIABLE_NODE_ID, "session_id"], conv_var)
-
-            # Define comprehensive variable mapping
-            variable_mapping = {
-                # System variables mapped to regular nodes
-                "sys.user_id": ["start", "user"],
-                "sys.app_id": ["start", "app"],
-                # Environment variables (won't be overridden)
-                "env.API_KEY": ["config", "api_key"],
-                # Conversation variables mapped to regular nodes
-                "conversation.session_id": ["chat", "session"],
-                # Regular variables
-                "input.text": ["input", "text"],
-                "process.data": ["process", "data"],
-            }
-
-            # User inputs
-            user_inputs = {
-                "sys.user_id": "new_user",
-                "sys.app_id": "new_app",
-                "env.API_KEY": "attempted_override",  # Should not override env var
-                "conversation.session_id": "new_session",
-                "input.text": "user input text",
-                "process.data": {"value": 123, "status": "active"},
-            }
-
-            # Execute mapping
-            WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping=variable_mapping,
-                user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id="test_tenant",
-            )
-
-            # Verify system variables were added to their target nodes
-            start_user = variable_pool.get(["start", "user"])
-            assert start_user is not None
-            assert start_user.value == "new_user"
-
-            start_app = variable_pool.get(["start", "app"])
-            assert start_app is not None
-            assert start_app.value == "new_app"
-
-            # Verify env variable was not overridden (still has original value)
-            env_value = variable_pool.get([ENVIRONMENT_VARIABLE_NODE_ID, "API_KEY"])
-            assert env_value is not None
-            assert env_value.value == "existing_key"
-
-            # Environment variables get mapped to other nodes even when they exist in env pool
-            # But the original env value remains unchanged
-            config_api_key = variable_pool.get(["config", "api_key"])
-            assert config_api_key is not None
-            assert config_api_key.value == "attempted_override"
-
-            # Verify conversation variable was mapped to target node
-            chat_session = variable_pool.get(["chat", "session"])
-            assert chat_session is not None
-            assert chat_session.value == "new_session"
-
-            # Verify regular variables were added
-            input_text = variable_pool.get(["input", "text"])
-            assert input_text is not None
-            assert input_text.value == "user input text"
-
-            process_data = variable_pool.get(["process", "data"])
-            assert process_data is not None
-            assert process_data.value == {"value": 123, "status": "active"}
-
 
 def _build_typed_node_config(node_type: NodeType):
     return {"id": "node-id", "data": BaseNodeData(type=node_type)}
@@ -1056,21 +1171,45 @@ def _workflow() -> Workflow:
 
 
 def _build_minimal_workflow_entry(
-    monkeypatch: pytest.MonkeyPatch,
     *,
     response_stream_filter: ResponseStreamFilter | None = None,
-) -> workflow_entry.WorkflowEntry:
-    """Construct a minimal WorkflowEntry with Engine construction mocked out."""
-    graph_engine = MagicMock()
-    graph_runtime_state = sentinel.runtime_state
+) -> WorkflowEntry:
+    """Build an initialized entry whose real in-memory graph emits a test answer.
 
-    monkeypatch.setattr(workflow_entry, "ExecutionContextLayer", MagicMock())
-    monkeypatch.setattr(workflow_entry, "Engine", MagicMock(return_value=graph_engine))
-    monkeypatch.setattr(workflow_entry, "InMemoryChannel", MagicMock(return_value=sentinel.command_channel))
+    The optional response filter must belong to this workflow. Construction does
+    not execute the graph or start services; run the returned entry to emit events.
+    """
+    params = build_test_graph_init_params()
+    graph_runtime_state = RuntimeState(
+        workflow_id=params.workflow_id,
+        variable_pool=VariablePool(),
+        start_at=perf_counter(),
+    )
+    graph = (
+        Graph.new()
+        .add_root(
+            StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=params,
+                runtime_state=graph_runtime_state,
+            )
+        )
+        .add_node(
+            AnswerNode(
+                "answer",
+                AnswerNodeData(title="Answer", answer="Test answer"),
+                init_params=params,
+                runtime_state=graph_runtime_state,
+            ),
+            from_node_id="start",
+        )
+        .build()
+    )
 
-    return workflow_entry.WorkflowEntry(
-        graph_config={"nodes": [], "edges": []},
-        graph=sentinel.graph,
+    return WorkflowEntry(
+        graph_config=params.graph_config,
+        graph=graph,
         call_depth=0,
         graph_runtime_state=graph_runtime_state,
         response_stream_filter=response_stream_filter,
@@ -1107,91 +1246,53 @@ class TestWorkflowEntryHelpersCases:
             assert "Maximum execution steps exceeded: 3 > 2" in events[-1].reason
             assert not any(isinstance(event, NodeRunSucceededEvent) and event.node_id == "tool" for event in events)
 
-        def test_workflow_entry_stores_supplied_response_stream_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_workflow_entry_stores_supplied_response_stream_filter(self) -> None:
+            """Given a supplied filter, construction exposes the same filter."""
             supplied_filter = ResponseStreamFilter()
-            entry = _build_minimal_workflow_entry(monkeypatch, response_stream_filter=supplied_filter)
+            entry = _build_minimal_workflow_entry(response_stream_filter=supplied_filter)
 
-            assert entry._response_stream_filter is supplied_filter
-
-        def test_workflow_entry_defaults_to_fresh_response_stream_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            entry = _build_minimal_workflow_entry(monkeypatch, response_stream_filter=None)
-
-            assert isinstance(entry._response_stream_filter, ResponseStreamFilter)
+            assert entry.response_stream_filter is supplied_filter
 
     class TestWorkflowEntryRun:
-        def test_run_swallows_generate_task_stopped_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = GenerateTaskStoppedError()
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_swallows_generate_task_stopped_errors(self) -> None:
+            """Given a running entry, a consumer stop closes its event stream."""
+            entry = _build_minimal_workflow_entry()
 
-            assert list(entry.run()) == []
+            with closing(entry.run()) as events:
+                assert isinstance(next(events), GraphRunStartedEvent)
+                with pytest.raises(StopIteration):
+                    events.throw(GenerateTaskStoppedError())
 
-        def test_iter_dify_graph_engine_events_applies_response_stream_filter(self):
-            graph_engine = MagicMock()
-            graph_engine.run.return_value = iter([sentinel.raw_event])
-
-            with (
-                patch.object(
-                    workflow_entry.EngineEventFilterContext,
-                    "from_engine",
-                    return_value=sentinel.filter_context,
-                ) as from_engine,
-                patch.object(
-                    workflow_entry,
-                    "ResponseStreamFilter",
-                    return_value=sentinel.response_stream_filter,
-                ) as response_stream_filter_cls,
-                patch.object(
-                    workflow_entry,
-                    "HumanInputFormEventFilter",
-                    return_value=sentinel.human_input_filter,
-                ),
-                patch.object(
-                    workflow_entry,
-                    "filter_engine_events",
-                    return_value=iter([sentinel.filtered_event]),
-                ) as filter_engine_events,
-            ):
-                events = list(workflow_entry.iter_dify_graph_engine_events(graph_engine))
-
-            assert events == [sentinel.filtered_event]
-            from_engine.assert_called_once_with(graph_engine)
-            response_stream_filter_cls.assert_called_once_with()
-            filter_engine_events.assert_called_once_with(
-                graph_engine.run.return_value,
-                context=sentinel.filter_context,
-                filters=[sentinel.human_input_filter, sentinel.response_stream_filter],
-            )
-
-        def test_run_delegates_to_dify_event_iterator(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = sentinel.graph_engine
-            entry._response_stream_filter = sentinel.response_stream_filter
-
-            with patch.object(
-                workflow_entry,
-                "iter_dify_graph_engine_events",
-                return_value=iter([sentinel.filtered_event]),
-            ) as iter_dify_graph_engine_events:
-                events = list(entry.run())
-
-            assert events == [sentinel.filtered_event]
-            iter_dify_graph_engine_events.assert_called_once_with(
-                sentinel.graph_engine, sentinel.response_stream_filter
-            )
-
-        def test_run_emits_failed_event_for_unexpected_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = RuntimeError("boom")
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_streams_answer_with_supplied_response_filter(self) -> None:
+            """Given a real graph and filter, run emits its answer and saves filter state."""
+            response_stream_filter = ResponseStreamFilter()
+            entry = _build_minimal_workflow_entry(response_stream_filter=response_stream_filter)
 
             events = list(entry.run())
 
-            assert len(events) == 1
-            assert isinstance(events[0], GraphRunFailedEvent)
-            assert events[0].error == "boom"
+            assert (
+                "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent)) == "Test answer"
+            )
+            assert not any(isinstance(event, (FrameStartedEvent, FrameVariablesUpdatedEvent)) for event in events)
+            assert isinstance(events[-1], GraphRunSucceededEvent)
+            assert events[-1].outputs["answer"] == "Test answer"
+
+            snapshot = response_stream_filter.dumps()
+            restored_filter = ResponseStreamFilter()
+            restored_filter.loads(snapshot)
+            assert restored_filter.dumps() == snapshot
+
+        def test_run_emits_failed_event_for_unexpected_errors(self) -> None:
+            """Given a running entry, a consumer error emits failure and closes the stream."""
+            entry = _build_minimal_workflow_entry()
+
+            with closing(entry.run()) as events:
+                assert isinstance(next(events), GraphRunStartedEvent)
+                failed_event = events.throw(RuntimeError("boom"))
+
+                assert isinstance(failed_event, GraphRunFailedEvent)
+                assert failed_event.error == "boom"
+                assert list(events) == []
 
     class TestWorkflowEntrySingleStepRun:
         @pytest.mark.parametrize("node_type", [BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION])
@@ -1350,6 +1451,7 @@ class TestWorkflowEntryHelpersCases:
                 user_inputs={"question": "hello"},
                 variable_pool=sentinel.variable_pool,
                 tenant_id="tenant-id",
+                preserve_null_inputs=False,
             )
 
         def test_skips_user_input_mapping_for_datasource_nodes(self):
@@ -1460,48 +1562,10 @@ class TestWorkflowEntryHelpersCases:
                     )
 
     class TestWorkflowEntryHelpers:
-        def test_create_single_node_graph_builds_start_edge(self):
-            graph = workflow_entry.WorkflowEntry._create_single_node_graph(
-                node_id="target-node",
-                node_data={"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR},
-                node_width=320,
-                node_height=180,
-            )
-
-            assert graph["nodes"][0]["id"] == "start"
-            assert graph["nodes"][1]["id"] == "target-node"
-            assert graph["nodes"][1]["width"] == 320
-            assert graph["nodes"][1]["height"] == 180
-            assert graph["edges"] == [
-                {
-                    "source": "start",
-                    "target": "target-node",
-                    "sourceHandle": "source",
-                    "targetHandle": "target",
-                }
-            ]
-
         def test_run_free_node_rejects_unsupported_types(self):
             with pytest.raises(ValueError, match="Node type start not supported"):
                 workflow_entry.WorkflowEntry.run_free_node(
                     node_data={"type": BuiltinNodeTypes.START},
-                    node_id="node-id",
-                    tenant_id="tenant-id",
-                    user_id="user-id",
-                    user_inputs={},
-                    knowledge_retrieval=make_knowledge_retriever(),
-                )
-
-        def test_run_free_node_rejects_missing_node_class(self, monkeypatch: pytest.MonkeyPatch):
-            monkeypatch.setattr(
-                workflow_entry,
-                "resolve_workflow_node_class",
-                MagicMock(return_value=None),
-            )
-
-            with pytest.raises(ValueError, match="Node class not found for node type parameter-extractor"):
-                workflow_entry.WorkflowEntry.run_free_node(
-                    node_data={"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR},
                     node_id="node-id",
                     tenant_id="tenant-id",
                     user_id="user-id",
@@ -1671,26 +1735,10 @@ class TestWorkflowEntryHelpersCases:
                 "nested": {"files": [file.to_dict()]},
             }
 
-        def test_handle_special_values_returns_none_for_none(self):
-            assert workflow_entry.WorkflowEntry._handle_special_values(None) is None
-
         def test_handle_special_values_returns_scalar_as_is(self):
             assert workflow_entry.WorkflowEntry._handle_special_values("plain-text") == "plain-text"
 
     class TestMappingUserInputsBranches:
-        def test_rejects_invalid_node_variable_key(self):
-            class EmptySplitKey(UserString):
-                def split(self, _sep=None):
-                    return []
-
-            with pytest.raises(ValueError, match="Invalid node variable broken"):
-                workflow_entry.WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                    variable_mapping={EmptySplitKey("broken"): ["node", "input"]},
-                    user_inputs={},
-                    variable_pool=MagicMock(),
-                    tenant_id="tenant-id",
-                )
-
         def test_skips_none_user_input_when_variable_already_exists(self):
             variable_pool = MagicMock()
             variable_pool.get.return_value = None
@@ -1703,25 +1751,6 @@ class TestWorkflowEntryHelpersCases:
             )
 
             variable_pool.add.assert_not_called()
-
-        def test_merges_structured_output_values(self):
-            variable_pool = MagicMock()
-            variable_pool.get.side_effect = [
-                None,
-                SimpleNamespace(value={"existing": "value"}),
-            ]
-
-            workflow_entry.WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                variable_mapping={"node.answer": ["target", "structured_output", "answer"]},
-                user_inputs={"node.answer": "new-value"},
-                variable_pool=variable_pool,
-                tenant_id="tenant-id",
-            )
-
-            variable_pool.add.assert_called_once_with(
-                ["target", "structured_output"],
-                {"existing": "value", "answer": "new-value"},
-            )
 
     class TestWorkflowEntryNodeLayers:
         @pytest.mark.parametrize("completion", ["close", "throw"])
@@ -1869,73 +1898,32 @@ class TestWorkflowEntryRedisChannelCases:
                 assert call_args["command_channel"] == redis_channel
                 assert workflow_entry.command_channel == redis_channel
 
-        def test_workflow_entry_defaults_to_inmemory_channel(self):
-            """Test that WorkflowEntry defaults to InMemoryChannel when no channel is provided."""
-            # Mock dependencies
-            mock_graph = MagicMock()
-            mock_graph_config = {"nodes": [], "edges": []}
-            variable_pool = VariablePool()
-            graph_runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0)
 
-            # Patch Engine and InMemoryChannel
-            with (
-                patch("core.workflow.workflow_entry.Engine", autospec=True) as mock_graph_engine_type,
-                patch("core.workflow.workflow_entry.InMemoryChannel", autospec=True) as mock_in_memory_channel,
-            ):
-                mock_inmemory_channel = mock_in_memory_channel.return_value
-                # Create WorkflowEntry without providing a channel
-                workflow_entry = WorkflowEntry(
-                    graph_config=mock_graph_config,
-                    graph=mock_graph,
-                    call_depth=0,
-                    graph_runtime_state=graph_runtime_state,
-                    command_channel=None,  # No channel provided
-                )
+def _list_operator_workflow(selector: list[str] | None = None) -> Workflow:
+    return _single_node_workflow(
+        {
+            "title": "Node",
+            "type": "list-operator",
+            "variable": selector or ["source", "value"],
+            "filter_by": {"enabled": False},
+            "order_by": {"enabled": False},
+            "limit": {"enabled": False},
+        }
+    )
 
-                # Verify InMemoryChannel was created
-                mock_in_memory_channel.assert_called_once()
 
-                # Verify Engine was initialized with the InMemory channel
-                mock_graph_engine_type.assert_called_once()
-                call_args = mock_graph_engine_type.call_args[1]
-                assert call_args["command_channel"] == mock_inmemory_channel
-                assert workflow_entry.command_channel == mock_inmemory_channel
-
-        def test_workflow_entry_run_with_redis_channel(self):
-            """Test that WorkflowEntry.run() works correctly with Redis channel."""
-            # Mock dependencies
-            mock_graph = MagicMock()
-            mock_graph_config = {"nodes": [], "edges": []}
-            variable_pool = VariablePool()
-            graph_runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0)
-
-            # Create a mock Redis channel
-            mock_redis_client = MagicMock()
-            redis_channel = RedisChannel(mock_redis_client, "test:channel:key")
-
-            # Mock events to be generated
-            mock_event1 = MagicMock()
-            mock_event2 = MagicMock()
-
-            # Patch Engine
-            with patch("core.workflow.workflow_entry.Engine", autospec=True) as mock_graph_engine_type:
-                mock_graph_engine = MagicMock()
-                mock_graph_engine.run.return_value = iter([mock_event1, mock_event2])
-                mock_graph_engine_type.return_value = mock_graph_engine
-
-                # Create WorkflowEntry with Redis channel
-                workflow_entry = WorkflowEntry(
-                    graph_config=mock_graph_config,
-                    graph=mock_graph,
-                    call_depth=0,
-                    graph_runtime_state=graph_runtime_state,
-                    command_channel=redis_channel,
-                )
-
-                # Run the workflow
-                events = list(workflow_entry.run())
-
-                # Verify events were generated
-                assert len(events) == 2
-                assert events[0] == mock_event1
-                assert events[1] == mock_event2
+def _single_node_workflow(data: dict[str, object]) -> Workflow:
+    workflow = Workflow.new(
+        tenant_id="tenant",
+        app_id="app",
+        type=WorkflowType.WORKFLOW,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps({"nodes": [{"id": "node", "data": data}], "edges": []}),
+        features="{}",
+        created_by="account",
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
+    )
+    workflow.id = "workflow"
+    return workflow

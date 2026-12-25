@@ -1,4 +1,5 @@
 import type { NodeTracing } from '@/types/workflow'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
 import { LogSubItemTrigger } from '../log-sub-item-trigger'
 
@@ -18,10 +19,8 @@ const RetryLogTrigger = ({ nodeInfo, onShowRetryResultList }: RetryLogTriggerPro
 
   return (
     <LogSubItemTrigger icon="i-ri-restart-fill" onClick={handleShowRetryResultList}>
-      {t(($) => $['nodes.common.retry.retries'], {
-        ns: 'workflow',
-        num: retryDetail?.length ?? 0,
-      })}
+      {t(($) => $['nodes.common.retry.retriesLabel'], { ns: 'workflow' })}
+      <Badge size="xs">{retryDetail?.length ?? 0}</Badge>
     </LogSubItemTrigger>
   )
 }

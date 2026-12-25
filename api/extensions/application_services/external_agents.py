@@ -1,29 +1,24 @@
 """Composition root for External Agent control, execution, files and observations."""
 
+from __future__ import annotations
+
 import logging
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from celery import current_app as celery_app
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.external_agents.call_usage import MetadataCallUsageProof
-from adapters.external_agents.control_adapters import (
-    DifyExternalIconURLs,
-    WorkspaceExternalAssetAccess,
-    WorkspaceExternalSecretCodec,
-)
 from adapters.external_agents.files import DifyFileAdapter, RemoteFileRequester
 from adapters.external_agents.gateway import A2AGateway
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder
-from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
-from adapters.external_agents.test_files import ExternalTestFileUpload
+from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
 from adapters.external_agents.transport import BoundedTransport, SSRFRequester
-from adapters.external_agents.workflow_access import ExternalWorkflowBindingAccess
-from adapters.external_agents.workflow_node import DifyExternalWorkflowWake
+from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
 from configs import dify_config
-from extensions.application_services.rbac import RBACServices
-from extensions.application_services.tracing import TracingServices
 from extensions.ext_storage import storage
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
@@ -37,28 +32,36 @@ from repositories.external_agents.observability_repository import (
     ExternalObservabilityRepository,
 )
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
-from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
-from repositories.external_agents.test_file_repository import ExternalTestFileRepository
-from repositories.external_agents.workflow_bindings import ExternalWorkflowBindingRepository
-from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.external_agents.asset_service import ExternalAssetService
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
 from services.external_agents.file_profile import FILE_MODES, FileLimits, supported_input_file_types
 from services.external_agents.invocation_service import ExternalInvocationService
-from services.external_agents.observability import ExternalObservabilityService
+from services.external_agents.observability import (
+    ExternalObservabilityService,
+    ExternalObservationAccess,
+    InvocationObservationOwner,
+    MonitoringScope,
+    ObservationAccessDeniedError,
+)
 from services.external_agents.retention import ExternalRetentionService
 from services.external_agents.runtime_contracts import RuntimeClock, RuntimeSettings
-from services.external_agents.test_file_access import ExternalTestFileAccessService
-from services.external_agents.test_service import ExternalTestService
 from services.external_agents.traceability import TraceabilityNormalizer, TraceLimits
-from services.external_agents.tracing_config import ExternalTraceDeliveryService, ExternalTracingConfigService
-from services.external_agents.workflow_binding_service import ExternalWorkflowBindingService
+from services.external_agents.tracing_config import ExternalTraceDeliveryService
 from services.file_service import FileService
 from services.tracing.adapters import WorkspaceTracingSecretCipher
 from services.tracing.egress import SSRFEgress
 from services.tracing.providers import ProviderConfigCodec
 from services.tracing.registry import EntryPointTraceProviderCatalog
+
+if TYPE_CHECKING:
+    from extensions.application_services.rbac import RBACServices
+    from extensions.application_services.tracing import TracingServices
+    from repositories.workspace.workspace_repository import WorkspaceRepository
+    from services.external_agents.asset_service import ExternalAssetService
+    from services.external_agents.test_file_access import ExternalTestFileAccessService
+    from services.external_agents.test_service import ExternalTestService
+    from services.external_agents.tracing_config import ExternalTracingConfigService
+    from services.external_agents.workflow_binding_service import ExternalWorkflowBindingService
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +80,17 @@ def _resume(workflow_run_id: str) -> None:
     from tasks.app_generate import resume_app_execution
 
     resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": workflow_run_id}})
+
+
+def _resume_from_worker(workflow_run_id: str) -> None:
+    """Publish the existing resume contract without importing the workflow executor."""
+    from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
+
+    celery_app.send_task(
+        RESUME_APP_EXECUTION_TASK,
+        kwargs={"payload": {"workflow_run_id": workflow_run_id}},
+        queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,31 +142,79 @@ class ExternalAgentServices:
         """Wake this capability's dedicated consumer without activating legacy cleanup.
 
         Commands are already durable before publication. Broker failure leaves
-        them available to the same queue's periodic sweep; it never authorizes a
+        them available to the control queue's periodic sweep; it never authorizes a
         second business Send or requires consuming unrelated retention work.
         """
         try:
             celery_app.send_task(
-                "tasks.external_agent_task.drain_external_commands", queue=dify_config.EXTERNAL_AGENTS_QUEUE
+                "tasks.external_agent_task.drain_external_commands",
+                queue=dify_config.external_agents_control_queue,
+                expires=30,
             )
         except Exception:
             # Durable Commands are the source of truth; beat recovers a missed wakeup.
             logger.warning("External Agent command wakeup could not reach the broker")
 
 
-def build_external_agent_services(
+@dataclass(frozen=True, slots=True)
+class ExternalAgentTaskServices:
+    """The four capabilities consumed by durable Celery tasks, not the HTTP graph."""
+
+    runtime: ExternalInvocationService
+    repository: ExternalRuntimeRepository
+    retention: ExternalRetentionService
+    trace_delivery: ExternalTraceDeliveryService
+
+
+@dataclass(frozen=True, slots=True)
+class _RuntimeComponents:
+    tasks: ExternalAgentTaskServices
+    clock: _Clock
+    ids: _Ids
+    codec: WorkspaceExternalSecretCodec
+    assets: ExternalAssetRepository
+    limits: ExternalAgentLimits
+    file_limits: FileLimits
+    settings: RuntimeSettings
+    gateway: A2AGateway
+    remote: BoundedTransport
+    temporary_copies: DatabaseTemporaryTestFileRemover
+    observations: ExternalObservabilityRepository
+    observation_service: ExternalObservabilityService
+
+
+class _TaskObservationAccess:
+    """No Console identity is admitted by the worker's application context.
+
+    Internal observation writes independently revalidate their durable owner
+    chain. Any accidental public read/manage operation must fail closed rather
+    than grant permission or construct unrelated membership services.
+    """
+
+    def trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
+        raise ObservationAccessDeniedError("External observation requires Console admission.")
+
+    def monitor(self, context: RequestContext, agent_id: str) -> MonitoringScope:
+        raise ObservationAccessDeniedError("External observation requires Console admission.")
+
+    def manage(self, context: RequestContext, agent_id: str) -> None:
+        raise ObservationAccessDeniedError("External observation requires Console admission.")
+
+
+def _build_runtime(
     *,
     sessions: sessionmaker[Session],
-    workspaces: WorkspaceRepository,
-    rbac: RBACServices,
-    tracing: TracingServices,
     files: FileService,
-) -> ExternalAgentServices:
+    observation_access: ExternalObservationAccess,
+    enqueue_resume: Callable[[str], None],
+) -> _RuntimeComponents:
+    """Compose one process-local runtime used by both the API and native task child.
+
+    Both roots share the exact gateway, file, SQL, observation and lease policies.
+    The worker app exposes only durable task services, with no public admission.
+    """
     clock, ids = _Clock(), _Ids()
     codec = WorkspaceExternalSecretCodec()
-    access = WorkspaceExternalAssetAccess(
-        workspaces=workspaces, permissions=rbac.members, rbac_enabled=dify_config.RBAC_ENABLED
-    )
     assets = ExternalAssetRepository(session_factory=sessions)
     limits = ExternalAgentLimits(
         logical_budget_seconds=min(
@@ -167,6 +229,7 @@ def build_external_agent_services(
         max_background_queries=dify_config.EXTERNAL_AGENTS_BACKGROUND_MAX_QUERIES,
         workspace_query_concurrency=dify_config.EXTERNAL_AGENTS_WORKSPACE_QUERY_CONCURRENCY,
         endpoint_query_concurrency=dify_config.EXTERNAL_AGENTS_ENDPOINT_QUERY_CONCURRENCY,
+        query_defer_seconds=dify_config.EXTERNAL_AGENTS_QUERY_DEFER_SECONDS,
     )
     file_limits = FileLimits(
         max_files=min(dify_config.EXTERNAL_AGENTS_MAX_FILES, dify_config.UPLOAD_FILE_BATCH_LIMIT),
@@ -191,6 +254,7 @@ def build_external_agent_services(
         background_max_queries=limits.max_background_queries,
         workspace_query_concurrency=limits.workspace_query_concurrency,
         endpoint_query_concurrency=limits.endpoint_query_concurrency,
+        query_defer_seconds=limits.query_defer_seconds,
     )
     transport_settings = {
         "max_concurrent_io": dify_config.EXTERNAL_AGENTS_IO_CONCURRENCY,
@@ -211,7 +275,6 @@ def build_external_agent_services(
     )
     trace_limits = TraceLimits()
     observations = ExternalObservabilityRepository(sessions=sessions, limits=trace_limits)
-    observation_access = DatabaseExternalObservationAccess(sessions=sessions, assets=access, permissions=rbac.members)
     observation_service = ExternalObservabilityService(
         store=observations,
         access=observation_access,
@@ -255,12 +318,81 @@ def build_external_agent_services(
         outputs=normalizer,
         observer=normalizer,
         wake=DifyExternalWorkflowWake(
-            sessions=sessions, enqueue_resume=_resume, usage=observations, files=files, now=clock.now
+            sessions=sessions, enqueue_resume=enqueue_resume, usage=observations, files=files, now=clock.now
         ),
         clock=clock,
         ids=ids,
         settings=settings,
     )
+    return _RuntimeComponents(
+        tasks=ExternalAgentTaskServices(
+            runtime=runtime,
+            repository=repository,
+            trace_delivery=trace_delivery,
+            retention=ExternalRetentionService(store=observations, files=temporary_copies),
+        ),
+        clock=clock,
+        ids=ids,
+        codec=codec,
+        assets=assets,
+        limits=limits,
+        file_limits=file_limits,
+        settings=settings,
+        gateway=gateway,
+        remote=remote,
+        temporary_copies=temporary_copies,
+        observations=observations,
+        observation_service=observation_service,
+    )
+
+
+def build_external_agent_task_services(
+    *, sessions: sessionmaker[Session], files: FileService
+) -> ExternalAgentTaskServices:
+    """Build only the durable runtime; all native dependencies belong to this process."""
+    return _build_runtime(
+        sessions=sessions, files=files, observation_access=_TaskObservationAccess(), enqueue_resume=_resume_from_worker
+    ).tasks
+
+
+def build_external_agent_services(
+    *,
+    sessions: sessionmaker[Session],
+    workspaces: WorkspaceRepository,
+    rbac: RBACServices,
+    tracing: TracingServices,
+    files: FileService,
+) -> ExternalAgentServices:
+    """Compose the public control plane on the same durable runtime as the worker."""
+    from adapters.external_agents.control_adapters import DifyExternalIconURLs, WorkspaceExternalAssetAccess
+    from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
+    from adapters.external_agents.test_files import ExternalTestFileUpload
+    from adapters.external_agents.workflow_access import ExternalWorkflowBindingAccess
+    from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
+    from repositories.external_agents.test_file_repository import ExternalTestFileRepository
+    from repositories.external_agents.workflow_bindings import ExternalWorkflowBindingRepository
+    from services.external_agents.asset_service import ExternalAssetService
+    from services.external_agents.test_file_access import ExternalTestFileAccessService
+    from services.external_agents.test_service import ExternalTestService
+    from services.external_agents.tracing_config import ExternalTracingConfigService
+    from services.external_agents.workflow_binding_service import ExternalWorkflowBindingService
+
+    access = WorkspaceExternalAssetAccess(
+        workspaces=workspaces, permissions=rbac.members, rbac_enabled=dify_config.RBAC_ENABLED
+    )
+    observation_access = DatabaseExternalObservationAccess(sessions=sessions, assets=access, permissions=rbac.members)
+    components = _build_runtime(
+        sessions=sessions,
+        files=files,
+        observation_access=observation_access,
+        enqueue_resume=_resume,
+    )
+    clock, ids, codec, assets = components.clock, components.ids, components.codec, components.assets
+    limits, file_limits, settings = components.limits, components.file_limits, components.settings
+    runtime, repository = components.tasks.runtime, components.tasks.repository
+    observations, observation_service = components.observations, components.observation_service
+    gateway, remote, temporary_copies = components.gateway, components.remote, components.temporary_copies
+    trace_delivery = components.tasks.trace_delivery
     return ExternalAgentServices(
         enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
         test_file_access=ExternalTestFileAccessService(
@@ -310,7 +442,7 @@ def build_external_agent_services(
             store=observations, access=observation_access, provider=tracing.provider_configs
         ),
         trace_delivery=trace_delivery,
-        retention=ExternalRetentionService(store=observations, files=temporary_copies),
+        retention=components.tasks.retention,
         settings=settings,
         limits=limits,
         file_limits=file_limits,

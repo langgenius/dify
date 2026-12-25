@@ -19,10 +19,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import ConfirmAddVar from '@/app/components/app/configuration/config-prompt/confirm-add-var'
-import { getInputKeys } from '@/app/components/base/block-input'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { checkKeys, getNewVar } from '@/utils/var'
+import { checkKeys, getInputKeys, getNewVar } from '@/utils/var'
 
 type OpeningSettingModalProps = {
   data: OpeningStatement
@@ -286,7 +285,7 @@ const OpeningSettingModal = ({
               value={tempValue}
               onChange={setTempValue}
               placeholder={openerPlaceholder}
-              placeholderClassName="break-words whitespace-pre-wrap pr-8"
+              placeholderClassName="break-words whitespace-pre-wrap pe-8"
               variableBlock={{
                 show: true,
                 variables: [

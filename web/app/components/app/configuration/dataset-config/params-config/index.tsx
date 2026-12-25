@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
@@ -105,7 +104,7 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
     <div>
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         className={cn('h-7', rerankSettingModalOpen && 'bg-components-button-ghost-bg-hover')}
         onClick={() => {
           setRerankSettingModalOpen(true)

@@ -1,5 +1,4 @@
-'use client'
-
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
@@ -27,8 +26,7 @@ import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
 const SPACE_PAGE_SIZE = 50
 const MAX_CONTROL_SPACES = 10
 
-type Props = {
-  modal?: boolean
+type Props = Pick<DialogProps, 'modal'> & {
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   selectedSpaces: KnowledgeRetrievalV2SpaceSummary[]
 }
@@ -116,7 +114,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
           if (!open) close()
         }}
       >
-        <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+        <DialogContent className="w-100">
           <DialogHeader>
             <DialogTitle>
               {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}
@@ -148,7 +146,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                     {t(($) => $['nodes.knowledgeRetrievalV2.loadSpacesError'], { ns: 'workflow' })}
                   </p>
                   <Button
-                    size="small"
+                    size="sm"
                     loading={spacesQuery.isFetching}
                     onClick={() => void spacesQuery.refetch()}
                   >
@@ -232,7 +230,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                           ns: 'workflow',
                         })}
                       </p>
-                      <Button size="small" onClick={() => void spacesQuery.fetchNextPage()}>
+                      <Button size="sm" onClick={() => void spacesQuery.fetchNextPage()}>
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>

@@ -124,6 +124,7 @@ def admit_authentication_requests(
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     monkeypatch.setattr(wraps.SystemFeatureService, "is_email_password_login_enabled", lambda: True)
+    monkeypatch.setattr(wraps.SystemFeatureService, "is_email_code_login_enabled", lambda: True)
 
 
 @pytest.fixture
@@ -283,6 +284,40 @@ def test_email_code_login_decodes_code_and_serializes_tokens(
             invite_token="invite-token",
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "view", "payload"),
+    [
+        pytest.param(
+            "/email-code-login",
+            lambda: login.EmailCodeLoginSendEmailApi().post(),
+            {"email": "owner@example.com"},
+            id="send",
+        ),
+        pytest.param(
+            "/email-code-login/validity",
+            lambda: login.EmailCodeLoginApi().post(),
+            {"email": "owner@example.com", "code": _encode("123456"), "token": TEST_TOKEN},
+            id="verify",
+        ),
+    ],
+)
+def test_email_code_endpoints_reject_when_email_code_login_disabled(
+    app: Flask,
+    service: FakeAuthenticationService,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    view: Callable[[], object],
+    payload: dict[str, str],
+) -> None:
+    monkeypatch.setattr(wraps.SystemFeatureService, "is_email_code_login_enabled", lambda: False)
+
+    with app.test_request_context(path, method="POST", json=payload), pytest.raises(Forbidden):
+        view()
+
+    assert service.email_code_send_commands == []
+    assert service.email_code_login_commands == []
 
 
 def test_logout_revokes_cookie_and_clears_framework_identity(
@@ -554,6 +589,19 @@ def test_login_mode_contract_preserves_optional_refresh_body(config_overrides: C
         assert schemas[schema]["properties"]["mode"]["default"] == "console"
 
 
+_LOGIN_CONSOLE_APP: DifyApp | None = None
+
+
+def _get_login_console_app() -> DifyApp:
+    global _LOGIN_CONSOLE_APP
+    if _LOGIN_CONSOLE_APP is None:
+        app = DifyApp("account-session")
+        app.register_blueprint(console_bp)
+        ext_login.init_app(app)
+        _LOGIN_CONSOLE_APP = app
+    return _LOGIN_CONSOLE_APP
+
+
 @pytest.mark.parametrize("expired_access", [False, True])
 def test_logout_revokes_workspace_less_account_session_even_with_expired_access(
     sqlite_session: Session,
@@ -605,11 +653,9 @@ def test_logout_revokes_workspace_less_account_session_even_with_expired_access(
     monkeypatch.setattr(
         authentication, "_refresh_preparation", SQLAlchemyAccountRefreshPreparationGateway(accounts=accounts)
     )
-    app = DifyApp("account-session")
-    app.register_blueprint(console_bp)
-    ext_login.init_app(app)
-    ext_login.bind_account_loader(app, identity.load_user)
-    ext_login.bind_account_only_loader(app, identity.load_account)
+    app = _get_login_console_app()
+    monkeypatch.setitem(app.extensions, "account_identity_loader", identity.load_user)
+    monkeypatch.setitem(app.extensions, "account_only_identity_loader", identity.load_account)
     monkeypatch.setattr(ext_login.session_factory, "create_session", sqlite_session_factory)
     services = replace(
         application_service_graph, accounts=replace(application_service_graph.accounts, authentication=authentication)

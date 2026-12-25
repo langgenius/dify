@@ -8,11 +8,13 @@ from constants.trigger import (
 from enums import knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
 from enums.credentials import PermissionEnum as _PermissionEnum
+from enums.provider import ProviderQuotaType as _ProviderQuotaType
 
 ProcessRuleMode = knowledge.ProcessRuleMode
 DocumentCreatedFrom = knowledge.DocumentCreatedFrom
 CreatorUserRole = _CreatorUserRole
 PermissionEnum = _PermissionEnum
+ProviderQuotaType = _ProviderQuotaType
 
 
 class WorkflowRunTriggeredFrom(StrEnum):
@@ -321,24 +323,6 @@ class PromptType(StrEnum):
 
     SIMPLE = "simple"
     ADVANCED = "advanced"
-
-
-class ProviderQuotaType(StrEnum):
-    PAID = "paid"
-    """hosted paid quota"""
-
-    FREE = "free"
-    """third-party free quota"""
-
-    TRIAL = "trial"
-    """hosted trial quota"""
-
-    @staticmethod
-    def value_of(value: str) -> "ProviderQuotaType":
-        for member in ProviderQuotaType:
-            if member.value == value:
-                return member
-        raise ValueError(f"No matching enum found for value '{value}'")
 
 
 class ApiTokenType(StrEnum):

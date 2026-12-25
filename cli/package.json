@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/difyctl",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "description": "Dify command-line interface",
   "license": "Apache-2.0",
   "files": [
@@ -54,7 +54,6 @@
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "hono": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",

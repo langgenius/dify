@@ -1,13 +1,11 @@
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SSOAuth from '../sso-auth'
 
-const navigationMocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/webapp-signin' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const serviceMocks = vi.hoisted(() => ({
   fetchMembersOAuth2SSOUrl: vi.fn(),
@@ -15,22 +13,17 @@ const serviceMocks = vi.hoisted(() => ({
   fetchMembersSAMLSSOUrl: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: navigationMocks.push,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
-
 vi.mock('@/service/share', () => serviceMocks)
 
 describe('SSOAuth redirect security', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     Object.values(serviceMocks).forEach((mock) => mock.mockReset())
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: 'https://evil.example/chatbot/evil-app',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: 'https://evil.example/chatbot/evil-app',
+      })}`,
+    )
   })
 
   it('should use the login fallback without calling SSO when the redirect target is external', async () => {
@@ -40,7 +33,7 @@ describe('SSOAuth redirect security', () => {
     await user.click(screen.getByRole('button', { name: 'login.withSSO' }))
 
     await waitFor(() => {
-      expect(navigationMocks.replace).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
     expect(serviceMocks.fetchMembersSAMLSSOUrl).not.toHaveBeenCalled()
     expect(serviceMocks.fetchMembersOIDCSSOUrl).not.toHaveBeenCalled()
@@ -53,9 +46,11 @@ describe('SSOAuth redirect security', () => {
     [zSsoProtocol.enum.oauth2, serviceMocks.fetchMembersOAuth2SSOUrl],
   ])('should send the sanitized redirect target to %s SSO', async (protocol, serviceMock) => {
     const user = userEvent.setup()
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: encodeURIComponent('/chatbot/share-app?foo=bar'),
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: encodeURIComponent('/chatbot/share-app?foo=bar'),
+      })}`,
+    )
     serviceMock.mockResolvedValue({ url: 'https://idp.example/authorize' })
     render(<SSOAuth protocol={protocol} />)
 
@@ -64,6 +59,6 @@ describe('SSOAuth redirect security', () => {
     await waitFor(() => {
       expect(serviceMock).toHaveBeenCalledWith('share-app', '/chatbot/share-app?foo=bar')
     })
-    expect(navigationMocks.push).toHaveBeenCalledWith('https://idp.example/authorize')
+    expect(window.location.assign).toHaveBeenCalledWith('https://idp.example/authorize')
   })
 })

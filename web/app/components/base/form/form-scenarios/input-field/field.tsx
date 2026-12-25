@@ -28,7 +28,6 @@ const InputField = withForm({
       description,
       options,
       listeners,
-      popupProps,
     } = config
 
     const isAllConditionsMet = useSelector(form.store, (state) => {
@@ -120,7 +119,6 @@ const InputField = withForm({
                 showOptional,
               }}
               options={options!}
-              popupProps={popupProps}
             />
           )}
         </form.AppField>

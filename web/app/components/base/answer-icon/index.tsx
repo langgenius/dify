@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppIconType } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { resolveEmoji } from '@/utils/emoji'

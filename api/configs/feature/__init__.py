@@ -27,6 +27,22 @@ logger = logging.getLogger(__name__)
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
 MAX_OAUTH_TTL_DAYS: Final = 365
+DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 30
+MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 1
+MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 365
+
+
+def _clamp_days(name: str, value: object, *, default: int, minimum: int, maximum: int) -> int:
+    # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
+    try:
+        days = int(str(value))
+    except ValueError:
+        logger.warning("%s=%r is not an int; falling back to %d", name, value, default)
+        return default
+    clamped = min(max(days, minimum), maximum)
+    if clamped != days:
+        logger.warning("%s=%d outside %d-%d; clamping to %d", name, days, minimum, maximum, clamped)
+    return clamped
 
 
 @cache
@@ -704,8 +720,9 @@ class HttpConfig(BaseSettings):
     KNOWLEDGE_AGENT_ACCESS_ENABLED: bool = Field(
         description=(
             "Let members connect personal agents (Claude Code, Codex, any MCP client) to Agent Knowledge "
-            "Bases over MCP at /mcp/knowledge, with OAuth sign-in or personal tokens. Independent of "
-            "OPENAPI_ENABLED; workspace admins can still turn it off per workspace."
+            "Bases over MCP at /openapi/v1/mcp/knowledge (also /mcp/knowledge), with OAuth sign-in or personal "
+            "tokens. Independent of OPENAPI_ENABLED, but off while Agent Knowledge Base (KNOWLEDGE_FS_ENABLED) is off; "
+            "workspace admins can still turn it off per workspace."
         ),
         validation_alias=AliasChoices("KNOWLEDGE_AGENT_ACCESS_ENABLED"),
         default=True,
@@ -1060,6 +1077,11 @@ class WorkflowConfig(BaseSettings):
         default=False,
     )
 
+    WORKFLOW_POINT_AND_TALK_ENABLED: bool = Field(
+        description="Expose Workflow and Chatflow Point and Talk canvas editing (console routes + UI flag).",
+        default=True,
+    )
+
 
 class WorkflowNodeExecutionConfig(BaseSettings):
     """
@@ -1214,22 +1236,59 @@ class AuthConfig(BaseSettings):
     @field_validator("OAUTH_TTL_DAYS", mode="before")
     @classmethod
     def _clamp_oauth_ttl_days(cls, v: object) -> int:
-        # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
-        try:
-            value = int(str(v))
-        except ValueError:
-            logger.warning("OAUTH_TTL_DAYS=%r is not an int; falling back to %d", v, DEFAULT_OAUTH_TTL_DAYS)
-            return DEFAULT_OAUTH_TTL_DAYS
-        clamped = min(max(value, MIN_OAUTH_TTL_DAYS), MAX_OAUTH_TTL_DAYS)
-        if clamped != value:
-            logger.warning(
-                "OAUTH_TTL_DAYS=%d outside %d-%d; clamping to %d",
-                value,
-                MIN_OAUTH_TTL_DAYS,
-                MAX_OAUTH_TTL_DAYS,
-                clamped,
-            )
-        return clamped
+        return _clamp_days(
+            "OAUTH_TTL_DAYS", v, default=DEFAULT_OAUTH_TTL_DAYS, minimum=MIN_OAUTH_TTL_DAYS, maximum=MAX_OAUTH_TTL_DAYS
+        )
+
+    OAUTH_REFRESH_TOKEN_IDLE_DAYS: int = Field(
+        description="Days an MCP client's sign-in lasts without use before the client must sign in again. "
+        f"Values outside {MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS}-{MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS} are clamped; "
+        "a non-integer falls back to the default.",
+        ge=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        le=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+    )
+
+    @field_validator("OAUTH_REFRESH_TOKEN_IDLE_DAYS", mode="before")
+    @classmethod
+    def _clamp_oauth_refresh_token_idle_days(cls, v: object) -> int:
+        return _clamp_days(
+            "OAUTH_REFRESH_TOKEN_IDLE_DAYS",
+            v,
+            default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            minimum=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            maximum=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        )
+
+    OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: bool = Field(
+        description="Let MCP clients register themselves (RFC 7591). When false, registration is refused and "
+        "clients that registered earlier cannot start a new sign-in. Existing connections keep working until "
+        "they are revoked.",
+        default=True,
+    )
+
+    inner_oauth_client_metadata_allowed_hosts: str = Field(
+        description="Comma-separated host names whose client metadata documents MCP clients may sign in with. "
+        "Default empty = any HTTPS host. Existing connections keep working until they are revoked.",
+        validation_alias=AliasChoices("OAUTH_CLIENT_METADATA_ALLOWED_HOSTS"),
+        default="",
+    )
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def OAUTH_CLIENT_METADATA_ALLOWED_HOSTS(self) -> frozenset[str]:
+        hosts = (host.strip().lower() for host in self.inner_oauth_client_metadata_allowed_hosts.split(","))
+        return frozenset(host for host in hosts if host)
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per client address per hour.",
+        default=20,
+    )
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per hour for the whole deployment, whatever the address.",
+        default=400,
+    )
 
     OPENAPI_RATE_LIMIT_PER_TOKEN: NonNegativeInt = Field(
         description="Per-token rate limit on /openapi/v1/* (requests per minute). "
@@ -1241,6 +1300,12 @@ class AuthConfig(BaseSettings):
     DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
         description="Max device-flow approve requests per session per hour on /openapi/oauth/device/approve.",
         default=10,
+    )
+
+    DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max device-flow logins started per client address per hour, counting device code requests "
+        "and SSO sign-in starts together.",
+        default=60,
     )
 
 
@@ -1361,10 +1426,23 @@ class MailConfig(BaseSettings):
         default=50,
     )
 
+    EMAIL_ENABLED_LOCALES: str = Field(
+        description=(
+            "Comma-separated allowlist of locales enabled for built-in localized emails "
+            "(for example: en-US,zh-Hans,ja-JP). "
+            "Empty enables all bundled locales; locales outside a non-empty allowlist fall back to en-US."
+        ),
+        default="",
+    )
+
     SENDGRID_API_KEY: str | None = Field(
         description="API key for SendGrid service",
         default=None,
     )
+
+    @property
+    def EMAIL_ENABLED_LOCALE_SET(self) -> frozenset[str]:
+        return frozenset(locale.strip() for locale in self.EMAIL_ENABLED_LOCALES.split(",") if locale.strip())
 
 
 class HomepageConfig(BaseSettings):

@@ -8,8 +8,7 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -62,19 +61,10 @@ export const useWorkflowInit = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
   const setSyncWorkflowDraftHash = useStore((s) => s.setSyncWorkflowDraftHash)
@@ -89,7 +79,7 @@ export const useWorkflowInit = () => {
     workflowStore.getState().setFileUploadConfig(fileUploadConfigResponse)
   }, [fileUploadConfigResponse, workflowStore])
 
-  const handleGetInitialWorkflowData = useCallback(async (): Promise<void> => {
+  const handleGetInitialWorkflowData = async (): Promise<void> => {
     try {
       const res = await fetchAppWorkflowDraft(appDetail.id)
       const initialData = {
@@ -192,15 +182,7 @@ export const useWorkflowInit = () => {
       }
       await handleGetInitialWorkflowData()
     }
-  }, [
-    appACLCapabilities.canEdit,
-    appDetail,
-    getWorkflowDraftGraphForCanvas,
-    nodesTemplate,
-    edgesTemplate,
-    workflowStore,
-    setSyncWorkflowDraftHash,
-  ])
+  }
 
   const initWorkflowData = useEffectEvent(() => {
     void handleGetInitialWorkflowData()

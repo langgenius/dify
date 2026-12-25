@@ -1,8 +1,7 @@
-'use client'
-
 import type { DifyBuilderReasoningEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderReasoning } from '../types'
 import type { ScheduledFrame } from './streaming-text'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
@@ -40,18 +39,15 @@ export const useDifyBuilderReasoningBuffer = () => {
   const accumulatedReasoningRef = useRef<DifyBuilderReasoning | null>(null)
   const visibleReasoningRef = useRef<DifyBuilderReasoning | null>(null)
   const scheduledFrameRef = useRef<ScheduledFrame | null>(null)
-  const cooldownTimeoutRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
+  const cooldownTimeout = useTimeout()
 
   const cancelPendingFrame = useCallback(() => {
     if (scheduledFrameRef.current) {
       cancelFrame(scheduledFrameRef.current)
       scheduledFrameRef.current = null
     }
-    if (cooldownTimeoutRef.current !== null) {
-      globalThis.clearTimeout(cooldownTimeoutRef.current)
-      cooldownTimeoutRef.current = null
-    }
-  }, [])
+    cooldownTimeout.clear()
+  }, [cooldownTimeout])
 
   const flush = useCallback(
     function flushPendingText() {
@@ -78,7 +74,7 @@ export const useDifyBuilderReasoningBuffer = () => {
 
       const revealImmediately =
         accumulated.text.length - visibleLength > STREAM_MAX_PENDING_CHARACTERS ||
-        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        document.visibilityState === 'hidden'
       let end = accumulated.text.length
       if (!revealImmediately) {
         const limit = visibleLength ? STREAM_CHARACTERS_PER_UPDATE : STREAM_FIRST_FRAME_CHARACTERS
@@ -94,14 +90,13 @@ export const useDifyBuilderReasoningBuffer = () => {
         return nextVisible
       })
 
-      cooldownTimeoutRef.current = globalThis.setTimeout(() => {
-        cooldownTimeoutRef.current = null
+      cooldownTimeout.start(STREAM_UPDATE_INTERVAL_MS, () => {
         const pending = accumulatedReasoningRef.current
         if (pending && pending.text.length > (visibleReasoningRef.current?.text.length ?? 0))
           scheduledFrameRef.current = scheduleFrame(flushPendingText)
-      }, STREAM_UPDATE_INTERVAL_MS)
+      })
     },
-    [setReasoning, store],
+    [cooldownTimeout, setReasoning, store],
   )
 
   const accumulate = useCallback(
@@ -163,18 +158,16 @@ export const useDifyBuilderReasoningBuffer = () => {
       const accumulated = accumulate(event)
       if (!accumulated) return
       if (
-        cooldownTimeoutRef.current !== null &&
+        cooldownTimeout.isStarted() &&
         (accumulated.text.length - (visibleReasoningRef.current?.text.length ?? 0) >
           STREAM_MAX_PENDING_CHARACTERS ||
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden'))
-      ) {
-        globalThis.clearTimeout(cooldownTimeoutRef.current)
-        cooldownTimeoutRef.current = null
-      }
-      if (!scheduledFrameRef.current && cooldownTimeoutRef.current === null)
+          document.visibilityState === 'hidden')
+      )
+        cooldownTimeout.clear()
+      if (!scheduledFrameRef.current && !cooldownTimeout.isStarted())
         scheduledFrameRef.current = scheduleFrame(flush)
     },
-    [accumulate, flush, store],
+    [accumulate, cooldownTimeout, flush, store],
   )
 
   const finish = useCallback(

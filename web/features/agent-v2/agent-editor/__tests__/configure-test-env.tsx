@@ -14,17 +14,25 @@ import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import {
   createDefaultModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import { AgentConfigurePage } from '../roster-page'
+
+const navigation = createTestNavigation({
+  url: '/agents/agent-1/configure',
+  params: { agentId: 'agent-1' },
+})
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
@@ -45,13 +53,11 @@ const api = vi.hoisted(() => ({
   track: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  dismiss: vi.fn(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ agentId: 'agent-1' }),
-  usePathname: () => '/agents/agent-1/configure',
+vi.mock('@/app/notifications', () => ({
+  toast: { error: api.error, success: api.success, dismiss: api.dismiss },
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
@@ -241,6 +247,7 @@ export function createEnvironment({
   previewEnabled = true,
   permissions = Object.values(AgentPermission),
   conversationId = 'old-build',
+  refreshAfterWrites = false,
 }: {
   composer?: ReturnType<typeof createComposer> | null
   buildDraft?: ReturnType<typeof createBuildDraft>
@@ -248,8 +255,13 @@ export function createEnvironment({
   previewEnabled?: boolean
   permissions?: string[]
   conversationId?: string | null
+  /** Refresh the agent's queries after each write, like the app's QueryClient does. */
+  refreshAfterWrites?: boolean
 } = {}) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    ...(refreshAfterWrites && {
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    }),
     systemFeatures: { deployment_edition: edition, license: { status: 'lost' } },
     features: {
       agent_preview_enabled: previewEnabled,

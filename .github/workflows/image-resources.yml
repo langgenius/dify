@@ -2,9 +2,35 @@ name: Image optimization
 
 on:
   pull_request:
+    paths:
+      # Keep in sync with `imageExtensions` in packages/image-resources/check-image-resources.ts.
+      # The checker ignores case, but these patterns do not.
+      - '**/*.[pP][nN][gG]'
+      - '**/*.[jJ][pP][gG]'
+      - '**/*.[jJ][pP][eE][gG]'
+      - '**/*.[wW][eE][bB][pP]'
+      - '**/*.[gG][iI][fF]'
+      - '**/*.[aA][vV][iI][fF]'
+      - '**/*.[iI][cC][oO]'
+      - '**/*.[bB][mM][pP]'
+      - '**/*.[tT][iI][fF]'
+      - '**/*.[tT][iI][fF][fF]'
+      - '**/*.[sS][vV][gG]'
+      - 'packages/image-resources/**'
+      - 'packages/tsconfig/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - '.github/actions/setup-web/**'
+      - '.github/workflows/image-resources.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: image-resources-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   image-resources:

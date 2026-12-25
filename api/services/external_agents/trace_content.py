@@ -221,6 +221,9 @@ def safe_trace_content(value: object, *, limits: TraceLimits, secrets: Sequence[
     return project_trace_content(value, limits=limits, secrets=secrets).value
 
 
+_JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+
+
 def project_trace_content(
     value: object, *, limits: TraceLimits, secrets: Sequence[str]
 ) -> ExternalTraceContentProjection:
@@ -236,7 +239,7 @@ def project_trace_content(
     except (TypeError, ValueError, RecursionError):
         return ExternalTraceContentProjection(None, False)
     stripped = _without_file_authority(value, limits=limits, secrets=secrets)
-    result = TypeAdapter(JsonValue).validate_python(redact_trace_data(stripped, limits=limits, secrets=secrets))
+    result = _JSON_VALUE_ADAPTER.validate_python(redact_trace_data(stripped, limits=limits, secrets=secrets))
     if len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode()) > limits.max_bytes:
         return ExternalTraceContentProjection(None, True)
     return ExternalTraceContentProjection(result, False)

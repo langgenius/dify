@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsControlSpaceVisibility } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { useTranslation } from 'react-i18next'

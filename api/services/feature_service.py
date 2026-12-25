@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from configs import dify_config
-from core.entities.provider_entities import ProviderQuotaType
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
+from enums.provider import ProviderQuotaType
 from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing
 from services.billing_service import BillingService
@@ -178,6 +178,11 @@ class FeatureService:
         return cls._is_paid_cloud_workspace(tenant_id, plan)
 
     @staticmethod
+    def is_workflow_point_and_talk_enabled() -> bool:
+        """Report whether Point and Talk canvas editing is enabled on this deployment."""
+        return dify_config.WORKFLOW_POINT_AND_TALK_ENABLED
+
+    @staticmethod
     def is_evaluation_supported() -> bool:
         """Report Evaluation's deployment availability before checking Cloud workspace plans."""
         return dify_config.ENABLE_EVALUATION and dify_config.DEPLOYMENT_EDITION in {
@@ -195,6 +200,42 @@ class FeatureService:
         if not tenant_id:
             return False
         return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @classmethod
+    def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
+        """Allow a workspace feature outside Cloud, and require a paid plan on Cloud."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @classmethod
+    def can_install_local_plugin_package(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may upload, install, or upgrade non-marketplace plugin packages.
+
+        Covers local ``.difypkg`` / ``.difybndl`` uploads and installations as well as GitHub
+        release package uploads, installations, and upgrades.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
+    def can_debug_plugin(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may obtain a plugin remote-debugging key.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
 
     @classmethod
     def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:
@@ -238,6 +279,10 @@ class FeatureService:
             and plan == CloudPlan.SANDBOX
             and cls.can_use_evaluation(tenant_id, plan=CloudPlan.PROFESSIONAL)
         )
+        paid_plugin_feature_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        features.plugin_local_package_install_enabled = paid_plugin_feature_allowed
+        features.plugin_github_install_enabled = paid_plugin_feature_allowed
+        features.plugin_debug_enabled = paid_plugin_feature_allowed
 
         return features
 
@@ -325,6 +370,7 @@ class FeatureService:
         )
         features.enable_skill = dify_config.ENABLE_SKILL
         features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
+        features.workflow_point_and_talk_enabled = cls.is_workflow_point_and_talk_enabled()
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 

@@ -1,7 +1,6 @@
-import inspect
 import logging
 from collections.abc import Callable
-from typing import TypeAliasType, assert_type, get_args
+from typing import assert_type
 
 import httpx
 import pytest
@@ -204,20 +203,6 @@ def test_service_errors_type_their_own_reason() -> None:
     )
     billing.BillingEducationUpstreamError(reason="COMPLIANCE_DOCUMENT_NOT_FOUND")  # pyrefly: ignore[bad-argument-type]
     assert not hasattr(BillingUpstreamError(), "reason")
-
-
-def test_transport_branches_on_no_specific_reason() -> None:
-    source = inspect.getsource(transport)
-    reason_types = [
-        value
-        for module in (billing, saas)
-        for name, value in vars(module).items()
-        if name.endswith("ErrorReason") and isinstance(value, TypeAliasType)
-    ]
-    reasons = {reason for reason_type in reason_types for reason in get_args(reason_type.__value__)}
-
-    assert len(reason_types) == 10
-    assert [reason for reason in reasons if reason and reason in source] == []
 
 
 def test_unreachable_upstream_has_no_status(monkeypatch: pytest.MonkeyPatch) -> None:

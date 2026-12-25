@@ -10,6 +10,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -159,13 +160,11 @@ const RunOnce = ({
                               handleInputsChange({ ...inputsRef.current, [item.key]: nextValue })
                             }}
                           >
-                            <SelectTrigger
-                              aria-labelledby={`${baseId}-${item.key}-label`}
-                              className="w-full"
-                            >
+                            <SelectTrigger aria-labelledby={`${baseId}-${item.key}-label`}>
                               <SelectValue
                                 placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                               />
+                              <SelectIcon />
                             </SelectTrigger>
                             <SelectContent>
                               {(item.options || []).map((option) => (
@@ -195,7 +194,7 @@ const RunOnce = ({
                         {item.type === 'paragraph' && (
                           <Textarea
                             aria-labelledby={`${baseId}-${item.key}-label`}
-                            className="h-26 sm:text-xs"
+                            className="h-26"
                             placeholder={item.name}
                             value={inputs[item.key] as string}
                             onValueChange={(value) => {

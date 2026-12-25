@@ -1,4 +1,3 @@
-'use client'
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { IItem } from '@/app/components/header/account-setting/collapse'
 import { Button } from '@langgenius/dify-ui/button'
@@ -16,6 +15,7 @@ import AvatarWithEdit from './AvatarWithEdit'
 import { ChangePasswordDialog } from './change-password-dialog'
 import { EditAccountNameDialog } from './edit-account-name-dialog'
 import EmailChangeModal from './email-change-modal'
+import McpServerConnect from './mcp-server-connect'
 import PersonalAccessTokens from './personal-access-tokens'
 
 const titleClassName = `
@@ -41,7 +41,6 @@ export default function AccountPage() {
     }),
   )
   const apps = appList?.data || []
-  // Cache is hydrated by ConsoleHydrationBoundary; this hits cache synchronously.
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(
@@ -139,6 +138,7 @@ export default function AccountPage() {
       <div className="mb-6 border border-divider-subtle" />
       <PersonalAccessTokens />
       <div className="mb-6 border border-divider-subtle" />
+      <McpServerConnect />
       <div className="mb-8">
         <div className={titleClassName}>
           {t(($) => $['account.langGeniusAccount'], { ns: 'accountSettings' })}

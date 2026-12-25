@@ -1,6 +1,7 @@
 import type {
   LogExportCancellation,
   LogExportEmailNotification,
+  LogExportKind,
   LogExportTaskProcedures,
   LogExportTaskStatus,
 } from './types'
@@ -22,6 +23,7 @@ import { TextLink } from '@/app/components/base/text-link'
 import { describeRequestError } from '@/service/request-error-message'
 import { downloadUrl } from '@/utils/download'
 import { LogExportProgressBar } from './progress-bar'
+import { useLogExportProgressNotification } from './result-state'
 import {
   retryLogExportTransientOnce,
   useLogExportEmailNotification,
@@ -39,6 +41,8 @@ type LogExportRetry = {
 }
 
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
+  kind,
+  targetId,
   byTaskId,
   params,
   open,
@@ -48,6 +52,8 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   cancellation,
   retryExport,
 }: {
+  kind: LogExportKind
+  targetId: string
   byTaskId: LogExportTaskProcedures<TParams, TError>
   params: TParams
   open: boolean
@@ -72,6 +78,17 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   const downloadedTaskIdRef = useRef<string | null>(null)
   const downloadFrameName = `log-export-${useId()}`
   const taskId = params.task_id
+  useLogExportProgressNotification({
+    kind,
+    targetId,
+    taskId,
+    open,
+    terminal:
+      statusQuery.isFetchedAfterMount &&
+      statusQuery.isSuccess &&
+      !statusQuery.isPlaceholderData &&
+      (statusQuery.data.status === 'ready' || statusQuery.data.status === 'failed'),
+  })
   const shouldDownload =
     open &&
     statusQuery.isFetchedAfterMount &&

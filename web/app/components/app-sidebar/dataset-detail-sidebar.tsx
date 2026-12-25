@@ -1,5 +1,3 @@
-'use client'
-
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import DatasetDetailSection from './dataset-detail-section'
 import { DatasetDetailTop } from './dataset-detail-top'

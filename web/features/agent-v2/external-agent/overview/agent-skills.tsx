@@ -37,7 +37,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
           <span className="min-w-0 wrap-break-word">{skill.name}</span>
           <span
             aria-hidden
-            className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary group-data-panel-open:rotate-180"
+            className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
           />
         </CollapsibleTrigger>
       </h3>
@@ -80,7 +80,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
               {t(($) => $['external.overview.examples'])}
               <span
                 aria-hidden
-                className="i-ri-arrow-right-s-fill size-4 text-text-quaternary group-data-panel-open:rotate-90 rtl:-scale-x-100"
+                className="i-ri-arrow-right-s-fill size-4 shrink-0 text-text-quaternary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
               />
             </CollapsibleTrigger>
             <CollapsiblePanel>

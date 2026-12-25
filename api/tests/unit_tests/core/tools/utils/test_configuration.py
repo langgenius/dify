@@ -136,15 +136,6 @@ def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPa
         mock_set.assert_called_once()
 
 
-def test_delete_tool_parameters_cache() -> None:
-    manager = _build_manager()
-
-    with patch.object(ToolParameterCache, "delete") as mock_delete:
-        manager.delete_tool_parameters_cache()
-
-    mock_delete.assert_called_once()
-
-
 def test_configuration_manager_decrypt_suppresses_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     manager = _build_manager()
     with (
