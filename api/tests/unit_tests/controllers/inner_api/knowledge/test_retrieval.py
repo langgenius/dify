@@ -1,9 +1,10 @@
 """Unit tests for the plugin inner knowledge retrieval controller."""
 
 import json
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Event
 from unittest.mock import Mock, create_autospec, patch
 
 import httpx
@@ -174,10 +175,29 @@ def test_inner_issues_per_hit_handles_only_for_agent_apps(
     cache = FakeRedis()
     monkeypatch.setattr(image_references, "redis_client", cache)
     monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", lambda _self, **_kwargs: hits)
-    with _plugin_inner_auth():
-        response = inner_api_app.test_client().post("/inner/api/knowledge/retrieve", json=payload, headers=_headers())
+
+    # The real hit counter runs in a background thread. Wait for its database
+    # transaction to finish before the per-test SQLite fixture removes its files.
+    hit_count_finished = Event()
+    increment_hit_counts = SQLAlchemyRetrievalRepository.increment_segment_hit_counts
+
+    def record_hits(repository: SQLAlchemyRetrievalRepository, segment_ids: Sequence[str]) -> None:
+        try:
+            increment_hit_counts(repository, segment_ids)
+        finally:
+            hit_count_finished.set()
+
+    monkeypatch.setattr(SQLAlchemyRetrievalRepository, "increment_segment_hit_counts", record_hits)
+    try:
+        with _plugin_inner_auth():
+            response = inner_api_app.test_client().post(
+                "/inner/api/knowledge/retrieve", json=payload, headers=_headers()
+            )
+    finally:
+        completed = hit_count_finished.wait(timeout=10)
 
     assert response.status_code == 200
+    assert completed, "background hit count did not finish"
     results = response.get_json()["results"]
     assert [r["content"] for r in results] == ["Text 1", "Text 2", "Text 3"]
     assert not results[2].get("files")
