@@ -24,6 +24,8 @@ import {
   systemFeaturesLoader,
 } from '../routes/startup-loaders'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
 const runLoader = async (

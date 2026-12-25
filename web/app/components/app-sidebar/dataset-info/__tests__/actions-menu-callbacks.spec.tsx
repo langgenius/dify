@@ -111,9 +111,7 @@ const createDataset = (
 })
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset?: DatasetDetailWithPartialMembersResponse }) => unknown,
-  ) => selector({ dataset: mockDataset }),
+  useDatasetDetailContext: () => ({ dataset: mockDataset }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

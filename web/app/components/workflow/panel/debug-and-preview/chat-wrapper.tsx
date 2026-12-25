@@ -36,6 +36,8 @@ type ChatWrapperProps = {
 
 export type PreviewChatState = { hasConversation: boolean; isResponding: boolean }
 
+const canOpenWorkflowRunLog = (item: ChatItem) => !!item.workflow_run_id
+
 const ChatWrapper = ({
   ref,
   showConversationVariableModal,
@@ -254,17 +256,21 @@ const ChatWrapper = ({
     if (isResponding) onHide()
   }, [isResponding, onHide])
 
+  const chatConfig = useMemo(
+    () =>
+      ({
+        ...config,
+        supportCitationHitInfo: true,
+        questionEditEnable: !warning,
+      }) as any,
+    [config, warning],
+  )
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1">
         <Chat
-          config={
-            {
-              ...config,
-              supportCitationHitInfo: true,
-              questionEditEnable: !warning,
-            } as any
-          }
+          config={chatConfig}
           speechToTextTarget={{ type: 'consoleApp', appId }}
           chatList={showConnectionSetup ? [] : chatList}
           isResponding={isResponding}
@@ -303,7 +309,7 @@ const ChatWrapper = ({
           noSpacing
           suggestedQuestions={suggestedQuestions}
           onOpenLog={setMessageLogItem}
-          canOpenLog={(item) => !!item.workflow_run_id}
+          canOpenLog={canOpenWorkflowRunLog}
           chatAnswerContainerInner="pe-2!"
           switchSibling={doSwitchSibling}
           inputDisabled={!!warning || inputDisabled || testConnections.checking}

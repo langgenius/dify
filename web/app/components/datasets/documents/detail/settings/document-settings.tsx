@@ -64,7 +64,7 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetPipeline', 'navigation'])
   const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const { indexingTechnique, dataset } = useDatasetDetailContext()
+  const { dataset } = useDatasetDetailContext()
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   const handleOpenAccountSetting = useCallback(() => {
     setSettingsDestination('provider')
@@ -212,7 +212,7 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
             websiteCrawlProvider={websiteCrawlProvider}
             websiteCrawlJobId={websiteCrawlJobId || ''}
             crawlOptions={crawlOptions}
-            indexingType={indexingTechnique}
+            indexingType={dataset.indexing_technique ?? undefined}
             isSetting
             documentDetail={documentDetail}
             files={files}

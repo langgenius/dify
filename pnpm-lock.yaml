@@ -708,9 +708,6 @@ catalogs:
     remark-directive:
       specifier: 4.0.0
       version: 4.0.0
-    scheduler:
-      specifier: 0.28.0
-      version: 0.28.0
     sharp:
       specifier: 0.35.6
       version: 0.35.6
@@ -747,9 +744,6 @@ catalogs:
     unist-util-visit:
       specifier: 5.2.0
       version: 5.2.0
-    use-context-selector:
-      specifier: 2.0.0
-      version: 2.0.0
     uuid:
       specifier: 14.0.3
       version: 14.0.3
@@ -1704,9 +1698,6 @@ importers:
       remark-directive:
         specifier: 'catalog:'
         version: 4.0.0(supports-color@11.0.0)
-      scheduler:
-        specifier: 'catalog:'
-        version: 0.28.0
       socket.io-client:
         specifier: 'catalog:'
         version: 4.8.4(supports-color@11.0.0)
@@ -1725,9 +1716,6 @@ importers:
       unist-util-visit:
         specifier: 'catalog:'
         version: 5.2.0
-      use-context-selector:
-        specifier: 'catalog:'
-        version: 2.0.0(react@19.3.1)(scheduler@0.28.0)
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -8383,12 +8371,6 @@ packages:
 
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
-
-  use-context-selector@2.0.0:
-    resolution: {integrity: sha512-owfuSmUNd3eNp3J9CdDl0kMgfidV+MkDvHPpvthN5ThqM+ibMccNE0k+Iq7TWC6JPFvGZqanqiGCuQx6DyV24g==}
-    peerDependencies:
-      react: '>=18.0.0'
-      scheduler: '>=0.19.0'
 
   use-sync-external-store@1.7.0:
     resolution: {integrity: sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==}
@@ -15464,11 +15446,6 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  use-context-selector@2.0.0(react@19.3.1)(scheduler@0.28.0):
-    dependencies:
-      react: 19.3.1
-      scheduler: 0.28.0
-
   use-sync-external-store@1.7.0(react@19.3.1):
     dependencies:
       react: 19.3.1
@@ -15995,7 +15972,6 @@ time:
   reactflow@11.11.4: '2024-06-20T11:31:29.797Z'
   remark-breaks@4.0.0: '2023-09-22T16:45:41.061Z'
   remark-directive@4.0.0: '2025-02-27T15:15:20.630Z'
-  scheduler@0.28.0: '2026-09-09T17:17:30.281Z'
   sharp@0.35.6: '2026-11-28T19:02:33.435Z'
   socket.io-client@4.8.4: '2026-09-25T08:35:02.910Z'
   sortablejs@1.15.7: '2026-02-11T22:42:31.720Z'
@@ -16007,7 +15983,6 @@ time:
   uglify-js@3.19.3: '2024-08-29T13:49:01.316Z'
   undici@8.14.1: '2026-12-04T12:42:33.868Z'
   unist-util-visit@5.2.0: '2026-10-24T18:44:36.789Z'
-  use-context-selector@2.0.0: '2024-05-06T11:23:59.259Z'
   uuid@14.0.3: '2026-10-10T00:30:19.423Z'
   verkit@0.5.0: '2026-09-18T17:52:29.936Z'
   vfile@6.0.3: '2024-08-27T09:12:42.377Z'

@@ -5,6 +5,8 @@ import { consoleDatasetsRoute } from '@/app/routes/console-datasets.routes'
 import { getMatchedRouteTitle } from '@/app/routes/handle'
 import { resolveRouteTitle } from '@/app/routes/title'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('dataset creation document titles', () => {
   it.each([
     ['/datasets/connect', 'Connect to an external knowledge base'],

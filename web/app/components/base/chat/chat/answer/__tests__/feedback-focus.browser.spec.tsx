@@ -13,7 +13,6 @@ const item: ChatItem = { id: 'answer', content: 'An answer', isAnswer: true }
 function FeedbackAnswer({ admin = false }: { admin?: boolean }) {
   return (
     <ChatContextProvider
-      chatList={[item]}
       config={{
         opening_statement: '',
         pre_prompt: '',

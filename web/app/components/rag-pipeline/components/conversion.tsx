@@ -15,7 +15,7 @@ import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -25,7 +25,7 @@ import PipelineScreenShot from './screenshot'
 const Conversion = () => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { datasetId } = useParams<{ datasetId: string }>()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const { mutate: convert, isPending } = useMutation(

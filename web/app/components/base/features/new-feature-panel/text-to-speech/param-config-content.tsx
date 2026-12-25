@@ -23,7 +23,7 @@ import { useParams } from 'react-router'
 import { replace } from 'string-ts'
 import { AudioBtn } from '@/app/components/base/audio-btn'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import { languages } from '@/i18n/language'
+import { contentLanguages } from '@/i18n/content-languages'
 import { consoleQuery } from '@/service/console'
 import { TtsAutoPlay } from '@/types/app'
 
@@ -51,8 +51,8 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
     return t(($) => $[key], { ns: 'common', defaultValue: item.name })
   }
 
-  let languageItem = languages.find((item) => item.value === text2speech?.language)
-  if (languages && !languageItem) languageItem = languages[0]
+  const languageItem =
+    contentLanguages.find((item) => item.value === text2speech?.language) ?? contentLanguages[0]
   const localLanguagePlaceholder =
     languageItem?.name || t(($) => $['placeholder.select'], { ns: 'common' })
 
@@ -141,7 +141,7 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             <SelectPositioner>
               <SelectPopup>
                 <SelectList className="max-h-60">
-                  {languages.map((item) => (
+                  {contentLanguages.map((item) => (
                     <SelectItem key={item.value} value={item.value}>
                       <SelectItemText>{formatLanguageName(item)}</SelectItemText>
                       <SelectItemIndicator />

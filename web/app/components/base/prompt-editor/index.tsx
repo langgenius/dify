@@ -50,7 +50,7 @@ import { textToEditorState } from './utils'
 const ValueSyncPlugin = ({ value }: { value?: string }) => {
   const [editor] = useLexicalComposerContext()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (value === undefined) return
 
     const incomingValue = value ?? ''

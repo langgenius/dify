@@ -9,6 +9,7 @@ import { ComparisonOperator } from '../../../if-else/types'
 import FilterCondition from '../filter-condition'
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({
   default: () => ({ availableVars: [], availableNodesWithParent: [] }),

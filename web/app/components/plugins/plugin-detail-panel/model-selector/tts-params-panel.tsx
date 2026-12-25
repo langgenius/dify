@@ -10,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { languages } from '@/i18n/language'
+import { contentLanguages } from '@/i18n/content-languages'
 
 type Props = {
   currentModel: any
@@ -18,8 +18,6 @@ type Props = {
   voice: string
   onChange: (language: string, voice: string) => void
 }
-
-const supportedLanguages = languages.filter((item) => item.supported)
 
 const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
@@ -56,7 +54,7 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
             <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-88.5">
-            {supportedLanguages.map((item) => (
+            {contentLanguages.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.name}</SelectItemText>
                 <SelectItemIndicator />
