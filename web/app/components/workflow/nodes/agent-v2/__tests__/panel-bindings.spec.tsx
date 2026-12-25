@@ -503,6 +503,7 @@ describe('Agent panel bindings', () => {
 
   it('queues Save to roster behind a dirty prompt and candidate removal', async () => {
     const { user, removal, removed, title, prompt } = await queueRosterSaveDuringRemoval()
+    api.loadComposer.mockResolvedValue(removed)
     await act(async () => removal.resolve(removed))
     const dialog = within(await screen.findByRole('dialog', { name: title }))
     await user.type(dialog.getByRole('textbox', { name: /name/i }), 'Saved Agent')
@@ -730,6 +731,36 @@ describe('Agent panel bindings', () => {
     expect(screen.queryByRole('button', { name: /startFromScratch/ })).not.toBeInTheDocument()
   })
 
+  it('waits for the canvas to save before reading the clean inline revision for Save to roster', async () => {
+    const user = userEvent.setup()
+    const initial = createComposer({ config_revision: 'before-task' })
+    api.loadComposer.mockResolvedValue(initial)
+    const env = environment({ data: createData({ agent_binding: inlineBinding }) })
+    seedInline(env, initial)
+    env.render()
+    await user.click(trigger())
+    await user.click(await screen.findByRole('button', { name: 'common.operation.more' }))
+    const canvasSave = createDeferred<void>()
+    env.syncDraft.mockReturnValueOnce(canvasSave.promise)
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'agentRoster.roster.saveToRoster' }),
+    )
+    const title = 'agentRoster.roster.saveToRosterDialog.title'
+    expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument()
+    api.loadComposer.mockResolvedValue({ ...initial, config_revision: 'after-task' })
+    await act(async () => canvasSave.resolve())
+    const dialog = within(await screen.findByRole('dialog', { name: title }))
+    await user.type(dialog.getByRole('textbox', { name: /name/i }), 'Saved Agent')
+    await user.click(dialog.getByRole('button', { name: 'common.operation.save' }))
+    await waitFor(() =>
+      expect(api.saveToRoster).toHaveBeenCalledWith({
+        params,
+        body: expect.objectContaining({ expected_config_revision: 'after-task' }),
+      }),
+    )
+    expect(api.saveComposer).not.toHaveBeenCalled()
+  })
+
   it('saves an edited copy with its own latest revision and rebinds the node to the roster', async () => {
     const user = userEvent.setup()
     const copy = createComposer({ agent_soul: published.agent_soul, config_revision: 'copied' })
@@ -762,6 +793,7 @@ describe('Agent panel bindings', () => {
     const toggle = await screen.findByRole('switch', { name: new RegExp(calls) })
     await user.click(toggle)
     await waitFor(() => expect(toggle).not.toBeChecked())
+    api.loadComposer.mockResolvedValue(edited)
     expect(api.saveComposer).toHaveBeenCalledWith({
       params,
       body: expect.objectContaining({

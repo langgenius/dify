@@ -1,9 +1,16 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/apps/types.gen'
 import { page } from 'vite-plus/test/browser'
+import { snapshotResponseItem } from '@/app/components/base/chat/chat/snapshot-response-item'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
-import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import {
+  BlockEnum,
+  NodeRunningStatus,
+  WorkflowRunningStatus,
+} from '@/app/components/workflow/types'
 import { TEST_APP_ID } from '@/test/console/ids'
+import { apiError, hold, networkError } from '@/test/fake-api'
 import { normalizeId } from '../../hooks/preview-call-status'
+import { recordAgentTraceLog } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
 import { updateDraftCallCache } from '../subagent-calls/use-call-logs'
 import TracingPanel from '../tracing-panel'
 import { expectDownload, renderTracing, setupSubagentCallsApi } from './subagent-calls-test-utils'
@@ -11,6 +18,7 @@ import {
   analyst,
   draftFileId,
   graphAttemptId,
+  inventoryCall,
   nodeExecutionId,
   otherExecutionId,
   retainedPreviewCall,
@@ -23,6 +31,69 @@ vi.unmock('react-i18next')
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 
 const fake = setupSubagentCallsApi()
+
+it('updates an open Chatflow preview as the same answer receives new call frames', async () => {
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_id: 'agent-node',
+    title: 'Research agent',
+    node_type: BlockEnum.Agent,
+    status: NodeRunningStatus.Running,
+  })
+  const answer = {
+    id: 'answer',
+    content: '',
+    isAnswer: true,
+    workflowProcess: { status: WorkflowRunningStatus.Running, tracing: [{ ...agent }] },
+  }
+  const frame = (call: ConsoleCallLogDetail) => {
+    recordAgentTraceLog(answer.workflowProcess.tracing, {
+      id: call.call_id,
+      node_execution_id: agent.id,
+      node_id: agent.node_id,
+      label: 'Agent call',
+      status: call.status,
+      metadata: { type: 'agent_call' },
+      data: call,
+    })
+    return snapshotResponseItem(answer).workflowProcess.tracing
+  }
+  const queued: ConsoleCallLogDetail = {
+    call_id: successfulCall.call_id,
+    target_id: analyst.id,
+    target_kind: 'dify',
+    created_at: successfulCall.created_at,
+    status: 'queued',
+    status_details: { lifecycle_status: 'queued' },
+    reply_state: 'pending',
+  }
+  const list = [agent]
+  const screen = await renderTracing({ list, previewTracing: frame(queued) })
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await expect
+    .element(screen.getByRole('button', { name: /Schedule analyst.*Queued/i }))
+    .toBeVisible()
+
+  const running = frame({
+    ...queued,
+    status: 'running',
+    status_details: { lifecycle_status: 'running' },
+  })
+  await screen.rerender(<TracingPanel list={list} previewTracing={running} />)
+  await expect
+    .element(screen.getByRole('button', { name: /Schedule analyst.*Running/i }))
+    .toBeVisible()
+  await screen.rerender(<TracingPanel list={list} previewTracing={frame(successfulCall)} />)
+  await expect
+    .element(screen.getByRole('button', { name: /Schedule analyst.*Success/i }))
+    .toBeVisible()
+  await screen.rerender(<TracingPanel list={list} previewTracing={frame(inventoryCall)} />)
+  await expect.element(screen.getByRole('button', { name: /Subagent calls\s*2/i })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: /Inventory checker.*Failed/i }))
+    .toBeVisible()
+})
 
 it('shows queued calls with their live identity and hides forbidden targets without a directory lookup', async () => {
   const queued: ConsoleCallLogDetail = {
@@ -251,6 +322,55 @@ it('opens only the matching Chatflow preview execution without querying publishe
     fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
       .get,
   ).not.toHaveBeenCalled()
+})
+
+it('allows a stopped draft with no live calls to recover from a failed call list', async () => {
+  const draft =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+  draft.get.mockImplementationOnce(() => {
+    throw apiError({ status: 503, message: 'Unavailable' })
+  })
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_type: BlockEnum.Agent,
+    title: 'Stopped agent',
+    status: NodeRunningStatus.Stopped,
+  })
+  const screen = await renderTracing({ workflowDraftAppId: TEST_APP_ID, list: [agent] })
+  await screen.getByRole('button', { name: /Stopped agent/i }).click()
+  const retry = screen.getByRole('button', { name: 'Retry' })
+  const pending = hold(draft.get)
+  await retry.click()
+  await pending.arrived
+  await expect.element(retry).toBeDisabled()
+  await expect.element(retry).toHaveFocus()
+  pending.reject(networkError())
+  await expect.element(retry).toBeEnabled()
+  await expect.element(retry).toHaveFocus()
+  await retry.click()
+  await expect.element(screen.getByRole('button', { name: /Subagent calls\s*1/i })).toBeVisible()
+  await expect.element(retry).not.toBeInTheDocument()
+})
+
+it('keeps streamed calls readable if the completed draft cannot load its retained list', async () => {
+  const draft =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+  draft.get.mockImplementationOnce(() => {
+    throw networkError()
+  })
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_type: BlockEnum.Agent,
+    title: 'Research agent',
+    status: NodeRunningStatus.Succeeded,
+    subagentCalls: [successfulCall],
+  })
+  const screen = await renderTracing({ workflowDraftAppId: TEST_APP_ID, list: [agent] })
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Success/i }).click()
+  await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
+  expect(draft.get).toHaveBeenCalledTimes(2)
 })
 
 it('uses the persisted draft execution for a stopped Agent with no binding metadata', async () => {

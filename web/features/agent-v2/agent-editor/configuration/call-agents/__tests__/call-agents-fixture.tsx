@@ -4,10 +4,12 @@ import type {
   CallTargetIdentity,
   CallTargetListItem,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { Locator } from 'vite-plus/test/browser'
+import type { HeldRequest } from '@/test/fake-api'
 import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
@@ -25,7 +27,7 @@ import {
 } from '@/test/console/external-agents'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { networkError, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/navigation'
 import { AgentCallAgents } from '..'
 
@@ -207,6 +209,19 @@ export function setupCallAgentsApi() {
       },
     },
   })
+}
+
+export async function retryTwiceByKeyboard<F>(retry: Locator, request: HeldRequest<F>) {
+  await expect.element(retry).toBeVisible()
+  retry.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await request.arrived
+  await expect.element(retry).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(retry).toHaveFocus()
+  request.reject(networkError())
+  await expect.element(retry).not.toHaveAttribute('aria-disabled', 'true')
+  await expect.element(retry).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
 }
 
 export async function setup(

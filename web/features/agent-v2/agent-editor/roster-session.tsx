@@ -26,6 +26,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
+import { AgentDraftConflict } from './draft-conflict'
 import { AgentConfigurePageLoading } from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
@@ -289,6 +290,7 @@ function AgentRosterEditorContent({
   const canEditDraft = capabilities.canEdit && isNormalDraft
   const {
     addCallAgent,
+    hasDraftConflict,
     isPublishing,
     preparePreview,
     publishDraft,
@@ -395,7 +397,8 @@ function AgentRosterEditorContent({
         (agentQuery.data?.debug_conversation_has_messages ?? false)))
   const showWorkingDirectoryAction =
     rightPanelChatMode === 'build' && !!buildDraft.id && buildConversationHasAgentResponse
-  const canEditCallAgents = canEditDraft && !buildDraftActionsDisabled && !isPublishing
+  const canEditCallAgents =
+    canEditDraft && !buildDraftActionsDisabled && !isPublishing && !hasDraftConflict
   const restartCurrentChat = () => {
     if (isRestartCurrentChatDisabled) return
 
@@ -487,7 +490,16 @@ function AgentRosterEditorContent({
           buildDraftChangedKeys={buildDraft.changedKeys}
           showPublishBar={capabilities.canReleaseAndVersion && !buildDraft.isActive}
           bottomAction={
-            showBuildDraftBar ? (
+            hasDraftConflict ? (
+              <AgentDraftConflict
+                onReload={async () => {
+                  const latest = await composerQuery.refetch()
+                  if (!latest.isSuccess) return false
+                  onComposerRebase()
+                  return true
+                }}
+              />
+            ) : showBuildDraftBar ? (
               <AgentBuildDraftBar
                 changeSummary={buildDraft.changeSummary}
                 changesCount={buildDraft.changesCount}
@@ -580,7 +592,7 @@ function AgentRosterEditorContent({
               )}
             </AgentConfigurePreviewBody>
           </AgentConfigurePreviewSurface>
-          {capabilities.canReleaseAndVersion && showPreviewVersions && (
+          {capabilities.canReleaseAndVersion && showPreviewVersions && !hasDraftConflict && (
             <AgentPreviewVersionsPanel
               agentId={agentId}
               activeVersionId={activeVersionId}

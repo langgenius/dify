@@ -3,10 +3,12 @@ import type {
   ConsoleCallLogsResponse,
   PreviewCallStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { InfiniteData, QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient, UseQueryResult } from '@tanstack/react-query'
 import type { NodeTracing } from '@/types/workflow'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
+import { isTransientHttpError } from '@/service/http-error'
 import { mergeCallStatus, normalizeId } from '../../hooks/preview-call-status'
 
 const workflowNodeCallLogs =
@@ -17,6 +19,17 @@ const draftNodeCallLogs =
 const messageCallLogs =
   consoleQuery.agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get
 const nativeCallLogs = consoleQuery.agent.byAgentId.logs.agentCalls.bySourceCallId.get
+
+export function shouldShowCallRetry(
+  query: Pick<UseQueryResult, 'error' | 'isPending' | 'isFetchedAfterMount'>,
+) {
+  // Retrying without cached data resets the query to pending and clears the error.
+  return (
+    (query.isPending && query.isFetchedAfterMount) ||
+    isTransientHttpError(query.error) ||
+    isUnansweredRequest(query.error)
+  )
+}
 
 export type CallLogSource =
   | {

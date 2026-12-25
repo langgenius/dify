@@ -57,7 +57,8 @@ export function needsCallConfirmation(call: ConsoleCallLogDetail) {
 }
 
 function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) {
-  const calls = (trace.subagentCalls ??= [])
+  // Chatflow snapshots copy each trace shallowly. Keep earlier frames' call arrays intact.
+  const calls = [...(trace.subagentCalls ?? [])]
   const index = calls.findIndex((call) => call.call_id === snapshot.call_id)
   const current = calls[index]
 
@@ -87,6 +88,7 @@ function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) 
   }
   if (current) calls[index] = call
   else calls.push(call)
+  trace.subagentCalls = calls
 }
 
 export function recordAgentTraceLog(tracing: NodeTracing[] | undefined, data: AgentLogStreamData) {

@@ -1,9 +1,9 @@
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
-import { apiError, hold } from '@/test/fake-api'
+import { apiError, hold, networkError } from '@/test/fake-api'
 import TracingPanel from '../tracing-panel'
 import {
   expectDownload,
@@ -233,6 +233,39 @@ it('discards pending navigation on a run change even if the previous detail arri
   await expect.element(screen.getByRole('button', { name: /Next turn/ })).toBeVisible()
   await expect.element(screen.getByRole('navigation')).not.toBeInTheDocument()
 })
+
+it.each(['offline', 'unavailable'])(
+  'keeps keyboard focus through repeated initial execution index failures (%s)',
+  async (failure) => {
+    const index =
+      fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get
+    index.mockImplementationOnce(() => {
+      throw failure === 'offline'
+        ? networkError()
+        : apiError({ status: 503, message: 'Unavailable' })
+    })
+    const screen = await renderPublishedAgent()
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    await expect.element(retry).toBeVisible()
+    await userEvent.tab()
+    await expect.element(retry).toHaveFocus()
+
+    const pending = hold(index)
+    await userEvent.keyboard('{Enter}')
+    await pending.arrived
+    await expect.element(retry).toBeDisabled()
+    await expect.element(retry).toHaveFocus()
+    pending.reject(networkError())
+    await expect.element(retry).toBeEnabled()
+    await expect.element(retry).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    await expect.element(retry).not.toBeInTheDocument()
+    await screen.getByRole('button', { name: /Research agent/i }).click()
+    await expect.element(screen.getByRole('button', { name: /Subagent calls\s*2/i })).toBeVisible()
+    expect(index).toHaveBeenCalledTimes(3)
+  },
+)
 
 it('retries a transient execution index error and discards a revoked index', async () => {
   const { screen, heading } = await openDelegatedPanel()

@@ -1,7 +1,7 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
-import { hold } from '@/test/fake-api'
+import { hold, networkError } from '@/test/fake-api'
 import {
   candidates,
   deletedAgent,
@@ -12,6 +12,7 @@ import {
   externalAgent,
   publishedAgent,
   publishedAgentRole,
+  retryTwiceByKeyboard,
   setup,
   setupCallAgentsApi,
 } from './call-agents-fixture'
@@ -19,6 +20,47 @@ import {
 vi.unmock('react-i18next')
 
 const fake = setupCallAgentsApi()
+
+it('keeps keyboard focus on Retry when loading configured agents fails again', async () => {
+  const getReferences = fake.console.agent.byAgentId.composer.callAgents.references.get
+  getReferences.mockRejectedValueOnce(networkError())
+  await setup(candidates)
+  const section = page.getByRole('region', { name: 'Call agents' })
+  await retryTwiceByKeyboard(section.getByRole('button', { name: 'Retry' }), hold(getReferences))
+  await expect.element(section.getByText(disabledAgentName)).toBeVisible()
+  expect(getReferences).toHaveBeenCalledTimes(3)
+})
+
+it('keeps keyboard focus on Retry when a filtered agent search fails again', async () => {
+  const { add, picker } = await setup()
+  await add.click()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  const search = fake.console.agent.byAgentId.composer.callAgents.get
+  search.mockRejectedValueOnce(networkError())
+  await userEvent.keyboard('research')
+  await retryTwiceByKeyboard(picker.getByRole('button', { name: 'Retry' }), hold(search))
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  expect(search).toHaveBeenCalledTimes(4)
+})
+
+it('shows initial loading for a new source while another search is retrying', async () => {
+  const search = fake.console.agent.byAgentId.composer.callAgents.get
+  search.mockRejectedValueOnce(networkError())
+  const { add, picker } = await setup()
+  await add.click()
+  const retry = picker.getByRole('button', { name: 'Retry' })
+  const previous = hold(search)
+  await retry.click()
+  await previous.arrived
+  const current = hold(search)
+  await picker.getByRole('tab', { name: 'Dify' }).click()
+  await current.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(retry).not.toBeInTheDocument()
+  previous.reject(networkError())
+  current.release()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+})
 
 it.each(['bottom', 'top'] as const)(
   'focuses search when Add agent opens on the %s',

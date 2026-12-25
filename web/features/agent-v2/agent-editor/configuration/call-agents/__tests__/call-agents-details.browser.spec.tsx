@@ -1,6 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_AGENT_ID } from '@/test/console/ids'
-import { apiError, networkError } from '@/test/fake-api'
+import { apiError, hold, networkError } from '@/test/fake-api'
 import {
   candidates,
   disabledAgent,
@@ -10,6 +10,7 @@ import {
   externalAgent,
   publishedAgent,
   publishedCard,
+  retryTwiceByKeyboard,
   setup,
   setupCallAgentsApi,
   unpublishedPrompt,
@@ -28,9 +29,9 @@ it.each([publishedAgent, externalAgent])(
     await setup([{ agent_id: target.id, kind: target.kind }])
     await page.getByRole('listitem').getByText(name, { exact: true }).click()
     const details = page.getByRole('dialog', { name: 'Agent details', exact: true })
-    await details.getByRole('button', { name: 'Retry' }).click()
+    await retryTwiceByKeyboard(details.getByRole('button', { name: 'Retry' }), hold(getCard))
     await expect.element(details.getByRole('heading', { name, exact: true })).toBeVisible()
-    expect(getCard).toHaveBeenCalledTimes(2)
+    expect(getCard).toHaveBeenCalledTimes(3)
     expect(getCard).toHaveBeenLastCalledWith({
       params: { agent_id: TEST_AGENT_ID, kind: target.kind, target_id: target.id },
     })

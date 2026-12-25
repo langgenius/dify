@@ -148,6 +148,7 @@ export function CallAgentPicker({
           input: (page: number) => ({ params: { agent_id: agentId }, query: getQuery(page) }),
         }),
   )
+  const hasResults = available.data !== undefined && !available.isPlaceholderData
   const items = available.data?.pages.flatMap((page) => page.items) ?? []
   const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
   const showConnect =
@@ -201,14 +202,19 @@ export function CallAgentPicker({
         )
       }
     >
-      {available.isPending || available.isPlaceholderData ? (
+      {!hasResults && !available.isFetchedAfterMount ? (
         <WorkflowAgentSelectorSkeleton />
-      ) : !available.data ? (
+      ) : !hasResults ? (
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <p role="status" className="system-xs-regular text-text-tertiary">
             {t(($) => $['roster.loadingError'])}
           </p>
-          <Button variant="ghost" size="sm" onClick={() => void available.refetch()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={available.isFetching}
+            onClick={() => void available.refetch()}
+          >
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

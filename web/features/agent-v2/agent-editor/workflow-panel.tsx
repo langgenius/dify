@@ -72,6 +72,7 @@ type WorkflowInlineAgentEditorProps = {
   inlineComposerState?: WorkflowAgentComposerResponse
   nodeId: string
   onSaved?: (binding: AgentComposerBindingResponse) => void
+  syncWorkflowDraft?: () => Promise<boolean>
   onSaveInlineToRoster?: (revision?: string) => void
   readOnly?: boolean
   open: boolean
@@ -176,6 +177,7 @@ function WorkflowInlineAgentEditorContent({
   inlineComposerState,
   nodeId,
   onSaved,
+  syncWorkflowDraft,
   onSaveInlineToRoster,
   readOnly = false,
   open,
@@ -214,6 +216,7 @@ function WorkflowInlineAgentEditorContent({
       resource,
       nodeId,
       composer: composerState,
+      syncWorkflowDraft,
       baseConfig: agentSoulConfig,
       currentModel,
       onDraftSaved: (composerState) => {

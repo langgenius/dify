@@ -63,13 +63,14 @@ function CallAgentDetailsStatus({
 }: {
   query: {
     isPending: boolean
+    isFetchedAfterMount: boolean
     isFetching: boolean
     error: unknown
     refetch: () => Promise<unknown>
   }
 }) {
   const { t } = useTranslation(['agentRoster', 'agentV2', 'common'])
-  if (query.isPending || query.isFetching) return <LoadingPlaceholder className="h-60" />
+  if (query.isPending && !query.isFetchedAfterMount) return <LoadingPlaceholder className="h-60" />
 
   const status = getHttpErrorStatus(query.error)
   const canRetry = status === undefined || isTransientHttpError(query.error)
@@ -85,7 +86,7 @@ function CallAgentDetailsStatus({
         {message}
       </p>
       {canRetry && (
-        <Button size="sm" onClick={() => void query.refetch()}>
+        <Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       )}

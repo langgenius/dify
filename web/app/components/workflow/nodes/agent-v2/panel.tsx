@@ -24,6 +24,7 @@ import {
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
+import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
@@ -73,6 +74,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const [rosterSave, setRosterSave] = useState<{ agentId: string; revision?: string }>()
   const [isOutputVariablesCollapsed, setIsOutputVariablesCollapsed] = useState(true)
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
@@ -701,6 +703,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             readOnly={nodesReadOnly}
             nodeId={id}
             onSaved={handleInlineAgentSaved}
+            syncWorkflowDraft={async () => (await doSyncWorkflowDraft()) !== null}
             onSaveInlineToRoster={canSaveInlineToRoster ? handleSaveInlineToRosterOpen : undefined}
             open={isInlineDialogOpen}
           />

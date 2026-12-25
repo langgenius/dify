@@ -25,7 +25,7 @@ import { SubagentCallDetail } from './call-detail'
 import { CallPanelFallbackContext, CallPanelTargetContext } from './context'
 import { CallLogLoadError, CallLogLoading } from './load-state'
 import { CallPanelEntry } from './navigation'
-import { useCallAgent, useCallDetail, useCallList } from './use-call-logs'
+import { shouldShowCallRetry, useCallAgent, useCallDetail, useCallList } from './use-call-logs'
 
 function CallStatus({
   call,
@@ -286,13 +286,14 @@ export function SubagentCallsSection({
   const target = use(CallPanelTargetContext)
   const logs = useCallList(source)
   const nested = source?.kind === 'native'
-  if ((nested || source?.kind === 'workflow') && logs.isError) {
+  const recorded = nested || source?.kind === 'workflow'
+  if (recorded && logs.isError) {
     const status = getHttpErrorStatus(logs.error)
     if (status === 403 || status === 404 || status === 410) return null
   }
+  if (!logs.data && !liveCalls?.length && (shouldShowCallRetry(logs) || (recorded && logs.isError)))
+    return <CallLogLoadError loading={logs.isFetching} onRetry={() => void logs.refetch()} />
   if (source?.kind === 'workflow' && logs.isPending) return <CallLogLoading />
-  if ((source?.kind === 'workflow' || nested) && logs.isError && !logs.data)
-    return <CallLogLoadError onRetry={() => void logs.refetch()} />
 
   // A live draft row gains its log source when the node finishes. Keep its open state.
   const callKey = !source || source.kind === 'draft' ? normalizeId : (id: string) => id

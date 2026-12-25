@@ -326,7 +326,7 @@ export function createEnvironment({
     const view = renderWithNuqs(ui(), { searchParams, hasMemory: true })
     return { ...view, show: (visible: boolean) => view.rerender(ui(visible)) }
   }
-  return { queryClient, render }
+  return { queryClient, render, ui }
 }
 
 export async function send(

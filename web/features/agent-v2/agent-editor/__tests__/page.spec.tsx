@@ -2,10 +2,14 @@ import type { AgentCallCandidateRef } from '@dify/contracts/api/console/agent/ty
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createExternalAgentAsset, createExternalAgentDetail } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
+import { renderWithNuqs } from '@/test/nuqs-testing'
 import {
   api,
   buildDraftKey,
@@ -31,6 +35,77 @@ import {
 
 beforeEach(setupConfigureTest)
 afterEach(cleanupConfigureTest)
+
+describe('Configure draft conflicts', () => {
+  async function openConflict() {
+    const { ui } = createEnvironment({ composer: { ...createComposer(), config_revision: 'r1' } })
+    const router = createMemoryRouter([
+      { path: '/', element: ui() },
+      { path: '/agents', element: <h1>Agents</h1> },
+    ])
+    onTestFinished(() => router.dispose())
+    renderWithNuqs(<RouterProvider router={router} />, { searchParams: '?mode=preview' })
+    await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
+    api.saveComposer.mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
+    api.getComposer.mockResolvedValue({
+      ...createComposer(createSoul('Remote instructions')),
+      config_revision: 'r2',
+    })
+    await replacePromptEditorText(promptEditor(), 'Local instructions')
+    await act(async () => {
+      window.dispatchEvent(new Event('beforeunload'))
+    })
+    await screen.findByText('workflow.draftConflict.unsaved')
+    expect(promptEditor()).toHaveTextContent('Local instructions')
+    return router
+  }
+
+  it('retains the local prompt on reload failure and restarts with the latest revision after confirmation', async () => {
+    const user = userEvent.setup()
+    await openConflict()
+    await user.click(screen.getByRole('button', { name: 'workflow.draftConflict.resolve' }))
+    const reload = await screen.findByRole('button', {
+      name: 'workflow.draftConflict.confirmReload',
+    })
+    api.getComposer.mockRejectedValueOnce(new Error('Offline'))
+    await user.click(reload)
+    await screen.findByText('workflow.draftConflict.reloadFailed')
+    await user.click(screen.getByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(promptEditor()).toHaveTextContent('Local instructions')
+    api.getComposer.mockResolvedValue({
+      ...createComposer(createSoul('Latest instructions')),
+      config_revision: 'r3',
+    })
+    await user.click(screen.getByRole('button', { name: 'workflow.draftConflict.resolve' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'workflow.draftConflict.confirmReload' }),
+    )
+    await waitFor(() => expect(promptEditor()).toHaveTextContent('Latest instructions'))
+    expect(screen.queryByText('workflow.draftConflict.unsaved')).not.toBeInTheDocument()
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+    await replacePromptEditorText(promptEditor(), 'After reload')
+    await act(async () => {
+      window.dispatchEvent(new Event('beforeunload'))
+    })
+    expect(api.saveComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ expected_config_revision: 'r3' }),
+      }),
+    )
+  })
+
+  it('warns before leaving and discards the conflicting draft only after confirmation', async () => {
+    const user = userEvent.setup()
+    const router = await openConflict()
+    await act(() => router.navigate('/agents'))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(promptEditor()).toHaveTextContent('Local instructions')
+    await act(() => router.navigate('/agents'))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    await screen.findByRole('heading', { name: 'Agents' })
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+  })
+})
 
 describe('Configure page loading and access', () => {
   it('checks the build draft while waiting for the composer', async () => {

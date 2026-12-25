@@ -61,6 +61,8 @@ export function AgentCallAgents({
   const references = useCallAgentReferences(
     canReadReferences && candidates.length > 0 ? agentId : undefined,
   )
+  const showReferenceError =
+    references.isError || (references.isPending && references.isFetchedAfterMount)
   const referencesByTarget = new Map(
     references.data?.items.map((item) => [`${item.target.kind}:${item.target.id}`, item]),
   )
@@ -227,12 +229,17 @@ export function AgentCallAgents({
             description={t(($) => $['agentDetail.configure.callAgents.empty.description'])}
           />
         )}
-        {references.isError && (
+        {showReferenceError && (
           <div className="mt-1 flex items-center gap-2">
             <p role="status" className="system-xs-regular text-text-tertiary">
               {t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}
             </p>
-            <Button variant="ghost" size="sm" onClick={() => void references.refetch()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={references.isFetching}
+              onClick={() => void references.refetch()}
+            >
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>

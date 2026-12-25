@@ -929,6 +929,40 @@ describe('useAgentConfigureSync', () => {
     expect(request?.body.agent_soul).not.toHaveProperty('call_agents')
     expect(request?.body.agent_soul).not.toHaveProperty('allow_temporary_agents')
     expect(request?.body.agent_soul).not.toHaveProperty('config_files')
+    expect(result.current.hasDraftConflict).toBe(false)
+  })
+
+  it('pauses writes and warns before leaving when autosave conflicts with another editor', async () => {
+    const composerState = createComposerState(
+      { prompt: { system_prompt: 'Original' } },
+      'revision-1',
+    )
+    const { result, store, unmount } = renderUseAgentConfigureSync({ composerState })
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerPutMutationFn.mockRejectedValueOnce(conflict)
+    composerGetQueryFn.mockResolvedValueOnce(
+      createComposerState({ prompt: { system_prompt: 'Remote' } }, 'revision-2'),
+    )
+
+    await act(async () => {
+      store.set(agentComposerPromptAtom, 'Local')
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(result.current.hasDraftConflict).toBe(true)
+    await act(async () => {
+      store.set(agentComposerPromptAtom, 'Second local edit')
+      await vi.advanceTimersByTimeAsync(5000)
+      await expect(result.current.saveDraft()).rejects.toBe(conflict)
+    })
+    expect(result.current.hasDraftConflict).toBe(true)
+    expect(store.get(agentComposerPromptAtom)).toBe('Second local edit')
+    expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Original')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await act(async () => {
+      unmount()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledOnce()
   })
 
   it('leaves conflicting local edits available when another editor changed an owned field', async () => {

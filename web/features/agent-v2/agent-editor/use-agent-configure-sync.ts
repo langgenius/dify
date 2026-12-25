@@ -12,8 +12,8 @@ import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-qu
 import { omit } from 'es-toolkit'
 import { debounce } from 'es-toolkit/compat'
 import isEqual from 'fast-deep-equal'
-import { useSetAtom, useStore } from 'jotai'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
+import { atom, useAtomValue, useSetAtom, useStore } from 'jotai'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -129,6 +129,9 @@ export function useAgentConfigureSync({
   const queryClient = useQueryClient()
   const store = useStore()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
+  // Queued writes and unload handlers must see a conflict even before React renders the warning.
+  const [draftConflictAtom] = useState(() => atom<Error | null>(null))
+  const hasDraftConflict = useAtomValue(draftConflictAtom) !== null
   const composerOptions = useMemo(
     () =>
       consoleQuery.agent.byAgentId.composer.get.queryOptions({
@@ -447,6 +450,11 @@ export function useAgentConfigureSync({
   }
 
   const writeComposer = async (command: ComposerSaveCommand) => {
+    const conflict = store.get(draftConflictAtom)
+    if (conflict) {
+      if ('type' in command || command.silent === false) throw conflict
+      return false
+    }
     if ('type' in command) {
       return command.type === 'set-allow-temporary-agents'
         ? saveAllowTemporaryAgents(command.enabled)
@@ -511,7 +519,8 @@ export function useAgentConfigureSync({
           return writeDraft(retryRevision)
         })
       } catch (error) {
-        // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
+        if (error instanceof Error && getHttpErrorStatus(error) === 409)
+          store.set(draftConflictAtom, error)
         if (!silent) throw error
 
         return false
@@ -608,6 +617,10 @@ export function useAgentConfigureSync({
   }, [debouncedSaveDraft, getAgentSoulDraft, saveComposer, store, tCommon, describeRequestError])
 
   const flushDraft = useEffectEvent((event?: BeforeUnloadEvent) => {
+    if (store.get(draftConflictAtom)) {
+      if (store.get(isAgentComposerDirtyAtom)) event?.preventDefault()
+      return
+    }
     if (
       !enabledRef.current ||
       !store.get(isAgentComposerDirtyAtom) ||
@@ -645,7 +658,12 @@ export function useAgentConfigureSync({
       const agentSoulDraftKey = JSON.stringify(agentSoulDraft)
       const isDirty = store.get(isAgentComposerDirtyAtom)
 
-      if (!enabledRef.current || publishInFlightRef.current || !isDirty) {
+      if (
+        !enabledRef.current ||
+        publishInFlightRef.current ||
+        !isDirty ||
+        store.get(draftConflictAtom)
+      ) {
         if (!isDirty) debouncedSaveDraft.cancel?.()
         return
       }
@@ -656,7 +674,7 @@ export function useAgentConfigureSync({
 
       debouncedSaveDraft()
     })
-  }, [debouncedSaveDraft, getAgentSoulDraft, store])
+  }, [debouncedSaveDraft, draftConflictAtom, getAgentSoulDraft, store])
 
   useEffect(() => {
     const saveDraftWhenPageHidden = () => {
@@ -757,6 +775,7 @@ export function useAgentConfigureSync({
     setAllowTemporaryAgents: async (enabled: boolean) =>
       (await saveComposer({ type: 'set-allow-temporary-agents', enabled })) === true,
     preparePreview,
+    hasDraftConflict,
     isPublishing,
     publishDraft,
     saveDraft,

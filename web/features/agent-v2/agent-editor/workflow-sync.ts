@@ -14,6 +14,7 @@ import isEqual from 'fast-deep-equal'
 import { useStore as useJotaiStore, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { v4 as uuid } from 'uuid'
+import { reportRequestError } from '@/app/query-error-toast'
 import {
   agentSoulConfigToFormState,
   formStateToAgentSoulConfig,
@@ -43,6 +44,14 @@ type ComposerWrite =
   | { type: 'draft'; config: AgentSoulConfig; replaceFiles?: boolean; isCurrent?: () => boolean }
 
 type SaveCommand = ComposerWrite | { type: 'prepare-roster' }
+
+function appComposerOptions(appId: string, nodeId: string) {
+  return consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions({
+    input: { params: { app_id: appId, node_id: nodeId } },
+    staleTime: 0,
+    meta: { errorToast: false },
+  })
+}
 
 function nodeSaveBody(
   composer: WorkflowAgentComposerResponse | undefined,
@@ -94,6 +103,7 @@ export function useWorkflowInlineAgentConfigureSync({
   readOnly = false,
   autoSaveEnabled = true,
   onDraftSaved,
+  syncWorkflowDraft,
   enabled,
 }: {
   resource?: EditorResource
@@ -108,6 +118,7 @@ export function useWorkflowInlineAgentConfigureSync({
   readOnly?: boolean
   autoSaveEnabled?: boolean
   onDraftSaved?: (composerState: WorkflowAgentComposerResponse) => void
+  syncWorkflowDraft?: () => Promise<boolean>
   enabled: boolean
 }) {
   const store = useJotaiStore()
@@ -128,7 +139,7 @@ export function useWorkflowInlineAgentConfigureSync({
     consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions(),
   )
 
-  const { mutateAsync: replaceAppComposer } = useMutation(
+  const { mutateAsync: saveAppComposerSilently } = useMutation(
     consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions({
       meta: { errorToast: false },
     }),
@@ -159,17 +170,35 @@ export function useWorkflowInlineAgentConfigureSync({
     [store],
   )
 
+  const canEditInlineAgent = (state: WorkflowAgentComposerResponse) =>
+    !readOnlyRef.current &&
+    !state.soul_lock.locked &&
+    state.binding?.binding_type === 'inline_agent' &&
+    state.binding.agent_id === composer?.binding?.agent_id &&
+    state.binding.id === composer?.binding?.id
+
   const adoptServerDraft = (state: WorkflowAgentComposerResponse) => {
-    if (
-      !enabledRef.current ||
-      store.get(isAgentComposerDirtyAtom) ||
-      state.binding?.agent_id !== composer?.binding?.agent_id
-    )
+    if (!enabledRef.current || store.get(isAgentComposerDirtyAtom) || !canEditInlineAgent(state))
       return
     draftBaselineRef.current = state
     const draft = agentSoulConfigToFormState(state.agent_soul)
     if (!isEqual(store.get(agentComposerDraftAtom), draft))
       store.set(rebaseAgentComposerDraftAtom, { draft })
+  }
+
+  const readLatestComposer = async () => {
+    if (resource?.kind === 'app')
+      return queryClient.query(appComposerOptions(resource.appId, nodeId))
+    if (resource?.kind === 'snippet')
+      return queryClient.query(
+        consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+          {
+            input: { params: { snippet_id: resource.snippetId, node_id: nodeId } },
+            staleTime: 0,
+            meta: { errorToast: false },
+          },
+        ),
+      )
   }
 
   const writeComposer = async (command: ComposerWrite) => {
@@ -190,20 +219,10 @@ export function useWorkflowInlineAgentConfigureSync({
       })
     } else {
       const params = { app_id: resource.appId, node_id: nodeId }
-      const options =
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions({
-          input: { params },
-          staleTime: 0,
-        })
+      const options = appComposerOptions(resource.appId, nodeId)
       const current = queryClient.getQueryData(options.queryKey) ?? composer
-      if (
-        current &&
-        (current.soul_lock.locked ||
-          current.binding?.binding_type !== 'inline_agent' ||
-          current.binding.agent_id !== composer?.binding?.agent_id ||
-          current.binding.id !== composer?.binding?.id)
-      )
-        return
+      if (current && !canEditInlineAgent(current)) return
+      const previous = draftBaselineRef.current ?? current
       let body: ComposerSavePayloadWritable | undefined
       let addKey: string | undefined
       if (command.type === 'draft') {
@@ -213,7 +232,6 @@ export function useWorkflowInlineAgentConfigureSync({
           : omit(command.config, SERVER_OWNED_DRAFT_FIELDS)
         body = nodeSaveBody(current, config)
         // Do not authorize an old local prompt with another editor's new revision.
-        const previous = draftBaselineRef.current
         if (
           previous &&
           current &&
@@ -248,20 +266,36 @@ export function useWorkflowInlineAgentConfigureSync({
       }
 
       if (readOnlyRef.current) return
-      const save =
-        command.type === 'draft' && !command.replaceFiles ? saveAppComposer : replaceAppComposer
       try {
-        saved = await save({ params, body })
+        saved = await saveAppComposerSilently({ params, body })
         if (addKey) pendingAddsRef.current.delete(addKey)
       } catch (error) {
         const status = getHttpErrorStatus(error)
         if (addKey && status !== undefined && !isTransientHttpError(error))
           pendingAddsRef.current.delete(addKey)
-        if (status === 409) {
-          const latest = await queryClient.query(options).catch(() => undefined)
+        const latest =
+          status === 409 ? await readLatestComposer().catch(() => undefined) : undefined
+        const draft = command.type === 'draft' && !command.replaceFiles
+        // A canvas save can advance the revision without changing the Agent.
+        // Retry once, rebuilding the request with the latest Task and binding.
+        if (
+          draft &&
+          previous &&
+          latest?.config_revision &&
+          body.expected_config_revision &&
+          latest.config_revision !== body.expected_config_revision &&
+          canEditInlineAgent(latest) &&
+          canAdvanceComposerBaseline(previous.agent_soul, latest.agent_soul, command.config)
+        ) {
+          saved = await saveAppComposer({
+            params,
+            body: nodeSaveBody(latest, omit(command.config, SERVER_OWNED_DRAFT_FIELDS)),
+          })
+        } else {
           if (latest) adoptServerDraft(latest)
+          if (draft) reportRequestError(error)
+          throw error
         }
-        throw error
       }
     }
 
@@ -289,8 +323,17 @@ export function useWorkflowInlineAgentConfigureSync({
   const saveComposer = useSerialAsyncCallback(async (command: SaveCommand) => {
     if (command.type === 'prepare-roster') {
       if (!enabledRef.current || readOnlyRef.current) return
-      if (!store.get(isAgentComposerDirtyAtom)) return draftBaselineRef.current
-      return writeComposer({ type: 'draft', config: getAgentSoulDraft() })
+      if (syncWorkflowDraft && !(await syncWorkflowDraft())) return
+      // The canvas persists the Task separately and can advance the composer revision.
+      const latest = await readLatestComposer().catch((error: unknown) => {
+        reportRequestError(error)
+        return undefined
+      })
+      if (!latest || !enabledRef.current || !canEditInlineAgent(latest)) return
+      if (store.get(isAgentComposerDirtyAtom))
+        return writeComposer({ type: 'draft', config: getAgentSoulDraft() })
+      adoptServerDraft(latest)
+      return latest
     }
     if (
       (command.type === 'remove' || command.type === 'replace') &&

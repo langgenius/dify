@@ -1,13 +1,13 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 
-export function CallLogLoadError({ onRetry }: { onRetry: () => void }) {
+export function CallLogLoadError({ onRetry, loading }: { onRetry: () => void; loading?: boolean }) {
   const { t } = useTranslation(['agentV2', 'common'])
 
   return (
     <div className="flex items-center justify-between gap-2 px-3 py-1 system-xs-regular text-text-tertiary">
       <span role="status">{t(($) => $['agentDetail.logs.loadFailed'])}</span>
-      <Button variant="ghost" size="sm" onClick={onRetry}>
+      <Button variant="ghost" size="sm" loading={loading} onClick={onRetry}>
         {t(($) => $['operation.retry'], { ns: 'common' })}
       </Button>
     </div>
