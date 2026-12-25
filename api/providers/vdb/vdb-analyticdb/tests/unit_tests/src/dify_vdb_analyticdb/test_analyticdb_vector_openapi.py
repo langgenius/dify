@@ -358,6 +358,24 @@ def test_openapi_add_delete_and_search_methods(vector: AnalyticdbVectorOpenAPI, 
     assert text_query["Filter"] == ""
 
 
+def test_search_includes_threshold_and_orders_matches_by_score(
+    vector: AnalyticdbVectorOpenAPI, client: FakeGpdbClient
+) -> None:
+    """Both search modes must keep each qualifying match's content, vector and metadata together."""
+    client.matches = [
+        _match(0.5, "doc-1", "at threshold", [1.0, 2.0]),
+        _match(0.4, "doc-2", "below threshold", [3.0, 4.0]),
+        _match(0.9, "doc-3", "highest", [5.0, 6.0]),
+    ]
+    expected = [
+        Document(page_content="highest", vector=[5.0, 6.0], metadata={"document_id": "doc-3", "score": 0.9}),
+        Document(page_content="at threshold", vector=[1.0, 2.0], metadata={"document_id": "doc-1", "score": 0.5}),
+    ]
+
+    assert vector.search_by_vector([0.1, 0.2], score_threshold=0.5) == expected
+    assert vector.search_by_full_text("hello", score_threshold=0.5) == expected
+
+
 def test_text_exists_returns_false_when_matches_empty(vector: AnalyticdbVectorOpenAPI) -> None:
     assert vector.text_exists("missing-id") is False
 
