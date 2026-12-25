@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from io import BytesIO
 from types import SimpleNamespace
 from typing import cast
@@ -47,7 +46,6 @@ from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
 from services.workflow.graph_diff import draft_token
-from services.workflow_service import WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
@@ -968,113 +966,6 @@ def test_chat_dsl_import_preserves_valid_feature_fields(sqlite_session: Session)
     assert persisted is not None
     assert persisted.suggested_questions_after_answer_dict == model_config["suggested_questions_after_answer"]
     assert persisted.text_to_speech_dict == model_config["text_to_speech"]
-
-
-@pytest.fixture
-def workflow_importer(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-) -> AppDslService:
-    """Run imports and draft writes against the same SQLite database."""
-    monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowService", partial(WorkflowService, session_maker=sqlite_session_factory)
-    )
-    return AppDslService(sqlite_session)
-
-
-def _workflow_dsl(*nodes: dict[str, object], mode: str = "workflow") -> str:
-    """Build a current-version app with the given node settings and no graph dependencies."""
-    graph: dict[str, object] = {"nodes": [{"id": f"n{i}", "data": node} for i, node in enumerate(nodes)], "edges": []}
-    return yaml.safe_dump(
-        {
-            "version": CURRENT_APP_DSL_VERSION,
-            "app": {"mode": mode, "name": "Imported"},
-            "workflow": {"graph": graph},
-        }
-    )
-
-
-@pytest.mark.parametrize("invalid_id", ["v9-intake-webapp", "webapp", None])
-def test_import_rejects_invalid_delivery_id_before_creating_app(
-    workflow_importer: AppDslService, sqlite_session: Session, invalid_id: str | None
-) -> None:
-    methods = [{"type": "webapp"}, {"type": "webapp", "id": invalid_id}]
-    content = _workflow_dsl({"type": "human-input", "title": "Review", "delivery_methods": methods})
-    result = workflow_importer.import_app(
-        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
-    )
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "Node 'Review' (n0) requires a valid UUID for delivery_methods[1].id."
-    assert sqlite_session.scalar(select(App)) is None
-    assert sqlite_session.scalar(select(Workflow)) is None
-
-
-def test_import_overwrite_failure_leaves_existing_app_unchanged(
-    workflow_importer: AppDslService, sqlite_session: Session
-) -> None:
-    target = _persist_overwrite_target(sqlite_session, maintainer=_CALLER_ID)
-    content = _workflow_dsl(
-        {"type": "human-input", "title": "Review", "delivery_methods": [{"type": "webapp", "id": "bad-id"}]}
-    )
-    result = workflow_importer.import_app(
-        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID),
-        import_mode="yaml-content",
-        yaml_content=content,
-        app_id=target.id,
-    )
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
-    assert target.name == "Target"
-    assert sqlite_session.scalar(select(Workflow)) is None
-
-
-def test_import_accepts_valid_human_input_and_unfinished_draft_nodes_without_rewriting(
-    workflow_importer: AppDslService, sqlite_session: Session
-) -> None:
-    methods = [
-        {"type": "webapp"},
-        {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
-        {"type": "email", "id": "d3e67c3d-1779-478a-af2e-17d6da044175", "enabled": False},
-    ]
-    content = _workflow_dsl(
-        {"type": "human-input", "title": "Review", "delivery_methods": methods},
-        {"type": "human-input", "title": "Review null", "delivery_methods": None},
-        {
-            "type": "human-input",
-            "version": "2",
-            "title": "Review v2",
-            "recipients_spec": [],
-            "message_template": {"subject": "", "body": ""},
-            "debug_mode": {"enabled": False, "channels": []},
-        },
-        {"type": "code", "title": "Transform", "code_language": "python3", "outputs": {}},
-        mode="advanced-chat",
-    )
-    result = workflow_importer.import_app(
-        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
-    )
-    assert result.status == ImportStatus.COMPLETED, result.error
-    draft = sqlite_session.scalar(select(Workflow).where(Workflow.app_id == result.app_id))
-    assert draft is not None
-    assert draft.graph_dict == yaml.safe_load(content)["workflow"]["graph"]
-
-
-def test_import_rejects_malformed_graph_nodes_without_creating_app(
-    workflow_importer: AppDslService, sqlite_session: Session
-) -> None:
-    content = yaml.safe_dump(
-        {
-            "version": CURRENT_APP_DSL_VERSION,
-            "app": {"mode": "workflow", "name": "Malformed"},
-            "workflow": {"graph": {"nodes": [None], "edges": []}},
-        }
-    )
-    result = workflow_importer.import_app(
-        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
-    )
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "Invalid workflow graph: nodes[0] must be an object."
-    assert sqlite_session.scalar(select(App)) is None
-    assert sqlite_session.scalar(select(Workflow)) is None
 
 
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:

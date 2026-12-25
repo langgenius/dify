@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -53,7 +53,6 @@ from core.workflow.nodes.human_input.callback import (
 from core.workflow.nodes.human_input.entities import FormInputConfig, HumanInputNodeData
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION
 from core.workflow.system_variables import (
     SystemVariableKey,
     build_bootstrap_variables,
@@ -2336,15 +2335,57 @@ class WorkflowService:
 
         return new_app
 
-    @staticmethod
-    def validate_graph_structure(graph: Mapping[str, Any]) -> None:
+    def validate_graph_structure(self, graph: Mapping[str, Any]) -> None:
         """
         Validate workflow graph structure.
 
         This performs a lightweight validation on the graph, checking for structural
         inconsistencies such as the coexistence of start and trigger nodes.
         """
-        validate_graph_structure(graph)
+        if not isinstance(graph, Mapping):
+            raise ValueError("Invalid workflow graph: graph must be an object.")
+
+        if "nodes" not in graph:
+            return
+
+        node_configs = graph["nodes"]
+        if not isinstance(node_configs, list):
+            raise ValueError("Invalid workflow graph: nodes must be a list.")
+
+        # is empty graph
+        if not node_configs:
+            return
+
+        node_types: set[NodeType] = set()
+        executable_nodes: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
+        for index, node in enumerate(node_configs):
+            if not isinstance(node, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}] must be an object.")
+            node_data = node.get("data", {})
+            if not isinstance(node_data, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data must be an object.")
+            if node.get("type") == "custom-note":
+                continue
+            node_type = node_data.get("type")
+            if node_type is not None and not isinstance(node_type, str):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data.type must be text.")
+            if node_type:
+                node_types.add(node_type)
+            executable_nodes.append((node, node_data))
+
+        # start node and trigger node cannot coexist
+        if BuiltinNodeTypes.START in node_types:
+            if any(is_trigger_node_type(nt) for nt in node_types):
+                raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
+
+        for node, node_data in executable_nodes:
+            if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
+                self._validate_human_input_node_data(node_data, node_id=str(node.get("id", "")))
+
+        if issues := check_tool_credentials(graph, complete=False):
+            issue = issues[0]
+            location = ".".join(str(part) for part in issue.path)
+            raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
 
     def validate_features_structure(self, app_model: App, features: dict[str, Any]):
         match app_model.mode:
@@ -2359,10 +2400,9 @@ class WorkflowService:
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
 
-    @staticmethod
-    def _validate_human_input_node_data(node_data: Mapping[str, Any], *, node_id: str = "") -> None:
+    def _validate_human_input_node_data(self, node_data: Mapping[str, Any], *, node_id: str = "") -> None:
         """
-        Validate HumanInput node data format for draft persistence and import.
+        Validate HumanInput node data format.
 
         Args:
             node_data: The node data dictionary
@@ -2371,110 +2411,28 @@ class WorkflowService:
         Raises:
             NodeConfigValidationError: If the node data format is invalid
         """
-        _validate_human_input_node_data(node_data, node_id=node_id)
-
-    update_workflow = staticmethod(update_workflow)
-    delete_workflow = staticmethod(delete_workflow)
-
-
-_DELIVERY_METHOD_ID_ADAPTER = TypeAdapter(uuid.UUID)
-
-
-def validate_graph_structure(graph: Mapping[str, Any]) -> None:
-    """Validate draft workflow graph structure without requiring a database session."""
-    if not isinstance(graph, Mapping):
-        raise ValueError("Invalid workflow graph: graph must be an object.")
-
-    if "nodes" not in graph:
-        return
-
-    node_configs = graph["nodes"]
-    if not isinstance(node_configs, list):
-        raise ValueError("Invalid workflow graph: nodes must be a list.")
-
-    # is empty graph
-    if not node_configs:
-        return
-
-    node_types: set[NodeType] = set()
-    executable_nodes: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
-    for index, node in enumerate(node_configs):
-        if not isinstance(node, Mapping):
-            raise ValueError(f"Invalid workflow graph: nodes[{index}] must be an object.")
-        node_data = node.get("data", {})
-        if not isinstance(node_data, Mapping):
-            raise ValueError(f"Invalid workflow graph: nodes[{index}].data must be an object.")
-        if node.get("type") == "custom-note":
-            continue
-        node_type = node_data.get("type")
-        if node_type is not None and not isinstance(node_type, str):
-            raise ValueError(f"Invalid workflow graph: nodes[{index}].data.type must be text.")
-        if node_type:
-            node_types.add(node_type)
-        executable_nodes.append((node, node_data))
-
-    # start node and trigger node cannot coexist
-    if BuiltinNodeTypes.START in node_types:
-        if any(is_trigger_node_type(nt) for nt in node_types):
-            raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
-
-    for node, node_data in executable_nodes:
-        if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
-            _validate_human_input_node_data(node_data, node_id=str(node.get("id", "")))
-
-    if issues := check_tool_credentials(graph, complete=False):
-        issue = issues[0]
-        location = ".".join(str(part) for part in issue.path)
-        raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
-
-
-def _validate_human_input_delivery_method_ids(
-    node_data: Mapping[str, Any],
-    *,
-    node_id: str,
-    adapted_data: Mapping[str, Any],
-) -> None:
-    if str(node_data.get("version", "1")) == HUMAN_INPUT_V2_VERSION:
-        return
-    delivery_methods = node_data.get("delivery_methods")
-    if not isinstance(delivery_methods, list):
-        return
-    for index, method in enumerate(delivery_methods):
-        if not isinstance(method, Mapping) or "id" not in method:
-            continue
+        adapted: Mapping[str, Any] | None = None
         try:
-            _DELIVERY_METHOD_ID_ADAPTER.validate_python(method["id"])
-        except ValidationError as exc:
+            adapted = adapt_human_input_node_data_for_graph(node_data)
+            HumanInputNodeData.model_validate(adapted)
+        except (
+            ValidationError,
+            HumanInputInvalidConfigError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            AttributeError,
+        ) as e:
             raise format_node_validation_error(
                 node_id=node_id,
                 raw_data=node_data,
-                adapted_data=adapted_data,
-                error=exc,
-                loc_prefix=("delivery_methods", index, "id"),
-            ) from exc
+                adapted_data=adapted,
+                error=e,
+            ) from e
 
-
-def _validate_human_input_node_data(node_data: Mapping[str, Any], *, node_id: str = "") -> None:
-    adapted: Mapping[str, Any] | None = None
-    try:
-        adapted = adapt_human_input_node_data_for_graph(node_data)
-        HumanInputNodeData.model_validate(adapted)
-    except (
-        ValidationError,
-        HumanInputInvalidConfigError,
-        KeyError,
-        IndexError,
-        TypeError,
-        ValueError,
-        AttributeError,
-    ) as e:
-        raise format_node_validation_error(
-            node_id=node_id,
-            raw_data=node_data,
-            adapted_data=adapted,
-            error=e,
-        ) from e
-    _validate_human_input_delivery_method_ids(node_data, node_id=node_id, adapted_data=adapted)
+    update_workflow = staticmethod(update_workflow)
+    delete_workflow = staticmethod(delete_workflow)
 
 
 def _setup_variable_pool(

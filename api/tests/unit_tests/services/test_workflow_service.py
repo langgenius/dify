@@ -3649,19 +3649,7 @@ class TestWorkflowServiceCases:
                 service.validate_graph_structure({"nodes": [{"id": "review", "data": data}]})
             assert str(exc_info.value) == "Node 'Review' (review) is missing the required field user_actions[0].id."
 
-        def test_validate_graph_structure_rejects_invalid_human_input_delivery_id(
-            self, service: WorkflowService
-        ) -> None:
-            data = {
-                "type": "human-input",
-                "title": "Review",
-                "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
-            }
-            with pytest.raises(ValueError, match="UUID") as exc_info:
-                service.validate_graph_structure({"nodes": [{"id": "n0", "data": data}]})
-            assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
-
-        def test_validate_graph_structure_accepts_valid_and_unfinished_human_input_drafts(
+        def test_validate_graph_structure_preserves_human_input_draft_compatibility(
             self, service: WorkflowService
         ) -> None:
             service.validate_graph_structure(
@@ -3675,6 +3663,7 @@ class TestWorkflowServiceCases:
                                 "title": "Review",
                                 "delivery_methods": [
                                     {"type": "webapp"},
+                                    {"type": "webapp", "id": "v9-intake-webapp"},
                                     {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"},
                                     {
                                         "id": "d3e67c3d-1779-478a-af2e-17d6da044175",

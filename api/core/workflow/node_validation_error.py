@@ -1,6 +1,6 @@
 """User-facing formatting for workflow node configuration validation errors.
 
-Shared across draft validation, DSL import, graph checks, and runtime node
+Shared across draft validation, single-step variable loading, and runtime node
 initialization so Pydantic union branch labels, internal class names, raw
 input values, and documentation URLs never leak into user-visible errors.
 """
