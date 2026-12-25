@@ -498,12 +498,16 @@ def test_trace_app_config_api_accepts_flask_restx_positional_api(
     monkeypatch: pytest.MonkeyPatch,
     tracing_configs: RecordingAppTracingConfigService,
 ) -> None:
+    @dataclass(frozen=True)
+    class _FakeApplicationServices:
+        app_tracing_configs: AppTracingConfigService
+
     api = Api()
     tracing_configs.errors["get"] = AppTracingConfigAppNotFoundError()
     monkeypatch.setattr(
         ops_trace_module,
         "application_services",
-        lambda: SimpleNamespace(app_tracing_configs=tracing_configs),
+        lambda: _FakeApplicationServices(app_tracing_configs=tracing_configs),
     )
 
     resource = ops_trace_module.TraceAppConfigApi(api)
