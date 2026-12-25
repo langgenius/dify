@@ -217,9 +217,9 @@ function RunSession({
   useEffect(() => {
     const panel = ref.current
     if (!panel) return
-    const resizeObserver = new ResizeObserver(() => {
-      setHeight(panel.clientHeight - 16 - 16 - 2 - 1)
-    })
+    const measure = () => setHeight(panel.clientHeight - 16 - 16 - 2 - 1)
+    measure()
+    const resizeObserver = new ResizeObserver(measure)
     resizeObserver.observe(panel)
     return () => resizeObserver.disconnect()
   }, [])
