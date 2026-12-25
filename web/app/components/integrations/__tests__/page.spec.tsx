@@ -759,6 +759,7 @@ it('keeps the retry of a marketplace URL on screen and focused until it has an a
   await waitFor(() => expect(api.permission).toHaveBeenCalledTimes(2))
   expect(screen.getByRole('alert')).toBeInTheDocument()
   expect(retry).toHaveFocus()
+  expect(retry).toHaveAttribute('aria-disabled', 'true')
 
   await act(async () => again.reject(new Error('Unavailable')))
   expect(screen.getByRole('alert')).toBeInTheDocument()

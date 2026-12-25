@@ -62,8 +62,10 @@ const Loaded = ({
   })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
-  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
   const handleInstall = async () => {
     if (isInstalling) return

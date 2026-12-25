@@ -42,15 +42,18 @@ const Installed = ({
   const installedUniqueIdentifier = installedPlugin?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
+  const [isInstalling, setIsInstalling] = useState(false)
+
   const notifyInstalled = useEffectEvent(() => {
     onInstalled()
   })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
-  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
-  const [isInstalling, setIsInstalling] = useState(false)
   const { mutateAsync: installPackageFromLocal } = useMutation(
     consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
   )
