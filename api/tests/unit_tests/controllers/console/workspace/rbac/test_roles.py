@@ -2,6 +2,7 @@
 
 import inspect
 from collections.abc import Callable
+from typing import Protocol, cast
 from uuid import UUID
 
 import pytest
@@ -240,9 +241,12 @@ def test_language_normalization_is_owned_by_transport(app: Flask, value: str, ex
         assert rbac_language() == expected
 
 
-def _invoke_resource_method(resource_cls: type[Resource], method_name: str, **kwargs: object) -> object:
-    handler: Callable[..., object] = getattr(resource_cls(), method_name)
-    return handler(**kwargs)
+class _PutResource(Protocol):
+    def put(self, **kwargs: object) -> object: ...
+
+
+class _DeleteResource(Protocol):
+    def delete(self, **kwargs: object) -> object: ...
 
 
 def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], object]]]:
@@ -267,21 +271,21 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
     ):
         apis = resources._RESOURCE_ACCESS_APIS[kind]
         id_param = kind.route.id_param
+        whitelist_api = cast(type[_PutResource], apis.whitelist)
+        user_policy_api = cast(type[_PutResource], apis.user_access_policy_assignment)
+        member_bindings_api = cast(type[_DeleteResource], apis.member_bindings)
+        workspace_bindings_api = cast(type[_PutResource], apis.workspace_bindings)
         invocations.extend(
             [
                 (
                     f"{kind.value}-whitelist",
                     "PUT",
-                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
-                        apis.whitelist, "put", **{id_param: item_id}
-                    ),
+                    lambda api=whitelist_api, id_param=id_param: api().put(**{id_param: item_id}),
                 ),
                 (
                     f"{kind.value}-user-policy",
                     "PUT",
-                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
-                        apis.user_access_policy_assignment,
-                        "put",
+                    lambda api=user_policy_api, id_param=id_param: api().put(
                         target_account_id=item_id,
                         **{id_param: item_id},
                     ),
@@ -289,9 +293,7 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
                 (
                     f"{kind.value}-member-bindings-delete",
                     "DELETE",
-                    lambda apis=apis, id_param=id_param: _invoke_resource_method(
-                        apis.member_bindings,
-                        "delete",
+                    lambda api=member_bindings_api, id_param=id_param: api().delete(
                         policy_id=str(item_id),
                         **{id_param: item_id},
                     ),
@@ -299,7 +301,7 @@ def _build_rbac_mutation_invocations() -> list[tuple[str, str, Callable[[], obje
                 (
                     f"{kind.value}-workspace-bindings",
                     "PUT",
-                    lambda apis=apis: _invoke_resource_method(apis.workspace_bindings, "put", policy_id=item_id),
+                    lambda api=workspace_bindings_api: api().put(policy_id=item_id),
                 ),
             ]
         )
@@ -315,12 +317,12 @@ def _stub_authenticated_rbac_actor(monkeypatch: pytest.MonkeyPatch, domain: RBAC
     domain.transport.responses["/rbac/check-access"] = {"allowed": True}
 
 
-# spec: workspace-rbac/cloud-sandbox-rejects-rbac-management-mutations-while-allowing-reads
 @pytest.mark.parametrize(
     ("name", "method", "invoke"),
     _build_rbac_mutation_invocations(),
     ids=[entry[0] for entry in _build_rbac_mutation_invocations()],
 )
+# spec: workspace-rbac/cloud-sandbox-rejects-rbac-management-mutations-while-allowing-reads
 def test_cloud_sandbox_rejects_every_rbac_mutation_before_mutating_state(
     app: Flask,
     domain: RBACDomain,
