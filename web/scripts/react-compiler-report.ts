@@ -163,6 +163,8 @@ export function compare(base: Snapshot, merged: Snapshot) {
       '',
       ...table(skipped),
       '',
+      '**This can cause bugs, not just slower renders.** For example, an effect may run in a loop, or a form may lose its input.',
+      '',
       'Nothing in these functions is cached automatically, so each render creates new objects and functions. Check that no code needs one to stay the same, such as an effect dependency, an identity comparison, or a store. Keep those in `useMemo`, `useCallback`, or `useState`. Otherwise no change is needed; do not wrap `try`/`finally` only to satisfy this report.',
       '',
     )

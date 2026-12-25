@@ -95,6 +95,7 @@ describe('compare', () => {
 
     expect(changed).toBe(false)
     expect(report).toContain('No function changed.')
+    expect(report).not.toContain('This can cause bugs')
     expect(report).not.toContain('Compiler version')
   })
 
@@ -108,6 +109,7 @@ describe('compare', () => {
     expect(report).toContain('| Compiled | 1 → 0 | −1 |')
     expect(report).toContain('| Not compiled | 0 → 1 | +1 |')
     expect(report).toContain('a.tsx:1')
+    expect(report).toContain('This can cause bugs')
     expect(report).toContain('a &#124; b')
     expect(report).toContain('Compiler version: 1.0.0 → 1.1.0.')
   })
