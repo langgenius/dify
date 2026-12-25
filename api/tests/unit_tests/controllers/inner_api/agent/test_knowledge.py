@@ -80,8 +80,16 @@ class _Boundary:
     enqueue: MagicMock
 
 
+@pytest.fixture(scope="module")
+def _inner_knowledge_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(inner_api_bp)
+    return app
+
+
 @pytest.fixture
-def boundary(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Boundary]:
+def boundary(_inner_knowledge_app: Flask, sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Boundary]:
     """Bind the real knowledge gateway and intercept publication at the broker boundary."""
     payload = _report()
     snapshot = AgentConfigSnapshot(
@@ -116,9 +124,7 @@ def boundary(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Boundar
                 snapshot,
             ]
         )
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(inner_api_bp)
+    app = _inner_knowledge_app
     with (
         Redis() as connection,
         config_overrides_context(

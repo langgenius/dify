@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, RefObject } from 'react'
@@ -23,6 +21,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import {
   ResourceCard,
@@ -40,11 +39,11 @@ import {
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { referencingApps } from '@/features/agent-v2/agent-references'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { AgentCardHeader } from './agent-card-header'
@@ -75,7 +74,8 @@ type AgentRosterListProps = {
   onOpenTagManagement: () => void
 } & Pick<ComponentProps<'div'>, 'aria-labelledby'>
 
-type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
+type DeleteAgentDialogPayload = {
+  agent: AgentAppPartial
   fallbackFocus: RefObject<HTMLElement | null>
   adjacentFocusTargets: HTMLElement[]
 }
@@ -208,7 +208,7 @@ function AgentRosterCard({
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const hasActions =
@@ -224,9 +224,12 @@ function AgentRosterCard({
           t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
         )
       : null
-  const referenceCount = agent.published_reference_count ?? 0
-  const publishedReferences = agent.published_references ?? []
-  const hasPublishedReferences = publishedReferences.length > 0
+  const references = referencingApps(
+    agent.id,
+    agent.published_references,
+    agent.agent_app_references,
+  )
+  const referenceCount = references.length || agent.published_reference_count || 0
   const isDraft = agent.active_config_is_published !== true
 
   const handleExport = () => {
@@ -264,7 +267,7 @@ function AgentRosterCard({
         <ContextMenuTrigger
           render={
             defaultSection ? (
-              <ResourceCardLink render={<Link href={`/agents/${agent.id}/${defaultSection}`} />}>
+              <ResourceCardLink render={<Link to={`/agents/${agent.id}/${defaultSection}`} />}>
                 {cardContent}
               </ResourceCardLink>
             ) : isPreviewOnly ? (
@@ -280,7 +283,7 @@ function AgentRosterCard({
           }
         />
         {hasActions && (
-          <ContextMenuContent className="w-max min-w-40">
+          <ContextMenuContent className="min-w-40">
             <AgentCardActionMenuItems
               kind="context"
               isExporting={isExporting}
@@ -314,7 +317,7 @@ function AgentRosterCard({
                 </IconButton>
               }
             />
-            <MenuContent align="end" className="w-max min-w-40">
+            <MenuContent align="end" className="min-w-40">
               <AgentCardActionMenuItems
                 kind="menu"
                 isExporting={isExporting}
@@ -339,10 +342,10 @@ function AgentRosterCard({
         />
       </ResourceCardTags>
       <ResourceCardFooter>
-        {hasPublishedReferences ? (
+        {references.length > 0 ? (
           <AgentWorkflowReferencesMenu
             agentName={agent.name}
-            publishedReferences={publishedReferences}
+            references={references}
             referenceCount={referenceCount}
           />
         ) : (
@@ -436,8 +439,7 @@ export function AgentRosterList({
                 onOpenTagManagement={onOpenTagManagement}
                 onDelete={(item) => {
                   deleteDialog.openWithPayload({
-                    id: agent.id,
-                    name: agent.name,
+                    agent,
                     adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
@@ -556,7 +558,7 @@ export function AgentRosterList({
           >
             {payload && (
               <DeleteAgentForm
-                agentName={payload.name}
+                agent={payload.agent}
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
@@ -569,7 +571,7 @@ export function AgentRosterList({
                 onSubmit={() => {
                   if (deletion.isPending) return
                   deletion.mutate(
-                    { params: { agent_id: payload.id } },
+                    { params: { agent_id: payload.agent.id } },
                     {
                       onSuccess: () => {
                         payload.fallbackFocus.current = regionRef.current

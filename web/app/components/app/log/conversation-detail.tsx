@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailWithSite,
   ConversationDetail as ChatConversationDetail,
@@ -7,7 +5,7 @@ import type {
   GetAppsByAppIdChatMessagesData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { FeedbackFunc, IChatItem } from '@/app/components/base/chat/chat/type'
-import type { ChatConfig } from '@/app/components/base/chat/types'
+import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -35,6 +33,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
+import { ChatflowAgentLog } from './chatflow-agent-log'
 import {
   applyAnnotationAdded,
   applyAnnotationEdited,
@@ -205,6 +204,13 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
+  const renderLogAnswer = useCallback(
+    (item: ChatItem) =>
+      item.workflow_run_id ? (
+        <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+      ) : null,
+    [appDetail.id],
+  )
   const logKind = selectedLogItem?.workflow_run_id
     ? 'workflow'
     : selectedLogItem?.agent_thoughts?.length
@@ -296,6 +302,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onFeedback={onFeedback}
               noChatInput
               onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+              renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               switchSibling={switchSibling}
@@ -339,6 +346,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onFeedback={onFeedback}
                 noChatInput
                 onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+                renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
                 switchSibling={switchSibling}
@@ -357,6 +365,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
       </div>
       <WorkflowContextProvider>
         <MessageLogModal
+          source="published"
           open={logKind === 'workflow'}
           appId={appDetail.id}
           width={width}

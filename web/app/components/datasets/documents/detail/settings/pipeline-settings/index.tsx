@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -13,9 +14,8 @@ import {
   selectPipelineExecutionLog,
   selectPreviewRunEstimate,
 } from '@/app/components/rag-pipeline/utils/query-select'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { DatasourceType } from '@/models/pipeline'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import ChunkPreview from '../../../create-from-pipeline/preview/chunk-preview'
 import LeftHeader from './left-header'
@@ -28,9 +28,10 @@ type PipelineSettingsProps = {
 
 const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const [estimateData, setEstimateData] = useState<IndexingEstimateResponse | undefined>(undefined)
-  const pipelineId = useDatasetDetailContextWithSelector((state) => state.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
 
   const isPreview = useRef(false)
   const formRef = useRef<any>(null)
@@ -152,12 +153,12 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
         },
         {
           onSuccess: () => {
-            push(`/datasets/${datasetId}/documents`)
+            void navigate(`/datasets/${datasetId}/documents`)
           },
         },
       )
     },
-    [datasetId, documentId, lastRunData, pipelineId, push, runPublishedPipeline],
+    [datasetId, documentId, lastRunData, pipelineId, navigate, runPublishedPipeline],
   )
 
   const onClickProcess = useCallback(() => {

@@ -11,9 +11,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Never
-from unittest.mock import ANY, MagicMock, create_autospec
+from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask
@@ -24,6 +23,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants import UUID_NIL
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.advanced_chat.generate_task_pipeline import (
@@ -57,6 +57,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from graphon.engine.filter import ResponseStreamFilter
+from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
@@ -76,7 +77,7 @@ from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowType
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.sqlalchemy_api_workflow_run_repository import (
     DifyAPISQLAlchemyWorkflowRunRepository,
-    _WorkflowRunError,
+    _PrivateWorkflowPauseEntity,
 )
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -154,6 +155,12 @@ class _ResponsePublisher(queue.Queue[bytes]):
         super().__init__()
         self.attempts: list[bytes] = []
         self.failures: dict[int, Exception] = {}
+        self.topics: list[tuple[AppMode, str]] = []
+
+    def open_topic(self, app_mode: AppMode, workflow_run_id: str) -> _ResponsePublisher:
+        """Record which run's topic was requested."""
+        self.topics.append((app_mode, workflow_run_id))
+        return self
 
     def publish(self, payload: bytes) -> None:
         """Record each attempt and enqueue the payload only if its publication succeeds."""
@@ -170,7 +177,7 @@ def response_publisher(monkeypatch: pytest.MonkeyPatch) -> _ResponsePublisher:
     monkeypatch.setattr(
         workflow_execute_task_module.MessageBasedAppGenerator,
         "get_response_topic",
-        lambda *_args, **_kwargs: publisher,
+        publisher.open_topic,
     )
     return publisher
 
@@ -201,35 +208,10 @@ def _build_workflow_generate_entity(stream: bool) -> WorkflowAppGenerateEntity:
     )
 
 
-def _single_event_generator(
-    payload: str | Mapping[str, object] | BaseModel,
-) -> Generator[str | Mapping[str, object] | BaseModel]:
-    yield payload
-
-
-def _decode_published_payload(payload: bytes) -> dict[str, object] | str:
-    return json.loads(payload.decode())
-
-
-def _published_payloads(topic: MagicMock) -> list[dict[str, object]]:
-    payloads: list[dict[str, object]] = []
-    for call in topic.publish.call_args_list:
-        payload = _decode_published_payload(call.args[0])
-        assert isinstance(payload, dict)
-        payloads.append(payload)
-    return payloads
-
-
 def _payload_data(payload: Mapping[str, object]) -> dict[str, object]:
     data = payload["data"]
     assert isinstance(data, dict)
     return data
-
-
-def _payload_inputs(payload: Mapping[str, object]) -> dict[str, object]:
-    inputs = _payload_data(payload)["inputs"]
-    assert isinstance(inputs, dict)
-    return inputs
 
 
 def _make_account(*, account_id: str = "account-id") -> Account:
@@ -249,10 +231,12 @@ def _make_app(*, app_id: str = "app-id", tenant_id: str = "resource-tenant-id") 
     )
 
 
-def _make_workflow(*, workflow_id: str = "workflow-id", app_id: str = "app-id") -> Workflow:
+def _make_workflow(
+    *, workflow_id: str = "workflow-id", app_id: str = "app-id", tenant_id: str = "resource-tenant-id"
+) -> Workflow:
     return Workflow(
         id=workflow_id,
-        tenant_id="resource-tenant-id",
+        tenant_id=tenant_id,
         app_id=app_id,
         type=WorkflowType.CHAT,
         version=Workflow.VERSION_DRAFT,
@@ -319,9 +303,14 @@ def _make_conversation(*, conversation_id: str = "conversation-id", app_id: str 
     )
 
 
-def _make_message(*, conversation_id: str = "conversation-id", workflow_run_id: str = "workflow-run-id") -> Message:
+def _make_message(
+    *,
+    message_id: str = "message-id",
+    conversation_id: str = "conversation-id",
+    workflow_run_id: str = "workflow-run-id",
+) -> Message:
     return Message(
-        id="message-id",
+        id=message_id,
         app_id="app-id",
         conversation_id=conversation_id,
         _inputs={},
@@ -359,30 +348,33 @@ def _make_workflow_run(
     )
 
 
-def _persist_app_and_workflow(session_factory: sessionmaker[Session]) -> None:
-    app = App(
-        id="app-id",
-        tenant_id="tenant-id",
-        name="Test App",
-        mode=AppMode.ADVANCED_CHAT,
-        enable_site=True,
-        enable_api=True,
-    )
-    workflow = Workflow(
-        id="workflow-id",
-        tenant_id="tenant-id",
-        app_id=app.id,
-        type=WorkflowType.CHAT,
-        version=Workflow.VERSION_DRAFT,
-        graph="{}",
-        _features="{}",
-        created_by="workflow-owner",
-        _environment_variables=[],
-        _conversation_variables=[],
-        _rag_pipeline_variables=[],
-    )
+def _make_runner(
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+    args: Mapping[str, object],
+) -> _AppRunner:
+    """Persist the app and workflow and build a streaming Advanced Chat runner outside a request."""
     with session_factory.begin() as session:
-        session.add_all([app, workflow])
+        session.add_all([_make_app(tenant_id="tenant-id"), _make_workflow(tenant_id="tenant-id")])
+    runner = _AppRunner(
+        session_factory=session_factory,
+        exec_params=AppExecutionParams(
+            app_id="app-id",
+            workflow_id="workflow-id",
+            tenant_id="tenant-id",
+            app_mode=AppMode.ADVANCED_CHAT,
+            user={"TYPE": "account", "user_id": "user-id"},
+            args=args,
+            invoke_from=InvokeFrom.EXPLORE,
+            streaming=True,
+            workflow_run_id="workflow-run-id",
+        ),
+        knowledge_retrieval=knowledge_retrieval,
+    )
+    monkeypatch.setattr(runner, "_resolve_user", _make_account)
+    monkeypatch.setattr(runner, "_setup_flask_context", lambda _user: nullcontext())
+    return runner
 
 
 def _persist_resumption_models(
@@ -391,108 +383,111 @@ def _persist_resumption_models(
     workflow_run_id: str,
     conversation_id: str | None = None,
 ) -> None:
-    app = App(
-        id="app-id",
-        tenant_id="tenant-id",
-        name="Test App",
-        mode=AppMode.ADVANCED_CHAT,
-        enable_site=True,
-        enable_api=True,
-    )
-    workflow = Workflow(
-        id="wf-id",
-        tenant_id="tenant-id",
-        app_id=app.id,
-        type=WorkflowType.CHAT,
-        version=Workflow.VERSION_DRAFT,
-        graph="{}",
-        _features="{}",
-        created_by="workflow-owner",
-        _environment_variables=[],
-        _conversation_variables=[],
-        _rag_pipeline_variables=[],
-    )
-    workflow_run = WorkflowRun(
-        id=workflow_run_id,
-        task_id="task-id",
-        tenant_id="tenant-id",
-        app_id=app.id,
-        workflow_id=workflow.id,
-        type=WorkflowType.CHAT,
-        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        version=workflow.version,
-        graph="{}",
-        inputs="{}",
-        status=WorkflowExecutionStatus.RUNNING,
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by="account-id",
-    )
-
+    workflow_run = _make_workflow_run(workflow_run_id=workflow_run_id, workflow_id="wf-id", tenant_id="tenant-id")
+    workflow_run.task_id = "task-id"
     with session_factory.begin() as session:
-        session.add_all([app, workflow, workflow_run])
+        session.add_all(
+            [
+                _make_app(tenant_id="tenant-id"),
+                _make_workflow(workflow_id="wf-id", tenant_id="tenant-id"),
+                workflow_run,
+            ]
+        )
         if conversation_id is None:
             return
 
-        conversation = Conversation(
-            id=conversation_id,
-            app_id=app.id,
-            mode=AppMode.ADVANCED_CHAT,
-            name="Test Conversation",
-            _inputs={},
-            from_source=ConversationFromSource.API,
-        )
-        messages = [
-            Message(
-                id="older-message-id",
-                app_id=app.id,
-                conversation_id=conversation.id,
-                _inputs={},
-                query="older matching message",
-                message={"role": "user", "content": "older"},
-                answer="older",
-                message_unit_price=Decimal(0),
-                answer_unit_price=Decimal(0),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                workflow_run_id=workflow_run_id,
-            ),
-            Message(
-                id="expected-message-id",
-                app_id=app.id,
-                conversation_id=conversation.id,
-                _inputs={},
-                query="newer matching message",
-                message={"role": "user", "content": "expected"},
-                answer="expected",
-                message_unit_price=Decimal(0),
-                answer_unit_price=Decimal(0),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                workflow_run_id=workflow_run_id,
-            ),
-            Message(
-                id="other-run-message-id",
-                app_id=app.id,
-                conversation_id=conversation.id,
-                _inputs={},
-                query="newest message from another run",
-                message={"role": "user", "content": "other run"},
-                answer="other run",
-                message_unit_price=Decimal(0),
-                answer_unit_price=Decimal(0),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                workflow_run_id="other-run-id",
-            ),
-        ]
-        for message, created_at in zip(
-            messages,
-            (datetime(2025, 1, 1), datetime(2025, 1, 2), datetime(2025, 1, 3)),
-            strict=True,
+        session.add(_make_conversation(conversation_id=conversation_id))
+        for day, (message_id, message_run_id) in enumerate(
+            [
+                ("older-message-id", workflow_run_id),
+                ("expected-message-id", workflow_run_id),
+                ("other-run-message-id", "other-run-id"),
+            ],
+            start=1,
         ):
-            message.created_at = created_at
-        session.add(conversation)
-        session.add_all(messages)
+            message = _make_message(
+                message_id=message_id, conversation_id=conversation_id, workflow_run_id=message_run_id
+            )
+            message.created_at = datetime(2025, 1, day)
+            session.add(message)
+
+
+def _dump_resumption_context(entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity) -> str:
+    """Serialize the state that a paused run of the persisted workflow leaves in storage."""
+    wrapper = (
+        _AdvancedChatAppGenerateEntityWrapper(entity=entity)
+        if isinstance(entity, AdvancedChatAppGenerateEntity)
+        else _WorkflowGenerateEntityWrapper(entity=entity)
+    )
+    runtime_state = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
+    return WorkflowResumptionContext(
+        generate_entity=wrapper, serialized_graph_runtime_state=runtime_state.dumps()
+    ).dumps()
+
+
+def _pause_run(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity,
+    *,
+    conversation_id: str | None = None,
+) -> list[tuple[str, Mapping[str, object]]]:
+    """Persist a paused run "run-id" and record its cancellation reset and app resume in call order.
+
+    Each reset also records the committed run status, which must still be paused while the claim is pending.
+    """
+    _persist_resumption_models(session_factory, workflow_run_id="run-id", conversation_id=conversation_id)
+    with session_factory.begin() as session:
+        session.add(_make_account())
+        session.get_one(WorkflowRun, "run-id").status = WorkflowExecutionStatus.PAUSED
+        session.add(WorkflowPause(workflow_id="wf-id", workflow_run_id="run-id", state_object_key="state"))
+    app_mode = AppMode.ADVANCED_CHAT if isinstance(entity, AdvancedChatAppGenerateEntity) else AppMode.WORKFLOW
+    entity.app_config = WorkflowUIBasedAppConfig(
+        tenant_id="tenant-id", app_id="app-id", app_mode=app_mode, workflow_id="wf-id"
+    )
+    state = _dump_resumption_context(entity).encode()
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state)
+    module = workflow_execute_task_module
+    monkeypatch.setattr(module, "db", _DatabaseStub(engine=engine))
+    calls: list[tuple[str, Mapping[str, object]]] = []
+
+    def record_clear(task_id: str) -> None:
+        with session_factory() as session:
+            run = session.get_one(WorkflowRun, "run-id")
+            calls.append(("clear", {"task_id": task_id, "run_status": run.status}))
+
+    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", record_clear)
+    monkeypatch.setattr(module, "_resume_advanced_chat", lambda **kwargs: calls.append(("chat", kwargs)))
+    monkeypatch.setattr(module, "_resume_workflow", lambda **kwargs: calls.append(("workflow", kwargs)))
+    return calls
+
+
+def _assert_run_claimed(session_factory: sessionmaker[Session], *, claimed: bool) -> None:
+    """A claimed pause has a resume time and a running run; an unclaimed one stays paused."""
+    with session_factory() as session:
+        run = session.get_one(WorkflowRun, "run-id")
+        pause = session.scalars(select(WorkflowPause)).one()
+        assert run.status == (WorkflowExecutionStatus.RUNNING if claimed else WorkflowExecutionStatus.PAUSED)
+        assert (pause.resumed_at is not None) is claimed
+
+
+def _assert_incomplete_stream_published(
+    publisher: _ResponsePublisher,
+    app_mode: AppMode,
+    inputs: Mapping[str, object],
+    reason: WorkflowStartReason,
+) -> None:
+    """A lone message event is followed by fallback events that expose every publishing argument."""
+    assert publisher.topics == [(app_mode, "workflow-run-id")]
+    message, started, finished = [json.loads(payload) for payload in publisher.attempts]
+    assert message == {"event": "message"}
+    assert started["event"] == "workflow_started"
+    assert started["workflow_run_id"] == "workflow-run-id"
+    assert started["data"]["workflow_id"] == "workflow-id"
+    assert started["data"]["inputs"] == inputs
+    assert started["data"]["reason"] == reason
+    assert finished["event"] == "workflow_finished"
 
 
 @pytest.mark.parametrize(
@@ -542,43 +537,75 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
     assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
 
 
-def test_workflow_execution_task_forwards_knowledge_retrieval(
+def test_workflow_execution_task_runs_the_generator_with_the_payload(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all([_make_app(), _make_workflow(), _make_account()])
     exec_params = AppExecutionParams(
         app_id="app-id",
         workflow_id="workflow-id",
         tenant_id="tenant-id",
         app_mode=AppMode.WORKFLOW,
-        user={"TYPE": "account", "user_id": "user-id"},
-        args={"inputs": {}},
+        user={"TYPE": "account", "user_id": "account-id"},
+        args={"inputs": {"foo": "bar"}},
         invoke_from=InvokeFrom.EXPLORE,
         streaming=False,
+        call_depth=2,
+        root_node_id="root-node-id",
         workflow_run_id="workflow-run-id",
     )
-    runner = create_autospec(_AppRunner, spec_set=True)
-    monkeypatch.setattr(workflow_execute_task_module, "_AppRunner", runner)
+
+    def generate(
+        generator: WorkflowAppGenerator,
+        *,
+        app_model: App,
+        workflow: Workflow,
+        user: Account,
+        args: Mapping[str, object],
+        connection_context: ConnectionExecutionContext | None,
+        invoke_from: InvokeFrom,
+        streaming: bool,
+        call_depth: int,
+        root_node_id: str | None,
+        workflow_run_id: str,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        return {
+            "knowledge_retrieval": generator._knowledge_retrieval,
+            "app_id": app_model.id,
+            "workflow_id": workflow.id,
+            "user_id": user.id,
+            "args": args,
+            "connection_context": connection_context,
+            "invoke_from": invoke_from,
+            "streaming": streaming,
+            "call_depth": call_depth,
+            "root_node_id": root_node_id,
+            "workflow_run_id": workflow_run_id,
+        }
+
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr(workflow_execute_task_module, "db", _DatabaseStub(engine=sqlite_engine))
 
-    workflow_execute_task_module.workflow_based_app_execution_task.run(exec_params.model_dump_json())
+    result = workflow_execute_task_module.workflow_based_app_execution_task.run(exec_params.model_dump_json())
 
-    assert runner.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
-    runner.return_value.run.assert_called_once_with()
-
-
-def test_resume_execution_task_forwards_knowledge_retrieval(
-    monkeypatch: pytest.MonkeyPatch,
-    knowledge_retrieval: KnowledgeRetriever,
-) -> None:
-    resume = create_autospec(_resume_app_execution, spec_set=True)
-    monkeypatch.setattr(workflow_execute_task_module, "_resume_app_execution", resume)
-    payload = {"workflow_run_id": "workflow-run-id"}
-
-    workflow_execute_task_module.resume_app_execution.run(payload)
-
-    resume.assert_called_once_with(payload, knowledge_retrieval=knowledge_retrieval, reconcile_only=False)
+    assert result == {
+        "knowledge_retrieval": knowledge_retrieval,
+        "app_id": "app-id",
+        "workflow_id": "workflow-id",
+        "user_id": "account-id",
+        "args": {"inputs": {"foo": "bar"}},
+        "connection_context": None,
+        "invoke_from": InvokeFrom.EXPLORE,
+        "streaming": False,
+        "call_depth": 2,
+        "root_node_id": "root-node-id",
+        "workflow_run_id": "workflow-run-id",
+    }
 
 
 @pytest.mark.parametrize(
@@ -628,53 +655,33 @@ def test_get_error_message(event: str | Mapping[str, object] | BaseModel, expect
     assert workflow_execute_task_module._get_error_message(event) == expected
 
 
-@pytest.fixture
-def mock_topic(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    topic = MagicMock()
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.MessageBasedAppGenerator.get_response_topic",
-        lambda *_args, **_kwargs: topic,
-    )
-    return topic
-
-
-def test_publish_streaming_response_with_uuid(mock_topic: MagicMock) -> None:
-    workflow_run_id = uuid.uuid4()
-    response_stream = iter(
-        [
-            {"event": "workflow_started", "task_id": "task-id"},
-            {"event": "workflow_finished", "task_id": "task-id", "data": {"status": "succeeded"}},
-        ]
-    )
-
-    _publish_streaming_response(
-        response_stream,
-        workflow_run_id,
-        app_mode=AppMode.ADVANCED_CHAT,
-        workflow_id="workflow-id",
-        inputs={},
-        started_reason=WorkflowStartReason.INITIAL,
-    )
-
-    payloads = _published_payloads(mock_topic)
-    assert [payload["event"] for payload in payloads] == ["workflow_started", "workflow_finished"]
-
-
-def test_publish_streaming_response_coerces_string_uuid(mock_topic: MagicMock) -> None:
-    workflow_run_id = uuid.uuid4()
-    response_stream = iter([{"event": "workflow_paused", "task_id": "task-id"}])
+@pytest.mark.parametrize(
+    ("run_id_type", "events"),
+    [
+        pytest.param(
+            uuid.UUID,
+            [
+                {"event": "workflow_started", "task_id": "task-id"},
+                {"event": "workflow_finished", "task_id": "task-id", "data": {"status": "succeeded"}},
+            ],
+            id="uuid-finished",
+        ),
+        pytest.param(str, [{"event": "workflow_paused", "task_id": "task-id"}], id="string-paused"),
+    ],
+)
+def test_terminal_event_ends_stream_without_synthetic_events(
+    response_publisher: _ResponsePublisher,
+    run_id_type: type[uuid.UUID] | type[str],
+    events: list[Mapping[str, object]],
+) -> None:
+    run_id = str(uuid.uuid4())
 
     _publish_streaming_response(
-        response_stream,
-        str(workflow_run_id),
-        app_mode=AppMode.ADVANCED_CHAT,
-        workflow_id="workflow-id",
-        inputs={},
-        started_reason=WorkflowStartReason.INITIAL,
+        iter(events), run_id_type(run_id), AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
     )
 
-    payloads = _published_payloads(mock_topic)
-    assert [payload["event"] for payload in payloads] == ["workflow_paused"]
+    assert [json.loads(payload) for payload in response_publisher.attempts] == events
+    assert response_publisher.topics == [(AppMode.ADVANCED_CHAT, run_id)]
 
 
 @pytest.mark.parametrize("command", ["XADD", "SPUBLISH"])
@@ -1044,6 +1051,43 @@ def test_direct_reply_completes_after_broken_pipe(response_publisher: _ResponseP
     assert response_publisher.get_nowait() == STREAM_COMPLETE_SIGNAL
 
 
+def _resume_chat_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    session: Session,
+    session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+    events: list[Mapping[str, object]],
+) -> Mapping[str, object]:
+    """Resume an originally blocking chat whose generator emits events, and return what the generator received."""
+    received: dict[str, object] = {}
+
+    def resume(generator: AdvancedChatAppGenerator, **kwargs: object) -> Generator[Mapping[str, object]]:
+        received.update(kwargs, knowledge_retrieval=generator._knowledge_retrieval)
+        return (event for event in events)
+
+    monkeypatch.setattr(AdvancedChatAppGenerator, "resume", resume)
+    entity = _build_advanced_chat_generate_entity("conversation-id")
+    entity.stream = False
+    entity.inputs = {"topic": "resume"}
+    _resume_advanced_chat(
+        knowledge_retrieval=knowledge_retrieval,
+        app_model=_make_app(),
+        workflow=_make_workflow(),
+        user=_make_account(),
+        conversation=_make_conversation(),
+        message=_make_message(),
+        generate_entity=entity,
+        graph_runtime_state=RuntimeState(workflow_id="workflow-id", variable_pool=VariablePool(), start_at=0.0),
+        response_stream_filter=ResponseStreamFilter(),
+        session_factory=session_factory,
+        pause_state_config=PauseStateLayerConfig(session_factory=session_factory, state_owner_user_id="account-id"),
+        workflow_run_id="workflow-run-id",
+        workflow_run=_make_workflow_run(),
+        session=session,
+    )
+    return received
+
+
 def test_resume_chatflow_reaches_pause_after_broken_pipe(
     monkeypatch: pytest.MonkeyPatch,
     response_publisher: _ResponsePublisher,
@@ -1054,29 +1098,12 @@ def test_resume_chatflow_reaches_pause_after_broken_pipe(
     """A resumed stream can pause again after an intermediate event was dropped."""
     response_publisher.failures[2] = BrokenPipeError()
 
-    def resume(*_args: object, **_kwargs: object) -> Generator[Mapping[str, object]]:
-        yield {"event": "workflow_started"}
-        yield {"event": "message"}
-        yield {"event": "workflow_paused"}
-
-    monkeypatch.setattr(AdvancedChatAppGenerator, "resume", resume)
-    _resume_advanced_chat(
-        knowledge_retrieval=knowledge_retrieval,
-        app_model=_make_app(),
-        workflow=_make_workflow(),
-        user=_make_account(),
-        conversation=_make_conversation(),
-        message=_make_message(),
-        generate_entity=_build_advanced_chat_generate_entity("conversation-id"),
-        graph_runtime_state=RuntimeState(workflow_id="workflow-id", variable_pool=VariablePool(), start_at=0.0),
-        response_stream_filter=ResponseStreamFilter(),
-        session_factory=sqlite_session_factory,
-        pause_state_config=PauseStateLayerConfig(
-            session_factory=sqlite_session_factory, state_owner_user_id="account-id"
-        ),
-        workflow_run_id="workflow-run-id",
-        workflow_run=_make_workflow_run(),
-        session=sqlite_session,
+    _resume_chat_stream(
+        monkeypatch,
+        sqlite_session,
+        sqlite_session_factory,
+        knowledge_retrieval,
+        [{"event": "workflow_started"}, {"event": "message"}, {"event": "workflow_paused"}],
     )
 
     assert len(response_publisher.attempts) == 3
@@ -1084,17 +1111,17 @@ def test_resume_chatflow_reaches_pause_after_broken_pipe(
     assert json.loads(response_publisher.get_nowait()) == {"event": "workflow_paused"}
 
 
-def test_publish_streaming_response_publishes_started_then_failed_terminal_when_iteration_raises(
-    mock_topic: MagicMock,
+@pytest.mark.parametrize("events", [[], [{"event": "message_end"}]], ids=["before-output", "after-message-end"])
+def test_iteration_failure_publishes_started_then_failed_terminal(
+    response_publisher: _ResponsePublisher, events: list[Mapping[str, object]]
 ) -> None:
-    def _response_stream() -> Generator[Mapping[str, object]]:
-        if False:
-            yield {}
+    def response_stream() -> Generator[Mapping[str, object]]:
+        yield from events
         raise RuntimeError("stream exploded")
 
     with pytest.raises(RuntimeError, match="stream exploded"):
         _publish_streaming_response(
-            _response_stream(),
+            response_stream(),
             "workflow-run-id",
             app_mode=AppMode.ADVANCED_CHAT,
             workflow_id="workflow-id",
@@ -1102,296 +1129,158 @@ def test_publish_streaming_response_publishes_started_then_failed_terminal_when_
             started_reason=WorkflowStartReason.INITIAL,
         )
 
-    payloads = _published_payloads(mock_topic)
-    assert [payload["event"] for payload in payloads] == ["workflow_started", "workflow_finished"]
-    assert _payload_data(payloads[0])["workflow_id"] == "workflow-id"
-    assert _payload_inputs(payloads[0]) == {"foo": "bar"}
-    assert _payload_data(payloads[1])["status"] == WorkflowExecutionStatus.FAILED
-    assert _payload_data(payloads[1])["error"] == "stream exploded"
+    *streamed, started, finished = [json.loads(payload) for payload in response_publisher.attempts]
+    assert streamed == events
+    assert started["event"] == "workflow_started"
+    assert started["data"]["workflow_id"] == "workflow-id"
+    assert started["data"]["inputs"] == {"foo": "bar"}
+    assert finished["event"] == "workflow_finished"
+    assert finished["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert finished["data"]["error"] == "stream exploded"
 
 
-def test_publish_streaming_response_recovers_when_workflow_started_publish_fails_first(
-    mock_topic: MagicMock,
+@pytest.mark.parametrize(
+    ("events", "failed_attempt"),
+    [
+        pytest.param([{"event": "workflow_started", "task_id": "task-id"}], 1, id="workflow-started"),
+        pytest.param(
+            [{"event": "workflow_started", "task_id": "task-id"}, {"event": "node_started", "task_id": "task-id"}],
+            2,
+            id="node-started",
+        ),
+        pytest.param(
+            [
+                {"event": "workflow_started", "task_id": "task-id"},
+                {"event": "workflow_finished", "task_id": "task-id", "data": {"status": "succeeded"}},
+            ],
+            2,
+            id="workflow-finished",
+        ),
+    ],
+)
+def test_publish_failure_recovers_missing_lifecycle_events_once(
+    response_publisher: _ResponsePublisher,
     caplog: pytest.LogCaptureFixture,
+    events: list[Mapping[str, object]],
+    failed_attempt: int,
 ) -> None:
+    """The fallback repeats workflow_started only if its first publication failed."""
     caplog.set_level(logging.ERROR, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter([{"event": "workflow_started", "task_id": "task-id"}])
-    successful_payloads: list[dict[str, object]] = []
-    started_publish_attempts = 0
-
-    def _publish(payload: bytes) -> None:
-        nonlocal started_publish_attempts
-
-        decoded = _decode_published_payload(payload)
-        assert isinstance(decoded, dict)
-        if isinstance(decoded, dict) and decoded.get("event") == "workflow_started":
-            started_publish_attempts += 1
-            if started_publish_attempts == 1:
-                raise RuntimeError("started publish failed")
-        successful_payloads.append(decoded)
-
-    mock_topic.publish.side_effect = _publish
-
-    with pytest.raises(RuntimeError, match="started publish failed"):
-        _publish_streaming_response(
-            response_stream,
-            "workflow-run-id",
-            app_mode=AppMode.ADVANCED_CHAT,
-            workflow_id="workflow-id",
-            inputs={"file": object()},
-            started_reason=WorkflowStartReason.INITIAL,
-        )
-
-    assert [payload["event"] for payload in successful_payloads] == ["workflow_started", "workflow_finished"]
-    assert successful_payloads[0]["task_id"] == "task-id"
-    assert isinstance(_payload_inputs(successful_payloads[0])["file"], str)
-    assert successful_payloads[1]["task_id"] == "task-id"
-    assert _payload_data(successful_payloads[1])["status"] == WorkflowExecutionStatus.FAILED
-    assert _payload_data(successful_payloads[1])["error"] == "started publish failed"
-    assert "workflow-run-id" in caplog.text
-    assert "publishing fallback terminal event" in caplog.text
-
-
-def test_publish_streaming_response_publishes_failed_terminal_without_duplicate_started_on_publish_error(
-    mock_topic: MagicMock,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.ERROR, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter(
-        [
-            {
-                "event": "workflow_started",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
-            },
-            {"event": "node_started", "task_id": "task-id"},
-        ]
-    )
-    successful_payloads: list[dict[str, object]] = []
-
-    def _publish(payload: bytes) -> None:
-        decoded = _decode_published_payload(payload)
-        assert isinstance(decoded, dict)
-        if isinstance(decoded, dict) and decoded.get("event") == "node_started":
-            raise RuntimeError("broker write failed")
-        successful_payloads.append(decoded)
-
-    mock_topic.publish.side_effect = _publish
+    response_publisher.failures[failed_attempt] = RuntimeError("broker write failed")
+    file = object()
 
     with pytest.raises(RuntimeError, match="broker write failed"):
         _publish_streaming_response(
-            response_stream,
+            iter(events),
             "workflow-run-id",
             app_mode=AppMode.ADVANCED_CHAT,
             workflow_id="workflow-id",
-            inputs={},
+            inputs={"file": file},
             started_reason=WorkflowStartReason.INITIAL,
         )
 
-    assert [payload["event"] for payload in successful_payloads] == ["workflow_started", "workflow_finished"]
-    assert successful_payloads[1]["task_id"] == "task-id"
-    assert _payload_data(successful_payloads[1])["status"] == WorkflowExecutionStatus.FAILED
-    assert _payload_data(successful_payloads[1])["error"] == "broker write failed"
-    assert "workflow-run-id" in caplog.text
-    assert "publishing fallback terminal event" in caplog.text
-
-
-def test_publish_streaming_response_recovers_when_workflow_finished_publish_fails_first(
-    mock_topic: MagicMock,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.ERROR, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter(
-        [
-            {"event": "workflow_started", "task_id": "task-id"},
-            {"event": "workflow_finished", "task_id": "task-id", "data": {"status": "succeeded"}},
-        ]
-    )
-    successful_payloads: list[dict[str, object]] = []
-    finished_publish_attempts = 0
-
-    def _publish(payload: bytes) -> None:
-        nonlocal finished_publish_attempts
-
-        decoded = _decode_published_payload(payload)
-        assert isinstance(decoded, dict)
-        if isinstance(decoded, dict) and decoded.get("event") == "workflow_finished":
-            finished_publish_attempts += 1
-            if finished_publish_attempts == 1:
-                raise RuntimeError("finished publish failed")
-        successful_payloads.append(decoded)
-
-    mock_topic.publish.side_effect = _publish
-
-    with pytest.raises(RuntimeError, match="finished publish failed"):
-        _publish_streaming_response(
-            response_stream,
-            "workflow-run-id",
-            app_mode=AppMode.ADVANCED_CHAT,
-            workflow_id="workflow-id",
-            inputs={},
-            started_reason=WorkflowStartReason.INITIAL,
-        )
-
-    assert [payload["event"] for payload in successful_payloads] == ["workflow_started", "workflow_finished"]
-    assert successful_payloads[1]["task_id"] == "task-id"
-    assert _payload_data(successful_payloads[1])["status"] == WorkflowExecutionStatus.FAILED
-    assert _payload_data(successful_payloads[1])["error"] == "finished publish failed"
+    assert len(response_publisher.attempts) == 3
+    started, finished = [json.loads(response_publisher.get_nowait()) for _ in range(response_publisher.qsize())]
+    if failed_attempt == 1:
+        assert started["event"] == "workflow_started"
+        assert started["task_id"] == "task-id"
+        assert started["data"]["inputs"] == {"file": str(file)}
+    else:
+        assert started == events[0]
+    assert finished["event"] == "workflow_finished"
+    assert finished["task_id"] == "task-id"
+    assert finished["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert finished["data"]["error"] == "broker write failed"
     assert "workflow-run-id" in caplog.text
     assert "publishing fallback terminal event" in caplog.text
 
 
 def test_publish_streaming_response_publishes_failed_terminal_on_exhaustion_without_terminal_event(
-    mock_topic: MagicMock,
+    response_publisher: _ResponsePublisher,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.WARNING, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter(
-        [
-            {
-                "event": "workflow_started",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
-            }
-        ]
-    )
+    event = {"event": "workflow_started", "task_id": "task-id"}
 
     _publish_streaming_response(
-        response_stream,
-        "workflow-run-id",
-        app_mode=AppMode.ADVANCED_CHAT,
-        workflow_id="workflow-id",
-        inputs={},
-        started_reason=WorkflowStartReason.INITIAL,
+        iter([event]), "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
     )
 
-    payloads = _published_payloads(mock_topic)
-    assert [payload["event"] for payload in payloads] == ["workflow_started", "workflow_finished"]
-    assert payloads[1]["task_id"] == "task-id"
-    assert _payload_data(payloads[1])["status"] == WorkflowExecutionStatus.FAILED
-    assert _payload_data(payloads[1])["error"] == "Workflow stream ended without a terminal event"
+    started, finished = [json.loads(payload) for payload in response_publisher.attempts]
+    assert started == event
+    assert finished["event"] == "workflow_finished"
+    assert finished["task_id"] == "task-id"
+    assert finished["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert finished["data"]["error"] == "Workflow stream ended without a terminal event"
     assert "workflow-run-id" in caplog.text
     assert "ended without a terminal event" in caplog.text
 
 
-def test_publish_streaming_response_uses_error_message_for_failed_terminal(mock_topic: MagicMock) -> None:
-    def response_stream() -> Generator[str | Mapping[str, object] | BaseModel]:
-        yield {
-            "event": "error",
-            "workflow_run_id": "workflow-run-id",
-            "code": "invalid_param",
-            "message": "LLM provider and model are required.",
-            "status": 400,
-        }
-
-    _publish_streaming_response(
-        response_stream(),
-        "workflow-run-id",
-        app_mode=AppMode.WORKFLOW,
-        workflow_id="workflow-id",
-        inputs={},
-        started_reason=WorkflowStartReason.INITIAL,
-    )
-
-    payloads = _published_payloads(mock_topic)
-    error_payload = payloads[0]
-    finished_payload = payloads[-1]
-    assert isinstance(error_payload, dict)
-    assert isinstance(finished_payload, dict)
-    assert error_payload["status"] == 400
-    assert error_payload["message"] == "LLM provider and model are required."
-    finished_data = finished_payload["data"]
-    assert isinstance(finished_data, dict)
-    assert finished_data["status"] == WorkflowExecutionStatus.FAILED
-    assert finished_data["error"] == "LLM provider and model are required."
-
-
-def test_publish_streaming_response_does_not_publish_synthetic_failure_after_terminal_event(
-    mock_topic: MagicMock,
-) -> None:
-    response_stream = iter(
-        [
-            {
-                "event": "workflow_started",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
-            },
-            {
-                "event": "workflow_finished",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {
-                    "id": "workflow-run-id",
-                    "workflow_id": "workflow-id",
-                    "status": WorkflowExecutionStatus.SUCCEEDED,
-                    "outputs": {},
-                    "error": None,
-                    "elapsed_time": 0.1,
-                    "total_tokens": 1,
-                    "total_steps": 1,
-                    "created_by": {},
-                    "created_at": 1,
-                    "finished_at": 2,
-                    "exceptions_count": 0,
-                    "files": [],
-                },
-            },
-        ]
-    )
-
-    _publish_streaming_response(
-        response_stream,
-        "workflow-run-id",
-        app_mode=AppMode.ADVANCED_CHAT,
-        workflow_id="workflow-id",
-        inputs={},
-        started_reason=WorkflowStartReason.INITIAL,
-    )
-
-    payloads = _published_payloads(mock_topic)
-    assert [payload["event"] for payload in payloads] == ["workflow_started", "workflow_finished"]
+_MISSING_TERMINAL = "Workflow stream ended without a terminal event"
 
 
 @pytest.mark.parametrize(
-    ("events", "app_mode"),
+    ("events", "app_mode", "expected_error"),
     [
-        pytest.param([], AppMode.ADVANCED_CHAT, id="empty-stream"),
-        pytest.param([{"event": "message", "answer": "answer"}], AppMode.ADVANCED_CHAT, id="missing-message-end"),
+        pytest.param([], AppMode.ADVANCED_CHAT, _MISSING_TERMINAL, id="empty-stream"),
+        pytest.param(
+            [{"event": "message", "answer": "answer"}],
+            AppMode.ADVANCED_CHAT,
+            _MISSING_TERMINAL,
+            id="missing-message-end",
+        ),
         pytest.param(
             [{"event": "workflow_started"}, {"event": "message_end"}],
             AppMode.ADVANCED_CHAT,
+            _MISSING_TERMINAL,
             id="incomplete-workflow",
         ),
         pytest.param(
             [{"event": "message_end"}, {"event": "error", "message": "provider failed"}],
             AppMode.ADVANCED_CHAT,
+            "provider failed",
             id="error-after-message-end",
         ),
         pytest.param(
             [{"event": "message_end"}, {"event": "error", "message": ""}],
             AppMode.ADVANCED_CHAT,
+            _MISSING_TERMINAL,
             id="empty-error-message",
         ),
         pytest.param(
             [{"event": "message_end"}, {"event": "error", "message": 123}],
             AppMode.ADVANCED_CHAT,
+            _MISSING_TERMINAL,
             id="invalid-error-message",
         ),
         pytest.param(
             [{"event": "message_end"}, {"event": "error"}],
             AppMode.ADVANCED_CHAT,
+            _MISSING_TERMINAL,
             id="missing-error-message",
         ),
-        pytest.param([{"event": "message_end"}], AppMode.WORKFLOW, id="workflow-app"),
+        pytest.param([{"event": "message_end"}], AppMode.WORKFLOW, _MISSING_TERMINAL, id="workflow-app"),
+        pytest.param(
+            [
+                {
+                    "event": "error",
+                    "workflow_run_id": "workflow-run-id",
+                    "code": "invalid_param",
+                    "message": "LLM provider and model are required.",
+                    "status": 400,
+                }
+            ],
+            AppMode.WORKFLOW,
+            "LLM provider and model are required.",
+            id="workflow-app-error",
+        ),
     ],
 )
 def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_chat(
     response_publisher: _ResponsePublisher,
     events: list[Mapping[str, object]],
     app_mode: AppMode,
+    expected_error: str,
 ):
     def response_stream() -> Generator[Mapping[str, object]]:
         yield from events
@@ -1410,11 +1299,6 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
     assert [payload["event"] for payload in payloads].count("workflow_started") == 1
     assert payloads[-1]["event"] == "workflow_finished"
     assert payloads[-1]["data"]["status"] == WorkflowExecutionStatus.FAILED
-    expected_error = (
-        "provider failed"
-        if events and events[-1].get("message") == "provider failed"
-        else "Workflow stream ended without a terminal event"
-    )
     assert payloads[-1]["data"]["error"] == expected_error
 
 
@@ -1442,70 +1326,47 @@ def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_
     assert payloads[-1]["data"]["status"] == WorkflowExecutionStatus.FAILED
 
 
-def test_publish_streaming_response_preserves_failure_when_iteration_raises_after_message_end(
-    response_publisher: _ResponsePublisher,
-):
-    def response_stream() -> Generator[Mapping[str, object]]:
-        yield {"event": "message_end"}
-        raise RuntimeError("stream exploded")
-
-    with pytest.raises(RuntimeError, match="stream exploded"):
-        _publish_streaming_response(
-            response_stream(),
-            "workflow-run-id",
-            app_mode=AppMode.ADVANCED_CHAT,
-            workflow_id="workflow-id",
-            inputs={},
-            started_reason=WorkflowStartReason.INITIAL,
-        )
-
-    payloads = [json.loads(response_publisher.get_nowait()) for _ in range(response_publisher.qsize())]
-    assert [payload["event"] for payload in payloads] == ["message_end", "workflow_started", "workflow_finished"]
-    assert payloads[-1]["data"]["status"] == WorkflowExecutionStatus.FAILED
-    assert payloads[-1]["data"]["error"] == "stream exploded"
-
-
+@pytest.mark.parametrize(
+    ("args", "expected_inputs"),
+    [
+        ({"inputs": {}, "query": "test"}, {}),
+        ({"inputs": {"foo": "bar"}, "query": "test"}, {"foo": "bar"}),
+        ({"query": "test"}, {}),
+    ],
+    ids=["empty-inputs", "inputs", "absent-inputs"],
+)
 def test_app_runner_streaming_failure_publishes_started_then_failed_workflow_finished(
-    mock_topic: MagicMock,
+    response_publisher: _ResponsePublisher,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
+    args: Mapping[str, object],
+    expected_inputs: Mapping[str, object],
 ) -> None:
-    exec_params = AppExecutionParams(
-        app_id="app-id",
-        workflow_id="workflow-id",
-        tenant_id="tenant-id",
-        app_mode=AppMode.ADVANCED_CHAT,
-        user={"TYPE": "account", "user_id": "user-id"},
-        args={"inputs": {}, "query": "test"},
-        invoke_from=InvokeFrom.EXPLORE,
-        streaming=True,
-        workflow_run_id="workflow-run-id",
-    )
-    _persist_app_and_workflow(sqlite_session_factory)
-    runner = _AppRunner(
-        session_factory=sqlite_session_factory,
-        exec_params=exec_params,
-        knowledge_retrieval=knowledge_retrieval,
-    )
+    runner = _make_runner(monkeypatch, sqlite_session_factory, knowledge_retrieval, args)
 
-    monkeypatch.setattr(runner, "_resolve_user", _make_account)
-    monkeypatch.setattr(runner, "_setup_flask_context", lambda _user: nullcontext())
-    monkeypatch.setattr(runner, "_run_app", lambda **_kwargs: (_ for _ in ()).throw(ValueError("Invalid upload file")))
+    def fail(**_kwargs: object) -> Never:
+        raise ValueError("Invalid upload file")
+
+    def reject_normalization(_value: object) -> Never:
+        raise AssertionError("pre-runtime helper should not normalize inputs")
+
+    monkeypatch.setattr(runner, "_run_app", fail)
+    monkeypatch.setattr("core.workflow.workflow_entry.WorkflowEntry.handle_special_values", reject_normalization)
 
     with pytest.raises(ValueError, match="Invalid upload file"):
         runner.run()
 
-    assert mock_topic.publish.call_count == 2
-    started_payload = json.loads(mock_topic.publish.call_args_list[0].args[0].decode())
+    assert response_publisher.topics == [(AppMode.ADVANCED_CHAT, "workflow-run-id")]
+    started_payload, finished_payload = [json.loads(payload) for payload in response_publisher.attempts]
     assert started_payload["event"] == "workflow_started"
     assert started_payload["workflow_run_id"] == "workflow-run-id"
     assert started_payload["task_id"] == "workflow-run-id"
     assert started_payload["data"]["id"] == "workflow-run-id"
     assert started_payload["data"]["workflow_id"] == "workflow-id"
+    assert started_payload["data"]["inputs"] == expected_inputs
     assert started_payload["data"]["reason"] == "initial"
 
-    finished_payload = json.loads(mock_topic.publish.call_args_list[1].args[0].decode())
     assert finished_payload["event"] == "workflow_finished"
     assert finished_payload["workflow_run_id"] == "workflow-run-id"
     assert finished_payload["task_id"] == "workflow-run-id"
@@ -1570,88 +1431,21 @@ def test_resolve_account_for_run_without_switching_tenant(sqlite_session: Sessio
     assert account.current_tenant is None
 
 
-def test_app_runner_streaming_failure_keeps_existing_pre_runtime_helper_behavior(
-    mock_topic: MagicMock,
+def test_app_runner_streaming_success_publishes_response_with_run_context(
     monkeypatch: pytest.MonkeyPatch,
+    response_publisher: _ResponsePublisher,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    exec_params = AppExecutionParams(
-        app_id="app-id",
-        workflow_id="workflow-id",
-        tenant_id="tenant-id",
-        app_mode=AppMode.ADVANCED_CHAT,
-        user={"TYPE": "account", "user_id": "user-id"},
-        args={"inputs": {}, "query": "test"},
-        invoke_from=InvokeFrom.EXPLORE,
-        streaming=True,
-        workflow_run_id="workflow-run-id",
+    runner = _make_runner(
+        monkeypatch, sqlite_session_factory, knowledge_retrieval, {"inputs": {"foo": "bar"}, "query": "test"}
     )
-    _persist_app_and_workflow(sqlite_session_factory)
-    runner = _AppRunner(
-        session_factory=sqlite_session_factory,
-        exec_params=exec_params,
-        knowledge_retrieval=knowledge_retrieval,
-    )
-
-    monkeypatch.setattr(runner, "_resolve_user", _make_account)
-    monkeypatch.setattr(runner, "_setup_flask_context", lambda _user: nullcontext())
-    monkeypatch.setattr(runner, "_run_app", lambda **_kwargs: (_ for _ in ()).throw(ValueError("Invalid upload file")))
-    monkeypatch.setattr(
-        "core.workflow.workflow_entry.WorkflowEntry.handle_special_values",
-        lambda value: (_ for _ in ()).throw(AssertionError("pre-runtime helper should not normalize inputs")),
-    )
-
-    with pytest.raises(ValueError, match="Invalid upload file"):
-        runner.run()
-
-    payloads = _published_payloads(mock_topic)
-    assert _payload_inputs(payloads[0]) == {}
-    assert _payload_data(payloads[0])["reason"] == WorkflowStartReason.INITIAL
-
-
-def test_app_runner_streaming_success_calls_publish_streaming_response_with_full_signature(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-    knowledge_retrieval: KnowledgeRetriever,
-) -> None:
-    exec_params = AppExecutionParams(
-        app_id="app-id",
-        workflow_id="workflow-id",
-        tenant_id="tenant-id",
-        app_mode=AppMode.ADVANCED_CHAT,
-        user={"TYPE": "account", "user_id": "user-id"},
-        args={"inputs": {"foo": "bar"}, "query": "test"},
-        invoke_from=InvokeFrom.EXPLORE,
-        streaming=True,
-        workflow_run_id="workflow-run-id",
-    )
-    _persist_app_and_workflow(sqlite_session_factory)
-    runner = _AppRunner(
-        session_factory=sqlite_session_factory,
-        exec_params=exec_params,
-        knowledge_retrieval=knowledge_retrieval,
-    )
-    response_stream = _single_event_generator({"event": "message"})
-    publish_streaming_response = MagicMock()
-
-    monkeypatch.setattr(runner, "_resolve_user", _make_account)
-    monkeypatch.setattr(runner, "_setup_flask_context", lambda _user: nullcontext())
-    monkeypatch.setattr(runner, "_run_app", lambda **_kwargs: response_stream)
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._publish_streaming_response",
-        publish_streaming_response,
-    )
+    monkeypatch.setattr(runner, "_run_app", lambda **_kwargs: (event for event in [{"event": "message"}]))
 
     runner.run()
 
-    publish_streaming_response.assert_called_once_with(
-        response_stream,
-        exec_params.workflow_run_id,
-        exec_params.app_mode,
-        exec_params.workflow_id,
-        exec_params.args.get("inputs", {}),
-        WorkflowStartReason.INITIAL,
+    _assert_incomplete_stream_published(
+        response_publisher, AppMode.ADVANCED_CHAT, {"foo": "bar"}, WorkflowStartReason.INITIAL
     )
 
 
@@ -1661,53 +1455,26 @@ def test_resume_app_execution_queries_message_by_conversation_and_workflow_run(
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    workflow_run_id = "run-id"
-    conversation_id = "conversation-id"
-    _persist_resumption_models(
+    calls = _pause_run(
+        monkeypatch,
+        sqlite_engine,
         sqlite_session_factory,
-        workflow_run_id=workflow_run_id,
-        conversation_id=conversation_id,
+        _build_advanced_chat_generate_entity("conversation-id"),
+        conversation_id="conversation-id",
     )
 
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", SimpleNamespace(engine=sqlite_engine))
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
 
-    pause_entity = MagicMock()
-    pause_entity.get_state.return_value = b"state"
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_pause.return_value = pause_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: workflow_run_repo,
-    )
-
-    generate_entity = _build_advanced_chat_generate_entity(conversation_id)
-    resumption_context = MagicMock()
-    resumption_context.serialized_graph_runtime_state = "{}"
-    resumption_context.get_generate_entity.return_value = generate_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowResumptionContext.loads",
-        lambda *_args, **_kwargs: resumption_context,
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.RuntimeState.from_snapshot",
-        lambda *_args, **_kwargs: MagicMock(),
-    )
-
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._resolve_user_for_run", lambda *_args, **_kwargs: _make_account()
-    )
-    resume_advanced_chat = MagicMock()
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task._resume_advanced_chat", resume_advanced_chat)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task._resume_workflow", MagicMock())
-
-    _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
-
-    workflow_run_repo.resume_workflow_pause.assert_called_once_with(workflow_run_id, pause_entity, before_resume=ANY)
-    resume_advanced_chat.assert_called_once()
-    assert resume_advanced_chat.call_args.kwargs["conversation"].id == conversation_id
-    assert resume_advanced_chat.call_args.kwargs["message"].id == "expected-message-id"
-    assert resume_advanced_chat.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
+    _assert_run_claimed(sqlite_session_factory, claimed=True)
+    assert [name for name, _ in calls] == ["clear", "chat"]
+    assert calls[0][1] == {"task_id": "task-id", "run_status": WorkflowExecutionStatus.PAUSED}
+    resumed = calls[1][1]
+    conversation, message = resumed["conversation"], resumed["message"]
+    assert isinstance(conversation, Conversation)
+    assert conversation.id == "conversation-id"
+    assert isinstance(message, Message)
+    assert message.id == "expected-message-id"
+    assert resumed["knowledge_retrieval"] is knowledge_retrieval
 
 
 def test_resume_app_execution_propagates_pause_state_load_failure(
@@ -1716,67 +1483,40 @@ def test_resume_app_execution_propagates_pause_state_load_failure(
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    workflow_run_id = "run-id"
-    _persist_resumption_models(sqlite_session_factory, workflow_run_id=workflow_run_id)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", SimpleNamespace(engine=sqlite_engine))
-
-    pause_entity = MagicMock()
-    pause_entity.get_state.side_effect = OSError("pause storage unavailable")
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_pause.return_value = pause_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: workflow_run_repo,
+    calls = _pause_run(
+        monkeypatch, sqlite_engine, sqlite_session_factory, _build_workflow_generate_entity(stream=False)
     )
 
+    def fail_load(_key: str) -> Never:
+        raise OSError("pause storage unavailable")
+
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", fail_load)
+
     with pytest.raises(OSError, match="pause storage unavailable"):
-        _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
+        _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
+
+    _assert_run_claimed(sqlite_session_factory, claimed=False)
+    assert calls == []
 
 
-def test_resume_app_execution_returns_early_when_advanced_chat_missing_conversation_id(
+def test_resume_app_execution_abandons_advanced_chat_without_conversation_id(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    workflow_run_id = "run-id"
-    _persist_resumption_models(sqlite_session_factory, workflow_run_id=workflow_run_id)
-
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", SimpleNamespace(engine=sqlite_engine))
-
-    pause_entity = MagicMock()
-    pause_entity.get_state.return_value = b"state"
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_pause.return_value = pause_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: workflow_run_repo,
+    """No attempt is starting, so nothing may claim the pause or clear the signals guarding this task."""
+    calls = _pause_run(
+        monkeypatch,
+        sqlite_engine,
+        sqlite_session_factory,
+        _build_advanced_chat_generate_entity(conversation_id=None),
     )
 
-    generate_entity = _build_advanced_chat_generate_entity(conversation_id=None)
-    resumption_context = MagicMock()
-    resumption_context.serialized_graph_runtime_state = "{}"
-    resumption_context.get_generate_entity.return_value = generate_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowResumptionContext.loads",
-        lambda *_args, **_kwargs: resumption_context,
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.RuntimeState.from_snapshot",
-        lambda *_args, **_kwargs: MagicMock(),
-    )
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
 
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._resolve_user_for_run", lambda *_args, **_kwargs: _make_account()
-    )
-    resume_advanced_chat = MagicMock()
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task._resume_advanced_chat", resume_advanced_chat)
-
-    _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
-
-    workflow_run_repo.resume_workflow_pause.assert_not_called()
-    resume_advanced_chat.assert_not_called()
+    _assert_run_claimed(sqlite_session_factory, claimed=False)
+    assert calls == []
 
 
 def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
@@ -1791,98 +1531,18 @@ def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
     an earlier attempt of the same task aborted the resumed run, which then
     finished as "Stopped by user".
     """
-    workflow_run_id = "run-id"
-    _persist_resumption_models(sqlite_session_factory, workflow_run_id=workflow_run_id)
-
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", SimpleNamespace(engine=sqlite_engine))
-
-    pause_entity = MagicMock()
-    pause_entity.get_state.return_value = b"state"
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_pause.return_value = pause_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: workflow_run_repo,
+    calls = _pause_run(
+        monkeypatch, sqlite_engine, sqlite_session_factory, _build_workflow_generate_entity(stream=False)
     )
 
-    generate_entity = _build_workflow_generate_entity(stream=False)
-    resumption_context = MagicMock()
-    resumption_context.serialized_graph_runtime_state = "{}"
-    resumption_context.get_generate_entity.return_value = generate_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowResumptionContext.loads",
-        lambda *_args, **_kwargs: resumption_context,
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.RuntimeState.from_snapshot",
-        lambda *_args, **_kwargs: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._resolve_user_for_run", lambda *_args, **_kwargs: MagicMock()
-    )
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
 
-    calls: list[str] = []
-    clear_signals = MagicMock(side_effect=lambda task_id: calls.append(f"clear:{task_id}"))
-    workflow_run_repo.resume_workflow_pause.side_effect = lambda *_, before_resume: before_resume()
-    resume_workflow = MagicMock(side_effect=lambda **_kwargs: calls.append("resume"))
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.clear_app_task_cancellation_signals", clear_signals)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task._resume_workflow", resume_workflow)
-
-    _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
-
-    clear_signals.assert_called_once_with(generate_entity.task_id)
-    assert resume_workflow.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
+    _assert_run_claimed(sqlite_session_factory, claimed=True)
     # Clearing after the engine started would let it observe the stale abort first.
-    assert calls == [f"clear:{generate_entity.task_id}", "resume"]
-
-
-def test_resume_app_execution_keeps_cancellation_signals_when_resume_is_abandoned(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-    knowledge_retrieval: KnowledgeRetriever,
-) -> None:
-    """No attempt is starting, so nothing may clear the signals guarding this task."""
-    workflow_run_id = "run-id"
-    _persist_resumption_models(sqlite_session_factory, workflow_run_id=workflow_run_id)
-
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", _DatabaseStub(engine=sqlite_engine))
-
-    pause_entity = MagicMock()
-    pause_entity.get_state.return_value = b"state"
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_pause.return_value = pause_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: workflow_run_repo,
-    )
-
-    # Missing conversation id makes the advanced-chat resume bail out before running.
-    generate_entity = _build_advanced_chat_generate_entity(conversation_id=None)
-    resumption_context = MagicMock()
-    resumption_context.serialized_graph_runtime_state = "{}"
-    resumption_context.get_generate_entity.return_value = generate_entity
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowResumptionContext.loads",
-        lambda *_args, **_kwargs: resumption_context,
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.RuntimeState.from_snapshot",
-        lambda *_args, **_kwargs: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._resolve_user_for_run", lambda *_args, **_kwargs: MagicMock()
-    )
-
-    clear_signals = MagicMock()
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.clear_app_task_cancellation_signals", clear_signals)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task._resume_advanced_chat", MagicMock())
-
-    _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
-
-    clear_signals.assert_not_called()
+    assert [name for name, _ in calls] == ["clear", "workflow"]
+    # Clearing after the claim could drop a stop request that arrived once the run was active.
+    assert calls[0][1] == {"task_id": "task-id", "run_status": WorkflowExecutionStatus.PAUSED}
+    assert calls[1][1]["knowledge_retrieval"] is knowledge_retrieval
 
 
 @pytest.mark.parametrize("entry_point", ["workflow", "chat"])
@@ -1938,14 +1598,7 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
     generate_entity.task_id = task_id
     generate_entity.user_id = "account-id"
     generate_entity.invoke_from = InvokeFrom.DEBUGGER
-    wrapper = (
-        _AdvancedChatAppGenerateEntityWrapper(entity=generate_entity)
-        if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
-        else _WorkflowGenerateEntityWrapper(entity=generate_entity)
-    )
-    runtime_state = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
-    context = WorkflowResumptionContext(generate_entity=wrapper, serialized_graph_runtime_state=runtime_state.dumps())
-    state = json.loads(context.dumps())
+    state = json.loads(_dump_resumption_context(generate_entity))
     saved_entity = state["generate_entity"]["entity"]
     if scenario == "invalid-filter":
         state["serialized_response_stream_filter_state"] = ""
@@ -1975,7 +1628,8 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
     ) -> None:
         resumed_entities.append(generate_entity)
 
-    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", lambda _: None)
+    cleared_task_ids: list[str] = []
+    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", cleared_task_ids.append)
     monkeypatch.setattr(
         module, "_resume_advanced_chat" if entry_point == "chat" else "_resume_workflow", record_app_resume
     )
@@ -2021,11 +1675,14 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
             assert resumed_pause_runs == [workflow_run_id]
             assert len(resumed_entities) == 1
             assert resumed_entities[0].task_id == task_id
+            assert cleared_task_ids == [task_id]
         elif scenario == "concurrent-stop":
             assert persisted.task_id == task_id
             assert persisted.status == WorkflowExecutionStatus.STOPPED
             assert resumed_pause_runs == [workflow_run_id]
             assert resumed_entities == []
+            # The stop won the race, so its signals must survive the rejected claim.
+            assert cleared_task_ids == []
         else:
             assert persisted.task_id is None
             assert persisted.status == WorkflowExecutionStatus.PAUSED
@@ -2034,6 +1691,7 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
             assert persisted_pause.resumed_at is None
             assert resumed_pause_runs == []
             assert resumed_entities == []
+            assert cleared_task_ids == []
 
 
 def test_triggered_workflow_resume_accepts_community_edition_logical_team_queue(
@@ -2074,189 +1732,134 @@ def test_triggered_workflow_resume_accepts_community_edition_logical_team_queue(
 
 def test_resume_advanced_chat_publishes_events_for_originally_blocking_runs(
     monkeypatch: pytest.MonkeyPatch,
+    response_publisher: _ResponsePublisher,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    generate_entity = _build_advanced_chat_generate_entity(conversation_id="conversation-id")
-    generate_entity.stream = False
-    workflow = _make_workflow()
-
-    generator_instance = MagicMock()
-    response_stream = _single_event_generator({"event": "message"})
-    generator_instance.resume.return_value = response_stream
-    generator = create_autospec(AdvancedChatAppGenerator, spec_set=True, return_value=generator_instance)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.AdvancedChatAppGenerator", generator)
-
-    publish_streaming_response = MagicMock()
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._publish_streaming_response", publish_streaming_response
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    _resume_advanced_chat(
-        knowledge_retrieval=knowledge_retrieval,
-        app_model=_make_app(),
-        workflow=workflow,
-        user=_make_account(),
-        conversation=_make_conversation(),
-        message=_make_message(),
-        generate_entity=generate_entity,
-        graph_runtime_state=MagicMock(),
-        response_stream_filter=MagicMock(),
-        session_factory=sqlite_session_factory,
-        pause_state_config=MagicMock(),
-        workflow_run_id="workflow-run-id",
-        workflow_run=_make_workflow_run(),
-        session=sqlite_session,
+    received = _resume_chat_stream(
+        monkeypatch, sqlite_session, sqlite_session_factory, knowledge_retrieval, [{"event": "message"}]
     )
 
-    resumed_entity = generator_instance.resume.call_args.kwargs["application_generate_entity"]
+    resumed_entity = received["application_generate_entity"]
+    assert isinstance(resumed_entity, AdvancedChatAppGenerateEntity)
     assert resumed_entity.stream is True
-    assert generator_instance.resume.call_args.kwargs["session"] is sqlite_session
-    assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
-    publish_streaming_response.assert_called_once_with(
-        response_stream,
-        "workflow-run-id",
-        AppMode.ADVANCED_CHAT,
-        workflow.id,
-        generate_entity.inputs,
-        WorkflowStartReason.RESUMPTION,
+    assert received["session"] is sqlite_session
+    assert received["knowledge_retrieval"] is knowledge_retrieval
+    _assert_incomplete_stream_published(
+        response_publisher, AppMode.ADVANCED_CHAT, {"topic": "resume"}, WorkflowStartReason.RESUMPTION
     )
 
 
-def test_resume_workflow_publishes_events_for_originally_blocking_runs(
+def _resume_workflow_stream(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
+    session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
-) -> None:
-    generate_entity = _build_workflow_generate_entity(stream=False)
-    workflow = _make_workflow()
+    events: list[Mapping[str, object]],
+    pause: WorkflowPause,
+    layers: tuple[Layer, ...] = (),
+) -> Mapping[str, object]:
+    """Resume an originally blocking workflow whose generator emits events.
 
-    generator_instance = MagicMock()
-    response_stream = _single_event_generator({"event": "workflow_finished"})
-    generator_instance.resume.return_value = response_stream
-    generator = create_autospec(WorkflowAppGenerator, spec_set=True, return_value=generator_instance)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.WorkflowAppGenerator", generator)
-    trigger_layer = TriggerPostLayer(datetime.now(), "resume-trigger")
-    terminal_publications: list[str] = []
-    monkeypatch.setattr(trigger_layer, "publish_pending_terminal", lambda: terminal_publications.append("terminal"))
+    Return what the generator received, plus the pause IDs whose deletion was attempted as "deleted_pauses".
+    """
+    deleted_pauses: list[str] = []
+    received: dict[str, object] = {"deleted_pauses": deleted_pauses}
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(session_factory)
+    delete_pause = repository.delete_workflow_pause
 
-    publish_streaming_response = MagicMock()
-    publish_streaming_response.side_effect = lambda *_args: terminal_publications.append("stream")
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._publish_streaming_response", publish_streaming_response
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    workflow_run_repo = MagicMock()
-    pause_entity = MagicMock()
+    def record_delete_pause(pause_entity: WorkflowPauseEntity) -> None:
+        deleted_pauses.append(pause_entity.id)
+        delete_pause(pause_entity)
 
+    def resume(generator: WorkflowAppGenerator, **kwargs: object) -> Generator[Mapping[str, object]]:
+        received.update(kwargs, knowledge_retrieval=generator._knowledge_retrieval)
+        return (event for event in events)
+
+    monkeypatch.setattr(repository, "delete_workflow_pause", record_delete_pause)
+    monkeypatch.setattr(WorkflowAppGenerator, "resume", resume)
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _key: None)
+    entity = _build_workflow_generate_entity(stream=False)
+    entity.inputs = {"topic": "resume"}
     _resume_workflow(
         knowledge_retrieval=knowledge_retrieval,
         app_model=_make_app(),
-        workflow=workflow,
+        workflow=_make_workflow(),
         user=_make_account(),
-        generate_entity=generate_entity,
-        graph_runtime_state=MagicMock(),
-        response_stream_filter=MagicMock(),
-        session_factory=sqlite_session_factory,
-        pause_state_config=MagicMock(),
+        generate_entity=entity,
+        graph_runtime_state=RuntimeState(workflow_id="workflow-id", variable_pool=VariablePool(), start_at=0.0),
+        response_stream_filter=ResponseStreamFilter(),
+        session_factory=session_factory,
+        pause_state_config=PauseStateLayerConfig(session_factory=session_factory, state_owner_user_id="account-id"),
         workflow_run_id="workflow-run-id",
         workflow_run=_make_workflow_run(),
-        workflow_run_repo=workflow_run_repo,
-        pause_entity=pause_entity,
-        graph_engine_layers=(trigger_layer,),
+        workflow_run_repo=repository,
+        pause_entity=_PrivateWorkflowPauseEntity(pause_model=pause),
+        graph_engine_layers=layers,
+    )
+    return received
+
+
+@pytest.mark.parametrize("triggered", [False, True], ids=["app-run", "triggered-run"])
+def test_resume_workflow_publishes_events_for_originally_blocking_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    response_publisher: _ResponsePublisher,
+    sqlite_session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+    triggered: bool,
+) -> None:
+    pause = WorkflowPause(workflow_id="workflow-id", workflow_run_id="workflow-run-id", state_object_key="state")
+    with sqlite_session_factory.begin() as session:
+        session.add(pause)
+    trigger_layer = TriggerPostLayer(datetime.now(), "resume-trigger")
+    events_before_terminal: list[int] = []
+    monkeypatch.setattr(
+        trigger_layer,
+        "publish_pending_terminal",
+        lambda: events_before_terminal.append(len(response_publisher.attempts)),
+    )
+    layers = (trigger_layer,) if triggered else ()
+
+    received = _resume_workflow_stream(
+        monkeypatch, sqlite_session_factory, knowledge_retrieval, [{"event": "message"}], pause, layers
     )
 
-    resumed_entity = generator_instance.resume.call_args.kwargs["application_generate_entity"]
+    resumed_entity = received["application_generate_entity"]
+    assert isinstance(resumed_entity, WorkflowAppGenerateEntity)
     assert resumed_entity.stream is True
-    assert generator_instance.resume.call_args.kwargs["graph_engine_layers"] == (trigger_layer,)
-    assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
-    publish_streaming_response.assert_called_once_with(
-        response_stream,
-        "workflow-run-id",
-        AppMode.WORKFLOW,
-        workflow.id,
-        generate_entity.inputs,
-        WorkflowStartReason.RESUMPTION,
+    assert received["graph_engine_layers"] == layers
+    assert received["knowledge_retrieval"] is knowledge_retrieval
+    _assert_incomplete_stream_published(
+        response_publisher, AppMode.WORKFLOW, {"topic": "resume"}, WorkflowStartReason.RESUMPTION
     )
-    assert terminal_publications == ["stream", "terminal"]
-    workflow_run_repo.delete_workflow_pause.assert_called_once_with(pause_entity)
+    # A trigger result is published once, after all three stream events.
+    assert events_before_terminal == ([3] if triggered else [])
+    assert received["deleted_pauses"] == [pause.id]
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(WorkflowPause.id)) is None
 
 
 def test_resume_workflow_ignores_missing_old_pause_after_repause(
     monkeypatch: pytest.MonkeyPatch,
+    response_publisher: _ResponsePublisher,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    generate_entity = _build_workflow_generate_entity(stream=False)
-    workflow = _make_workflow()
+    """Pausing again replaces the old pause row, and cleanup must leave the new one in place."""
+    old_pause = WorkflowPause(workflow_id="workflow-id", workflow_run_id="workflow-run-id", state_object_key="old")
+    new_pause = WorkflowPause(workflow_id="workflow-id", workflow_run_id="workflow-run-id", state_object_key="new")
+    with sqlite_session_factory.begin() as session:
+        session.add(new_pause)
 
-    generator_instance = MagicMock()
-    response_stream = _single_event_generator({"event": "workflow_paused"})
-    generator_instance.resume.return_value = response_stream
-    generator = create_autospec(WorkflowAppGenerator, spec_set=True, return_value=generator_instance)
-    monkeypatch.setattr("tasks.app_generate.workflow_execute_task.WorkflowAppGenerator", generator)
-
-    publish_streaming_response = MagicMock()
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task._publish_streaming_response", publish_streaming_response
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-        lambda **kwargs: MagicMock(),
-    )
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.delete_workflow_pause.side_effect = _WorkflowRunError("WorkflowPause not found: old-pause")
-    pause_entity = MagicMock()
-    runtime_state = RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0.0)
-
-    _resume_workflow(
-        knowledge_retrieval=knowledge_retrieval,
-        app_model=_make_app(),
-        workflow=workflow,
-        user=_make_account(),
-        generate_entity=generate_entity,
-        graph_runtime_state=runtime_state,
-        response_stream_filter=ResponseStreamFilter(),
-        session_factory=sqlite_session_factory,
-        pause_state_config=PauseStateLayerConfig(
-            session_factory=sqlite_session_factory,
-            state_owner_user_id=workflow.created_by,
-        ),
-        workflow_run_id="workflow-run-id",
-        workflow_run=_make_workflow_run(),
-        workflow_run_repo=workflow_run_repo,
-        pause_entity=pause_entity,
+    received = _resume_workflow_stream(
+        monkeypatch, sqlite_session_factory, knowledge_retrieval, [{"event": "workflow_paused"}], old_pause
     )
 
-    publish_streaming_response.assert_called_once_with(
-        response_stream,
-        "workflow-run-id",
-        AppMode.WORKFLOW,
-        workflow.id,
-        generate_entity.inputs,
-        WorkflowStartReason.RESUMPTION,
-    )
-    assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
-    workflow_run_repo.delete_workflow_pause.assert_called_once_with(pause_entity)
+    assert received["deleted_pauses"] == [old_pause.id]
+    assert received["knowledge_retrieval"] is knowledge_retrieval
+    assert [json.loads(payload) for payload in response_publisher.attempts] == [{"event": "workflow_paused"}]
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(WorkflowPause.id)).all() == [new_pause.id]
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
@@ -2298,17 +1901,9 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
     entity.app_config = WorkflowUIBasedAppConfig(
         tenant_id="tenant-id", app_id="app-id", app_mode=mode, workflow_id="wf-id"
     )
-    wrapper = (
-        _AdvancedChatAppGenerateEntityWrapper(entity=entity)
-        if isinstance(entity, AdvancedChatAppGenerateEntity)
-        else _WorkflowGenerateEntityWrapper(entity=entity)
-    )
-    runtime_state = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
-    context = WorkflowResumptionContext(generate_entity=wrapper, serialized_graph_runtime_state=runtime_state.dumps())
+    state = _dump_resumption_context(entity).encode()
     monkeypatch.setitem(workflow_execute_task_module.db._app_engines, app, {None: sqlite_engine})
-    monkeypatch.setattr(
-        "repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: context.dumps().encode()
-    )
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state)
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _key: None)
 
     _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
@@ -2335,7 +1930,7 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     sqlite_session_factory: sessionmaker[Session],
     response_publisher: _ResponsePublisher,
 ) -> None:
-    from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
+    from context.connection_execution import ExecutionConnectionSelection
     from services.end_user_connections.errors import ConnectionIdentityError
 
     _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
@@ -2375,14 +1970,8 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
             assert run is not None
             run.connection_context = expected_context.model_dump_json()
         entity.connection_context = None
-    runtime = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
-    snapshot = WorkflowResumptionContext(
-        generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
-        serialized_graph_runtime_state=runtime.dumps(),
-    )
-    monkeypatch.setattr(
-        "repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: snapshot.dumps().encode()
-    )
+    state = _dump_resumption_context(entity).encode()
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state)
     monkeypatch.setattr(workflow_execute_task_module, "_resolve_user_for_run", lambda *_args: _make_account())
     validated: list[ConnectionExecutionContext] = []
 

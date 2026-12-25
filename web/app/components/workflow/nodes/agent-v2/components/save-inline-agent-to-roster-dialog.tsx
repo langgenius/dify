@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentComposerAgentResponse,
   WorkflowAgentComposerResponse,
@@ -22,7 +20,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createAgentIconSelection,
@@ -37,6 +35,7 @@ type SaveInlineAgentToRosterDialogProps = Required<Pick<DialogProps, 'open' | 'o
   resource: Extract<EditorResource, { kind: 'app' | 'snippet' }>
   initialAgent: AgentComposerAgentResponse
   nodeId: string
+  expectedConfigRevision?: string
   onSaved: (agentId: string) => void
 }
 
@@ -120,6 +119,7 @@ export function SaveInlineAgentToRosterDialog({
   resource,
   initialAgent,
   nodeId,
+  expectedConfigRevision,
   open,
   onOpenChange,
   onSaved,
@@ -138,10 +138,10 @@ export function SaveInlineAgentToRosterDialog({
     appSaveToRosterMutation.isPending || snippetSaveToRosterMutation.isPending
   const isBusy = isPreparingIcon || isSavingToRoster
 
-  const handlePreparingChange = useCallback((preparing: boolean) => {
+  const handlePreparingChange = (preparing: boolean) => {
     preparingRef.current = preparing
     setIsPreparingIcon(preparing)
-  }, [])
+  }
 
   const handleSubmit = (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => {
     if (isSavingToRoster) return
@@ -149,6 +149,7 @@ export function SaveInlineAgentToRosterDialog({
     const body = {
       variant: 'workflow' as const,
       save_strategy: 'save_to_roster' as const,
+      expected_config_revision: expectedConfigRevision,
       new_agent_name: formValues.name.trim(),
       description: formValues.description.trim(),
       role: formValues.role.trim(),

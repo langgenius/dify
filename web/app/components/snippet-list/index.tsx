@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetPublishStatus } from './query-params'
 import type { SnippetListItem } from '@/types/snippet'
 import {
@@ -15,7 +13,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CreatorsFilter from '@/app/components/apps/creators-filter'
 import Empty from '@/app/components/apps/empty'
@@ -28,7 +26,6 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import useDocumentTitle from '@/hooks/use-document-title'
-import dynamic from '@/next/dynamic'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
 import SnippetCard, { SnippetCardSkeleton } from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
@@ -37,14 +34,10 @@ import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { useSnippetsQuery } from './hooks/use-snippets-query-state'
 import { serializeSnippetListQuery } from './query-params'
 
-const TagManagementDialog = dynamic(
-  () =>
-    import('@/features/tag-management/tag-management-dialog').then(
-      (mod) => mod.TagManagementDialog,
-    ),
-  {
-    ssr: false,
-  },
+const TagManagementDialog = lazy(() =>
+  import('@/features/tag-management/tag-management-dialog').then((mod) => ({
+    default: mod.TagManagementDialog,
+  })),
 )
 
 const toSnippetPublishedQuery = (publishStatus: SnippetPublishStatus) => {
@@ -256,12 +249,14 @@ const SnippetList = () => {
         <div ref={anchorRef} className="h-0">
           {' '}
         </div>
-        <TagManagementDialog
-          type="snippet"
-          show={showTagManagementDialog}
-          onClose={() => setShowTagManagementDialog(false)}
-          onTagsChange={refetch}
-        />
+        <Suspense fallback={null}>
+          <TagManagementDialog
+            type="snippet"
+            show={showTagManagementDialog}
+            onClose={() => setShowTagManagementDialog(false)}
+            onTagsChange={refetch}
+          />
+        </Suspense>
       </div>
     </StudioListNavigation>
   )

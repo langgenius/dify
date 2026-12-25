@@ -1,4 +1,3 @@
-'use client'
 import type { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'

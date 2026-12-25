@@ -94,7 +94,7 @@ catalog:
   '@types/sortablejs': 1.15.9
   '@typescript-eslint/parser': 8.75.0
   '@typescript-eslint/utils': 8.75.0
-  '@vitejs/plugin-react': 6.3.1
+  '@vitejs/plugin-react': 6.4.0
   '@vitest/browser-playwright': 5.1.2
   '@vitest/coverage-v8': 5.1.2
   '@xmldom/xmldom': 0.9.12
@@ -110,7 +110,6 @@ catalog:
   concurrently: 10.1.0
   copy-to-clipboard: 4.0.2
   cron-parser: 5.10.7
-  date-fns: 4.4.0
   dayjs: 1.11.23
   decimal.js: 10.6.0
   dompurify: 3.5.0
@@ -173,6 +172,7 @@ catalog:
   next-themes: 0.4.6
   nuqs: 2.10.3
   open: 11.0.4
+  oxc-transform-react: 0.164.0
   pele: 1.13.0
   picocolors: 1.1.1
   picomatch: 4.0.7
@@ -191,11 +191,9 @@ catalog:
   react-pdf-highlighter: 8.0.0-rc.0
   react-router: 8.5.5
   react-sortablejs: 6.1.4
-  react-textarea-autosize: 8.5.9
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0
-  scheduler: 0.28.0
   sharp: 0.35.6
   socket.io-client: 4.8.4
   sortablejs: 1.15.7
@@ -210,7 +208,6 @@ catalog:
   uglify-js: 3.19.3
   undici: 8.14.1
   unist-util-visit: 5.2.0
-  use-context-selector: 2.0.0
   uuid: 14.0.3
   verkit: 0.5.0
   vfile: 6.0.3

@@ -10,7 +10,7 @@ import { EditSlice } from '../../../formatted-text/flavours/edit-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListSelection } from './segment-list-context'
 
 type IChildSegmentCardProps = {
   childChunks: ChildChunkResponse[]
@@ -114,7 +114,7 @@ const ChildChunkItem = ({
       deleteDisabled={!canEdit}
       className="child-chunk"
       labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
-      labelInnerClassName="text-[10px] font-semibold align-bottom leading-6"
+      labelInnerClassName="text-2xs font-semibold align-bottom leading-6"
       contentClassName={cn(
         'leading-6!',
         isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',
@@ -148,9 +148,8 @@ const ChildSegmentList = ({
   focused = false,
 }: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
-  const currChildChunk = useSegmentListContext((s) => s.currChildChunk)
+  const { parentMode, canEdit } = useDocumentContext()
+  const { currChildChunk } = useSegmentListSelection()
 
   const [collapsed, setCollapsed] = useState(true)
 

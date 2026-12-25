@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { zAccountProfilePatchPayload } from '@dify/contracts/api/web/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'

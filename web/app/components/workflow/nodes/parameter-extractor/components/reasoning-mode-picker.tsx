@@ -1,5 +1,4 @@
-'use client'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '../../_base/components/field'
 import OptionCard from '../../_base/components/option-card'
@@ -15,14 +14,11 @@ type Props = {
 const ReasoningModePicker = ({ type, onChange }: Props) => {
   const { t } = useTranslation(['workflowModels'])
 
-  const handleChange = useCallback(
-    (type: ReasoningModeType) => {
-      return () => {
-        onChange(type)
-      }
-    },
-    [onChange],
-  )
+  const handleChange = (type: ReasoningModeType) => {
+    return () => {
+      onChange(type)
+    }
+  }
 
   return (
     <Field

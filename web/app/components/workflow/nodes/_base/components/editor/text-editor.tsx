@@ -1,6 +1,5 @@
-'use client'
 import type { JSX } from 'react'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import Base from './base'
 
 type Props = {
@@ -28,10 +27,10 @@ const TextEditor = ({
 }: Props) => {
   const [isFocus, setIsFocus] = useState(false)
 
-  const handleBlur = useCallback(() => {
+  const handleBlur = () => {
     setIsFocus(false)
     onBlur?.()
-  }, [onBlur])
+  }
 
   return (
     <div>

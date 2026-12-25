@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'

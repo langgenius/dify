@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
@@ -22,7 +20,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { Suspense, useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
@@ -60,8 +58,6 @@ type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
   hasActiveFilters: boolean
-  isBuilderEnabled: boolean
-  isBuilderFeaturePending?: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
@@ -108,8 +104,6 @@ function AppListCatalogContent({
   isFetchingNextPage,
   isStale,
   isCollaborationEnabled,
-  isBuilderEnabled,
-  isBuilderFeaturePending = false,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -134,17 +128,14 @@ function AppListCatalogContent({
       meta: { errorToast: false },
     }),
   )
-  const openDeleteDialog = useCallback(
-    (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
-      deleteDialog.openWithPayload({
-        ...app,
-        adjacentFocusTargets: getAdjacentResourceCardEntries(item),
-        fallbackFocus: { current: null },
-      }),
-    [deleteDialog],
-  )
+  const openDeleteDialog = (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
+    deleteDialog.openWithPayload({
+      ...app,
+      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
+      fallbackFocus: { current: null },
+    })
 
-  const apps = useMemo(() => appListPages.flatMap(({ data: pageApps }) => pageApps), [appListPages])
+  const apps = appListPages.flatMap(({ data: pageApps }) => pageApps)
   const workflowOnlineUserAppIds = useMemo(() => {
     const appIds = new Set<string>()
     apps.forEach((app) => {
@@ -173,8 +164,6 @@ function AppListCatalogContent({
       hasAnyApp,
       hasResolvedFirstPage,
       hasStarredApps: starredApps.length > 0,
-      isBuilderEnabled,
-      isBuilderFeaturePending,
       showFirstEmptyState,
       showNoCreateEmptyState,
     })
@@ -185,19 +174,14 @@ function AppListCatalogContent({
         {resultStatusMessage}
       </span>
       {showFirstEmptyState ? (
-        isBuilderFeaturePending ? (
-          <CatalogSkeleton />
-        ) : (
-          <FirstEmptyState
-            isBuilderEnabled={isBuilderEnabled}
-            onCreateBlank={onCreateBlank}
-            onCreateLearnDify={onCreateLearnDify}
-            onCreateTemplate={onCreateTemplate}
-            onImportDSL={onImportDSL}
-            onTryLearnDify={onTryLearnDify}
-            showLearnDify={systemFeatures.enable_learn_app}
-          />
-        )
+        <FirstEmptyState
+          onCreateBlank={onCreateBlank}
+          onCreateLearnDify={onCreateLearnDify}
+          onCreateTemplate={onCreateTemplate}
+          onImportDSL={onImportDSL}
+          onTryLearnDify={onTryLearnDify}
+          showLearnDify={systemFeatures.enable_learn_app}
+        />
       ) : (
         <>
           {starredApps.length > 0 && (

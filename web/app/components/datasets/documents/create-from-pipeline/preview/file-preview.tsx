@@ -1,4 +1,3 @@
-'use client'
 import type { CustomFile as File } from '@/models/datasets'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'

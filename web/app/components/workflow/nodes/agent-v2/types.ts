@@ -7,6 +7,11 @@ import type { AgentBinding } from '@/app/components/workflow/block-selector/type
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 
+export type AgentDetailError = {
+  kind: 'unavailable' | 'loadFailed'
+  message: string
+}
+
 export type AgentV2NodeType = CommonNodeType &
   Pick<WorkflowNodeJobConfig, 'continue_agent_session'> & {
     agent_binding?: AgentBinding

@@ -5,13 +5,16 @@ import MainNavLink from '@/app/components/main-nav/components/nav-link'
 import { SnippetDetailTop } from '@/app/components/snippets/components/snippet-detail-top'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { StudioListLink, StudioListNavigation } from '../list-navigation'
 
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => router }))
+const testNavigation = createTestNavigation({ url: '/apps' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const studioItem = {
   href: '/apps',
@@ -86,18 +89,14 @@ it('finishes pending URL writes before navigating to the editor', async () => {
   const user = userEvent.setup()
   const pending = createDeferred<URLSearchParams>()
   const flushPending = vi.fn(() => pending.promise)
-  const { router: linkRouter, NavigationProvider } = createTestNavigation({ url: '/apps' })
   renderWithConsoleQuery(
-    <NavigationProvider>
-      <StudioListNavigation path="/apps" href="/apps?keywords=sales" flush={flushPending}>
-        <StudioListLink href="/app/app-1/workflow">Edit workflow</StudioListLink>
-      </StudioListNavigation>
-    </NavigationProvider>,
+    <StudioListNavigation path="/apps" href="/apps?keywords=sales" flush={flushPending}>
+      <StudioListLink href="/app/app-1/workflow">Edit workflow</StudioListLink>
+    </StudioListNavigation>,
   )
   await user.click(screen.getByRole('link', { name: 'Edit workflow' }))
   expect(flushPending).toHaveBeenCalledOnce()
-  expect(router.push).not.toHaveBeenCalled()
-  expect(linkRouter.push).not.toHaveBeenCalled()
+  expect(testNavigation.router.push).not.toHaveBeenCalled()
   await act(async () => pending.resolve(new URLSearchParams('keywords=sales')))
-  expect(router.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/workflow', { scroll: undefined })
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/workflow')
 })

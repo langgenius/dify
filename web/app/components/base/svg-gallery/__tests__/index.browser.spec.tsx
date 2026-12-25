@@ -24,12 +24,14 @@ describe('SVGRenderer', () => {
     const circle = container.querySelector('circle')!
     await page.elementLocator(circle).click()
 
-    await expect.element(page.getByRole('img', { name: 'Preview' })).toBeVisible()
+    await expect.element(page.getByRole('img', { name: 'common.lightbox.title' })).toBeVisible()
     await expect
-      .element(page.getByRole('img', { name: 'Preview' }))
+      .element(page.getByRole('img', { name: 'common.lightbox.title' }))
       .toHaveAttribute('src', expect.stringContaining('data:image/svg+xml;base64,'))
-    await page.getByRole('button', { name: 'common.operation.cancel' }).click()
-    await expect.element(page.getByRole('img', { name: 'Preview' })).not.toBeInTheDocument()
+    await page.getByRole('button', { name: 'common.operation.close' }).click()
+    await expect
+      .element(page.getByRole('img', { name: 'common.lightbox.title' }))
+      .not.toBeInTheDocument()
   })
 
   it('shows the generation fallback for invalid SVG', async () => {

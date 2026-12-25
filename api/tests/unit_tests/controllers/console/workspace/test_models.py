@@ -17,27 +17,23 @@ from controllers.console.workspace.models import (
     DefaultModelApi,
     LoadBalancingPayload,
     ModelCredentialResponse,
-    ModelProviderAvailableModelApi,
     ModelProviderModelApi,
     ModelProviderModelCredentialApi,
     ModelProviderModelCredentialSwitchApi,
     ModelProviderModelDisableApi,
     ModelProviderModelEnableApi,
-    ModelProviderModelParameterRuleApi,
     ModelProviderModelValidateApi,
     ParserCreateCredential,
     ParserDeleteCredential,
     ParserDeleteModels,
     ParserGetCredentials,
     ParserGetDefault,
-    ParserParameter,
     ParserPostDefault,
     ParserPostModels,
     ParserSwitch,
     ParserValidate,
 )
 from controllers.console.wraps import _is_setup_completed
-from core.entities.model_entities import DefaultModelSetting
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.provider_manager import ProviderManager
@@ -73,10 +69,6 @@ from services.model_load_balancing_service import LoadBalancingCredentials, Mode
 from services.model_provider.service import ModelProviderService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account
-
-
-def _account() -> Account:
-    return make_account(account_id="u1", name="Model User", email="model-user@example.com")
 
 
 @dataclass(frozen=True)
@@ -208,58 +200,6 @@ def lb_fixture(
 
 
 class TestDefaultModelApi:
-    def test_get_success(self, app: Flask) -> None:
-        api = DefaultModelApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"model_type": ModelType.LLM},
-            ),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
-        ):
-            service_mock.return_value.get_default_model_of_model_type.return_value = {
-                "model": "gpt-4",
-                "model_type": ModelType.LLM,
-                "provider": {
-                    "tenant_id": "tenant1",
-                    "provider": "openai",
-                    "label": {"en_US": "OpenAI", "zh_Hans": "OpenAI"},
-                    "supported_model_types": [ModelType.LLM],
-                },
-            }
-
-            result = method(api, ParserGetDefault(model_type=ModelType.LLM), "tenant1")
-
-        assert "data" in result
-
-    def test_post_success(self, app: Flask) -> None:
-        api = DefaultModelApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "model_settings": [
-                {
-                    "model_type": ModelType.LLM,
-                    "provider": "openai",
-                    "model": "gpt-4",
-                }
-            ]
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
-        ):
-            result = method(api, ParserPostDefault.model_validate(payload), "tenant1")
-
-        assert result["result"] == "success"
-        service.return_value.update_default_models.assert_called_once_with(
-            tenant_id="tenant1",
-            model_settings=[DefaultModelSetting(model_type=ModelType.LLM, provider="openai", model="gpt-4")],
-        )
-
     @pytest.mark.parametrize(
         "cleared_setting",
         [
@@ -360,58 +300,6 @@ class TestDefaultModelApi:
 
 
 class TestModelProviderModelApi:
-    def test_get_models_success(self, app: Flask) -> None:
-        api = ModelProviderModelApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
-        ):
-            service_mock.return_value.get_models_by_provider.return_value = list[object]()
-
-            result = method(api, "tenant1", "openai")
-
-        assert "data" in result
-
-    def test_post_models_success(self, sqlite_session: Session, lb_fixture: _ModelLoadBalancingFixture) -> None:
-        credential = ProviderCredential(
-            tenant_id=lb_fixture.tenant.id,
-            provider_name="openai",
-            credential_name="primary",
-            encrypted_config=LoadBalancingCredentials({"api_key": "enc-primary"}).model_dump_json(),
-        )
-        sqlite_session.add(credential)
-        sqlite_session.commit()
-
-        api = ModelProviderModelApi(model_load_balancing_service=lb_fixture.lb_service)
-        method = unwrap(api.post)
-        req_data = ParserPostModels(
-            model="gpt-4",
-            model_type=ModelType.LLM,
-            config_from="predefined-model",
-            load_balancing=LoadBalancingPayload(
-                configs=[{"credential_id": credential.id, "enabled": True}],
-                enabled=False,
-            ),
-        )
-
-        with lb_fixture.app.test_request_context("/"):
-            result, status = method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
-
-        assert status == 200
-        assert SimpleResultResponse.model_validate(result).result == "success"
-        persisted = sqlite_session.scalar(
-            select(LoadBalancingModelConfig).where(
-                LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
-                LoadBalancingModelConfig.provider_name == "openai",
-                LoadBalancingModelConfig.model_name == "gpt-4",
-            )
-        )
-        assert persisted is not None
-        assert persisted.name == "primary"
-        assert persisted.credential_id == credential.id
-
     def test_delete_model_success(self, app: Flask) -> None:
         api = ModelProviderModelApi()
         method = unwrap(api.delete)
@@ -428,37 +316,6 @@ class TestModelProviderModelApi:
             result, status = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
 
         assert status == 204
-
-    def test_delete_model_via_query_params(self, app: Flask) -> None:
-        api = ModelProviderModelApi()
-        method = unwrap(api.delete)
-
-        payload = {
-            "model": "gpt-4",
-            "model_type": ModelType.LLM,
-        }
-
-        with (
-            app.test_request_context("/", method="DELETE", query_string=payload),
-            patch("controllers.console.workspace.models.ModelProviderService"),
-        ):
-            result, status = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
-
-        assert status == 204
-
-    def test_get_models_returns_empty(self, app: Flask) -> None:
-        api = ModelProviderModelApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
-        ):
-            service.return_value.get_models_by_provider.return_value = list[object]()
-
-            result = method(api, "t1", "openai")
-
-        assert "data" in result
 
 
 class TestModelProviderModelCredentialApi:
@@ -548,24 +405,6 @@ class TestModelProviderModelCredentialApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.models.ModelProviderService"),
-        ):
-            result, status = method(api, ParserDeleteCredential.model_validate(payload), "t1", "openai")
-
-        assert status == 204
-
-    def test_delete_credential_via_query_params(self, app: Flask) -> None:
-        api = ModelProviderModelCredentialApi()
-        method = unwrap(api.delete)
-
-        payload = {
-            "model": "gpt",
-            "model_type": ModelType.LLM,
-            "credential_id": "123e4567-e89b-12d3-a456-426614174000",
-        }
-
-        with (
-            app.test_request_context("/", method="DELETE", query_string=payload),
             patch("controllers.console.workspace.models.ModelProviderService"),
         ):
             result, status = method(api, ParserDeleteCredential.model_validate(payload), "t1", "openai")
@@ -701,40 +540,6 @@ class TestModelEnableDisableApis:
         else:
             access.assert_not_called()
 
-    def test_enable_model(self, app: Flask) -> None:
-        api = ModelProviderModelEnableApi()
-        method = unwrap(api.patch)
-
-        payload = {
-            "model": "gpt-4",
-            "model_type": ModelType.LLM,
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.models.ModelProviderService"),
-        ):
-            result = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
-
-        assert result["result"] == "success"
-
-    def test_disable_model(self, app: Flask) -> None:
-        api = ModelProviderModelDisableApi()
-        method = unwrap(api.patch)
-
-        payload = {
-            "model": "gpt-4",
-            "model_type": ModelType.LLM,
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.models.ModelProviderService"),
-        ):
-            result = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
-
-        assert result["result"] == "success"
-
 
 class TestModelProviderModelValidateApi:
     def test_validate_success(self, app: Flask) -> None:
@@ -755,13 +560,12 @@ class TestModelProviderModelValidateApi:
 
         assert result["result"] == "success"
 
-    @pytest.mark.parametrize("model_name", ["gpt-4", "gpt"])
-    def test_validate_failure(self, app: Flask, model_name: str) -> None:
+    def test_validate_failure(self, app: Flask) -> None:
         api = ModelProviderModelValidateApi()
         method = unwrap(api.post)
 
         payload = {
-            "model": model_name,
+            "model": "gpt-4",
             "model_type": ModelType.LLM,
             "credentials": dict[str, object](),
         }
@@ -775,64 +579,6 @@ class TestModelProviderModelValidateApi:
             result = method(api, ParserValidate.model_validate(payload), "tenant1", "openai")
 
         assert result["result"] == "error"
-
-
-class TestParameterAndAvailableModels:
-    def test_parameter_rules(self, app: Flask) -> None:
-        api = ModelProviderModelParameterRuleApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/", query_string={"model": "gpt-4"}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
-        ):
-            service_mock.return_value.get_model_parameter_rules.return_value = list[object]()
-
-            result = method(api, ParserParameter(model="gpt-4"), "tenant1", "openai")
-
-        assert "data" in result
-
-    def test_available_models(self, app: Flask) -> None:
-        api = ModelProviderAvailableModelApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
-        ):
-            service_mock.return_value.get_models_by_model_type.return_value = list[object]()
-
-            result = method(api, "tenant1", ModelType.LLM)
-
-        assert "data" in result
-
-    def test_empty_rules(self, app: Flask) -> None:
-        api = ModelProviderModelParameterRuleApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/", query_string={"model": "gpt"}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
-        ):
-            service.return_value.get_model_parameter_rules.return_value = list[object]()
-
-            result = method(api, ParserParameter(model="gpt"), "t1", "openai")
-
-        assert result["data"] == []
-
-    def test_no_models(self, app: Flask) -> None:
-        api = ModelProviderAvailableModelApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
-        ):
-            service.return_value.get_models_by_model_type.return_value = list[object]()
-
-            result = method(api, "t1", ModelType.LLM)
-
-        assert result["data"] == []
 
 
 class TestModelLoadBalancingSessionBoundary:

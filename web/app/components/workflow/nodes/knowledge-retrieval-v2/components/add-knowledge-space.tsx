@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -66,30 +64,26 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
       ]),
     [selectedSpaces, spaces],
   )
-  const selectedDraftSpaces = useMemo(
-    () =>
-      draftIds.map(
-        (controlSpaceId) =>
-          summaryMap.get(controlSpaceId) ?? {
-            control_space_id: controlSpaceId,
-            name: controlSpaceId,
-          },
-      ),
-    [draftIds, summaryMap],
+  const selectedDraftSpaces = draftIds.map(
+    (controlSpaceId) =>
+      summaryMap.get(controlSpaceId) ?? {
+        control_space_id: controlSpaceId,
+        name: controlSpaceId,
+      },
   )
 
-  const close = useCallback(() => {
+  const close = () => {
     setDraftIds(selectedIds)
     setIsOpen(false)
-  }, [selectedIds])
+  }
 
-  const toggleSpace = useCallback((controlSpaceId: string) => {
+  const toggleSpace = (controlSpaceId: string) => {
     setDraftIds((current) => {
       if (current.includes(controlSpaceId)) return current.filter((id) => id !== controlSpaceId)
       if (current.length >= MAX_CONTROL_SPACES) return current
       return [...current, controlSpaceId]
     })
-  }, [])
+  }
 
   const confirm = useCallback(() => {
     onChange(selectedDraftSpaces)

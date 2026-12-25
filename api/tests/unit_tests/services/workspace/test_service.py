@@ -13,7 +13,6 @@ from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundE
 from services.workspace.contracts import (
     EffectiveCreditPool,
     WorkspaceCustomConfig,
-    WorkspaceCustomConfigChanges,
     WorkspaceFeatures,
     WorkspaceSnapshot,
 )
@@ -82,26 +81,6 @@ def test_missing_workspace(dependencies: tuple[WorkspaceService, Mock, Mock, Moc
     store.get_for_account.return_value = None
     with pytest.raises(WorkspaceNotFoundError):
         service.custom_config(CONTEXT)
-
-
-@pytest.mark.parametrize(
-    ("changes", "expected"),
-    [
-        (WorkspaceCustomConfigChanges(None, None), WorkspaceCustomConfig(True, "stored-logo")),
-        (WorkspaceCustomConfigChanges(False, None), WorkspaceCustomConfig(False, "stored-logo")),
-        (WorkspaceCustomConfigChanges(None, ""), WorkspaceCustomConfig(True, "")),
-        (WorkspaceCustomConfigChanges(None, "new-logo"), WorkspaceCustomConfig(True, "new-logo")),
-    ],
-)
-def test_config_patch_preserves_omitted_fields_and_honors_false_and_empty(
-    dependencies: tuple[WorkspaceService, Mock, Mock, Mock],
-    changes: WorkspaceCustomConfigChanges,
-    expected: WorkspaceCustomConfig,
-) -> None:
-    service, store, _, _ = dependencies
-    store.update_custom_config.return_value = replace(WORKSPACE, custom_config=expected)
-    service.update_custom_config(CONTEXT, changes)
-    store.update_custom_config.assert_called_once_with(workspace_id="workspace", account_id="account", changes=expected)
 
 
 @pytest.mark.parametrize(

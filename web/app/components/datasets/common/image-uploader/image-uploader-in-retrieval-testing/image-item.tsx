@@ -1,9 +1,10 @@
 import type { FileEntity } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileImageRender from '@/app/components/base/file-uploader/file-image-render'
+import { LightboxTrigger } from '@/app/components/base/lightbox'
 import { fileIsUploaded } from '../utils'
 
 type ImageItemProps = {
@@ -11,52 +12,36 @@ type ImageItemProps = {
   showDeleteAction?: boolean
   onRemove?: (fileId: string) => void
   onReUpload?: (fileId: string) => void
-  onPreview?: (fileId: string) => void
 }
-const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload, onPreview }: ImageItemProps) => {
+const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload }: ImageItemProps) => {
   const { t } = useTranslation(['common', 'custom'])
   const { id, name, progress, base64Url, sourceUrl } = file
   const viewLabel = name
     ? `${t(($) => $['operation.view'], { ns: 'common' })} ${name}`
     : t(($) => $['operation.view'], { ns: 'common' })
 
-  const handlePreview = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onPreview?.(id)
-    },
-    [onPreview, id],
-  )
+  const handleRemove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onRemove?.(id)
+  }
 
-  const handleRemove = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onRemove?.(id)
-    },
-    [onRemove, id],
-  )
-
-  const handleReUpload = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onReUpload?.(id)
-    },
-    [onReUpload, id],
-  )
+  const handleReUpload = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onReUpload?.(id)
+  }
 
   return (
     <div className="group/file-image relative">
-      <button
-        type="button"
+      <LightboxTrigger
+        value={id}
         aria-label={viewLabel}
-        className="block border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        onClick={handlePreview}
+        className="block border-0 bg-transparent p-0"
+        onClick={(event) => event.stopPropagation()}
       >
         <FileImageRender className="size-20 shadow-md" imageUrl={base64Url || sourceUrl || ''} />
-      </button>
+      </LightboxTrigger>
       {showDeleteAction && (
         <IconButton
           aria-label={t(($) => $['operation.remove'], { ns: 'common' })}

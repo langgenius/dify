@@ -8,6 +8,7 @@ import {
   createFileTabSkillDetail,
   createSkillDetail,
   createSkillVersion,
+  detailNavigation,
   getFileTreeButton,
   getMocks,
   getSourceEditor,
@@ -503,7 +504,7 @@ describe('SkillDetailPage metadata', () => {
           expect.anything(),
         )
       })
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
     },
   )
 
@@ -522,7 +523,7 @@ describe('SkillDetailPage metadata', () => {
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith('Duplicate failed')
     })
-    expect(mocks.routerPush).not.toHaveBeenCalled()
+    expect(detailNavigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'common.operation.rename' })).toHaveTextContent(
       'Untitled skill',
     )
@@ -672,7 +673,7 @@ describe('SkillDetailPage metadata', () => {
         },
         expect.anything(),
       )
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills')
     })
   })
 

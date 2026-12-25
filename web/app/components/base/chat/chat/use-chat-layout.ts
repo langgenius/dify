@@ -1,4 +1,5 @@
 import type { ChatItem } from '../types'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { debounce } from 'es-toolkit/compat'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -41,6 +42,7 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
   const prevContainerInlineSizeRef = useRef<number | null>(null)
   const prevInnerInlineSizeRef = useRef<number | null>(null)
   const prevInnerBlockSizeRef = useRef<number | null>(null)
+  const sidebarResizeTimeout = useTimeout()
 
   const chatLength = chatList.length
   const hasMultipleMessages = chatLength > 1
@@ -224,9 +226,9 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
   useEffect(() => {
     if (prevSidebarCollapseStateRef.current === sidebarCollapseState) return
     prevSidebarCollapseStateRef.current = sidebarCollapseState
-    const timer = setTimeout(handleWindowResize, 200)
-    return () => clearTimeout(timer)
-  }, [handleWindowResize, sidebarCollapseState])
+    sidebarResizeTimeout.start(200, handleWindowResize)
+    return sidebarResizeTimeout.clear
+  }, [handleWindowResize, sidebarCollapseState, sidebarResizeTimeout])
 
   return {
     chatContainerRef,

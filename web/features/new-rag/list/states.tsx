@@ -1,13 +1,11 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import CornerLabel from '@/app/components/base/corner-label'
 import { ResourceCardSkeleton } from '@/app/components/base/resource-card'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
-import Link from '@/next/link'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
 
 const EMPTY_GHOST_CARD_IDS = Array.from({ length: 16 }, (_, index) => `empty-ghost-card-${index}`)
@@ -139,7 +137,7 @@ function ButtonOrLink({
 }) {
   if (href)
     return (
-      <Link href={href} {...props}>
+      <Link to={href} {...props}>
         {children}
       </Link>
     )

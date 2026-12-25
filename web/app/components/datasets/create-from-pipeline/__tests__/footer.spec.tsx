@@ -4,16 +4,15 @@ import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Footer from '../footer'
 
-const mocks = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), importDSL: vi.fn() }))
-let searchParams = new URLSearchParams()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-  useSearchParams: () => searchParams,
-}))
+const navigation = createTestNavigation({ url: '/datasets/create-from-pipeline' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
+const mocks = vi.hoisted(() => ({ importDSL: vi.fn() }))
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn(async () => true) }),
 }))
@@ -32,7 +31,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 beforeEach(() => {
-  searchParams = new URLSearchParams()
+  navigation.navigate('?')
 })
 
 async function openImportDialog(user: ReturnType<typeof userEvent.setup>) {
@@ -55,12 +54,12 @@ it('opens the import form on the file tab by default and cancels without replaci
     'true',
   )
   await cancelImportDialog(user)
-  expect(mocks.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
 it('opens the import form with remoteInstallUrl and clears the URL on cancel', async () => {
   const user = userEvent.setup()
-  searchParams.set('remoteInstallUrl', 'https://example.com/documents.pipeline')
+  navigation.navigate('?remoteInstallUrl=https://example.com/documents.pipeline')
   await openImportDialog(user)
   expect(screen.getByRole('tab', { name: 'app.importFromDSLUrl' })).toHaveAttribute(
     'aria-selected',
@@ -70,12 +69,12 @@ it('opens the import form with remoteInstallUrl and clears the URL on cancel', a
     'https://example.com/documents.pipeline',
   )
   await cancelImportDialog(user)
-  expect(mocks.replace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
+  expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
 })
 
 it('invalidates the dataset list after a successful DSL import and opens the new pipeline', async () => {
   const user = userEvent.setup()
-  searchParams.set('remoteInstallUrl', 'https://example.com/documents.pipeline')
+  navigation.navigate('?remoteInstallUrl=https://example.com/documents.pipeline')
   mocks.importDSL.mockResolvedValue({
     id: 'import-1',
     status: 'completed',
@@ -89,7 +88,9 @@ it('invalidates the dataset list after a successful DSL import and opens the new
   queryClient.setQueryData(listKey, { data: [], has_more: false, limit: 20, page: 1, total: 0 })
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))
   await user.click(screen.getByRole('button', { name: 'app.newApp.import' }))
-  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/datasets/dataset-1/pipeline'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-1/pipeline'),
+  )
   expect(mocks.importDSL).toHaveBeenCalledWith({
     body: { mode: 'yaml-url', yaml_url: 'https://example.com/documents.pipeline' },
   })

@@ -142,9 +142,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Ensure resource modules are imported so route decorators are evaluated.
     # Import other controllers
     from . import (
+        agent_call_files,
+        agent_call_logs,
         apikey,
-        dify_builder,
-        dify_builder_policy,
         evaluation,
         extension,
         feature,
@@ -286,8 +286,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         apikey,
-        dify_builder,
-        dify_builder_policy,
         evaluation,
         extension,
         file_scan,
@@ -306,6 +304,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_run_archive,
         agent_api_access,
         agent_audio,
+        agent_call_files,
+        agent_call_logs,
         agent_composer,
         agent_difyctl_pat,
         external_agents,
@@ -408,8 +408,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     apikey,
-    dify_builder,
-    dify_builder_policy,
     evaluation,
     extension,
     file_scan,
@@ -428,6 +426,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_run_archive,
     agent_api_access,
     agent_audio,
+    agent_call_files,
+    agent_call_logs,
     agent_composer,
     agent_difyctl_pat,
     external_agents,
@@ -539,6 +539,8 @@ __all__ = [
     "agent_app_feature",
     "agent_app_sandbox",
     "agent_audio",
+    "agent_call_files",
+    "agent_call_logs",
     "agent_composer",
     "agent_config_inspector",
     "agent_difyctl_pat",
@@ -569,8 +571,6 @@ __all__ = [
     "datasets_segments",
     "datasource_auth",
     "datasource_content_preview",
-    "dify_builder",
-    "dify_builder_policy",
     "email_register",
     "endpoint",
     "evaluation",

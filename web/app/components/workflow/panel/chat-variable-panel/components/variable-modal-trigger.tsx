@@ -1,9 +1,7 @@
-'use client'
 import type { SetStateAction } from 'react'
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import VariableModal from './variable-modal'
 
@@ -18,13 +16,10 @@ type Props = {
 
 const VariableModalTrigger = ({ open, setOpen, showTip, chatVar, onClose, onSave }: Props) => {
   const { t } = useTranslation(['workflow'])
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      setOpen(nextOpen)
-      if (!nextOpen) onClose()
-    },
-    [onClose, setOpen],
-  )
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) onClose()
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>

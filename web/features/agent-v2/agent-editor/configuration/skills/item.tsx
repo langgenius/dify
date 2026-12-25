@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
@@ -75,9 +73,9 @@ export function AgentSkillItem({
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     onRemove(skill.id)
-  }, [onRemove, skill.id])
+  }
   const downloadSkill = useCallback(async () => {
     if (skill.isMissing) return
 
@@ -133,9 +131,9 @@ export function AgentSkillItem({
     })
     downloadUrl({ url: result.url, fileName: skill.name })
   }, [apiContext, queryClient, skill.isMissing, skill.name])
-  const handleDownload = useCallback(() => {
+  const handleDownload = () => {
     void downloadSkill().catch((error: unknown) => reportRequestError(error))
-  }, [downloadSkill])
+  }
   const onDownloadSkill = canDownload ? handleDownload : undefined
   const hasActions = (!skill.isMissing && !!onDownloadSkill) || canRemove
 

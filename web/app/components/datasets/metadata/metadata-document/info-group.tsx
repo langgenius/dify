@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -6,8 +5,8 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
 import { requestManageMetadataOpen } from '../manage-metadata-intent'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
@@ -49,13 +48,13 @@ const InfoGroup = ({
 }: Props) => {
   const titleId = useId()
 
-  const router = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const { formatTime: formatTimestamp } = useTimestamp()
 
   const handleMangeMetadata = () => {
     requestManageMetadataOpen(dataSetId)
-    router.push(`/datasets/${dataSetId}/documents`)
+    void navigate(`/datasets/${dataSetId}/documents`)
   }
 
   return (

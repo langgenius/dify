@@ -14,7 +14,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import useConfigVision from '../../hooks/use-config-vision'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import useAvailableVarList from '../_base/hooks/use-available-var-list'
@@ -26,7 +26,7 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const isSnippetFlow = resourceKind === 'snippet'
   const defaultConfig = useStore((s) => s.nodesDefaultConfigs)?.[payload.type]
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const startNode = getBeforeNodesInSameBranch(id).find(
     (node) => node.data.type === BlockEnum.Start,
   )
@@ -53,15 +53,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
   const modelMode = inputs.model?.mode
   const isChatModel = modelMode === 'chat'
 
-  const handleVisionChange = useCallback(
-    (newPayload: QuestionClassifierNodeType['vision']) => {
-      const newInputs = produce(inputRef.current, (draft) => {
-        draft.vision = newPayload
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleVisionChange = (newPayload: QuestionClassifierNodeType['vision']) => {
+    const newInputs = produce(inputRef.current, (draft) => {
+      draft.vision = newPayload
+    })
+    setInputs(newInputs)
+  }
 
   const {
     isVisionModel,
@@ -98,15 +95,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     }
   }, [model.provider, currentProvider, currentModel, handleModelChanged])
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: Record<string, unknown>) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.model.completion_params = newParams
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleCompletionParamsChange = (newParams: Record<string, unknown>) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.model.completion_params = newParams
+    })
+    setInputs(newInputs)
+  }
 
   // change to vision model to set vision enabled, else disabled
   useEffect(() => {
@@ -117,15 +111,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     })
   }, [handleVisionConfigAfterModelChanged, isVisionModel])
 
-  const handleQueryVarChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.query_variable_selector = newVar as ValueSelector
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleQueryVarChange = (newVar: ValueSelector | string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.query_variable_selector = newVar as ValueSelector
+    })
+    setInputs(newInputs)
+  }
 
   useEffect(() => {
     const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
@@ -169,31 +160,28 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     })
   }, [defaultConfig, isChatflow, isSnippetFlow, setInputs, startNodeId])
 
-  const handleClassesChange = useCallback(
-    (newClasses: Topic[]) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.classes = newClasses
-        draft._targetBranches = newClasses.map((item: Topic) => ({
-          id: item.id,
-          name: item.name,
-        }))
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleClassesChange = (newClasses: Topic[]) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.classes = newClasses
+      draft._targetBranches = newClasses.map((item: Topic) => ({
+        id: item.id,
+        name: item.name,
+      }))
+    })
+    setInputs(newInputs)
+  }
 
-  const filterInputVar = useCallback((varPayload: Var) => {
+  const filterInputVar = (varPayload: Var) => {
     const scalarVariableTypes: readonly VarType[] = [VarType.number, VarType.string]
 
     return scalarVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
-  const filterVisionInputVar = useCallback((varPayload: Var) => {
+  const filterVisionInputVar = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
 
     return fileVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -211,49 +199,40 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     context: false,
   }
 
-  const handleInstructionChange = useCallback(
-    (instruction: string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.instruction = instruction
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleInstructionChange = (instruction: string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.instruction = instruction
+    })
+    setInputs(newInputs)
+  }
 
-  const handleMemoryChange = useCallback(
-    (memory?: Memory) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.memory = memory
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleMemoryChange = (memory?: Memory) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.memory = memory
+    })
+    setInputs(newInputs)
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     return varPayload.type === VarType.string
-  }, [])
+  }
 
-  const handleSortTopic = useCallback(
-    (newTopics: (Topic & { id: string })[]) => {
-      const newInputs = produce(inputs, (draft) => {
-        const sortedTopics = newTopics.filter(Boolean)
-        draft.classes = sortedTopics.map((item) => ({
-          id: item.id,
-          name: item.name,
-          label: item.label,
-        }))
-        draft._targetBranches = sortedTopics.map((item) => ({
-          id: item.id,
-          name: item.name,
-        }))
-      })
-      setInputs(newInputs)
-      updateNodeInternals(id)
-    },
-    [id, inputs, setInputs, updateNodeInternals],
-  )
+  const handleSortTopic = (newTopics: (Topic & { id: string })[]) => {
+    const newInputs = produce(inputs, (draft) => {
+      const sortedTopics = newTopics.filter(Boolean)
+      draft.classes = sortedTopics.map((item) => ({
+        id: item.id,
+        name: item.name,
+        label: item.label,
+      }))
+      draft._targetBranches = sortedTopics.map((item) => ({
+        id: item.id,
+        name: item.name,
+      }))
+    })
+    setInputs(newInputs)
+    updateNodeInternals(id)
+  }
 
   return {
     readOnly,

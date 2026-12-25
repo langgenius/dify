@@ -2,7 +2,6 @@ import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { TestLexicalComposer } from '@/test/lexical'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../../constants'
 import HistoryBlockComponent from '../component'
@@ -12,7 +11,7 @@ const setup = () => {
   const eventEmitter = new EventEmitter<EventEmitterValue>()
   const onEditRole = vi.fn()
   const view = render(
-    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+    <EventEmitterContext value={{ eventEmitter }}>
       <TestLexicalComposer
         initialConfig={{
           namespace: 'history-block',
@@ -28,7 +27,7 @@ const setup = () => {
           onEditRole={onEditRole}
         />
       </TestLexicalComposer>
-    </ContextSelectorProvider>,
+    </EventEmitterContext>,
   )
   return { ...view, emit: (event: EventEmitterValue) => eventEmitter.emit(event), onEditRole }
 }

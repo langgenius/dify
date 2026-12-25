@@ -6,7 +6,7 @@ import type { RenderOptions } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import type { DeepPartial } from '@/test/console/system-features'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { render as renderUI, screen, waitFor, within } from '@testing-library/react'
+import { render as renderUIWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -26,6 +26,10 @@ import {
   createConsoleQueryWrapper,
   seedEducationStatus,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const renderUI = createRouterTestRenderer(renderUIWithoutRouter, navigation)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
@@ -68,13 +72,6 @@ const renderWithoutPricing = (
 
 vi.mock('@/context/i18n', () => ({
   useGetLanguage: () => 'en-US',
-}))
-
-const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockRouterPush }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 type BillingOverrides = DeepPartial<GetFeaturesResponse> & {

@@ -11,7 +11,7 @@ import {
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { COMMAND_PRIORITY_EDITOR } from 'lexical'
-import { memo, use, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, use, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
@@ -68,6 +68,8 @@ const WorkflowVariableBlockComponent = ({
   const [localAvailableVariables, setLocalAvailableVariables] = useState<NodeOutPutVar[]>(
     availableVariables || [],
   )
+  // Lexical keeps the resolver the block was created with, which reads the graph of that moment.
+  const [localGetVarType, setLocalGetVarType] = useState(() => getVarType)
   const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
@@ -97,6 +99,8 @@ const WorkflowVariableBlockComponent = ({
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
           setLocalAvailableVariables(payload.availableVariables)
+          const { getVarType } = payload
+          if (getVarType) setLocalGetVarType(() => getVarType)
           // Every rendered variable block must receive this broadcast update.
           return false
         },
@@ -105,21 +109,21 @@ const WorkflowVariableBlockComponent = ({
     )
   }, [editor])
 
-  const handleVariableJump = useCallback(() => {
+  const handleVariableJump = () => {
     const workflowContainer = document.getElementById('workflow-container')
     if (!workflowContainer || !node?.position) return
     const { clientWidth, clientHeight } = workflowContainer
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    const position = node.position
+    const position = nodeInternals.get(sourceNodeId!)?.position ?? node.position
     setViewport({
       x: (clientWidth - 400 - (node.width ?? 0) * zoom) / 2 - position.x * zoom,
       y: (clientHeight - (node.height ?? 0) * zoom) / 2 - position.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, store])
+  }
 
   const Item = (
     <VariableLabelInEditor
@@ -157,8 +161,8 @@ const WorkflowVariableBlockComponent = ({
               nodeName={node.title}
               path={variables.slice(1)}
               varType={
-                getVarType
-                  ? getVarType({
+                localGetVarType
+                  ? localGetVarType({
                       nodeId: variables[0]!,
                       valueSelector: variables,
                     })

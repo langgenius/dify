@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -29,14 +28,10 @@ type SubVariableOption = {
 
 const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const subVarOptions = useMemo<SubVariableOption[]>(
-    () =>
-      SUB_VARIABLES.map((item) => ({
-        value: item,
-        name: item,
-      })),
-    [],
-  )
+  const subVarOptions: SubVariableOption[] = SUB_VARIABLES.map((item) => ({
+    value: item,
+    name: item,
+  }))
   const selectedOption = useMemo(() => {
     return subVarOptions.find((option) => option.value === value) ?? null
   }, [subVarOptions, value])

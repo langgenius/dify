@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,7 +6,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { toChunkingMode } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_TEXT } from '@/models/datasets'
 import ActionsMenu from './actions-menu'
@@ -78,9 +77,8 @@ type DatasetInfoProps = {
 
 const DatasetInfo = ({ expand }: DatasetInfoProps) => {
   const { t } = useTranslation(['dataset'])
-  const dataset = useDatasetDetailContextWithSelector(
-    (state) => state.dataset,
-  ) as DatasetDetailWithPartialMembersResponse
+  const { dataset: datasetDetail } = useDatasetDetailContext()
+  const dataset = datasetDetail as DatasetDetailWithPartialMembersResponse
   const iconInfo = dataset.icon_info || {
     icon: '📙',
     icon_type: 'emoji',

@@ -4,7 +4,6 @@ import { proxy } from '@/proxy'
 import { canonicalizeRedirectPathname, stripBasePath } from '@/utils/url-path'
 import { injectSpaHtmlRuntime, resolveRequestLocale } from './html'
 import { injectRoutePreloads } from './route-preloads'
-import { createServerRoutesApp } from './routes'
 import { getStartupAttributes } from './startup-shell'
 
 const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
@@ -68,18 +67,6 @@ export function createWebServerApp({
   // Tabs opened on the Next.js build still request its chunks. An HTML answer would load as a
   // script without an error and leave them waiting forever.
   for (const base of basePath ? [basePath, ''] : ['']) app.all(`${base}/_next/*`, notFound)
-
-  // The log export download frame sets its own policy; every other server route gets the default.
-  app.route(
-    '/',
-    createServerRoutesApp(basePath, async (c, next) => {
-      const gate = await proxy(c.req.raw)
-      await next()
-      if (c.res.headers.has('content-security-policy') || c.res.headers.has('x-frame-options'))
-        return
-      gate.headers.forEach((value, name) => c.res.headers.set(name, value))
-    }),
-  )
 
   app.use('*', async (c, next) => {
     const pathname = stripBasePath(new URL(c.req.url).pathname, basePath)

@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreatePayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type {
   DatasourceParameters,
@@ -244,19 +242,16 @@ function ConnectedSourceEditDialogContent({
     typeof datasource === 'string' &&
     typeof pluginId === 'string' &&
     typeof provider === 'string'
-  const previewBinding = useMemo(
-    () =>
-      bindingReady && installedProviderOption
-        ? {
-            credentialId,
-            datasource,
-            pluginId,
-            provider,
-            providerDisplayName: installedProviderOption.label,
-          }
-        : undefined,
-    [bindingReady, credentialId, datasource, installedProviderOption, pluginId, provider],
-  )
+  const previewBinding =
+    bindingReady && installedProviderOption
+      ? {
+          credentialId,
+          datasource,
+          pluginId,
+          provider,
+          providerDisplayName: installedProviderOption.label,
+        }
+      : undefined
   useEffect(() => {
     if (
       source.connectionId &&

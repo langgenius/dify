@@ -1,5 +1,3 @@
-'use client'
-
 import { createLocalStorageState } from 'foxact/create-local-storage-state'
 
 export const LEARN_DIFY_HIDDEN_STORAGE_KEY = 'explore-learn-dify-hidden'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogPopupProps, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { StepByStepTourTaskId, StepByStepTourTaskView } from './types'

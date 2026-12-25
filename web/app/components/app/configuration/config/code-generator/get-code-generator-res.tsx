@@ -204,7 +204,7 @@ export const GetCodeGeneratorResModal = ({
             </div>
             <div className="mb-4">
               <ModelParameterModal
-                popupClassName="w-[520px]!"
+                popupClassName="w-130!"
                 isAdvancedMode={true}
                 provider={model.provider}
                 completionParams={model.completion_params}

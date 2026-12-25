@@ -32,12 +32,13 @@ import {
 } from '@/service/workflow-queries'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedAppDetail,
 } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 import { EnvironmentTable } from '../environment-table'
@@ -48,10 +49,11 @@ import {
   shouldPollEnvironmentDeployment,
 } from '../utils/environment-deployment'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+const testNavigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const APP_ID = 'app-1'
 const ACTIVITY_AT = 1_784_941_200
@@ -710,6 +712,7 @@ function render(
     environmentDeployments = APP_ENVIRONMENT_DEPLOYMENTS,
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
     seedAppEnvironments = true,
+    enableAppDeploy = true,
     seedLatestPublishedWorkflow = true,
     errorToasts = false,
   }: {
@@ -717,6 +720,7 @@ function render(
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
+    enableAppDeploy?: boolean
     seedLatestPublishedWorkflow?: boolean
     errorToasts?: boolean
   } = {},
@@ -740,9 +744,11 @@ function render(
       data: appEnvironments,
     })
   }
-  queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
-    environment_deployments: environmentDeployments,
-  })
+  if (enableAppDeploy) {
+    queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
+      environment_deployments: environmentDeployments,
+    })
+  }
   if (seedLatestPublishedWorkflow) {
     queryClient.setQueryData(
       latestPublishedWorkflowQuery.queryKey,
@@ -795,7 +801,10 @@ function render(
     }),
   )
 
-  return renderWithConsoleQuery(ui, { queryClient })
+  return renderWithConsoleQuery(ui, {
+    queryClient,
+    systemFeatures: { enable_app_deploy: enableAppDeploy },
+  })
 }
 
 function environmentTableProps(
@@ -1221,6 +1230,16 @@ describe('AppDeploy', () => {
       screen.getByRole('region', { name: 'deployments.studio.builtInTitle' }),
     )
     expect(builtInEnvironment.getByText('Updated at 03-09 16:03 by --')).toBeInTheDocument()
+  })
+
+  it('does not mount or fetch deployment data when deployment is disabled', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const { container } = render(<AppDeploy />, {
+      enableAppDeploy: false,
+      seedAppEnvironments: false,
+    })
+    expect(container).toBeEmptyDOMElement()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('does not render deployment controls without app deploy ACL permission', () => {

@@ -45,11 +45,7 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
-from models import Account as _human_input_form_repository_impl_Account
-from models import TenantAccountJoin as _human_input_form_repository_impl_TenantAccountJoin
-from models.account import Account as _human_input_repository_Account
-from models.account import TenantAccountJoin as _human_input_repository_TenantAccountJoin
-from models.account import TenantAccountRole
+from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.base import TypeBase
 from models.human_input import (
     EmailExternalRecipientPayload,
@@ -77,11 +73,9 @@ def _add_workspace_member(
     email: str,
     tenant_id: str = "tenant-id",
 ) -> None:
-    account = _human_input_form_repository_impl_Account(name=user_id, email=email)
+    account = Account(name=user_id, email=email)
     account.id = user_id
-    session.add_all(
-        [account, _human_input_form_repository_impl_TenantAccountJoin(tenant_id=tenant_id, account_id=user_id)]
-    )
+    session.add_all([account, TenantAccountJoin(tenant_id=tenant_id, account_id=user_id)])
     session.commit()
 
 
@@ -141,7 +135,7 @@ def _make_recipient(
     )
 
 
-def _human_input_form_repository_impl_persist_form(
+def _save_form(
     session: Session,
     form: HumanInputForm,
     recipients: list[HumanInputFormRecipient] | None = None,
@@ -153,13 +147,14 @@ def _human_input_form_repository_impl_persist_form(
 
 class TestHumanInputFormRepositoryImplCases:
     class TestHumanInputFormRepositoryImplHelpers:
-        def test_build_email_recipients_with_member_and_external(
+        def test_delivery_method_to_model_resolves_selected_member_and_external(
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
         ) -> None:
             repo = _build_repository()
             _add_workspace_member(sqlite_session, user_id="member-1", email="member@example.com")
+            _add_workspace_member(sqlite_session, user_id="unselected", email="unselected@example.com")
             query_workspace_members_by_ids = repo._query_workspace_members_by_ids
 
             def query_members(session: Session, restrict_to_user_ids: list[str]) -> list[_WorkspaceMemberInfo]:
@@ -171,20 +166,25 @@ class TestHumanInputFormRepositoryImplCases:
 
             monkeypatch.setattr(repo, "_query_workspace_members_by_ids", query_members)
 
-            recipients = repo._build_email_recipients(
-                session=sqlite_session,
-                form_id="form-id",
-                delivery_id="delivery-id",
-                recipients_config=EmailRecipients(
-                    include_bound_group=False,
-                    items=[
-                        MemberRecipient(reference_id="member-1"),
-                        ExternalRecipient(email="external@example.com"),
-                    ],
-                ),
+            method = EmailDeliveryMethod(
+                config=EmailDeliveryConfig(
+                    recipients=EmailRecipients(
+                        include_bound_group=False,
+                        items=[
+                            MemberRecipient(reference_id="member-1"),
+                            ExternalRecipient(email="external@example.com"),
+                        ],
+                    ),
+                    subject="subject",
+                    body="body",
+                )
             )
+            result = repo._delivery_method_to_model(session=sqlite_session, form_id="form-id", delivery_method=method)
+            recipients = result.recipients
 
             assert len(recipients) == 2
+            assert result.delivery.form_id == "form-id"
+            assert {(r.form_id, r.delivery_id) for r in recipients} == {("form-id", result.delivery.id)}
             member_recipient = next(r for r in recipients if r.recipient_type == RecipientType.EMAIL_MEMBER)
             external_recipient = next(r for r in recipients if r.recipient_type == RecipientType.EMAIL_EXTERNAL)
 
@@ -311,7 +311,7 @@ class TestHumanInputFormRepositoryImplCases:
         ) -> None:
             form = _make_form(expiration_time=naive_utc_now() - timedelta(minutes=1))
             setattr(form, mismatched_scope, "other-value")
-            _human_input_form_repository_impl_persist_form(sqlite_session, form)
+            _save_form(sqlite_session, form)
             repo = HumanInputFormRepositoryImpl(tenant_id="tenant-id", app_id="app-id", workflow_execution_id="run-1")
 
             with pytest.raises(FormNotFoundError):
@@ -328,7 +328,7 @@ class TestHumanInputFormRepositoryImplCases:
                 expiration_time=naive_utc_now() + timedelta(minutes=-1 if already_submitted else 1),
                 submitted_at=naive_utc_now() if already_submitted else None,
             )
-            _human_input_form_repository_impl_persist_form(sqlite_session, form)
+            _save_form(sqlite_session, form)
             repo = HumanInputFormRepositoryImpl(tenant_id="tenant-id", app_id="app-id", workflow_execution_id="run-1")
 
             entity = repo.mark_timeout("node-1", form_id="form-1")
@@ -343,7 +343,7 @@ class TestHumanInputFormRepositoryImplCases:
             recipient = _make_recipient(form.id)
             other_tenant_form = _make_form(form_id="form-2", tenant_id="other-tenant")
             sqlite_session.add(other_tenant_form)
-            _human_input_form_repository_impl_persist_form(sqlite_session, form, [recipient])
+            _save_form(sqlite_session, form, [recipient])
             repo = HumanInputFormRepositoryImpl(tenant_id="tenant-id", workflow_execution_id=form.workflow_run_id)
 
             entity = repo.get_form(form.node_id)
@@ -352,6 +352,7 @@ class TestHumanInputFormRepositoryImplCases:
             assert entity.id == form.id
             assert entity.submission_token == "token-123"
             assert len(entity.recipients) == 1
+            assert entity.recipients[0].id == "recipient-1"
             assert entity.recipients[0].token == "token-123"
 
         def test_get_form_returns_none_when_missing(self) -> None:
@@ -361,7 +362,7 @@ class TestHumanInputFormRepositoryImplCases:
 
         def test_get_form_returns_unsubmitted_state(self, sqlite_session: Session) -> None:
             form = _make_form()
-            _human_input_form_repository_impl_persist_form(sqlite_session, form)
+            _save_form(sqlite_session, form)
             repo = HumanInputFormRepositoryImpl(tenant_id="tenant-id", workflow_execution_id=form.workflow_run_id)
 
             entity = repo.get_form(form.node_id)
@@ -377,7 +378,7 @@ class TestHumanInputFormRepositoryImplCases:
                 submitted_data='{"field": "value"}',
                 submitted_at=naive_utc_now(),
             )
-            _human_input_form_repository_impl_persist_form(sqlite_session, form)
+            _save_form(sqlite_session, form)
             repo = HumanInputFormRepositoryImpl(tenant_id="tenant-id", workflow_execution_id=form.workflow_run_id)
 
             entity = repo.get_form(form.node_id)
@@ -388,68 +389,6 @@ class TestHumanInputFormRepositoryImplCases:
             assert entity.submitted_data == {"field": "value"}
 
     class TestHumanInputFormSubmissionRepository:
-        def test_get_by_token_returns_record(self, sqlite_session: Session) -> None:
-            form = _make_form(tenant_id="tenant-1")
-            recipient = _make_recipient(form.id)
-            _human_input_form_repository_impl_persist_form(sqlite_session, form, [recipient])
-            repo = HumanInputFormSubmissionRepository()
-
-            record = repo.get_by_token("token-123")
-
-            assert record is not None
-            assert record.form_id == form.id
-            assert record.recipient_type == RecipientType.STANDALONE_WEB_APP
-            assert record.submitted is False
-
-        def test_get_by_form_id_and_recipient_type_uses_recipient(self, sqlite_session: Session) -> None:
-            form = _make_form(tenant_id="tenant-1")
-            recipient = _make_recipient(form.id)
-            _human_input_form_repository_impl_persist_form(sqlite_session, form, [recipient])
-            repo = HumanInputFormSubmissionRepository()
-
-            record = repo.get_by_form_id_and_recipient_type(
-                form_id=form.id,
-                recipient_type=RecipientType.STANDALONE_WEB_APP,
-            )
-
-            assert record is not None
-            assert record.recipient_id == recipient.id
-            assert record.access_token == recipient.access_token
-
-        def test_mark_submitted_updates_fields(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            sqlite_session: Session,
-        ) -> None:
-            fixed_now = datetime(2024, 1, 1, 0, 0, 0)
-            monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
-
-            form = _make_form(tenant_id="tenant-1", expiration_time=fixed_now)
-            recipient = _make_recipient(form.id)
-            _human_input_form_repository_impl_persist_form(sqlite_session, form, [recipient])
-            repo = HumanInputFormSubmissionRepository()
-
-            record: HumanInputFormRecord = repo.mark_submitted(
-                form_id=form.id,
-                recipient_id=recipient.id,
-                selected_action_id="approve",
-                form_data={"field": "value"},
-                submission_user_id="user-1",
-                submission_end_user_id="end-user-1",
-            )
-
-            sqlite_session.expire_all()
-            persisted_form = sqlite_session.get(HumanInputForm, form.id)
-            assert persisted_form is not None
-            assert persisted_form.selected_action_id == "approve"
-            assert persisted_form.completed_by_recipient_id == recipient.id
-            assert persisted_form.submission_user_id == "user-1"
-            assert persisted_form.submission_end_user_id == "end-user-1"
-            assert persisted_form.submitted_at == fixed_now
-            assert record.submitted is True
-            assert record.selected_action_id == "approve"
-            assert record.submitted_data == {"field": "value"}
-
         def test_mark_submitted_rolls_back_on_database_failure(
             self,
             sqlite_session: Session,
@@ -457,7 +396,7 @@ class TestHumanInputFormRepositoryImplCases:
         ) -> None:
             form = _make_form(tenant_id="tenant-1")
             recipient = _make_recipient(form.id)
-            _human_input_form_repository_impl_persist_form(sqlite_session, form, [recipient])
+            _save_form(sqlite_session, form, [recipient])
             repo = HumanInputFormSubmissionRepository()
 
             def fail_form_update(
@@ -506,7 +445,7 @@ def _make_form_definition_json(*, include_expiration_time: bool) -> str:
     return json.dumps(payload, default=str)
 
 
-def _human_input_repository_persist_form(
+def _persist_form(
     session: Session,
     *,
     form_id: str = "form-1",
@@ -531,9 +470,6 @@ def _human_input_repository_persist_form(
     session.add(form)
     session.commit()
     return form
-
-
-_persist_form = _human_input_repository_persist_form
 
 
 def _persist_recipient(
@@ -580,16 +516,8 @@ class TestHumanInputRepositoryCases:
             _ = entity.token
 
     @staticmethod
-    def test_recipient_entity_id_and_token_success(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session)
-        recipient = _persist_recipient(repository_session, form_id=form.id, recipient_id="r1", access_token="tok")
-        entity = _HumanInputFormRecipientEntityImpl(recipient)
-        assert entity.id == "r1"
-        assert entity.token == "tok"
-
-    @staticmethod
     def test_form_entity_submission_token_prefers_console_then_webapp_then_none(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="f1")
+        form = _persist_form(repository_session, form_id="f1")
         console = _persist_recipient(
             repository_session,
             form_id=form.id,
@@ -616,7 +544,7 @@ class TestHumanInputRepositoryCases:
 
     @staticmethod
     def test_form_entity_submitted_data_parsed(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="f1")
+        form = _persist_form(repository_session, form_id="f1")
         form.submitted_data = '{"a": 1}'
         form.submitted_at = naive_utc_now()
         repository_session.commit()
@@ -630,7 +558,7 @@ class TestHumanInputRepositoryCases:
     @staticmethod
     def test_form_record_from_models_injects_expiration_time_when_missing(repository_session: Session) -> None:
         expiration = naive_utc_now()
-        form = _human_input_repository_persist_form(repository_session, form_id="f1", workflow_run_id=None)
+        form = _persist_form(repository_session, form_id="f1", workflow_run_id=None)
         form.form_definition = _make_form_definition_json(include_expiration_time=False)
         form.expiration_time = expiration
         form.submitted_data = '{"k": "v"}'
@@ -663,23 +591,17 @@ class TestHumanInputRepositoryCases:
     @staticmethod
     def test_query_workspace_members_by_ids_maps_rows_and_scopes_tenant(repository_session: Session) -> None:
         accounts = [
-            _human_input_repository_Account(name="One", email="a@example.com"),
-            _human_input_repository_Account(name="Two", email="b@example.com"),
-            _human_input_repository_Account(name="Other", email="other@example.com"),
+            Account(name="One", email="a@example.com"),
+            Account(name="Two", email="b@example.com"),
+            Account(name="Other", email="other@example.com"),
         ]
         repository_session.add_all(accounts)
         repository_session.flush()
         repository_session.add_all(
             [
-                _human_input_repository_TenantAccountJoin(
-                    tenant_id="tenant", account_id=accounts[0].id, role=TenantAccountRole.NORMAL
-                ),
-                _human_input_repository_TenantAccountJoin(
-                    tenant_id="tenant", account_id=accounts[1].id, role=TenantAccountRole.NORMAL
-                ),
-                _human_input_repository_TenantAccountJoin(
-                    tenant_id="other-tenant", account_id=accounts[2].id, role=TenantAccountRole.NORMAL
-                ),
+                TenantAccountJoin(tenant_id="tenant", account_id=accounts[0].id, role=TenantAccountRole.NORMAL),
+                TenantAccountJoin(tenant_id="tenant", account_id=accounts[1].id, role=TenantAccountRole.NORMAL),
+                TenantAccountJoin(tenant_id="other-tenant", account_id=accounts[2].id, role=TenantAccountRole.NORMAL),
             ]
         )
         repository_session.commit()
@@ -694,24 +616,23 @@ class TestHumanInputRepositoryCases:
         }
 
     @staticmethod
-    def test_query_all_workspace_members_maps_rows(repository_session: Session) -> None:
-        account = _human_input_repository_Account(name="One", email="a@example.com")
-        repository_session.add(account)
+    def test_query_all_workspace_members_maps_rows_and_scopes_tenant(repository_session: Session) -> None:
+        account = Account(name="One", email="a@example.com")
+        foreign_account = Account(name="Other", email="other@example.com")
+        repository_session.add_all([account, foreign_account])
         repository_session.flush()
-        repository_session.add(
-            _human_input_repository_TenantAccountJoin(
-                tenant_id="tenant", account_id=account.id, role=TenantAccountRole.NORMAL
-            )
+        repository_session.add_all(
+            [
+                TenantAccountJoin(tenant_id="tenant", account_id=account.id, role=TenantAccountRole.NORMAL),
+                TenantAccountJoin(
+                    tenant_id="other-tenant", account_id=foreign_account.id, role=TenantAccountRole.NORMAL
+                ),
+            ]
         )
         repository_session.commit()
         repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
         rows = repo._query_all_workspace_members(session=repository_session)
         assert rows == [_WorkspaceMemberInfo(user_id=account.id, email="a@example.com")]
-
-    @staticmethod
-    def test_repository_init_sets_tenant_id() -> None:
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
-        assert repo._tenant_id == "tenant"
 
     @staticmethod
     def test_delivery_method_to_model_webapp_creates_delivery_and_recipient(
@@ -726,101 +647,6 @@ class TestHumanInputRepositoryCases:
         assert result.delivery.form_id == "form-1"
         assert len(result.recipients) == 1
         assert result.recipients[0].recipient_type == RecipientType.STANDALONE_WEB_APP
-
-    @staticmethod
-    def test_delivery_method_to_model_email_uses_build_email_recipients(
-        repository_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
-        monkeypatch.setattr("core.repositories.human_input_repository.uuidv7", lambda: "del-1")
-        called: dict[str, Any] = {}
-
-        def fake_build(*, session: Session, form_id: str, delivery_id: str, recipients_config: Any) -> list[Any]:
-            called.update(
-                {
-                    "session": session,
-                    "form_id": form_id,
-                    "delivery_id": delivery_id,
-                    "recipients_config": recipients_config,
-                }
-            )
-            return ["r"]
-
-        monkeypatch.setattr(repo, "_build_email_recipients", fake_build)
-
-        method = EmailDeliveryMethod(
-            config=EmailDeliveryConfig(
-                recipients=EmailRecipients(
-                    include_bound_group=False,
-                    items=[MemberRecipient(reference_id="u1"), ExternalRecipient(email="e@example.com")],
-                ),
-                subject="s",
-                body="b",
-            )
-        )
-        result = repo._delivery_method_to_model(session=repository_session, form_id="form-1", delivery_method=method)
-        assert result.recipients == ["r"]
-        assert called["session"] is repository_session
-        assert called["delivery_id"] == "del-1"
-
-    @staticmethod
-    def test_build_email_recipients_uses_all_members_when_whole_workspace(
-        repository_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
-        monkeypatch.setattr(
-            repo,
-            "_query_all_workspace_members",
-            lambda *, session: [_WorkspaceMemberInfo(user_id="u", email="a@example.com")],
-        )
-        monkeypatch.setattr(repo, "_create_email_recipients_from_resolved", lambda **_: ["ok"])
-        recipients = repo._build_email_recipients(
-            session=repository_session,
-            form_id="f",
-            delivery_id="d",
-            recipients_config=EmailRecipients(
-                include_bound_group=True, items=[ExternalRecipient(email="e@example.com")]
-            ),
-        )
-        assert recipients == ["ok"]
-
-    @staticmethod
-    def test_build_email_recipients_uses_selected_members_when_not_whole_workspace(
-        repository_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
-
-        def fake_query(*, session: Any, restrict_to_user_ids: Sequence[str]) -> list[_WorkspaceMemberInfo]:
-            assert restrict_to_user_ids == ["u1"]
-            return [_WorkspaceMemberInfo(user_id="u1", email="a@example.com")]
-
-        monkeypatch.setattr(repo, "_query_workspace_members_by_ids", fake_query)
-        monkeypatch.setattr(repo, "_create_email_recipients_from_resolved", lambda **_: ["ok"])
-        recipients = repo._build_email_recipients(
-            session=repository_session,
-            form_id="f",
-            delivery_id="d",
-            recipients_config=EmailRecipients(
-                include_bound_group=False,
-                items=[MemberRecipient(reference_id="u1"), ExternalRecipient(email="e@example.com")],
-            ),
-        )
-        assert recipients == ["ok"]
-
-    @staticmethod
-    def test_get_form_returns_entity_and_none_when_missing(repository_session: Session) -> None:
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant", workflow_execution_id="run")
-        assert repo.get_form("node") is None
-
-        form = _human_input_repository_persist_form(repository_session, form_id="f1")
-        _human_input_repository_persist_form(repository_session, form_id="other-tenant-form", tenant_id="other-tenant")
-        _persist_recipient(repository_session, form_id=form.id, recipient_id="r1", access_token="tok")
-        repo = HumanInputFormRepositoryImpl(tenant_id="tenant", workflow_execution_id="run")
-        entity = repo.get_form("node")
-        assert entity is not None
-        assert entity.id == "f1"
-        assert entity.recipients[0].id == "r1"
-        assert entity.recipients[0].token == "tok"
 
     @staticmethod
     def test_create_form_adds_console_and_backstage_recipients(
@@ -908,29 +734,48 @@ class TestHumanInputRepositoryCases:
         assert repo.get_by_token("orphan-token") is None
 
     @staticmethod
-    def test_submission_repository_init_no_args() -> None:
+    def test_submission_lookups_return_the_matching_form_and_recipient(repository_session: Session) -> None:
+        owners = (("form-1", "tenant-1", None), ("form-2", "tenant-2", "run"))
+        recipient_types = (RecipientType.STANDALONE_WEB_APP, RecipientType.CONSOLE)
+        for form_id, tenant_id, workflow_run_id in owners:
+            _persist_form(repository_session, form_id=form_id, tenant_id=tenant_id, workflow_run_id=workflow_run_id)
+            for recipient_type in recipient_types:
+                _persist_recipient(
+                    repository_session,
+                    form_id=form_id,
+                    recipient_id=f"{form_id}-{recipient_type}",
+                    recipient_type=recipient_type,
+                    access_token=f"token-{form_id}-{recipient_type}",
+                )
         repo = HumanInputFormSubmissionRepository()
-        assert isinstance(repo, HumanInputFormSubmissionRepository)
 
-    @staticmethod
-    def test_submission_get_by_token_and_get_by_form_id_success_paths(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="f1", workflow_run_id=None)
-        _persist_recipient(repository_session, form_id=form.id, recipient_id="r1", access_token="tok")
-        repo = HumanInputFormSubmissionRepository()
-        record = repo.get_by_token("tok")
-        assert record is not None
-        assert record.access_token == "tok"
-
-        record = repo.get_by_form_id_and_recipient_type(
-            form_id=form.id, recipient_type=RecipientType.STANDALONE_WEB_APP
-        )
-        assert record is not None
-        assert record.recipient_id == "r1"
-
-        record = repo.get_by_form_id(form.id)
-        assert record is not None
-        assert record.form_id == form.id
-        assert record.recipient_id is None
+        for form_id, tenant_id, workflow_run_id in owners:
+            by_form = repo.get_by_form_id(form_id)
+            assert by_form is not None
+            assert (by_form.form_id, by_form.tenant_id, by_form.workflow_run_id) == (
+                form_id,
+                tenant_id,
+                workflow_run_id,
+            )
+            assert (by_form.recipient_id, by_form.recipient_type, by_form.access_token) == (None, None, None)
+            for recipient_type in recipient_types:
+                token = f"token-{form_id}-{recipient_type}"
+                for record in (
+                    repo.get_by_token(token),
+                    repo.get_by_form_id_and_recipient_type(form_id=form_id, recipient_type=recipient_type),
+                ):
+                    assert record is not None
+                    assert (record.form_id, record.tenant_id, record.workflow_run_id) == (
+                        form_id,
+                        tenant_id,
+                        workflow_run_id,
+                    )
+                    assert (record.recipient_id, record.recipient_type, record.access_token) == (
+                        f"{form_id}-{recipient_type}",
+                        recipient_type,
+                        token,
+                    )
+                    assert record.submitted is False
 
     @staticmethod
     def test_submission_get_by_form_id_returns_none_on_missing(repository_session: Session) -> None:
@@ -940,9 +785,9 @@ class TestHumanInputRepositoryCases:
 
     @staticmethod
     def test_submission_batch_materializes_requested_forms_in_one_read(repository_session: Session) -> None:
-        _human_input_repository_persist_form(repository_session, form_id="first", status=HumanInputFormStatus.SUBMITTED)
-        _human_input_repository_persist_form(repository_session, form_id="second", status=HumanInputFormStatus.TIMEOUT)
-        _human_input_repository_persist_form(repository_session, form_id="unrequested")
+        _persist_form(repository_session, form_id="first", status=HumanInputFormStatus.SUBMITTED)
+        _persist_form(repository_session, form_id="second", status=HumanInputFormStatus.TIMEOUT)
+        _persist_form(repository_session, form_id="unrequested")
         statements: list[str] = []
 
         def record_statement(
@@ -979,13 +824,13 @@ class TestHumanInputRepositoryCases:
             event.remove(engine, "before_cursor_execute", record_statement)
 
     @staticmethod
-    def test_mark_submitted_updates_and_raises_when_missing(
+    def test_mark_submitted_stores_each_submission_after_a_missing_form(
         repository_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         fixed_now = datetime(2024, 1, 1, 0, 0, 0)
         monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
-
         repo = HumanInputFormSubmissionRepository()
+
         with pytest.raises(FormNotFoundError, match="form not found"):
             repo.mark_submitted(
                 form_id="missing",
@@ -996,36 +841,49 @@ class TestHumanInputRepositoryCases:
                 submission_end_user_id=None,
             )
 
-        form = _human_input_repository_persist_form(repository_session, form_id="f", workflow_run_id=None)
-        recipient = _persist_recipient(
-            repository_session,
-            form_id=form.id,
-            recipient_id="r",
-            recipient_type=RecipientType.CONSOLE,
-            access_token="tok",
-        )
-        record = repo.mark_submitted(
-            form_id=form.id,
-            recipient_id=recipient.id,
-            selected_action_id="approve",
-            form_data={"k": "v"},
-            submission_user_id="u",
-            submission_end_user_id="eu",
-        )
-        repository_session.expire_all()
-        persisted = repository_session.get(HumanInputForm, form.id)
-        assert persisted is not None
-        assert persisted.status == HumanInputFormStatus.SUBMITTED
-        assert persisted.submitted_at == fixed_now
-        assert persisted.completed_by_recipient_id == recipient.id
-        assert record.submitted_data == {"k": "v"}
+        for number, workflow_run_id, recipient_type, action, data in (
+            ("1", "run", RecipientType.STANDALONE_WEB_APP, "approve", {"field": "value"}),
+            ("2", None, RecipientType.CONSOLE, "reject", {"k": "v"}),
+        ):
+            form = _persist_form(repository_session, form_id=f"form-{number}", workflow_run_id=workflow_run_id)
+            form.expiration_time = fixed_now
+            repository_session.commit()
+            _persist_recipient(
+                repository_session,
+                form_id=form.id,
+                recipient_id=f"recipient-{number}",
+                recipient_type=recipient_type,
+                access_token=f"token-{number}",
+            )
+
+            record = repo.mark_submitted(
+                form_id=form.id,
+                recipient_id=f"recipient-{number}",
+                selected_action_id=action,
+                form_data=data,
+                submission_user_id=f"user-{number}",
+                submission_end_user_id=f"end-user-{number}",
+            )
+
+            repository_session.expire_all()
+            persisted = repository_session.get(HumanInputForm, f"form-{number}")
+            assert persisted is not None
+            assert persisted.status == HumanInputFormStatus.SUBMITTED
+            assert persisted.selected_action_id == action
+            assert persisted.completed_by_recipient_id == f"recipient-{number}"
+            assert persisted.submission_user_id == f"user-{number}"
+            assert persisted.submission_end_user_id == f"end-user-{number}"
+            assert persisted.submitted_at == fixed_now
+            assert record.submitted is True
+            assert record.selected_action_id == action
+            assert record.submitted_data == data
 
     @staticmethod
     @pytest.mark.parametrize("status", [HumanInputFormStatus.EXPIRED, HumanInputFormStatus.SUBMITTED])
     def test_mark_submitted_does_not_overwrite_a_concurrent_stop_or_submission(
         repository_session: Session, status: HumanInputFormStatus
     ) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="stopped-form", workflow_run_id=None)
+        form = _persist_form(repository_session, form_id="stopped-form", workflow_run_id=None)
         form.status = status
         repository_session.commit()
         with pytest.raises(FormAlreadyHandledError) as error:
@@ -1049,7 +907,7 @@ class TestHumanInputRepositoryCases:
         fixed_now = datetime(2024, 1, 1, 0, 0, 0)
         monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
 
-        form = _human_input_repository_persist_form(repository_session, form_id="f-complex", workflow_run_id=None)
+        form = _persist_form(repository_session, form_id="f-complex", workflow_run_id=None)
         recipient = _persist_recipient(
             repository_session,
             form_id=form.id,
@@ -1106,7 +964,7 @@ class TestHumanInputRepositoryCases:
 
     @staticmethod
     def test_mark_timeout_invalid_status_rolls_back(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="f", workflow_run_id=None)
+        form = _persist_form(repository_session, form_id="f", workflow_run_id=None)
         repo = HumanInputFormSubmissionRepository()
         with pytest.raises(_InvalidTimeoutStatusError, match="invalid timeout status"):
             repo.mark_timeout(form_id=form.id, timeout_status=HumanInputFormStatus.SUBMITTED)  # type: ignore[arg-type]
@@ -1117,7 +975,7 @@ class TestHumanInputRepositoryCases:
 
     @staticmethod
     def test_mark_timeout_already_timed_out_returns_record(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(
+        form = _persist_form(
             repository_session,
             form_id="f",
             workflow_run_id=None,
@@ -1129,7 +987,7 @@ class TestHumanInputRepositoryCases:
 
     @staticmethod
     def test_mark_timeout_updates_fields(repository_session: Session) -> None:
-        form = _human_input_repository_persist_form(repository_session, form_id="f", workflow_run_id=None)
+        form = _persist_form(repository_session, form_id="f", workflow_run_id=None)
         form.selected_action_id = "a"
         form.submitted_data = "{}"
         form.submission_user_id = "u"
@@ -1243,25 +1101,6 @@ def test_instant_message_recipient_payload_rejects_mismatched_targets(
         InstantMessageRecipientPayload.model_validate(payload)
 
 
-def test_build_email_recipients_uses_all_members_when_whole_workspace(
-    repository_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = HumanInputFormRepositoryImpl(tenant_id="tenant")
-    monkeypatch.setattr(
-        repo,
-        "_query_all_workspace_members",
-        lambda *, session: [_WorkspaceMemberInfo(user_id="u", email="a@example.com")],
-    )
-    monkeypatch.setattr(repo, "_create_email_recipients_from_resolved", lambda **_: ["ok"])
-    recipients = repo._build_email_recipients(
-        session=repository_session,
-        form_id="f",
-        delivery_id="d",
-        recipients_config=EmailRecipients(include_bound_group=True, items=[ExternalRecipient(email="e@example.com")]),
-    )
-    assert recipients == ["ok"]
-
-
 @pytest.fixture
 def repository_session(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """Bind repository-owned sessions to an isolated SQLite database."""
@@ -1270,8 +1109,8 @@ def repository_session(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -
         HumanInputForm,
         HumanInputDelivery,
         HumanInputFormRecipient,
-        _human_input_repository_Account,
-        _human_input_repository_TenantAccountJoin,
+        Account,
+        TenantAccountJoin,
     ]
     tables = [model.metadata.tables[model.__tablename__] for model in models]
     TypeBase.metadata.create_all(sqlite_engine, tables=tables)

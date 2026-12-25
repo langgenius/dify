@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
 import { memo, useCallback, useState } from 'react'

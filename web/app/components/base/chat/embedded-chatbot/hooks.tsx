@@ -34,6 +34,8 @@ import {
   writeGeneratedConversation,
 } from '../utils'
 
+const EMPTY_CHAT_CONFIG = {} as ChatConfig
+
 function getFormattedChatList(messages: any[]) {
   const newChatList: ChatItem[] = []
   messages.forEach((item) => {
@@ -154,19 +156,27 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const pinnedConversationListQueryOptions = shareConversationsQueryOptions({
-    appSourceType,
-    appId,
-    pinned: true,
-    limit: 100,
-  })
+  const pinnedConversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions({
+        appSourceType,
+        appId,
+        pinned: true,
+        limit: 100,
+      }),
+    [appSourceType, appId],
+  )
   const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
-  const conversationListQueryOptions = shareConversationsQueryOptions({
-    appSourceType,
-    appId,
-    pinned: false,
-    limit: 100,
-  })
+  const conversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions({
+        appSourceType,
+        appId,
+        pinned: false,
+        limit: 100,
+      }),
+    [appSourceType, appId],
+  )
   const { data: appConversationData, isLoading: appConversationDataLoading } = useQuery(
     conversationListQueryOptions,
   )
@@ -530,7 +540,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     removeConversationIdInfo,
     handleConversationIdInfoChange,
     appData: appInfo,
-    appParams: appParams || ({} as ChatConfig),
+    appParams: appParams || EMPTY_CHAT_CONFIG,
     appMeta,
     appPinnedConversationData,
     appConversationData,
