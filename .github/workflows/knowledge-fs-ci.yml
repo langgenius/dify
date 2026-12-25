@@ -57,6 +57,8 @@ jobs:
               - 'api/knowledge-fs-product-operation-gaps.json'
               - 'api/knowledge-fs-product-operations.json'
               - 'api/**/knowledge_fs/**'
+              - 'api/{services,repositories}/knowledge/upgrades/**'
+              - 'api/tests/unit_tests/{services,repositories}/knowledge/upgrades/**'
               - 'api/**/*knowledge_fs*'
               - 'api/**/*knowledge-fs*'
               - 'api/.env.example'
@@ -195,7 +197,7 @@ jobs:
           }
 
           while IFS= read -r -d '' path; do
-            if [[ "$path" == *knowledge_fs* ]]; then
+            if [[ "$path" == *knowledge_fs* || "$path" == */knowledge/upgrades/* ]]; then
               add_production_target "$path"
             fi
           done < <(
@@ -264,7 +266,7 @@ jobs:
           }
 
           while IFS= read -r -d '' path; do
-            if [[ "$path" == *knowledge_fs* ]]; then
+            if [[ "$path" == *knowledge_fs* || "$path" == */knowledge/upgrades/* ]]; then
               add_test_target "$path"
             fi
           done < <(find api/tests/unit_tests api/tests/e2e_tests/contracts api/tests/helpers/unit -type f -name '*.py' -print0)

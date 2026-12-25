@@ -218,7 +218,10 @@ def discover_knowledge_fs_production_paths(workspace_root: Path) -> tuple[str, .
         child_directories[:] = [name for name in child_directories if name != "__pycache__"]
         for filename in filenames:
             path = (current_directory / filename).relative_to(workspace_root).as_posix()
-            if filename.endswith(".py") and "knowledge_fs" in path:
+            if filename.endswith(".py") and (
+                "knowledge_fs" in path
+                or path.startswith(("api/services/knowledge/upgrades/", "api/repositories/knowledge/upgrades/"))
+            ):
                 paths.add(path)
     if not paths:
         raise CoverageGateError("Dify KnowledgeFS production target set is empty")

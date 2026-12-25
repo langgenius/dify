@@ -64,7 +64,13 @@ def test_core_coverage_scope_excludes_glue_migrations_and_tests(path: str) -> No
 
 
 @pytest.mark.parametrize(
-    "owned_path", ["api/services/knowledge_fs/runtime.py", "api/services/knowledge_fs/resource.py"]
+    "owned_path",
+    [
+        "api/services/knowledge_fs/runtime.py",
+        "api/services/knowledge_fs/resource.py",
+        "api/services/knowledge/upgrades/worker.py",
+        "api/repositories/knowledge/upgrades/checkpoints.py",
+    ],
 )
 def test_core_coverage_aggregates_lines_and_branches_and_fails_closed(tmp_path: Path, owned_path: str) -> None:
     service_path = tmp_path / owned_path

@@ -118,12 +118,14 @@
 /api/services/dify_builder/ @Mairuis
 /api/services/end_user_connections/ @linw1995
 /api/services/entities/ @41tair @hjlarry
+/api/services/extraction/ @JohnJyong @41tair
 /api/services/external_agents/ @zyssyz123
 /api/services/file_scan/ @JohnJyong
 /api/services/human_input_v2/ @QuantumGhost
 /api/services/knowledge/ @41tair
 /api/services/knowledge/datasets/ @41tair @FFXN
 /api/services/knowledge/entities/ @41tair @hyoban @BeautyyuYanli
+/api/services/knowledge/indexing/ @JohnJyong @41tair @FFXN
 /api/services/knowledge/retrieval/ @41tair @JohnJyong
 /api/services/knowledge/summaries/ @41tair @FFXN
 /api/services/knowledge_agent/ @JohnJyong @GareArc

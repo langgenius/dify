@@ -150,6 +150,9 @@ jobs:
               - '!packages/image-resources/**'
             vdb:
               - 'api/services/knowledge/embedding/**'
+              - 'api/repositories/knowledge/embedding/**'
+              - 'api/repositories/knowledge/keyword_table_repository.py'
+              - 'api/repositories/knowledge/datasets/**'
               - 'api/services/knowledge/keyword/**'
               - 'api/services/knowledge/entities/document.py'
               - 'api/enums/knowledge.py'
