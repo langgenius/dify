@@ -8,6 +8,7 @@ import chinese from '../locales/zh-Hans/model-provider.json'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.load }))
 
 it('loads model search copy without dataset settings or app resources and switches its locale', async () => {

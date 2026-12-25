@@ -2,6 +2,7 @@ import { createI18n } from '../instance'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ requested: [] as string[] }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', async (importOriginal) => {
   const original = await importOriginal<typeof import('../load-resource')>()
   return {
