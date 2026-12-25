@@ -1,110 +1,144 @@
 import { page } from 'vite-plus/test/browser'
-import { installFakeApi, pendingResponse } from '@/test/fake-api'
-import {
-  datasetsPage,
-  members,
-  setup,
-  spaceDetail,
-  spacesPage,
-} from './new-knowledge-list-test-env'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
+import { pendingResponse, setupFakeApi } from '@/test/fake-api'
+import { members, search, setup, spacesPage } from './new-knowledge-list-test-env'
 
-function installListApi() {
-  return installFakeApi({
-    console: {
-      knowledgeFs: {
-        spaces: {
-          get: async () => spacesPage(),
-          byControlSpaceId: {
-            get: async ({ params }) => spaceDetail(params.control_space_id),
-            delete: async () => {},
-          },
-        },
+const fake = setupFakeApi(() => ({
+  console: {
+    knowledgeFs: {
+      spaces: {
+        get: () => spacesPage(),
+        post: pendingResponse,
+        byControlSpaceId: { documents: { post: pendingResponse } },
       },
-      workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
-      datasets: {
-        get: async () => datasetsPage([]),
-        knowledgeFsUpgradeJobs: {
-          get: async () => ({ data: [] }),
-        },
-        byDatasetId: {
-          knowledgeFsUpgrades: {
-            byJobId: { get: () => pendingResponse() },
-          },
-        },
-        apiBaseInfo: { get: () => ({ api_base_url: 'https://api.example.com' }) },
-        externalKnowledgeApi: {
-          get: () => ({ data: [], has_more: false, limit: 100, page: 1, total: 0 }),
-        },
-      },
-      tags: {
-        get: () => [
-          { binding_count: '1', id: 'tag-1', name: 'Customer support', type: 'knowledge' },
-          { binding_count: '1', id: 'tag-2', name: 'Public docs', type: 'knowledge' },
-        ],
-      },
+      uploads: { post: pendingResponse },
     },
-  })
-}
+    workspaces: { current: { members: { get: () => ({ accounts: members }) } } },
+    datasets: { knowledgeFsUpgradeJobs: { get: () => ({ data: [] }) } },
+    tags: { get: () => [] },
+  },
+}))
+
+const create = () => page.getByRole('link', { name: 'knowledgeCreate.createTitle' })
+const play = () => page.getByRole('button', { name: 'common.operation.play' })
+const pause = () => page.getByRole('button', { name: 'common.operation.pause' })
+const chapters = [
+  'create',
+  'upload',
+  'overview',
+  'segments',
+  'ask',
+  'analyze',
+  'answer',
+  'source',
+] as const
+const chapter = (name: (typeof chapters)[number]) =>
+  page.getByRole('button', { name: `knowledgeSpace.guide.${name}` })
 
 describe('NewKnowledgeList empty workspace', () => {
   beforeEach(async () => {
     await page.viewport(1000, 760)
-    onTestFinished(installListApi())
   })
 
-  describe('empty workspace', () => {
-    // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
-    it('links available creation modes', async () => {
-      await setup()
+  // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
+  it('plays the guide inline and lets a creator start immediately with one link', async () => {
+    await emulateReducedMotion(false)
+    const { router } = await setup({ knowledgeFsFeatures: { upload_enabled: false } })
 
-      const connectSource = page.getByRole('link', {
-        name: 'knowledgeSpace.connectSource',
-      })
-      await expect
-        .element(connectSource)
-        .toHaveAttribute('href', '/datasets/new/create?start=source')
-      await expect
-        .element(connectSource)
-        .toHaveAccessibleDescription(
-          'knowledgeSpace.connectSourceDescription dataset.firstEmpty.recommended',
-        )
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.uploadFiles' }))
-        .toHaveAttribute('href', '/datasets/new/create?start=upload')
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.startEmpty' }))
-        .toHaveAttribute('href', '/datasets/new/create?start=empty')
-      await expect
-        .element(page.getByRole('link', { name: 'common.operation.create' }))
-        .toHaveAttribute('href', '/datasets/new/create')
-    })
-
-    // spec: knowledge-spaces/direct-upload-is-turned-off
-    it('keeps upload unavailable when KnowledgeFS upload is disabled', async () => {
-      await setup({ knowledgeFsFeatures: { upload_enabled: false } })
-
-      const uploadFiles = page.getByRole('button', { name: 'knowledgeSpace.uploadFiles' })
-      await expect.element(uploadFiles).toBeDisabled()
-      await expect
-        .element(uploadFiles)
-        .toHaveAccessibleDescription(
-          'knowledgeSpace.uploadFilesDescription dataset.cornerLabel.unavailable',
-        )
-    })
-
-    it.each([
-      ['external-connect only', ['dataset.external.connect']],
-      ['read-only', []],
-    ])('hides creation entries from %s users', async (_, workspacePermissionKeys) => {
-      await setup({ workspacePermissionKeys })
-
-      await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeInTheDocument()
-      await expect
-        .element(page.getByRole('link', { name: 'common.operation.create' }))
-        .not.toBeInTheDocument()
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.connectSource' }))
-        .not.toBeInTheDocument()
-    })
+    await expect.element(pause()).toBeVisible()
+    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(search()).not.toBeInTheDocument()
+    await expect.element(create()).toBeVisible()
+    await expect.element(create()).toHaveAttribute('href', '/datasets/new/create')
+    expect(page.getByRole('link').all()).toHaveLength(1)
+    expect(router.push).not.toHaveBeenCalled()
   })
+
+  // spec: knowledge-spaces/watch-the-guide-with-reduced-motion
+  it('starts paused with reduced motion and allows seeking, playback and pausing', async () => {
+    await setup()
+    await expect.element(play()).toBeVisible()
+    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
+
+    await chapter('analyze').click()
+    await expect.element(chapter('analyze')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(page.getByText('knowledgeSpace.guide.analyzeHint')).toBeVisible()
+    await play().click()
+    await pause().click()
+    await expect.element(play()).toBeVisible()
+
+    await chapter('create').click()
+    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(chapter('analyze')).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
+  })
+
+  // spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
+  it('jumps to each part and pauses without creating or uploading anything', async () => {
+    await page.viewport(390, 844)
+    const { router } = await setup()
+
+    // Seek backwards to exercise direct navigation, including a jump from the form to the source.
+    for (const name of [...chapters].reverse()) {
+      await play().click()
+      await expect.element(pause()).toBeVisible()
+      await chapter(name).click()
+      await expect.element(chapter(name)).toHaveAttribute('aria-pressed', 'true')
+      await expect.element(play()).toBeVisible()
+      const hint =
+        name === 'source'
+          ? /^knowledgeSpace\.guide\.sourceHint/
+          : `knowledgeSpace.guide.${name}Hint`
+      await expect.element(page.getByText(hint)).toBeVisible()
+    }
+
+    expect(fake.console.knowledgeFs.spaces.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.uploads.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.spaces.byControlSpaceId.documents.post).not.toHaveBeenCalled()
+    expect(router.push).not.toHaveBeenCalled()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  // spec: knowledge-spaces/check-the-source-of-a-research-answer
+  it('pauses at the selected source and lets the reader return directly to the answer', async () => {
+    const { router } = await setup()
+    await play().click()
+    await expect.element(pause()).toBeVisible()
+    await chapter('source').click()
+    await expect.element(chapter('source')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(page.getByText(/^knowledgeSpace\.guide\.sourceHint/)).toBeVisible()
+    await expect.element(play()).toBeVisible()
+
+    await chapter('answer').click()
+    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(chapter('source')).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(page.getByText('knowledgeSpace.guide.answerHint')).toBeVisible()
+    await expect.element(play()).toBeVisible()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    expect(router.push).not.toHaveBeenCalled()
+  })
+
+  // spec: knowledge-spaces/read-only-member-in-an-empty-workspace
+  it.each([
+    ['external-connect only', ['dataset.external.connect']],
+    ['read-only', []],
+  ])(
+    'lets %s members inspect the inline guide without offering creation',
+    async (_, workspacePermissionKeys) => {
+      await page.viewport(390, 844)
+      const { router } = await setup({ workspacePermissionKeys })
+      await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeVisible()
+      await expect.element(create()).not.toBeInTheDocument()
+
+      await chapter('answer').click()
+      await expect.element(page.getByText('knowledgeSpace.guide.answerHint')).toBeVisible()
+      await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+      await expect.element(create()).not.toBeInTheDocument()
+      expect(router.push).not.toHaveBeenCalled()
+    },
+  )
 })

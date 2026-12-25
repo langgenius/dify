@@ -2173,7 +2173,7 @@
   },
   "web/app/components/datasets/list/index.tsx": {
     "dify/feature-boundary": {
-      "count": 4
+      "count": 3
     }
   },
   "web/app/components/datasets/metadata/edit-metadata-batch/input-combined.tsx": {

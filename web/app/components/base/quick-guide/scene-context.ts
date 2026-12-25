@@ -4,7 +4,7 @@ import { createContext, use } from 'react'
 import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 
 /** `auto` plays unless the user prefers reduced motion; the others are the user's choice. */
-export type ExternalAgentGuidePlayback = 'auto' | 'paused' | 'playing'
+export type GuidePlayback = 'auto' | 'paused' | 'playing'
 
 /** Every scene films a 16:9 browser viewport at real size; the camera supplies the close-ups. */
 export const sceneStage = { width: 1280, height: 720 } as const
@@ -47,7 +47,7 @@ export const SceneContext = createContext<SceneContextValue | null>(null)
 
 export function useScene() {
   const scene = use(SceneContext)
-  if (!scene) throw new Error('Guide scene parts must render inside ExternalAgentGuideSceneFrame.')
+  if (!scene) throw new Error('Guide scene parts must render inside GuideSceneFrame.')
   return scene
 }
 

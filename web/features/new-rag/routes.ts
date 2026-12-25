@@ -9,15 +9,12 @@ export function singleSearchParam(value: string | string[] | undefined) {
   return typeof value === 'string' ? value : undefined
 }
 
-const newKnowledgeCreatePath = '/datasets/new/create'
+export const newKnowledgeCreatePath = '/datasets/new/create'
 
 export const newKnowledgeListPath = '/datasets?view=agent'
 
 export const newKnowledgeOverviewPath = (knowledgeSpaceId: string) =>
   `/datasets/new/${knowledgeSpaceId}`
-
-export const newKnowledgeCreatePathWithStartMode = (startMode: NewKnowledgeStartMode) =>
-  `${newKnowledgeCreatePath}?start=${startMode}`
 
 export const newKnowledgeDetailPath = (knowledgeSpaceId: string) =>
   `/datasets/new/${knowledgeSpaceId}/sources`

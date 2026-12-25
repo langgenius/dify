@@ -21,15 +21,17 @@ type EmptyCreateAction = {
 }
 
 type DatasetFirstEmptyStateProps = {
+  showType?: boolean
   canConnectExternalDataset: boolean
   canCreateDataset: boolean
 }
 
 function DatasetFirstEmptyState({
+  showType,
   canConnectExternalDataset,
   canCreateDataset,
 }: DatasetFirstEmptyStateProps) {
-  const { t } = useTranslation(['dataset'])
+  const { t } = useTranslation(['dataset', 'knowledgeSpace'])
 
   const createActions: EmptyCreateAction[] = canCreateDataset
     ? [
@@ -98,9 +100,11 @@ function DatasetFirstEmptyState({
                 id="datasets-first-empty-title"
                 className="max-w-130 text-center system-sm-regular whitespace-pre-line text-text-tertiary"
               >
-                {t(($) => $[hasActions ? 'firstEmpty.title' : 'firstEmpty.noCreatePermission'], {
-                  ns: 'dataset',
-                })}
+                {showType && canCreateDataset
+                  ? t(($) => $.classicEmptyChoice, { ns: 'knowledgeSpace' })
+                  : t(($) => $[hasActions ? 'firstEmpty.title' : 'firstEmpty.noCreatePermission'], {
+                      ns: 'dataset',
+                    })}
               </h2>
             </div>
             {hasActions && (

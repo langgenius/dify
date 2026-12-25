@@ -1,23 +1,18 @@
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
+import { zKnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
 import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/state'
-import { useNewKnowledgeGuideDismissedValue } from '@/features/new-rag/list/storage'
 import { TEST_DATASET_ID } from '@/test/console/ids'
-import {
-  createConsoleQueryClient,
-  createConsoleQueryWrapper,
-  renderWithConsoleQuery,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
+import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import List from '../index'
 
@@ -28,10 +23,12 @@ const api = vi.hoisted(() => ({
   members: vi.fn<typeof consoleClient.workspaces.current.members.get>(),
   push: vi.fn(),
 }))
+// boundary: Record programmatic navigation without mounting the Next.js app router.
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ push: api.push }),
 }))
+// boundary: Serve the two lists and their permissions without a live console backend.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -69,7 +66,7 @@ function setup(
   const store = createStore()
   store.set(queryClientAtom, queryClient)
   if (tour) store.set(stepByStepTourSessionAtom, tour)
-  const { wrapper: Nuqs, onUrlUpdate } = createNuqsTestWrapper({ searchParams })
+  const { wrapper: Nuqs, onUrlUpdate } = createNuqsTestWrapper({ searchParams, hasMemory: true })
   const rendered = renderWithConsoleQuery(
     <Nuqs>
       <JotaiProvider store={store}>
@@ -94,7 +91,6 @@ function setup(
 
 beforeEach(() => {
   api.datasets.mockReset().mockResolvedValue(datasetPage())
-  localStorage.clear()
   api.members.mockReset().mockResolvedValue({
     accounts: [
       {
@@ -108,9 +104,14 @@ beforeEach(() => {
     ],
   })
   api.knowledgeFsFeatures.mockReset()
-  api.knowledgeSpaces
-    .mockReset()
-    .mockResolvedValue({ data: [], has_more: false, limit: 50, page: 1 })
+  api.knowledgeSpaces.mockReset().mockResolvedValue({
+    data: [
+      zKnowledgeFsSpaceListItemResponse.parse({ ...createKnowledgeSpaceFixture(), linked_apps: 0 }),
+    ],
+    has_more: false,
+    limit: 30,
+    page: 1,
+  })
   api.push.mockReset()
   intersect = mockIntersectionObserver()
 })
@@ -378,7 +379,9 @@ it('restores creators from the URL and persists new creator selections', async (
 })
 
 describe('KnowledgeFS view', () => {
+  const classicView = { name: 'knowledgeSpace.view.classic' }
   const agentView = { name: 'knowledgeSpace.view.agent knowledgeSpace.view.beta' }
+  const guideButton = { name: 'knowledgeSpace.guide.open' }
 
   it('keeps the classic list without requesting KnowledgeFS when it is disabled', async () => {
     setup(
@@ -388,128 +391,105 @@ describe('KnowledgeFS view', () => {
     )
 
     expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
-    expect(screen.queryByRole('radio', agentView)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', guideButton)).not.toBeInTheDocument()
     expect(api.knowledgeFsFeatures).not.toHaveBeenCalled()
     expect(api.knowledgeSpaces).not.toHaveBeenCalled()
   })
 
-  it('renders the view switcher before KnowledgeFS capabilities resolve', () => {
+  it('explains the two choices within an empty classic list without loading Agent data', async () => {
+    api.datasets.mockResolvedValue(datasetPage([]))
+    setup({ features: { enable_knowledge_fs: true } })
+    expect(await screen.findByText('knowledgeSpace.classicEmptyChoice')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.knowledgeSpaces).not.toHaveBeenCalled()
+  })
+
+  it('renders the tabs before KnowledgeFS capabilities resolve', () => {
     api.knowledgeFsFeatures.mockReturnValue(new Promise(() => {}))
     setup({ features: { enable_knowledge_fs: true }, knowledgeFsFeatures: null })
 
-    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    expect(screen.getByRole('tab', { ...classicView, selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { ...agentView, selected: false })).toBeInTheDocument()
   })
 
-  it('switches to the Agent view and back while keeping other URL filters', async () => {
+  it('restores separate search and creator filters when returning to each tab', async () => {
     const { onUrlUpdate, user } = setup(
       { features: { enable_knowledge_fs: true } },
       undefined,
       '?creator_ids=creator-1',
     )
-    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-
-    await user.click(screen.getByRole('radio', agentView))
+    await screen.findByRole('link', { name: 'Test Dataset' })
+    await user.type(screen.getByRole('searchbox'), 'classic')
+    await user.click(screen.getByRole('tab', agentView))
     expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Test Dataset' })).not.toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveValue('')
     await waitFor(() =>
       expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('view')).toBe('agent'),
     )
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('creator_ids')).toBe(false)
 
-    await user.click(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' }))
+    await user.type(screen.getByRole('searchbox'), 'handbook')
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('query')).toBe('handbook'),
+    )
+    await user.click(screen.getByRole('tab', classicView))
     expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveValue('classic')
     await waitFor(() =>
       expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('view')).toBe(false),
     )
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('creator_ids')).toBe('creator-1')
+
+    await user.click(screen.getByRole('tab', agentView))
+    await screen.findByRole('region', { name: 'knowledgeSpace.new' })
+    expect(screen.getByRole('searchbox')).toHaveValue('handbook')
   })
 
-  it('keeps focus on the view switcher when switching with the keyboard', async () => {
+  it('keeps focus on the selected tab when switching with the keyboard', async () => {
     const { user } = setup({ features: { enable_knowledge_fs: true } })
-    const classic = screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
+    const classic = screen.getByRole('tab', classicView)
 
     act(() => classic.focus())
     await user.keyboard('{ArrowRight}')
     expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', agentView)).toHaveFocus()
+    expect(screen.getByRole('tab', { ...agentView, selected: true })).toHaveFocus()
 
     await user.keyboard('{ArrowLeft}')
     expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toBe(classic)
-    expect(classic).toHaveFocus()
+    expect(screen.getByRole('tab', { ...classicView, selected: true })).toHaveFocus()
   })
 
+  // spec: knowledge-spaces/open-the-agent-view-from-a-shared-link
   it('restores the Agent view from the URL', async () => {
     setup({ features: { enable_knowledge_fs: true } }, undefined, '?view=agent')
 
     expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', agentView)).toHaveAttribute('aria-checked', 'true')
-    await waitFor(() => expect(api.knowledgeSpaces).toHaveBeenCalled())
+    expect(screen.getByRole('tab', { ...agentView, selected: true })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Support knowledge' })).toBeInTheDocument()
+    expect(api.datasets).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows the first-visit guide once and reopens it on request', async () => {
-    const first = setup({ features: { enable_knowledge_fs: true } })
-    const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
-    await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
-    first.unmount()
-
+  // spec: knowledge-spaces/switch-lists-without-an-interruption
+  // spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
+  it('switches lists without opening a guide until the Agent header button is clicked', async () => {
     const { user } = setup({ features: { enable_knowledge_fs: true } })
-    expect(
-      screen.queryByRole('dialog', { name: 'knowledgeSpace.guideTitle' }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.guideTitle' }))
-    expect(
-      await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' }),
-    ).toBeInTheDocument()
-  })
-  it('keeps a dismissed guide closed after hydrating a full page reload', async () => {
-    const first = setup({ features: { enable_knowledge_fs: true } })
-    const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
-    await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
-    first.unmount()
 
-    function GuideDismissedProbe() {
-      return (
-        <output aria-label="guide dismissed">{String(useNewKnowledgeGuideDismissedValue())}</output>
-      )
-    }
-    const { queryClient, wrapper: QueryWrapper } = createConsoleQueryWrapper({
-      currentWorkspace: { role: 'owner' },
-      features: { enable_knowledge_fs: true },
-    })
-    const store = createStore()
-    store.set(queryClientAtom, queryClient)
-    const { wrapper: Nuqs } = createNuqsTestWrapper()
-    const app = (
-      <QueryWrapper>
-        <Nuqs>
-          <JotaiProvider store={store}>
-            <List />
-            <GuideDismissedProbe />
-          </JotaiProvider>
-        </Nuqs>
-      </QueryWrapper>
-    )
-    const container = document.createElement('div')
-    document.body.append(container)
-    container.innerHTML = renderToString(app)
-    const root = hydrateRoot(container, app)
-    try {
-      await waitFor(() =>
-        expect(screen.getByRole('status', { name: 'guide dismissed' })).toHaveTextContent('true'),
-      )
-      expect(screen.getByRole('button', { name: 'knowledgeSpace.guideTitle' })).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      )
-    } finally {
-      act(() => root.unmount())
-      container.remove()
-    }
+    await screen.findByRole('link', { name: 'Test Dataset' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', guideButton)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'knowledgeSpace.createClassic' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', agentView))
+    await screen.findByRole('link', { name: 'Support knowledge' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', guideButton))
+    expect(await screen.findByRole('dialog', guideButton)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('tab', { ...agentView, selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Support knowledge' })).toBeInTheDocument()
   })
 })

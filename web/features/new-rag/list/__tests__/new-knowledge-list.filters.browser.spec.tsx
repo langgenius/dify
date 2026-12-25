@@ -16,7 +16,7 @@ const fake = setupFakeApi(() => ({
   console: {
     knowledgeFs: {
       spaces: {
-        get: async () => spacesPage(),
+        get: async () => spacesPage([space('space-1', 'Support knowledge')]),
         byControlSpaceId: {
           get: async ({ params }) => spaceDetail(params.control_space_id),
           delete: async () => {},
@@ -139,6 +139,32 @@ describe('NewKnowledgeList filters', () => {
       await expect.element(search()).toHaveValue('')
       await expect.element(page.getByRole('link', { name: 'Support knowledge' })).toBeVisible()
       await vi.waitFor(() => expect(lastSearchParams(onUrlUpdate)?.has('query')).toBe(false))
+    })
+
+    // spec: knowledge-spaces/filters-without-a-match-are-not-the-first-run-empty-state
+    it('keeps filters available instead of showing the onboarding example when a tag has no matches', async () => {
+      fake.console.knowledgeFs.spaces.get.mockImplementation(async (input) =>
+        input?.query?.tag_ids?.length
+          ? spacesPage()
+          : spacesPage([space('space-1', 'Support knowledge')]),
+      )
+      await setup()
+      const card = page.getByRole('link', { name: 'Support knowledge' })
+      await expect.element(card).toBeVisible()
+      await page.getByRole('combobox', { name: 'common.tag.placeholder' }).click()
+      await page.getByRole('option', { name: 'Public docs' }).click()
+      await userEvent.keyboard('{Escape}')
+
+      await expect
+        .element(page.getByText('common.operation.noSearchResults:{"content":"dataset.knowledge"}'))
+        .toBeVisible()
+      await expect.element(search()).toBeVisible()
+      await expect.element(page.getByText('knowledgeSpace.emptyTitle')).not.toBeInTheDocument()
+      await expect
+        .element(page.getByRole('button', { name: 'knowledgeSpace.guide.ask' }))
+        .not.toBeInTheDocument()
+      await page.getByRole('button', { name: 'common.operation.clear' }).click()
+      await expect.element(card).toBeVisible()
     })
 
     it('filters by active creators and resets the filter', async () => {

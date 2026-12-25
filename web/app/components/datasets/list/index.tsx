@@ -1,11 +1,15 @@
 'use client'
 
+import { Badge } from '@langgenius/dify-ui/badge'
+import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { parseAsStringLiteral, useQueryState } from 'nuqs'
-import { useEffect, useState } from 'react'
+import { parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 // Components
 import FilterEmptyState from '@/app/components/base/filter-empty-state'
@@ -23,7 +27,6 @@ import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { McpConnectorButton } from '@/features/new-rag/agent-access/mcp-connector-panel'
-import { KnowledgeViewSwitcher } from '@/features/new-rag/list/knowledge-view-switcher'
 import { NewKnowledgeList } from '@/features/new-rag/list/new-knowledge-list'
 import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-upgrade-context'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
@@ -40,18 +43,31 @@ import { useDatasetList } from './use-dataset-list'
 
 const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
 
-function LegacyList() {
+function useClassicFilters() {
+  const [includeAll, setIncludeAll] = useState(false)
+  const [keywords, setKeywords] = useState('')
+  const [tagFilterValue, setTagFilterValue] = useState<string[]>([])
+  return { includeAll, setIncludeAll, keywords, setKeywords, tagFilterValue, setTagFilterValue }
+}
+
+type ClassicFilters = ReturnType<typeof useClassicFilters>
+
+function LegacyList({
+  filters,
+  showType = false,
+}: {
+  filters: ClassicFilters
+  showType?: boolean
+}) {
   const { t } = useTranslation(['dataset'])
   const { push } = useRouter()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
-  const [includeAll, setIncludeAll] = useState(false)
-  useDocumentTitle(t(($) => $.knowledge, { ns: 'dataset' }))
+  const { includeAll, setIncludeAll, keywords, setKeywords, tagFilterValue, setTagFilterValue } =
+    filters
 
-  const [keywords, setKeywords] = useState('')
   const debouncedKeywords = useDebouncedValue(keywords, 500)
   const searchKeywords = keywords ? debouncedKeywords : ''
-  const [tagFilterValue, setTagFilterValue] = useState<string[]>([])
   const [creatorIDs, setCreatorIDs] = useQueryState('creator_ids', creatorIdsParser)
   const debouncedTagIDs = useDebouncedValue(tagFilterValue, 500)
   const tagIDs = tagFilterValue.length > 0 ? debouncedTagIDs : []
@@ -129,6 +145,7 @@ function LegacyList() {
   return (
     <div className="relative flex grow flex-col overflow-y-auto bg-background-body">
       <DatasetListHeader
+        showType={showType}
         canConnectExternalDataset={canConnectExternalDataset}
         canCreateDataset={canCreateDataset}
         creatorFilterValue={creatorIDs}
@@ -157,6 +174,7 @@ function LegacyList() {
       </div>
       {showEmptyDataList ? (
         <DatasetFirstEmptyState
+          showType={showType}
           canConnectExternalDataset={canConnectExternalDataset}
           canCreateDataset={canCreateDataset}
         />
@@ -191,30 +209,84 @@ function LegacyList() {
   )
 }
 
-function KnowledgeFsList() {
+function KnowledgeFsList({ filters }: { filters: ClassicFilters }) {
+  const { t } = useTranslation(['knowledgeSpace'])
   const docLink = useDocLink()
-  const [view, setView] = useQueryState('view', knowledgeViewParser)
+  const [guideDialog] = useState(() => createDialogHandle())
+  const [query, setQuery] = useQueryStates({
+    view: knowledgeViewParser,
+    creator_ids: creatorIdsParser,
+  })
+  const { view, creator_ids: creatorIds } = query
+  // Both lists use creator_ids in shared links. Keep the inactive selection out of the URL.
+  const creatorsRef = useRef<{ classic: string[]; agent: string[] }>({ classic: [], agent: [] })
+  function changeView(next: unknown) {
+    if (view === next || (next !== 'classic' && next !== 'agent')) return
+    creatorsRef.current[view] = creatorIds
+    void setQuery({ view: next, creator_ids: creatorsRef.current[next] })
+  }
 
   return (
-    <KnowledgeUpgradeProvider onUpgradeStarted={() => void setView('agent')}>
-      <div className="flex min-h-0 grow flex-col bg-background-body">
+    <KnowledgeUpgradeProvider onUpgradeStarted={() => changeView('agent')}>
+      <Tabs
+        value={view}
+        onValueChange={changeView}
+        className="flex min-h-0 min-w-0 grow flex-col bg-background-body"
+      >
         <KnowledgeListTitleBar
           apiReferenceUrl={
             view === 'agent' ? docLink('/api-reference/guides/knowledge-base') : undefined
           }
-          className={view === 'agent' ? 'px-4 sm:px-8' : 'px-8'}
-          extraActions={view === 'agent' ? <McpConnectorButton /> : undefined}
-          viewSwitcher={
-            <KnowledgeViewSwitcher value={view} onChange={(nextView) => void setView(nextView)} />
+          className="px-4 sm:px-8"
+          extraActions={
+            view === 'agent' && (
+              <>
+                <DialogTrigger
+                  handle={guideDialog}
+                  render={<Button size="sm" variant="ghost" className="text-text-secondary" />}
+                >
+                  <span aria-hidden className="i-ri-compass-3-line size-4" />
+                  {t(($) => $['guide.open'])}
+                </DialogTrigger>
+                <McpConnectorButton />
+              </>
+            )
           }
         />
-        {view === 'agent' ? <NewKnowledgeList /> : <LegacyList />}
-      </div>
+        <div className="shrink-0 px-4 pt-3 sm:px-8">
+          <TabsList
+            activateOnFocus
+            aria-label={t(($) => $.viewLabel)}
+            className="gap-6 border-b border-components-panel-border-subtle"
+          >
+            <TabsTab value="classic" className="min-w-0 text-start data-active:text-text-accent">
+              {t(($) => $['view.classic'])}
+            </TabsTab>
+            <TabsTab
+              value="agent"
+              className="min-w-0 gap-1.5 text-start data-active:text-text-accent"
+            >
+              {t(($) => $['view.agent'])}
+              <Badge size="xs">{t(($) => $['view.beta'])}</Badge>
+            </TabsTab>
+            <TabsIndicator />
+          </TabsList>
+        </div>
+        <TabsPanel value="classic" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+          {view === 'classic' && <LegacyList filters={filters} showType />}
+        </TabsPanel>
+        <TabsPanel value="agent" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+          {view === 'agent' && <NewKnowledgeList guideDialog={guideDialog} />}
+        </TabsPanel>
+      </Tabs>
     </KnowledgeUpgradeProvider>
   )
 }
 
 function List() {
+  const { t } = useTranslation(['dataset'])
+  useDocumentTitle(t(($) => $.knowledge))
+  const filters = useClassicFilters()
   const { data: knowledgeFsEnabled } = useSuspenseQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.enable_knowledge_fs,
@@ -225,12 +297,12 @@ function List() {
     return (
       <div className="flex min-h-0 grow flex-col bg-background-body">
         <KnowledgeListTitleBar className="px-8" />
-        <LegacyList />
+        <LegacyList filters={filters} />
       </div>
     )
   }
 
-  return <KnowledgeFsList />
+  return <KnowledgeFsList filters={filters} />
 }
 
 export default List

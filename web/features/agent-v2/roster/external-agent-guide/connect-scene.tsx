@@ -1,8 +1,8 @@
 'use client'
 
 import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { SceneScript } from './scene-context'
-import type { ExternalAgentGuideSceneProps } from './scene-frame'
+import type { SceneScript } from '@/app/components/base/quick-guide/scene-context'
+import type { GuideSceneProps } from '@/app/components/base/quick-guide/scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogFooter, DialogHeader } from '@langgenius/dify-ui/dialog'
@@ -18,17 +18,17 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import { useTimeline } from '@/app/components/base/timeline/use-timeline'
-import { ExternalAgentDetailsForm } from '../components/external-agent-details-form'
-import { ExternalConnectionSteps } from '../components/external-connection-steps'
-import { sampleAgent } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './scene-context'
-import { ExternalAgentGuideSceneFrame } from './scene-frame'
+} from '@/app/components/base/quick-guide/scene-context'
+import { GuideSceneFrame } from '@/app/components/base/quick-guide/scene-frame'
+import { useTimeline } from '@/app/components/base/timeline/use-timeline'
+import { ExternalAgentDetailsForm } from '../components/external-agent-details-form'
+import { ExternalConnectionSteps } from '../components/external-connection-steps'
+import { sampleAgent } from './sample'
 
 const beats = { dialog: 1, verifying: 3.55, details: 4.1 }
 const footer = 5.4
@@ -73,19 +73,12 @@ const sampleVerification: ExternalAgentVerificationResponse = {
  * The Agents page from afar, its Connect button pressed, then a push into the connect dialog to
  * paste an endpoint, verify it and land on the agent's verified card.
  */
-export function ExternalAgentGuideConnectScene({
-  playback,
-  onPlaybackChange,
-}: ExternalAgentGuideSceneProps) {
+export function ExternalAgentGuideConnectScene(props: GuideSceneProps) {
   return (
-    <ExternalAgentGuideSceneFrame
-      script={script}
-      playback={playback}
-      onPlaybackChange={onPlaybackChange}
-    >
+    <GuideSceneFrame script={script} {...props}>
       <AgentsPage />
       <ConnectDialog />
-    </ExternalAgentGuideSceneFrame>
+    </GuideSceneFrame>
   )
 }
 
