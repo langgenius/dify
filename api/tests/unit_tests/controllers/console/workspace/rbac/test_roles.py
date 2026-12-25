@@ -25,6 +25,7 @@ from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountJoin
 from services.errors.billing import BillingUpstreamUnavailableError
+from services.feature_service import FeatureService
 from services.rbac import contracts as rbac_contracts
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
@@ -344,7 +345,7 @@ def test_cloud_sandbox_rejects_every_rbac_mutation_before_mutating_state(
     invoke: Callable[[], object],
 ) -> None:
     _stub_authenticated_rbac_actor(monkeypatch, domain)
-    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
 
     with app.test_request_context("/", method=method, json={}), pytest.raises(PaidPlanRequiredError):
         invoke()
@@ -361,7 +362,8 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_authenticated_rbac_actor(monkeypatch, domain)
-    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
+    original_get_workspace_plan = FeatureService.get_workspace_plan
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.SANDBOX)
     empty_items: list[JsonValue] = []
     domain.transport.responses["/rbac/roles"] = {"data": empty_items}
     domain.transport.responses["/rbac/access-policies"] = {"data": empty_items}
@@ -376,7 +378,7 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
 
     domain.transport.requests.clear()
     domain.transport.responses["/rbac/roles"] = {"id": "role-paid", "type": "workspace", "name": "Paid Role"}
-    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", lambda _tenant_id: CloudPlan.PROFESSIONAL)
     with app.test_request_context("/", method="POST", json={"name": "Paid Role"}):
         created_response: object = roles.RBACRolesApi().post()
     assert isinstance(created_response, tuple)
@@ -392,7 +394,7 @@ def test_cloud_sandbox_allows_rbac_reads_and_paid_or_enterprise_allows_mutations
         "services.feature_service.BillingService.get_info",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Enterprise must not consult billing")),
     )
-    monkeypatch.setattr(schemas.FeatureService, "get_workspace_plan", schemas.FeatureService.get_workspace_plan)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", original_get_workspace_plan)
     with app.test_request_context("/", method="POST", json={"name": "Enterprise Role"}):
         created_ee_response: object = roles.RBACRolesApi().post()
     assert isinstance(created_ee_response, tuple)
@@ -425,7 +427,7 @@ def test_cloud_sandbox_member_roles_preserves_legacy_mode_when_rbac_disabled(
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(
-        schemas.FeatureService,
+        FeatureService,
         "get_workspace_plan",
         lambda _tenant_id: (_ for _ in ()).throw(AssertionError("billing must not be queried when RBAC is disabled")),
     )
@@ -445,7 +447,7 @@ def test_cloud_billing_entitlement_failure_fails_closed_on_rbac_mutation(
 ) -> None:
     _stub_authenticated_rbac_actor(monkeypatch, domain)
     monkeypatch.setattr(
-        schemas.FeatureService,
+        FeatureService,
         "get_workspace_plan",
         lambda _tenant_id: (_ for _ in ()).throw(BillingUpstreamUnavailableError("billing unavailable")),
     )

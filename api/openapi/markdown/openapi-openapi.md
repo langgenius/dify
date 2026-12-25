@@ -2547,6 +2547,7 @@ names no provider.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Role updated | **application/json**: [MemberActionResponse](#memberactionresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 

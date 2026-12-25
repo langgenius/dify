@@ -2303,6 +2303,7 @@ export const put7 = oc
     forbidden: { status: 403, data: zForbiddenError },
     invalid_role: { status: 400, data: zInvalidRoleError },
     member_not_found: { status: 404, data: zMemberNotFoundError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
     role_already_assigned: { status: 400, data: zRoleAlreadyAssignedError },
   })
 

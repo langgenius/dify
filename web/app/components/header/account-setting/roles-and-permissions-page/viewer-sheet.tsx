@@ -50,7 +50,7 @@ export function ViewerContent({
 }: {
   title: string
   description?: string
-  hint: string
+  hint?: string
   duplicationFilter: MutationFilters
   duplicateDisabled?: boolean
   onDuplicate: () => void
@@ -68,8 +68,13 @@ export function ViewerContent({
       </SheetHeader>
       <SheetBody className="flex flex-col gap-4">{children}</SheetBody>
       <SheetFooter>
-        <p className="me-auto system-xs-regular text-text-tertiary">{hint}</p>
-        <Button loading={isDuplicating} disabled={duplicateDisabled} onClick={onDuplicate}>
+        {hint && <p className="me-auto system-xs-regular text-text-tertiary">{hint}</p>}
+        <Button
+          className={!hint ? 'ms-auto' : undefined}
+          loading={isDuplicating}
+          disabled={duplicateDisabled}
+          onClick={onDuplicate}
+        >
           {t(($) => $['common.duplicateAction'], { ns: 'permission' })}
         </Button>
       </SheetFooter>

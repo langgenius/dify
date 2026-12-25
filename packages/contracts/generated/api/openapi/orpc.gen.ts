@@ -3124,6 +3124,7 @@ export const patch16 = oc
     }),
   )
   .output(zPatchWorkspacesByWorkspaceIdMembersByMemberIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byMemberId = {
   delete: delete10,

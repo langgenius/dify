@@ -1,10 +1,17 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createWorkspaceData, customRole, renderPage, workspaceApi } from './page-fixture'
 
 let data: ReturnType<typeof createWorkspaceData>
 const fake = setupFakeApi(() => ({
-  console: { workspaces: { current: workspaceApi(() => data) } },
+  console: {
+    features: {
+      get: async () =>
+        createFeaturesFixture({ billing: { subscription: { plan: 'professional' } } }),
+    },
+    workspaces: { current: workspaceApi(() => data) },
+  },
 }))
 const roles = () => fake.console.workspaces.current.rbac.roles
 beforeEach(() => {
@@ -420,4 +427,20 @@ it('shows the upgrade banner, disables mutations, and keeps roles read-only on C
 
   expect(roles().post).not.toHaveBeenCalled()
   expect(roles().byRoleId.copy.post).not.toHaveBeenCalled()
+})
+
+it('does not show the system-role hint when opening a custom role while features are still loading on Cloud', async () => {
+  const pending = hold(fake.console.features.get)
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+    features: null,
+  })
+  await pending.arrived
+
+  const sheet = await openRole(screen, 'Support')
+  await expect.element(sheet.getByText(/permission\.role\.builtinHint/)).not.toBeInTheDocument()
+  await expect
+    .element(sheet.getByRole('button', { name: 'permission.common.duplicateAction' }))
+    .toBeDisabled()
+  pending.release()
 })

@@ -6398,7 +6398,7 @@ export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleData = {
 
 export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleErrors = {
   400: CannotOperateSelfError | InvalidRoleError | RoleAlreadyAssignedError | ErrorResponse
-  403: ForbiddenError | ErrorResponse
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404: MemberNotFoundError | ErrorResponse
   default: ErrorResponse
 }

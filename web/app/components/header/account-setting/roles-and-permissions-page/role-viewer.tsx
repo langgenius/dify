@@ -28,7 +28,9 @@ export function RoleViewer({
       hint={
         requiresUpgrade
           ? t(($) => $['role.upgradeTip.description'])
-          : t(($) => $['role.builtinHint'])
+          : role.is_builtin
+            ? t(($) => $['role.builtinHint'])
+            : undefined
       }
       duplicationFilter={roleDuplicationFilter(role.id)}
       duplicateDisabled={duplicateDisabled}

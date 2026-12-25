@@ -31,7 +31,9 @@ export function PermissionSetViewer({
       hint={
         requiresUpgrade
           ? t(($) => $['role.upgradeTip.description'])
-          : t(($) => $['permissionSet.builtinHint'])
+          : policy.is_builtin
+            ? t(($) => $['permissionSet.builtinHint'])
+            : undefined
       }
       duplicationFilter={permissionSetDuplicationFilter(policy.id)}
       duplicateDisabled={duplicateDisabled}
