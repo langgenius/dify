@@ -3,7 +3,9 @@ import type { AgentDetailError, AgentV2NodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
@@ -102,7 +104,14 @@ function AgentNodeModel({
 }
 
 export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
-  const { data } = props
+  const { id, data } = props
+  const routes = data.agent_output_routes
+  const updateNodeInternals = useUpdateNodeInternals()
+  useEffect(() => {
+    // Reordering or replacing routes moves handles without resizing the node, so React Flow does not
+    // measure them again by itself.
+    if (routes?.enabled) updateNodeInternals(id)
+  }, [id, routes, updateNodeInternals])
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const hasValidAgent = hasValidRosterAgentBinding(data)
   const isInlineAgent = hasInlineAgentBinding(data)
@@ -120,11 +129,11 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
           error={hasValidAgent ? rosterError : undefined}
           isPending={rosterAgentQuery.isPending}
         />
-        {data.agent_output_routes?.enabled && (
+        {routes?.enabled && (
           <div className="px-3 pb-2">
             <NodeBranches
               node={props}
-              branches={(data.agent_output_routes.routes ?? []).map((route) => ({
+              branches={(routes.routes ?? []).map((route) => ({
                 ...route,
                 name: route.name ?? '',
               }))}

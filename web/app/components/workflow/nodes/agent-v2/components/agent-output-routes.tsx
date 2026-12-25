@@ -3,7 +3,6 @@ import type { AgentV2NodeType } from '../types'
 import type { NodeProps, Var } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useTranslation } from 'react-i18next'
-import { useUpdateNodeInternals } from 'reactflow'
 import { v4 as uuid4 } from 'uuid'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
@@ -25,7 +24,6 @@ export function AgentOutputRoutes({ id, data }: NodeProps<AgentV2NodeType>) {
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const { removeBranchEdges } = useEdgesInteractions()
   const { handleNodeDataUpdate } = useNodeDataUpdate()
-  const updateNodeInternals = useUpdateNodeInternals()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { saveStateToHistory } = useWorkflowHistory()
   const { removeUsedVarInNodes } = useWorkflow()
@@ -58,8 +56,6 @@ export function AgentOutputRoutes({ id, data }: NodeProps<AgentV2NodeType>) {
       id,
       currentHandles.filter((handle) => !nextHandles.includes(handle)),
     )
-    // Routes add, remove and move handles, which React Flow has to measure again.
-    updateNodeInternals(id)
     handleSyncWorkflowDraft()
     saveStateToHistory(WorkflowHistoryEvent.NodeChange)
   }
