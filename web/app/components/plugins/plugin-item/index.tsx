@@ -1,8 +1,9 @@
-'use client'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useId, useMemo } from 'react'
@@ -18,41 +19,66 @@ import Verified from '../base/badges/verified'
 import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
 import Title from '../card/base/title'
-import { usePluginPageContext } from '../plugin-page/context'
+import { usePluginAccess } from '../plugin-access'
 import { PluginSource } from '../types'
 import Action from './action'
 
-type Props = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
+type PluginItemSummaryProps = {
   className?: string
-  onDelete?: () => void
+  description: ReactNode
+  icon: ReactNode
+  title: ReactNode
+}
+
+function PluginItemSummary({ className, description, icon, title }: PluginItemSummaryProps) {
+  return (
+    <div
+      className={cn(
+        'relative rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3',
+        className,
+      )}
+    >
+      <div className="flex">
+        {icon}
+        <div className="ms-3 w-0 grow">
+          <div className="flex h-5 items-center">{title}</div>
+          <div className="relative flex h-4 min-w-0 items-center">{description}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function PluginItemSkeleton() {
+  return (
+    <div className="flex min-w-[min(100%,496px)] flex-1 flex-col overflow-hidden rounded-xl bg-background-section-burn p-0.75">
+      <PluginItemSummary
+        icon={<Skeleton className="size-10 rounded-[10px]" />}
+        title={<SkeletonText className="w-2/5 system-md-semibold" />}
+        description={<SkeletonText className="w-4/5 system-xs-regular" />}
+      />
+      <div className="flex h-6.5 items-center justify-between gap-x-2 px-3 pt-1.5 pb-1">
+        <SkeletonText className="w-28 system-xs-regular" />
+        <SkeletonText className="w-24 system-2xs-medium-uppercase" />
+      </div>
+    </div>
+  )
+}
+
+type Props = {
+  className?: string
+  isSelected: boolean
+  onDelete: () => void
+  onSelect: () => void
   plugin: PluginDetail
 }
 
-const PluginItem = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  className,
-  onDelete,
-  plugin,
-}: Props) => {
+const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const selectedPluginID = usePluginPageContext((v) =>
-    v.selectedItem?.type === 'plugin' ? v.selectedItem.id : undefined,
-  )
-  const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
+  const { canDelete } = usePluginAccess()
 
-  const {
-    source,
-    tenant_id,
-    plugin_unique_identifier,
-    meta,
-    plugin_id,
-    status,
-    deprecated_reason,
-  } = plugin
+  const { source, tenant_id, plugin_unique_identifier, meta, status, deprecated_reason } = plugin
   const {
     category,
     author,
@@ -99,7 +125,7 @@ const PluginItem = ({
     <div
       className={cn(
         'group/plugin-item relative flex min-w-[min(100%,496px)] flex-1 flex-col overflow-hidden rounded-xl p-0.75',
-        selectedPluginID === plugin_id &&
+        isSelected &&
           "after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:inset-ring-[1.5px] after:inset-ring-components-option-card-option-selected-border after:content-['']",
         source === PluginSource.debugging
           ? 'bg-[repeating-linear-gradient(-45deg,rgba(16,24,40,0.04),rgba(16,24,40,0.04)_5px,rgba(0,0,0,0.02)_5px,rgba(0,0,0,0.02)_10px)]'
@@ -110,94 +136,87 @@ const PluginItem = ({
         type="button"
         aria-labelledby={titleId}
         className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
+        onClick={onSelect}
       />
-      <div
-        className={cn(
-          'relative rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3',
-          className,
-        )}
-      >
-        {/* Header */}
-        <div className="flex">
+      <PluginItemSummary
+        className={className}
+        icon={
           <PluginIdentityIcon
             size={40}
             src={getWorkspacePluginIconUrl(icon, tenant_id)}
             darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
             category={category}
           />
-          <div className="ms-3 w-0 grow">
-            <div className="flex h-5 items-center">
-              <div id={titleId} className="min-w-0">
-                <Title title={title} />
-              </div>
-              {verified && (
-                <Verified
-                  className="ms-0.5 size-4"
-                  text={t(($) => $['marketplace.verifiedTip'], { ns: 'plugin' })}
-                />
-              )}
-              {!isDifyVersionCompatible && (
-                <Popover>
-                  <PopoverTrigger
-                    openOnHover
-                    aria-label={t(($) => $.difyVersionNotCompatible, {
-                      ns: 'plugin',
-                      minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
-                    })}
-                    className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="i-ri-error-warning-line size-4 text-text-destructive"
-                    />
-                  </PopoverTrigger>
-                  <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
-                    {t(($) => $.difyVersionNotCompatible, {
-                      ns: 'plugin',
-                      minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
-                    })}
-                  </PopoverContent>
-                </Popover>
-              )}
-              <span className="relative ms-1 inline-flex shrink-0">
-                <Badge>
-                  {source === PluginSource.github ? plugin.meta!.version : plugin.version}
-                </Badge>
-                {source === PluginSource.marketplace &&
-                  !!plugin.latest_version &&
-                  plugin.latest_version !== plugin.version && (
-                    <StatusDot
-                      status="error"
-                      size="sm"
-                      className="absolute -inset-e-0.5 -top-0.5"
-                    />
-                  )}
-              </span>
+        }
+        title={
+          <>
+            <div id={titleId} className="min-w-0">
+              <Title title={title} />
             </div>
-            <div className="relative flex h-4 min-w-0 items-center">
-              <Description
-                className="min-w-0 flex-1"
-                text={descriptionText}
-                descriptionLineRows={1}
+            {verified && (
+              <Verified
+                className="ms-0.5 size-4"
+                text={t(($) => $['marketplace.verifiedTip'], { ns: 'plugin' })}
               />
-              <div className="pointer-events-none absolute inset-e-0 z-20 shrink-0 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:relative group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:relative group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:relative [@media(hover:none)]:opacity-100">
-                <Action
-                  pluginUniqueIdentifier={plugin_unique_identifier}
-                  author={author}
-                  pluginName={name}
-                  isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
-                  isShowInfo={source === PluginSource.github}
-                  isShowDelete={canDeletePlugin}
-                  meta={meta}
-                  onDelete={onDelete}
-                  category={category}
-                />
-              </div>
+            )}
+            {!isDifyVersionCompatible && (
+              <Popover>
+                <PopoverTrigger
+                  openOnHover
+                  aria-label={t(($) => $.difyVersionNotCompatible, {
+                    ns: 'plugin',
+                    minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
+                  })}
+                  className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-error-warning-line size-4 text-text-destructive"
+                  />
+                </PopoverTrigger>
+                <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
+                  {t(($) => $.difyVersionNotCompatible, {
+                    ns: 'plugin',
+                    minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
+                  })}
+                </PopoverContent>
+              </Popover>
+            )}
+            <span className="relative ms-1 inline-flex shrink-0">
+              <Badge>
+                {source === PluginSource.github ? plugin.meta!.version : plugin.version}
+              </Badge>
+              {source === PluginSource.marketplace &&
+                !!plugin.latest_version &&
+                plugin.latest_version !== plugin.version && (
+                  <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
+                )}
+            </span>
+          </>
+        }
+        description={
+          <>
+            <Description
+              className="min-w-0 flex-1"
+              text={descriptionText}
+              descriptionLineRows={1}
+            />
+            <div className="pointer-events-none absolute inset-e-0 z-20 shrink-0 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:relative group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:relative group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:relative [@media(hover:none)]:opacity-100">
+              <Action
+                pluginUniqueIdentifier={plugin_unique_identifier}
+                author={author}
+                pluginName={name}
+                isShowFetchNewVersion={source === PluginSource.github}
+                isShowInfo={source === PluginSource.github}
+                isShowDelete={canDelete}
+                meta={meta}
+                onDelete={onDelete}
+                category={category}
+              />
             </div>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
       <div className="flex h-6.5 items-center gap-x-2 px-3 pt-1.5 pb-1">
         {/* Organization & Name */}
         <div className="flex grow items-center overflow-hidden">

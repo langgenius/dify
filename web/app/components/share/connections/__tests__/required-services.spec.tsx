@@ -3,17 +3,20 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { create } from 'zustand'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { testApiKeySchema } from '@/test/webapp-credential-schema'
 import { getConnectionData } from '../connection-data'
 import RequiredServices from '../required-services'
 
-const theme = vi.hoisted(() => ({ value: 'light' }))
-vi.mock('@/features/theme/hooks', () => ({ useResolvedTheme: () => theme.value }))
+const useMockTheme = create(() => ({ value: 'light' }))
+vi.mock('@/features/theme/hooks', () => ({
+  useResolvedTheme: () => useMockTheme((state) => state.value),
+}))
 
 beforeEach(() => {
-  theme.value = 'light'
+  useMockTheme.setState({ value: 'light' })
 })
 
 const services: readonly RequiredConnectionService[] = [
@@ -94,8 +97,7 @@ describe('RequiredServices', () => {
     const row = screen.getByRole('listitem', { name: 'Research' })
     expect(row.querySelector('img')).toHaveAttribute('src', '/provider-light.svg')
 
-    theme.value = 'dark'
-    rerender(<RequiredServices {...props} />)
+    act(() => useMockTheme.setState({ value: 'dark' }))
     expect(row.querySelector('img')).toHaveAttribute('src', '/provider-dark.svg')
 
     const withoutDark = getConnectionData({

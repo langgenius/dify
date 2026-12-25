@@ -1,20 +1,20 @@
 import type { ComponentProps } from 'react'
 import type ImageUploader from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { CompletedDrawer } from '../completed/common/drawer'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import NewSegmentModal from '../new-segment'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    datasetId: 'test-dataset-id',
-    documentId: 'test-document-id',
-  }),
-}))
+const navigation = createTestNavigation({
+  url: '/datasets/test-dataset-id/documents/test-document-id',
+  params: { datasetId: 'test-dataset-id', documentId: 'test-document-id' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const toastErrorSpy = vi.spyOn(toast, 'error')
 const toastSuccessSpy = vi.spyOn(toast, 'success')
@@ -91,9 +91,11 @@ afterEach(() => toast.dismiss())
 
 it('names the drawer after adding a chunk', () => {
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   expect(
     screen.getByRole('dialog', { name: 'datasetDocuments.segment.addChunk' }),
@@ -108,9 +110,11 @@ it.each([
   const user = userEvent.setup()
   mockDocForm = docForm
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewSegmentModal {...props} docForm={docForm} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewSegmentModal {...props} docForm={docForm} />
+      </SheetContent>
+    </Sheet>,
   )
   if (question) await user.type(screen.getByRole('textbox', { name: 'QUESTION' }), question)
   await user.click(save())
@@ -123,9 +127,11 @@ it.each([true, false])(
   async (addAnother) => {
     const user = userEvent.setup()
     render(
-      <CompletedDrawer open onClose={vi.fn()}>
-        <NewSegmentModal {...props} />
-      </CompletedDrawer>,
+      <Sheet open>
+        <SheetContent>
+          <NewSegmentModal {...props} />
+        </SheetContent>
+      </Sheet>,
     )
     if (!addAnother)
       await user.click(
@@ -148,9 +154,11 @@ it('includes QA answers and selected economy keywords in the creation request', 
   mockIndexingTechnique = IndexingType.ECONOMICAL
   mockDocForm = ChunkingMode.qa
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewSegmentModal {...props} docForm={ChunkingMode.qa} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewSegmentModal {...props} docForm={ChunkingMode.qa} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.type(screen.getByRole('textbox', { name: 'QUESTION' }), 'Question')
   await user.type(screen.getByRole('textbox', { name: 'ANSWER' }), 'Answer')
@@ -170,9 +178,11 @@ it('includes QA answers and selected economy keywords in the creation request', 
 it('includes only uploaded attachment IDs in the creation request', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.type(content(), 'Content with images')
   const file = {
@@ -199,30 +209,47 @@ it('includes only uploaded attachment IDs in the creation request', async () => 
   )
 })
 
-it('opens the newly created chunk through the success notification action', async () => {
+it('deduplicates repeated saves into one toast, opens the chunk from the action, and dismisses the toast', async () => {
   const user = userEvent.setup()
   mockFullScreen = true
   render(
     <>
       <AppToaster timeout={0} />
-      <CompletedDrawer open onClose={vi.fn()}>
-        <NewSegmentModal {...props} />
-      </CompletedDrawer>
+      <Sheet open>
+        <SheetContent>
+          <NewSegmentModal {...props} />
+        </SheetContent>
+      </Sheet>
     </>,
   )
-  await user.type(content(), 'New content')
+  await user.type(content(), 'First content')
   await user.click(save())
-  await user.click(await screen.findByRole('button', { name: 'common.operation.view' }))
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(1))
+  await user.type(content(), 'Second content')
+  await user.click(save())
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2))
+  expect(
+    await screen.findAllByRole('dialog', { name: 'datasetDocuments.segment.chunkAdded' }),
+  ).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'common.operation.view' }))
   expect(props.viewNewlyAddedChunk).toHaveBeenCalledOnce()
-  expect(toastSuccessSpy).toHaveBeenCalledOnce()
+  expect(toastSuccessSpy).toHaveBeenCalledTimes(2)
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'datasetDocuments.segment.chunkAdded' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(screen.queryByRole('button', { name: 'common.operation.view' })).not.toBeInTheDocument()
 })
 
 it('cancels an unsaved draft', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.type(content(), 'Draft')
   await user.click(screen.getByRole('button', { name: /common.operation.cancel/ }))

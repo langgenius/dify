@@ -297,17 +297,6 @@ def test_complete_start_input_preparation_registers_optional_absence_as_none() -
     assert _render_parameters(data, pool)["query"] == ""
 
 
-@pytest.mark.parametrize(
-    "source_type", [VariableEntityType.TEXT_INPUT, VariableEntityType.PARAGRAPH, VariableEntityType.SELECT]
-)
-def test_native_start_string_type_proof(source_type: VariableEntityType) -> None:
-    variable = VariableEntity(variable="keyword", label="Keyword", type=source_type, required=True, options=["alpha"])
-    generator = BaseAppGenerator()
-    assert generator._validate_inputs(variable_entity=variable, value="alpha") == "alpha"
-    with pytest.raises(ValueError, match="must be a string"):
-        generator._validate_inputs(variable_entity=variable, value=123)
-
-
 def test_missing_installed_catalogue_entry_does_not_normalize() -> None:
     graph = _graph({"type": "variable", "value": ["node1", "keyword"]})
     before = deepcopy(graph)

@@ -52,7 +52,7 @@ function getCurrentFeature(currentFile: string) {
   return segments[0] === 'features' && segments.length >= 3 ? segments[1] : undefined
 }
 
-/** Next.js App Router files outside `app/components/` own route mounting and may wire feature internals. */
+/** Route files outside `app/components/` own route mounting and may wire feature internals. */
 function isAppRouteFile(currentFile: string) {
   return currentFile.startsWith('app/') && !currentFile.startsWith('app/components/')
 }

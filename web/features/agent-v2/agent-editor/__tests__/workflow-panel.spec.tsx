@@ -9,7 +9,7 @@ import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import { renderEditor } from '@/app/components/workflow/editor-resource/__tests__/render'
+import { renderEditor as renderEditorWithoutRouter } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { WorkflowAgentMetadataFilter } from '@/app/components/workflow/nodes/agent-v2/components/knowledge-metadata-filter'
 import { toast } from '@/app/notifications'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
@@ -22,7 +22,11 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderEditor = createRouterTestRenderer(renderEditorWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 
@@ -37,11 +41,6 @@ const api = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.trackEvent }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/workflow',
-}))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

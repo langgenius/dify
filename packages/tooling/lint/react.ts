@@ -39,6 +39,16 @@ export const reactCompilerRules = {
 /** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and Dify UI with its documentation site. */
 export const webReactOverrides = [
   {
+    // Dify UI is published, so it keeps the directive for consumers that use Server Components.
+    files: [
+      'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/nuqs-jotai/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    ],
+    rules: {
+      'dify/no-use-client': 'error',
+    },
+  },
+  {
     files: [
       'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -186,9 +196,9 @@ export const webReactOverrides = [
     excludeFiles: ['web/**/__tests__/**', 'web/**/*.spec.{jsx,tsx}', 'web/**/*.test.{jsx,tsx}'],
     rules: {
       'dify/no-always-open-overlay': 'error',
+      'dify/no-button-triggered-combobox': 'error',
       'dify/no-overlay-delay-override': 'error',
       'dify/no-redundant-cursor-pointer': 'error',
-      'dify/require-title-for-truncated-text': 'warn',
     },
   },
   {

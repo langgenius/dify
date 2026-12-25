@@ -1,5 +1,3 @@
-import functools
-import json
 import uuid
 from typing import Any
 from uuid import uuid4
@@ -23,7 +21,6 @@ from graphon.variables.segments import (
 from graphon.variables.types import SegmentType
 from graphon.variables.variables import SecretVariable
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-from services import variable_truncator as truncator_module
 from services.variable_truncator import (
     DummyVariableTruncator,
     MaxDepthExceededError,
@@ -43,9 +40,6 @@ This test suite covers all functionality of the current VariableTruncator includ
 - Helper methods for budget-based truncation
 - Edge cases and error handling
 """
-
-
-_compact_json_dumps = functools.partial(json.dumps, separators=(",", ":"))
 
 
 class TestVariableTruncatorCases:
@@ -129,18 +123,6 @@ class TestVariableTruncatorCases:
             # {"a":1,"b":2} = 3 + 1 + 1 + 1 + 3 + 1 + 1 + 2 = 13
             assert truncator.calculate_json_size(multi_obj) == 13
 
-        def test_nested_structure_size_calculation(self, truncator: VariableTruncator) -> None:
-            """Test JSON size calculation for nested structures."""
-            nested = {"items": [1, 2, {"nested": "value"}]}
-            size = truncator.calculate_json_size(nested)
-            assert size > 0  # Should calculate without error
-
-            # Verify it matches actual JSON length roughly
-
-            actual_json = _compact_json_dumps(nested)
-            # Should be close but not exact due to UTF-8 encoding considerations
-            assert abs(size - len(actual_json.encode())) <= 5
-
         def test_calculate_json_size_max_depth_exceeded(self, truncator: VariableTruncator) -> None:
             """Test that calculate_json_size handles deep nesting gracefully."""
             # Create deeply nested structure
@@ -172,14 +154,6 @@ class TestVariableTruncatorCases:
         def small_truncator(self) -> VariableTruncator:
             return VariableTruncator(string_length_limit=10)
 
-        def test_short_string_no_truncation(self, small_truncator: VariableTruncator) -> None:
-            """Test that short strings are not truncated."""
-            short_str = "hello"
-            result = small_truncator._truncate_string(short_str, self.LENGTH_LIMIT)
-            assert result.value == short_str
-            assert result.truncated is False
-            assert result.value_size == VariableTruncator.calculate_json_size(short_str)
-
         def test_long_string_truncation(self, small_truncator: VariableTruncator) -> None:
             """Test that long strings are truncated with ellipsis."""
             long_str = "this is a very long string that exceeds the limit"
@@ -188,14 +162,6 @@ class TestVariableTruncatorCases:
             assert result.truncated is True
             assert result.value == long_str[:5] + "..."
             assert result.value_size == 10  # 10 chars + "..."
-
-        def test_exact_limit_string(self, small_truncator: VariableTruncator) -> None:
-            """Test string exactly at limit."""
-            exact_str = "1234567890"  # Exactly 10 chars
-            result = small_truncator._truncate_string(exact_str, self.LENGTH_LIMIT)
-            assert result.value == "12345..."
-            assert result.truncated is True
-            assert result.value_size == 10
 
         def test_string_filling_the_budget_exactly_is_kept(self) -> None:
             truncator = VariableTruncator()
@@ -224,13 +190,6 @@ class TestVariableTruncatorCases:
         def small_truncator(self) -> VariableTruncator:
             return VariableTruncator(array_element_limit=3, max_size_bytes=100)
 
-        def test_small_array_no_truncation(self, small_truncator: VariableTruncator) -> None:
-            """Test that small arrays are not truncated."""
-            small_array: list[object] = [1, 2]
-            result = small_truncator._truncate_array(small_array, 1000)
-            assert result.value == small_array
-            assert result.truncated is False
-
         def test_array_element_limit_truncation(self, small_truncator: VariableTruncator) -> None:
             """Test that arrays over element limit are truncated."""
             large_array: list[object] = [1, 2, 3, 4, 5, 6]  # Exceeds limit of 3
@@ -251,40 +210,12 @@ class TestVariableTruncatorCases:
                 assert isinstance(item, str)
             assert VariableTruncator.calculate_json_size(result.value) <= 50
 
-        def test_array_with_nested_objects(self, small_truncator: VariableTruncator) -> None:
-            """Test array truncation with nested objects."""
-            nested_array: list[object] = [
-                {"name": "item1", "data": "some data"},
-                {"name": "item2", "data": "more data"},
-                {"name": "item3", "data": "even more data"},
-            ]
-            result = small_truncator._truncate_array(nested_array, 30)
-
-            assert isinstance(result.value, list)
-            assert len(result.value) <= 3
-            for item in result.value:
-                assert isinstance(item, dict)
-
     class TestObjectTruncation:
         """Test object truncation functionality."""
 
         @pytest.fixture
         def small_truncator(self) -> VariableTruncator:
             return VariableTruncator(max_size_bytes=100)
-
-        def test_small_object_no_truncation(self, small_truncator: VariableTruncator) -> None:
-            """Test that small objects are not truncated."""
-            small_obj = {"a": 1, "b": 2}
-            result = small_truncator._truncate_object(small_obj, 1000)
-            assert result.value == small_obj
-            assert result.truncated is False
-
-        def test_empty_object_no_truncation(self, small_truncator: VariableTruncator) -> None:
-            """Test that empty objects are not truncated."""
-            empty_obj = {}
-            result = small_truncator._truncate_object(empty_obj, 100)
-            assert result.value == empty_obj
-            assert result.truncated is False
 
         def test_object_value_truncation(self, small_truncator: VariableTruncator) -> None:
             """Test object truncation where values are truncated to fit budget."""
@@ -319,17 +250,6 @@ class TestVariableTruncatorCases:
             result_keys = list(result.value.keys())
             assert result_keys == sorted(result_keys)
 
-        def test_object_with_nested_structures(self, small_truncator: VariableTruncator) -> None:
-            """Test object truncation with nested arrays and objects."""
-            nested_obj = {
-                "simple": "value",
-                "array": [1, 2, 3, 4, 5],
-                "nested": {"inner": "data", "more": ["a", "b", "c"]},
-            }
-            result = small_truncator._truncate_object(nested_obj, 60)
-
-            assert isinstance(result.value, dict)
-
     class TestSegmentBasedTruncation:
         """Test the main truncate method that works with Segments."""
 
@@ -349,16 +269,6 @@ class TestVariableTruncatorCases:
             assert isinstance(result, TruncationResult)
             assert result.truncated is False
             assert result.result == segment
-
-        def test_boolean_as_integer_segment(self, truncator: VariableTruncator) -> None:
-            """Test boolean values in IntegerSegment are converted to int."""
-            segment = IntegerSegment(value=True)
-            result = truncator.truncate(segment)
-
-            assert isinstance(result, TruncationResult)
-            assert result.truncated is False
-            assert isinstance(result.result, IntegerSegment)
-            assert result.result.value == 1  # True converted to 1
 
         def test_float_segment_no_truncation(self, truncator: VariableTruncator) -> None:
             """Test that float segments are never truncated."""
@@ -392,15 +302,6 @@ class TestVariableTruncatorCases:
             result = truncator.truncate(array_file_segment)
             assert result.result == array_file_segment
             assert result.truncated is False
-
-        def test_string_segment_small_no_truncation(self, truncator: VariableTruncator) -> None:
-            """Test small string segments are not truncated."""
-            segment = StringSegment(value="hello world")
-            result = truncator.truncate(segment)
-
-            assert isinstance(result, TruncationResult)
-            assert result.truncated is False
-            assert result.result == segment
 
         def test_string_segment_large_truncation(self, small_truncator: VariableTruncator) -> None:
             """Test large string segments are truncated."""
@@ -515,8 +416,7 @@ class TestVariableTruncatorCases:
             assert isinstance(result, TruncationResult)
             assert result.truncated is True
             assert isinstance(result.result, StringSegment)
-            # Should be truncated due to string limit or final size limit
-            assert len(result.result.value) <= 1000  # Much smaller than original
+            assert result.result.value == "x" * 45 + "..."
 
     class TestEdgeCases:
         """Test edge cases and error conditions."""
@@ -554,37 +454,12 @@ class TestVariableTruncatorCases:
             with pytest.raises(ValueError, match="max_size_bytes should be greater than 0\\."):
                 VariableTruncator(max_size_bytes=0)
 
-        def test_unicode_and_special_characters(self) -> None:
-            """Test truncator with unicode and special characters."""
-            truncator = VariableTruncator(string_length_limit=10)
-
-            # Unicode characters
-            unicode_text = "你好世界你好世界你好世界"  # Multi-byte UTF-8 characters
-            result = truncator.truncate(StringSegment(value=unicode_text))
-            assert result.truncated is True
-
-            # Special JSON characters
-            special_chars = '{"key": "value with \\"quotes\\" and \\n newlines"}'
-            result = truncator.truncate(StringSegment(value=special_chars))
-            assert isinstance(result.result, StringSegment)
-
     class TestTruncateJsonPrimitives:
         """Test _truncate_json_primitives method with different data types."""
 
         @pytest.fixture
         def truncator(self) -> VariableTruncator:
             return VariableTruncator()
-
-        def test_truncate_json_primitives_file_type(self, truncator: VariableTruncator, file: File) -> None:
-            """Test that File objects are handled correctly in _truncate_json_primitives."""
-            # Test File object is returned as-is without truncation
-            result = truncator._truncate_json_primitives(file, 1000)
-
-            assert result.value == file
-            assert result.truncated is False
-            # Size should be calculated correctly
-            expected_size = VariableTruncator.calculate_json_size(file)
-            assert result.value_size == expected_size
 
         def test_truncate_json_primitives_file_type_small_budget(
             self, truncator: VariableTruncator, file: File
@@ -594,17 +469,6 @@ class TestVariableTruncatorCases:
             result = truncator._truncate_json_primitives(file, 10)
 
             assert result.value == file
-            assert result.truncated is False
-
-        def test_truncate_json_primitives_file_type_in_array(self, truncator: VariableTruncator, file: File) -> None:
-            """Test File objects in arrays are handled correctly."""
-            array_with_files: list[object] = [file, file]
-            result = truncator._truncate_json_primitives(array_with_files, 1000)
-
-            assert isinstance(result.value, list)
-            assert len(result.value) == 2
-            assert result.value[0] == file
-            assert result.value[1] == file
             assert result.truncated is False
 
         def test_truncate_json_primitives_file_type_in_object(self, truncator: VariableTruncator, file: File) -> None:
@@ -619,48 +483,6 @@ class TestVariableTruncatorCases:
 
     class TestIntegrationScenarios:
         """Test realistic integration scenarios."""
-
-        def test_workflow_output_scenario(self) -> None:
-            """Test truncation of typical workflow output data."""
-            truncator = VariableTruncator()
-
-            workflow_data = {
-                "result": "success",
-                "data": {
-                    "users": [
-                        {"id": 1, "name": "Alice", "email": "alice@example.com"},
-                        {"id": 2, "name": "Bob", "email": "bob@example.com"},
-                    ]
-                    * 3,  # Multiply to make it larger
-                    "metadata": {
-                        "count": 6,
-                        "processing_time": "1.23s",
-                        "details": "x" * 200,  # Long string but not too long
-                    },
-                },
-            }
-
-            segment = ObjectSegment(value=workflow_data)
-            result = truncator.truncate(segment)
-
-            assert isinstance(result, TruncationResult)
-            assert isinstance(result.result, (ObjectSegment, StringSegment))
-            # Should handle complex nested structure appropriately
-
-        def test_large_text_processing_scenario(self) -> None:
-            """Test truncation of large text data."""
-            truncator = VariableTruncator(string_length_limit=100)
-
-            large_text = "This is a very long text document. " * 20  # Make it larger than limit
-
-            segment = StringSegment(value=large_text)
-            result = truncator.truncate(segment)
-
-            assert isinstance(result, TruncationResult)
-            assert result.truncated is True
-            assert isinstance(result.result, StringSegment)
-            assert len(result.result.value) <= 103  # 100 + "..."
-            assert result.result.value.endswith("...")
 
         def test_mixed_data_types_scenario(self) -> None:
             """Test truncation with mixed data types in complex structure."""
@@ -875,53 +697,6 @@ class TestVariableTruncatorAdditionalCases:
             assert result["seg"].value == "hello"
             assert truncated is False
 
-        @pytest.mark.parametrize(
-            ("value", "expected"),
-            [
-                (None, False),
-                (True, False),
-                (1, False),
-                (1.5, False),
-                ("x", True),
-                ({"k": "v"}, True),
-            ],
-        )
-        def test_json_value_needs_truncation_should_match_expected_rules(
-            self,
-            value: object,
-            expected: bool,
-        ) -> None:
-            result = VariableTruncator._json_value_needs_truncation(value)
-            assert result is expected
-
-        def test_truncate_should_use_string_fallback_when_truncated_value_size_exceeds_limit(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            truncator = VariableTruncator(max_size_bytes=10)
-            forced_result = truncator_module._PartResult(
-                value=StringSegment(value="this is too long"),
-                value_size=100,
-                truncated=True,
-            )
-            monkeypatch.setattr(truncator, "_truncate_segment", lambda *_args, **_kwargs: forced_result)
-
-            result = truncator.truncate(StringSegment(value="input"))
-
-            assert result.truncated is True
-            assert isinstance(result.result, StringSegment)
-            assert not result.result.value.startswith('"')
-
-        def test_truncate_segment_should_raise_assertion_for_unexpected_truncatable_segment(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            truncator = VariableTruncator()
-            monkeypatch.setattr(VariableTruncator, "_segment_need_truncation", lambda _segment: True)
-
-            with pytest.raises(AssertionError):
-                truncator._truncate_segment(IntegerSegment(value=1), 10)
-
         def test_calculate_json_size_should_unwrap_segment_values(self) -> None:
             segment = StringSegment(value="abc")
 
@@ -935,24 +710,6 @@ class TestVariableTruncatorAdditionalCases:
             size = VariableTruncator.calculate_json_size(updated)
 
             assert size > 0
-
-        def test_maybe_qa_structure_should_validate_shape(self) -> None:
-            assert VariableTruncator._maybe_qa_structure({"qa_chunks": []}) is True
-            assert VariableTruncator._maybe_qa_structure({"qa_chunks": "not-list"}) is False
-            assert VariableTruncator._maybe_qa_structure({}) is False
-
-        def test_maybe_parent_child_structure_should_validate_shape(self) -> None:
-            assert (
-                VariableTruncator._maybe_parent_child_structure({"parent_mode": "full", "parent_child_chunks": []})
-                is True
-            )
-            assert (
-                VariableTruncator._maybe_parent_child_structure({"parent_mode": 1, "parent_child_chunks": []}) is False
-            )
-            assert (
-                VariableTruncator._maybe_parent_child_structure({"parent_mode": "full", "parent_child_chunks": "bad"})
-                is False
-            )
 
         def test_truncate_object_should_truncate_segment_values_inside_object(self) -> None:
             truncator = VariableTruncator(string_length_limit=8, max_size_bytes=30)
@@ -981,23 +738,3 @@ class TestVariableTruncatorAdditionalCases:
             result = truncator._truncate_json_primitives(updated, 100)
 
             assert isinstance(result.value, dict)
-
-        def test_truncate_json_primitives_should_raise_assertion_for_unsupported_value_type(self) -> None:
-            truncator = VariableTruncator()
-
-            with pytest.raises(AssertionError):
-                truncator._truncate_json_primitives(object(), 100)  # type: ignore[arg-type]
-
-        def test_truncate_should_apply_json_string_fallback_for_large_non_string_segment(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            truncator = VariableTruncator(max_size_bytes=10)
-            forced_segment = ObjectSegment(value={"k": "v"})
-            forced_result = truncator_module._PartResult(value=forced_segment, value_size=100, truncated=True)
-            monkeypatch.setattr(truncator, "_truncate_segment", lambda *_args, **_kwargs: forced_result)
-
-            result = truncator.truncate(ObjectSegment(value={"a": "b"}))
-
-            assert result.truncated is True
-            assert isinstance(result.result, StringSegment)

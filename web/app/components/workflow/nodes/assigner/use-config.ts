@@ -2,10 +2,9 @@ import type { ValueSelector, Var } from '../../types'
 import type { AssignerNodeOperation, AssignerNodeType } from './types'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo } from 'react'
-import { useStoreApi } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 import { useGetAvailableVars } from './hooks'
 import { WriteMode, writeModeTypesNum } from './types'
@@ -24,16 +23,12 @@ const useConfig = (id: string, rawPayload: AssignerNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
   const isChatflow = useAtomValue(isChatflowAtom)
   const getAvailableVars = useGetAvailableVars()
+  const { getNodeById, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
 
-  const store = useStoreApi()
-  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
-
-  const { getNodes } = store.getState()
-  const currentNode = getNodes().find((n) => n.id === id)
+  const currentNode = getNodeById(id)
+  const parentNode = currentNode?.parentId ? getNodeById(currentNode.parentId) : undefined
   const isInIteration = payload.isInIteration
-  const iterationNode = isInIteration
-    ? getNodes().find((n) => n.id === currentNode!.parentId)
-    : null
+  const iterationNode = isInIteration ? parentNode : null
   const availableNodes = useMemo(() => {
     return getBeforeNodesInSameBranchIncludeParent(id)
   }, [getBeforeNodesInSameBranchIncludeParent, id])

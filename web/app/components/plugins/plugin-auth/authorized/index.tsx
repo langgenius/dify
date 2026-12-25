@@ -5,18 +5,12 @@ import type {
   PopoverProps,
 } from '@langgenius/dify-ui/popover'
 import type { ComponentProps, ReactElement } from 'react'
+import type { EditedApiKey } from '../authorize/api-key-dialog'
 import type { Credential, PluginPayload } from '../types'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -24,12 +18,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import Authorize from '../authorize'
-import ApiKeyModal from '../authorize/api-key-modal'
-import {
-  useDeletePluginCredentialHook,
-  useSetPluginDefaultCredentialHook,
-  useUpdatePluginCredentialHook,
-} from '../hooks/use-credential'
+import { ApiKeyDialogContent } from '../authorize/api-key-dialog'
+import { DeleteCredentialDialogContent } from '../delete-credential-dialog-content'
+import { useDeletePluginCredentialHook } from '../hooks/use-credential'
+import { useIsSavingApiKey } from '../hooks/use-credential-saving'
+import { usePluginAuthAction } from '../hooks/use-plugin-auth-action'
 import { CredentialTypeEnum } from '../types'
 import Item from './item'
 
@@ -51,6 +44,9 @@ type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'
     onUpdate?: () => void
     notAllowCustomCredential?: boolean
   }
+/** Without a credential, the dialog creates one. */
+type ApiKeyDialogPayload = { credential?: EditedApiKey }
+
 const Authorized = ({
   pluginPayload,
   credentials,
@@ -73,7 +69,7 @@ const Authorized = ({
   notAllowCustomCredential,
 }: AuthorizedProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments', 'plugin'])
-  const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
+  const { canCreateCredential, canManageCredential } = useCredentialPermissions()
   const [isLocalOpen, setIsLocalOpen] = useState(false)
   const popoverActionsRef = useRef<PopoverActions>(null)
   const mergedIsOpen = isOpen ?? isLocalOpen
@@ -90,109 +86,36 @@ const Authorized = ({
   const apiKeyCredentials = credentials.filter(
     (credential) => credential.credential_type === CredentialTypeEnum.API_KEY,
   )
-  const pendingOperationCredentialIdRef = useRef<string | null>(null)
-  const [deleteCredentialId, setDeleteCredentialId] = useState<string | null>(null)
-  const { mutateAsync: deletePluginCredential } = useDeletePluginCredentialHook(pluginPayload)
-  const openConfirm = useCallback(
-    (credentialId?: string) => {
-      if (!canManageCredential) return
-
-      popoverActionsRef.current?.close()
-      if (credentialId) pendingOperationCredentialIdRef.current = credentialId
-
-      setDeleteCredentialId(pendingOperationCredentialIdRef.current)
-    },
-    [canManageCredential],
+  const { doingAction, handleSetDefault, handleRename } = usePluginAuthAction(
+    pluginPayload,
+    onUpdate,
   )
-  const closeConfirm = useCallback(() => {
-    setDeleteCredentialId(null)
-    pendingOperationCredentialIdRef.current = null
-  }, [])
-  const [doingAction, setDoingAction] = useState(false)
-  const doingActionRef = useRef(doingAction)
-  const handleSetDoingAction = useCallback((doing: boolean) => {
-    doingActionRef.current = doing
-    setDoingAction(doing)
-  }, [])
-  const handleConfirm = useCallback(async () => {
-    if (doingActionRef.current || !canManageCredential) return
-    if (!pendingOperationCredentialIdRef.current) {
-      setDeleteCredentialId(null)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<string>())
+  const { mutateAsync: deleteCredential, isPending: isDeleting } =
+    useDeletePluginCredentialHook(pluginPayload)
+  const handleDelete = async (credentialId: string) => {
+    if (isDeleting || doingAction || !canManageCredential) return
+    try {
+      await deleteCredential({ credential_id: credentialId })
+    } catch {
       return
     }
-    try {
-      handleSetDoingAction(true)
-      await deletePluginCredential({ credential_id: pendingOperationCredentialIdRef.current })
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      onUpdate?.()
-      setDeleteCredentialId(null)
-      pendingOperationCredentialIdRef.current = null
-    } finally {
-      handleSetDoingAction(false)
-    }
-  }, [canManageCredential, deletePluginCredential, onUpdate, t, handleSetDoingAction])
-  const [editValues, setEditValues] = useState<Record<string, unknown> | null>(null)
-  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false)
-  const handleEdit = useCallback(
-    (id: string, values: Record<string, unknown>) => {
-      if (!canManageCredential) return
-
-      popoverActionsRef.current?.close()
-      pendingOperationCredentialIdRef.current = id
-      setEditValues(values)
-      setIsApiKeyModalOpen(true)
-    },
-    [canManageCredential],
-  )
-  const handleApiKeyModalOpenChange = useCallback((open: boolean) => {
-    setIsApiKeyModalOpen(open)
-    if (!open) pendingOperationCredentialIdRef.current = null
-  }, [])
-  // Lifted state for the "+ Add API Key" modal so it isn't unmounted when the
-  // popover closes due to outside-click detection on the modal's portal.
-  const [isAddApiKeyOpen, setIsAddApiKeyOpen] = useState(false)
-  const handleAddApiKeyClick = () => {
-    if (!canCreateCredential) return
-
-    popoverActionsRef.current?.close()
-    setIsAddApiKeyOpen(true)
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    onUpdate?.()
+    deleteDialog.close()
   }
-  const handleRemove = useCallback(() => {
+  const openDeleteDialog = (credentialId: string) => {
     if (!canManageCredential) return
 
-    setDeleteCredentialId(pendingOperationCredentialIdRef.current)
-  }, [canManageCredential])
-  const { mutateAsync: setPluginDefaultCredential } =
-    useSetPluginDefaultCredentialHook(pluginPayload)
-  const handleSetDefault = useCallback(
-    async (id: string) => {
-      if (doingActionRef.current || !canUseCredential) return
-      try {
-        handleSetDoingAction(true)
-        await setPluginDefaultCredential(id)
-        toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-        onUpdate?.()
-      } finally {
-        handleSetDoingAction(false)
-      }
-    },
-    [canUseCredential, setPluginDefaultCredential, onUpdate, t, handleSetDoingAction],
-  )
-  const { mutateAsync: updatePluginCredential } = useUpdatePluginCredentialHook(pluginPayload)
-  const handleRename = useCallback(
-    async (payload: { credential_id: string; name: string }) => {
-      if (doingActionRef.current || !canManageCredential) return
-      try {
-        handleSetDoingAction(true)
-        await updatePluginCredential(payload)
-        toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-        onUpdate?.()
-      } finally {
-        handleSetDoingAction(false)
-      }
-    },
-    [canManageCredential, updatePluginCredential, t, handleSetDoingAction, onUpdate],
-  )
+    popoverActionsRef.current?.close()
+    deleteDialog.openWithPayload(credentialId)
+  }
+  const [apiKeyDialog] = useState(() => createDialogHandle<ApiKeyDialogPayload>())
+  const isSavingApiKey = useIsSavingApiKey(pluginPayload)
+  const openApiKeyDialog = (payload: ApiKeyDialogPayload) => {
+    popoverActionsRef.current?.close()
+    apiKeyDialog.openWithPayload(payload)
+  }
   const unavailableCredentials = credentials.filter((credential) => credential.not_allowed_to_use)
   const unavailableCredential = credentials.find(
     (credential) => credential.not_allowed_to_use && credential.is_default,
@@ -280,7 +203,7 @@ const Authorized = ({
                       key={credential.id}
                       credential={credential}
                       disableEdit
-                      onDelete={openConfirm}
+                      onDelete={openDeleteDialog}
                       onSetDefault={handleSetDefault}
                       onRename={handleRename}
                       disableSetDefault={disableSetDefault}
@@ -305,8 +228,8 @@ const Authorized = ({
                     <Item
                       key={credential.id}
                       credential={credential}
-                      onDelete={openConfirm}
-                      onEdit={handleEdit}
+                      onDelete={openDeleteDialog}
+                      onEdit={(credential) => openApiKeyDialog({ credential })}
                       onSetDefault={handleSetDefault}
                       disableSetDefault={disableSetDefault}
                       disableRename
@@ -330,7 +253,7 @@ const Authorized = ({
                     canOAuth={canOAuth}
                     canApiKey={canApiKey}
                     onUpdate={onUpdate}
-                    onApiKeyClick={handleAddApiKeyClick}
+                    onApiKeyClick={() => openApiKeyDialog({})}
                   />
                 </div>
               </>
@@ -338,48 +261,39 @@ const Authorized = ({
           </div>
         </PopoverContent>
       </Popover>
-      <AlertDialog open={!!deleteCredentialId} onOpenChange={(open) => !open && closeConfirm()}>
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['list.delete.title'], { ns: 'datasetDocuments' })}
-            </AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={!canManageCredential || doingAction}
-              onClick={handleConfirm}
-            >
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload: credentialId }) => (
+          <DeleteCredentialDialogContent
+            isDeleting={isDeleting}
+            disabled={!canManageCredential || doingAction}
+            onConfirm={() => {
+              if (credentialId) void handleDelete(credentialId)
+            }}
+          />
+        )}
       </AlertDialog>
-      {!!editValues && (
-        <ApiKeyModal
-          open={isApiKeyModalOpen}
-          onOpenChange={handleApiKeyModalOpenChange}
-          pluginPayload={pluginPayload}
-          editValues={editValues}
-          onClose={() => handleApiKeyModalOpenChange(false)}
-          onRemove={handleRemove}
-          disabled={!canManageCredential || doingAction}
-          onUpdate={onUpdate}
-        />
-      )}
-      {isAddApiKeyOpen && (
-        <ApiKeyModal
-          open={isAddApiKeyOpen}
-          onOpenChange={setIsAddApiKeyOpen}
-          pluginPayload={pluginPayload}
-          onClose={() => setIsAddApiKeyOpen(false)}
-          disabled={!canCreateCredential || doingAction}
-          onUpdate={onUpdate}
-        />
-      )}
+      <Dialog
+        handle={apiKeyDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingApiKey && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <ApiKeyDialogContent
+            pluginPayload={pluginPayload}
+            credential={payload?.credential}
+            disabled={payload?.credential ? !canManageCredential : !canCreateCredential}
+            onClose={() => apiKeyDialog.close()}
+            onUpdate={onUpdate}
+          />
+        )}
+      </Dialog>
     </>
   )
 }

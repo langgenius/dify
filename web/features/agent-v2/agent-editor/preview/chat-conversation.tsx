@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatConfig } from './chat-config'
@@ -13,8 +11,16 @@ import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -28,7 +34,7 @@ import { getAvatarInitial } from '@/utils/avatar'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import styles from './chat-layout.module.css'
 
-const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
+const Chat = lazy(() => import('@/app/components/base/chat/chat'))
 
 const stopAgentChatMessageResponding = (agentId: string, taskId: string) => {
   return consoleClient.agent.byAgentId.chatMessages.byTaskId.stop.post({
@@ -126,6 +132,16 @@ export function AgentPreviewChatConversation({
   const { t } = useTranslation(['agentV2'])
   const docLink = useDocLink()
   const queryClient = useQueryClient()
+  const runLimitToastId = `agent-run-limit:${agentId}`
+  const mountedRunLimitToastIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    mountedRunLimitToastIdRef.current = runLimitToastId
+    return () => {
+      if (mountedRunLimitToastIdRef.current === runLimitToastId)
+        mountedRunLimitToastIdRef.current = null
+      toast.dismiss(runLimitToastId)
+    }
+  }, [runLimitToastId])
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
@@ -217,6 +233,7 @@ export function AgentPreviewChatConversation({
               fetchAgentSuggestedQuestions(agentId, responseItemId),
             onNotifyError: (message, errorCode) => {
               if (errorCode === 'agent_run_limit_exceeded') {
+                if (mountedRunLimitToastIdRef.current !== runLimitToastId) return
                 // The backend currently uses the same code for time and request-count limits.
                 // Pydantic AI's request-count error includes its `request_limit` field name.
                 const errorMessage = message.includes('request_limit')
@@ -226,10 +243,12 @@ export function AgentPreviewChatConversation({
                     )
                   : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
                 toast.error(errorMessage, {
+                  id: runLimitToastId,
                   description: (
                     <TextLink
                       href={docLink('/use-dify/build/new-agent/build#publish')}
                       target="_blank"
+                      onClick={() => toast.dismiss(runLimitToastId)}
                     >
                       {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
                     </TextLink>
@@ -273,6 +292,7 @@ export function AgentPreviewChatConversation({
       onCurrentSessionConversationIdChange,
       onSaveDraftBeforeRun,
       queryClient,
+      runLimitToastId,
       sendMessage,
       t,
     ],
@@ -314,45 +334,47 @@ export function AgentPreviewChatConversation({
   }, [isEmptyChat, isResponding, isSendPending, onRuntimeStateChange])
 
   return (
-    <Chat
-      answerActionPosition={answerActionPosition}
-      config={config}
-      speechToTextTarget={speechToTextTarget}
-      onBeforeSpeechToText={onBeforeSpeechToText}
-      chatList={chatList}
-      isResponding={isResponding}
-      sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
-      sendButtonLoading={sendButtonLoading}
-      chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
-      chatContainerInnerClassName={cn(
-        'mx-auto',
-        chatContentClassName,
-        isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
-      )}
-      chatFooterClassName={
-        isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
-      }
-      chatFooterInnerClassName="max-w-full"
-      suggestedQuestions={suggestedQuestions}
-      onSend={doSend}
-      inputs={inputs}
-      inputsForm={inputsForm}
-      onRegenerate={doRegenerate}
-      switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
-      onStopResponding={doStopResponding}
-      noChatInput
-      showRegenerate
-      questionIcon={
-        <Avatar size="xl" role="img" aria-label={userProfile.name}>
-          <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-          <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-        </Avatar>
-      }
-      onAnnotationEdited={handleAnnotationEdited}
-      onAnnotationAdded={handleAnnotationAdded}
-      onAnnotationRemoved={handleAnnotationRemoved}
-      renderAgentContent={AgentRosterResponseContent}
-      noSpacing
-    />
+    <Suspense fallback={null}>
+      <Chat
+        answerActionPosition={answerActionPosition}
+        config={config}
+        speechToTextTarget={speechToTextTarget}
+        onBeforeSpeechToText={onBeforeSpeechToText}
+        chatList={chatList}
+        isResponding={isResponding}
+        sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
+        sendButtonLoading={sendButtonLoading}
+        chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
+        chatContainerInnerClassName={cn(
+          'mx-auto',
+          chatContentClassName,
+          isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
+        )}
+        chatFooterClassName={
+          isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
+        }
+        chatFooterInnerClassName="max-w-full"
+        suggestedQuestions={suggestedQuestions}
+        onSend={doSend}
+        inputs={inputs}
+        inputsForm={inputsForm}
+        onRegenerate={doRegenerate}
+        switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
+        onStopResponding={doStopResponding}
+        noChatInput
+        showRegenerate
+        questionIcon={
+          <Avatar size="xl" role="img" aria-label={userProfile.name}>
+            <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
+            <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
+          </Avatar>
+        }
+        onAnnotationEdited={handleAnnotationEdited}
+        onAnnotationAdded={handleAnnotationAdded}
+        onAnnotationRemoved={handleAnnotationRemoved}
+        renderAgentContent={AgentRosterResponseContent}
+        noSpacing
+      />
+    </Suspense>
   )
 }

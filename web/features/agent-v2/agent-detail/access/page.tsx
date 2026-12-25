@@ -1,5 +1,3 @@
-'use client'
-
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -11,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSectionSurface } from '../section-surface'
@@ -36,7 +34,7 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
     }),
   )
   const agent = agentQuery.data
-  const capabilities = getAgentACLCapabilities(agent?.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent?.permission_keys)
 
   return (
     <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.access'])}>

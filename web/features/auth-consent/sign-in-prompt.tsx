@@ -1,10 +1,8 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Link } from 'react-router'
 import { setPostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
-import Link from '@/next/link'
 
 type Props = {
   returnUrl: string
@@ -17,7 +15,7 @@ export function SignInPrompt({ returnUrl, label, children }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <Link
-        href={`/signin?redirect_url=${encodeURIComponent(returnUrl)}`}
+        to={`/signin?redirect_url=${encodeURIComponent(returnUrl)}`}
         className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'w-full')}
         onClick={() => setPostLoginRedirect(returnUrl)}
       >

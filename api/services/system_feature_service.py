@@ -101,6 +101,11 @@ class SystemFeatureService:
         return edition == DeploymentEdition.ENTERPRISE
 
     @staticmethod
+    def can_deploy_apps() -> bool:
+        """Return whether apps of this deployment can be deployed to Enterprise environments."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
     def has_account_billing(*, deployment_edition: DeploymentEdition) -> bool:
         """Return whether account and workspace lifecycle operations use hosted billing."""
         return deployment_edition == DeploymentEdition.CLOUD

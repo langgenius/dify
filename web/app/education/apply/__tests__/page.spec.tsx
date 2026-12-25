@@ -1,15 +1,23 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
+import type { MyPermissionsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { ORPCError } from '@orpc/client'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EducationApplyPage from '@/app/education/apply/application-form'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
+import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
+import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockConsoleState: Record<string, unknown> = {}
 const mockGetSubscription = vi.hoisted(() => vi.fn())
+const mockGetMyPermissions = vi.hoisted(() => vi.fn())
 const mockEducationAdd = vi.hoisted(() => vi.fn())
 const mockSwitchWorkspace = vi.hoisted(() => vi.fn())
 const mockWorkspaces = vi.hoisted(() => [
@@ -31,10 +39,6 @@ vi.mock('@/context/workspace-state', async () => {
   const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
   return createWorkspaceStateModuleMock(() => mockConsoleState)
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
 
 vi.mock('@/service/common-queries', () => ({
   logoutMutationOptions: () => ({ mutationFn: vi.fn() }),
@@ -59,6 +63,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'account.education.post': mockEducationAdd,
       'account.education.get': async () => ({ is_student: true }),
       'workspaces.get': async () => ({ workspaces: mockWorkspaces }),
+      'workspaces.current.rbac.myPermissions.get': mockGetMyPermissions,
       'workspaces.switch.post': mockSwitchWorkspace,
     }),
   }
@@ -76,16 +81,32 @@ const setupContext = (isCurrentWorkspaceManager: boolean) => {
   }
 }
 
-const renderPage = (isEducationAccount = true) => {
+const renderPage = (
+  isEducationAccount = true,
+  {
+    plan = 'sandbox',
+    rbacEnabled = false,
+    workspacePermissionKeys = [],
+  }: {
+    plan?: 'sandbox' | 'professional' | 'team'
+    rbacEnabled?: boolean
+    workspacePermissionKeys?: string[] | null
+  } = {},
+) => {
+  const queryClient = createConsoleQueryClient({ caches: createErrorToastCaches() })
   const { wrapper } = createConsoleQueryWrapper({
-    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+    queryClient,
     accountProfile: mockConsoleState.userProfile as Partial<GetAccountProfileResponse>,
     educationStatus: { is_student: isEducationAccount },
-    workspacePermissionKeys: null,
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
-  return render(<EducationApplyPage token="education-token" plan="sandbox" />, {
-    wrapper,
-  })
+  return {
+    queryClient,
+    ...render(<EducationApplyPage token="education-token" plan={plan} />, {
+      wrapper,
+    }),
+  }
 }
 
 describe('EducationApplyPage billing boundary', () => {
@@ -149,6 +170,120 @@ describe('EducationApplyPage billing boundary', () => {
     expect(
       screen.queryByRole('button', { name: 'education.useEducationDiscount' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('enforces billing.manage under RBAC for Sandbox education checkout', () => {
+    setupContext(false)
+    renderPage(true, { rbacEnabled: true, workspacePermissionKeys: ['billing.manage'] })
+    expect(
+      screen.getByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+  })
+
+  it('blocks Sandbox education checkout under RBAC without billing.manage', () => {
+    setupContext(true)
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    expect(
+      screen.getByText('education.applied.noPaymentPermission.description'),
+    ).toBeInTheDocument()
+  })
+
+  it('enforces billing.subscription.manage under RBAC for active-subscription billing portal access', () => {
+    setupContext(false)
+    renderPage(true, {
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    expect(screen.getByText('education.applied.activeSubscription.description')).toBeInTheDocument()
+  })
+
+  it('waits for RBAC permissions while pending instead of showing no payment permission', async () => {
+    setupContext(true)
+    const pendingPermissions = createDeferred<MyPermissionsResponse>()
+    mockGetMyPermissions.mockReturnValue(pendingPermissions.promise)
+
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: null,
+    })
+
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(
+      screen.queryByText('education.applied.noPaymentPermission.description'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'education.useEducationDiscount' }),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingPermissions.resolve(createWorkspacePermissionsFixture(['billing.manage']))
+    })
+
+    expect(
+      await screen.findByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a retryable error instead of no payment permission when RBAC permissions fail to load', async () => {
+    setupContext(true)
+    const retryPermissions = createDeferred<MyPermissionsResponse>()
+    mockGetMyPermissions
+      .mockRejectedValueOnce(new Error('Permission service unavailable'))
+      .mockReturnValueOnce(retryPermissions.promise)
+
+    const user = userEvent.setup()
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: null,
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.error')
+    expect(
+      screen.queryByText('education.applied.noPaymentPermission.description'),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+
+    await act(async () => {
+      retryPermissions.resolve(createWorkspacePermissionsFixture(['billing.manage']))
+    })
+
+    expect(
+      await screen.findByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+    expect(mockGetMyPermissions).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps loaded RBAC permissions when a background refetch fails', async () => {
+    setupContext(false)
+    mockGetMyPermissions.mockRejectedValueOnce(new Error('Background refetch failed'))
+
+    const { queryClient } = renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.manage'],
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
+      })
+    })
+
+    expect(mockGetMyPermissions).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('reloads the current URL after switching workspaces', async () => {

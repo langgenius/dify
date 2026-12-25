@@ -18,10 +18,13 @@ import { createMutationInvalidation } from '@/service/console/mutation-invalidat
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithQuery,
+  renderWithConsoleQuery as renderWithQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'
+
+const renderWithQuery = createRouterTestRenderer(renderWithQueryWithoutRouter)
 
 let mockWorkspacePermissionKeys: string[] = ['tool.manage', 'plugin.install']
 let queryClient = createConsoleQueryClient()
@@ -80,13 +83,13 @@ vi.mock('@/service/console', async (importOriginal) => {
       }),
       'workspaces.current.plugin.install.marketplace.post': api.install,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
       }),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
     }),
   }
 })
@@ -472,8 +475,8 @@ describe('ToolPicker', () => {
       if (filter === 'search') {
         await user.type(screen.getByRole('searchbox', { name: 'plugin.searchTools' }), 'plugin')
       } else {
-        await user.click(screen.getByRole('button', { name: 'pluginTags.allTags' }))
-        await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.weather' }))
+        await user.click(screen.getByRole('combobox', { name: 'pluginTags.allTags' }))
+        await user.click(screen.getByRole('option', { name: 'pluginTags.tags.weather' }))
         await user.keyboard('{Escape}')
       }
 

@@ -5,8 +5,6 @@ import { GET as refreshSession } from '@/app/auth/refresh/route'
 import * as consoleServer from '@/service/console/server'
 import { GET } from '../route'
 
-vi.mock('server-only', () => ({}))
-
 vi.mock('@/config', () => ({
   API_PREFIX: 'https://dify.example/console/api',
   CSRF_COOKIE_NAME: () => 'csrf_token',

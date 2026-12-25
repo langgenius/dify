@@ -17,7 +17,7 @@ import { SwitchSkeletonDemo } from './demos/skeleton'
 
 - Use `Switch` for an on/off setting that takes effect immediately. Use `Checkbox` for a boolean value saved with its form, and `Toggle` for the pressed state of a button.
 - Label the switch with a visible `FieldLabel` that wraps it. Use `aria-label` only when no visible label exists.
-- When the change is saved remotely, control `checked` and set `loading` while the request is pending. `loading` blocks interaction, sets `aria-busy` and shows a spinner at `md` and `lg` sizes; update `checked` once the save succeeds.
+- When the change is saved remotely, control `checked` and set `loading` while the request is pending. `loading` blocks further presses; update `checked` once the save succeeds.
 - While the saved value itself is still loading, render `SwitchSkeleton` at the same `size` instead of a switch with a guessed value.
 - Use `disabled` for a setting the user cannot change, and say why in `FieldDescription`.
 - `Switch` takes either `checked` or `defaultChecked`, not both.
@@ -39,8 +39,6 @@ import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 </Field>
 ```
 
-`Switch` renders its own thumb and loading spinner. `SwitchSkeleton` is a standalone placeholder with the same sizes.
-
 ## Examples
 
 ### Sizes
@@ -61,7 +59,7 @@ The switch keeps its current value and ignores further presses while the change 
 
 ### Skeleton
 
-Render `SwitchSkeleton` at the matching `size` while the saved preference is still loading, rather than guessing an initial value.
+The skeleton holds the place of a preference that has not loaded yet.
 
 <Demo preview={<SwitchSkeletonDemo />}>
   <include meta='title="skeleton.tsx"'>./demos/skeleton.tsx</include>

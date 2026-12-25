@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Hotkey } from '@tanstack/react-hotkeys'

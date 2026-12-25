@@ -1,5 +1,3 @@
-'use client'
-
 import type { ZendeskRuntime } from './runtime'
 import { useEffect, useSyncExternalStore } from 'react'
 import { getAppliedLocale } from './locale'
@@ -26,11 +24,7 @@ type ZendeskScriptProps = {
 }
 
 export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: ZendeskScriptProps) {
-  const { attempt, status } = useSyncExternalStore(
-    runtime.subscribe,
-    runtime.getSnapshot,
-    runtime.getServerSnapshot,
-  )
+  const { attempt, status } = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
 
   useEffect(() => {
     if (status !== 'ready') return

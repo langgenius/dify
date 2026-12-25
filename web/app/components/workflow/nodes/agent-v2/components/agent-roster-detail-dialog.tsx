@@ -15,7 +15,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { EditInConsoleLink } from './edit-in-console-link'
 import { InlineAgentLoading } from './inline-agent-loading'
 
@@ -38,7 +38,7 @@ export function AgentRosterDetailDialogContent({
   ...props
 }: AgentRosterDetailDialogContentProps) {
   const { t } = useTranslation(['workflowAgent', 'common'])
-  const canConfigureAgent = getAgentACLCapabilities(agent.permission_keys).canConfigure
+  const canConfigureAgent = useAgentACLCapabilities(agent.permission_keys).canConfigure
 
   return (
     <DialogPortal container={container}>
@@ -47,8 +47,8 @@ export function AgentRosterDetailDialogContent({
         <DialogPopup
           className={(state) =>
             cn(
-              'pointer-events-auto fixed top-14 bottom-1 flex min-h-0 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl bg-components-panel-bg text-text-primary shadow-2xl ring-[0.5px] shadow-shadow-shadow-5 ring-divider-subtle outline-hidden',
-              'transition-[transform,opacity] duration-200 data-ending-style:translate-x-full data-ending-style:scale-100 data-starting-style:translate-x-full data-starting-style:scale-100 motion-reduce:transition-none',
+              'pointer-events-auto fixed top-14 bottom-1 flex min-h-0 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl bg-components-panel-bg text-text-primary shadow-2xl ring-[0.5px] shadow-shadow-shadow-5 ring-divider-subtle',
+              'transition-[translate] duration-200 data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none',
               typeof className === 'function' ? className(state) : className,
             )
           }

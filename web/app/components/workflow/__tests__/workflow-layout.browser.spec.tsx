@@ -1,22 +1,28 @@
+import type { ReactNode } from 'react'
 import type { Node } from '../types'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { WorkflowEditorLayout } from '@/app/components/workflow-app/components/workflow-editor-layout'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ResizableBuilderPanel } from '@/features/dify-builder/panel/resizable-panel'
+import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
+import { createDefaultModelFixture } from '@/test/console/model-provider'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { Workflow } from '..'
 import DatasetsDetailProvider from '../datasets-detail-store/provider'
+import ScrollToSelectedNodeButton from '../header/scroll-to-selected-node-button'
 import codeNode from '../nodes/code/default'
 import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
 import { BlockEnum, ControlMode, PromptRole } from '../types'
-import { createNode } from './fixtures'
+import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
+import { createNode, createStartNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     apps: {
       byAppId: {
@@ -54,15 +60,21 @@ function BuilderDock({ minimumEditorWidth }: { minimumEditorWidth?: number }) {
 }
 
 async function renderEditor({
+  mode = 'workflow',
   docked = false,
   withLayout = docked,
   viewportWidth = docked ? 1240 : 1400,
   nodes = [],
+  queryClient,
+  children,
 }: {
+  queryClient?: ReturnType<typeof createConsoleQueryWrapper>['queryClient']
+  mode?: 'workflow' | 'advanced-chat'
   docked?: boolean
   withLayout?: boolean
   viewportWidth?: number
   nodes?: Node[]
+  children?: ReactNode
 } = {}) {
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
   await page.viewport(viewportWidth, 760)
@@ -87,10 +99,12 @@ async function renderEditor({
             }}
           />
         }
-      />
+      >
+        {children}
+      </Workflow>
     </DatasetsDetailProvider>
   )
-  return renderWorkflowBrowserComponent(
+  const screen = await renderWorkflowBrowserComponent(
     <NavigationProvider>
       <NuqsTestingAdapter>
         <EventEmitterContextProvider>
@@ -107,10 +121,11 @@ async function renderEditor({
       </NuqsTestingAdapter>
     </NavigationProvider>,
     {
+      queryClient,
       resource: {
         kind: 'app',
         appId: TEST_APP_ID,
-        mode: 'workflow',
+        mode,
         collaborationEnabled: !nodes.length,
       },
       initialStoreState: {
@@ -128,8 +143,105 @@ async function renderEditor({
       historyStore: { nodes, edges: [] },
     },
   )
+  // Even a toolbar-only test must let the mount request reach this test's fake before teardown.
+  await expect
+    .poll(() => fake.console.apps.byAppId.workflows.draft.variables.get.mock.calls.length)
+    .toBeGreaterThan(0)
+  return screen
 }
 
+it('keeps Point and Talk visible and unavailable in comment mode', async () => {
+  const screen = await renderEditor({})
+  const toggle = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
+  await expect.element(toggle).toBeVisible()
+  await expect.element(toggle).toHaveAttribute('aria-disabled', 'true')
+})
+
+// spec: workflow-point-and-talk/type-without-speech-recognition
+it.each(['workflow', 'advanced-chat'] as const)(
+  'accepts typed instructions on the %s canvas without a speech model',
+  async (mode) => {
+    const screen = await renderEditor({
+      mode,
+      nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
+    })
+    const toggle = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
+    await toggle.click()
+    const picker = screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' })
+    await expect.element(picker).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    const input = screen.getByRole('textbox', {
+      name: 'workflowGenerator.workflowGenerator.instruction',
+    })
+    await expect.element(input).toHaveFocus()
+    await expect.element(picker).toBeDisabled()
+    await input.fill('Add a search node')
+    input
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+      )
+    await expect.element(input).toHaveValue('Add a search node')
+    await userEvent.keyboard('{Escape}')
+    await expect.element(toggle).toHaveFocus()
+  },
+)
+
+// spec: workflow-point-and-talk/open-voice-input-in-either-editor
+it.each(['workflow', 'advanced-chat'] as const)(
+  'opens voice input from the %s canvas',
+  async (mode) => {
+    const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
+    const screen = await renderEditor({
+      queryClient,
+      mode,
+      nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
+    })
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.defaultModel.get.queryKey({
+        input: { query: { model_type: 'speech2text' } },
+      }),
+      { data: createDefaultModelFixture({ model: 'whisper-1', model_type: 'speech2text' }) },
+    )
+    const button = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
+    await expect.element(button).toBeVisible()
+    const note = screen.getByRole('button', { name: 'workflow.nodes.note.addNote' })
+    const aiRect = button.element().getBoundingClientRect()
+    const noteRect = note.element().getBoundingClientRect()
+    expect(Math.abs(aiRect.left - noteRect.left)).toBeLessThan(3)
+    expect(aiRect.top).toBeLessThan(noteRect.top)
+    await button.click()
+    await expect
+      .element(screen.getByRole('status').filter({ hasText: 'workflow.pointAndTalk.hint' }))
+      .toBeInTheDocument()
+  },
+)
+
+it('scrolls to a node added outside the viewport after the canvas loads', async () => {
+  const screen = await renderEditor({
+    // Leave the Start node visible at the right edge so its successor lands off-screen.
+    viewportWidth: 1200,
+    nodes: [createStartNode({ position: { x: 930, y: 160 }, data: { variables: [] } })],
+    children: (
+      <div className="absolute top-4 left-1/2">
+        <CanvasNodesCatalogProbe />
+        <ScrollToSelectedNodeButton />
+      </div>
+    ),
+  })
+  const canvas = screen.getByRole('region', { name: 'app.types.workflow' })
+  const add = canvas.getByRole('button', { name: 'workflow.common.addBlock' })
+  await expect.element(add).toBeInTheDocument()
+  add.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await screen.getByRole('button', { name: 'workflow.blocks.code' }).click()
+
+  const target = canvas.getByText('workflow.blocks.code', { exact: true })
+  await expect.element(target).toBeInTheDocument()
+  await expect.element(target).not.toBeInViewport()
+  await screen.getByRole('button', { name: 'workflow.panel.scrollToSelectedNode' }).click()
+  await expect.element(target).toBeInViewport({ ratio: 1 })
+})
 it('keeps the debug controls next to the Builder dock as it widens and the window narrows', async () => {
   window.localStorage.removeItem('dify-builder-panel-width')
   const screen = await renderEditor({ docked: true })

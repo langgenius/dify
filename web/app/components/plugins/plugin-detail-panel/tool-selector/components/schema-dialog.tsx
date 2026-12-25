@@ -1,4 +1,3 @@
-'use client'
 import type { Field } from '@/app/components/workflow/nodes/llm/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {

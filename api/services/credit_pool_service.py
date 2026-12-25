@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from core.credit_usage import normalize_credit_usage_app_type, normalize_credit_usage_created_by
 from core.errors.error import InsufficientHostedCreditsError
-from models.enums import ProviderQuotaType
+from enums.provider import ProviderQuotaType
 from services.errors.billing import BillingUpstreamUnavailableError
 
 logger = logging.getLogger(__name__)

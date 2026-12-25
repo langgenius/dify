@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DocumentDetailResponse,
   SegmentBatchImportStatusResponse,
@@ -26,24 +24,31 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Separator } from '@langgenius/dify-ui/separator'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { useQueryStates } from 'nuqs'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import FloatRightContainer from '@/app/components/base/float-right-container'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { ContextSelectorProvider } from '@/context/selector-provider'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -51,6 +56,7 @@ import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Operations from '../components/operations'
 import { RenameDocumentForm } from '../components/rename-document-form'
+import { documentListParsers, serializeDocumentListQuery } from '../route-query'
 import StatusItem from '../status-item'
 import BatchModal from './batch-modal'
 import Completed from './completed'
@@ -75,28 +81,19 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       meta: { errorToast: false },
     }),
   )
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [listQuery] = useQueryStates(documentListParsers)
   const { t } = useTranslation(['common', 'datasetDocuments', 'navigation'])
   const describeRequestError = useRequestErrorDescriber()
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getDatasetACLCapabilities(dataset, permissionContext),
+    [dataset, permissionContext],
   )
   const canEditDocument = datasetACLCapabilities.canEdit
   const [isMetadataPanelOpen, setIsMetadataPanelOpen] = useState(true)
@@ -136,9 +133,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -162,9 +158,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -204,10 +199,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   )
 
   const backToPrev = useCallback(() => {
-    const queryString = searchParams.toString()
-    const backPath = `/datasets/${datasetId}/documents${queryString ? `?${queryString}` : ''}`
-    router.push(backPath)
-  }, [searchParams, datasetId, router])
+    void navigate(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
+  }, [listQuery, datasetId, navigate])
 
   const isDetailLoading = !documentDetail && !error
 
@@ -331,7 +324,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
 
   const metadataPanel = docDetail && (
     <Metadata
-      className={cn(isBelowSm && 'me-2 mt-3')}
+      className={cn(isBelowSm && 'w-full')}
       datasetId={datasetId}
       documentId={documentId}
       docDetail={docDetail}
@@ -365,7 +358,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           <DocumentTitle
             datasetId={datasetId}
             document={documentDetail}
-            wrapperCls="mr-2"
+            wrapperCls="me-2"
             parentMode={parentMode}
           />
           <div className="flex flex-wrap items-center">
@@ -497,28 +490,34 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
               )}
             </div>
           )}
-          <FloatRightContainer
-            showClose
-            isOpen={showMetadata}
-            onClose={() => setShowMetadata(false)}
-            presentation={isBelowSm ? 'drawer' : 'inline'}
-            panelClassName="justify-start!"
-          >
-            {metadataPanel &&
-              (isBelowSm ? (
-                metadataPanel
-              ) : (
-                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
-                  <ScrollAreaViewport className="overscroll-contain">
-                    {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
-                    <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
-                  </ScrollAreaViewport>
-                  <ScrollAreaScrollbar orientation="vertical">
-                    <ScrollAreaThumb />
-                  </ScrollAreaScrollbar>
-                </ScrollArea>
-              ))}
-          </FloatRightContainer>
+          {isBelowSm ? (
+            <Sheet open={isMetadataDrawerOpen} onOpenChange={setIsMetadataDrawerOpen}>
+              <SheetContent className="w-96">
+                <SheetHeader>
+                  <SheetTitle>
+                    {t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}
+                  </SheetTitle>
+                  <SheetHeaderCloseButton
+                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  />
+                </SheetHeader>
+                <SheetBody>{metadataPanel}</SheetBody>
+              </SheetContent>
+            </Sheet>
+          ) : (
+            isMetadataPanelOpen &&
+            metadataPanel && (
+              <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollAreaViewport className="overscroll-contain">
+                  {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
+                  <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar orientation="vertical">
+                  <ScrollAreaThumb />
+                </ScrollAreaScrollbar>
+              </ScrollArea>
+            )
+          )}
         </div>
         <BatchModal
           isShow={batchModalVisible}

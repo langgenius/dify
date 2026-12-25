@@ -19,9 +19,11 @@ import type {
 } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
 import type { DeepPartial } from './system-features'
+import type { Permissions } from '@/app/components/plugins/types'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
+import { createElement, Fragment } from 'react'
 import { consoleQuery } from '@/service/console'
 import { createTestQueryClient } from '@/test/query-client'
 import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
@@ -58,6 +60,7 @@ type CurrentWorkspaceQueryProvider = {
 }
 
 const fallbackTrialModelsQueryKey = consoleQueryKey('trialModels.get')
+const pluginPolicyQueryKey = consoleQueryKey('workspaces.current.plugin.permission.fetch.get')
 const fallbackAppDslVersionQueryKey = consoleQueryKey('appDslVersion.get')
 
 const getTrialModelsQueryKey = () => {
@@ -246,6 +249,11 @@ export type ConsoleQueryTestOptions = {
    * Omit or pass `null` to leave it unseeded.
    */
   appDslVersion?: string | null
+  /**
+   * Who the workspace lets install and debug plugins. Everyone when omitted. Pass `null` to leave
+   * the query unseeded.
+   */
+  pluginPolicy?: Permissions | null
   queryClient?: QueryClient
 }
 
@@ -313,6 +321,13 @@ export const createConsoleQueryWrapper = (
       seedWorkspacePermissionsQuery(queryClient, options.workspacePermissionKeys)
     else ensureWorkspacePermissionsQuery(queryClient)
   }
+  if (options.pluginPolicy !== null) {
+    if (options.pluginPolicy || queryClient.getQueryData(pluginPolicyQueryKey) === undefined)
+      queryClient.setQueryData(
+        pluginPolicyQueryKey,
+        options.pluginPolicy ?? { install_permission: 'everyone', debug_permission: 'everyone' },
+      )
+  }
   if (options.trialModels !== null) {
     if (options.trialModels) seedTrialModels(queryClient, options.trialModels)
     else ensureTrialModels(queryClient)
@@ -340,6 +355,7 @@ export const renderWithConsoleQuery = (
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
     ...renderOptions
@@ -354,6 +370,7 @@ export const renderWithConsoleQuery = (
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
   })
@@ -363,7 +380,8 @@ export const renderWithConsoleQuery = (
 
 export const renderHookWithConsoleQuery = <Result, Props = void>(
   callback: (props: Props) => Result,
-  options: ConsoleQueryTestOptions & Omit<RenderHookOptions<Props>, 'wrapper'> = {},
+  /** `wrapper` renders inside the console providers, such as a `NavigationProvider`. */
+  options: ConsoleQueryTestOptions & RenderHookOptions<Props> = {},
 ): RenderHookResult<Result, Props> & {
   queryClient: QueryClient
   systemFeatures: GetSystemFeaturesResponse | null
@@ -378,11 +396,17 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
+    wrapper: InnerWrapper = Fragment,
     ...hookOptions
   } = options
-  const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
+  const {
+    wrapper: ConsoleWrapper,
+    queryClient,
+    systemFeatures,
+  } = createConsoleQueryWrapper({
     systemFeatures: sf,
     knowledgeFsFeatures,
     accountProfile,
@@ -392,9 +416,12 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
   })
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ConsoleWrapper, null, createElement(InnerWrapper, null, children))
   const rendered = renderHook(callback, { wrapper, ...hookOptions })
   return { ...rendered, queryClient, systemFeatures }
 }

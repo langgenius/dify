@@ -123,7 +123,7 @@ from repositories.workflow.version_repository import (
     update_workflow,
 )
 from services.app.access import AppRunAccessFilter
-from services.enterprise.enterprise_service import EnterpriseService
+from services.app.initial_access import start_like_source
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
@@ -919,6 +919,11 @@ class WorkflowService:
                 plan=publish_entitlement.plan if publish_entitlement is not None else None,
             )
 
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        tool_checks = WorkflowAgentPublishService.prepare_tool_checks(
+            session=session, tenant_id=app_model.tenant_id, app_id=app_model.id
+        )
         draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
@@ -950,9 +955,8 @@ class WorkflowService:
         if workflow_kind == WorkflowKind.EVALUATION:
             self._validate_evaluation_workflow_nodes(draft_workflow)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+            tool_checks=tool_checks,
             session=session,
             draft_workflow=draft_workflow,
         )
@@ -2480,7 +2484,7 @@ class WorkflowService:
             # opening another database transaction before calling Enterprise.
             identity = inspect(new_app).identity
             assert identity is not None
-            EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
+            start_like_source(source_app_id, str(identity[0]))
 
         return new_app
 

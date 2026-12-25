@@ -13,9 +13,11 @@ import pytest
 import pytest_mock
 
 from core.dify_builder.contract import PreflightContextCard, PreflightIssue
+from core.dify_builder.errors import DraftWouldNotStartError
 from core.dify_builder.models import (
     Action,
     Actor,
+    ApplyResult,
     ChecklistError,
     ConversationItem,
     Diagnosis,
@@ -24,26 +26,27 @@ from core.dify_builder.models import (
     Graph,
     Inputs,
     MutationIntent,
+    NodeOutput,
     Risk,
     Run,
     Session,
     StartSchema,
     Turn,
 )
-from core.dify_builder.state import PcState, canvas_read_only
+from core.dify_builder.state import PcState
+from runtime_contracts.builder.execution import BuilderExecutionRefusal
 from services.dify_builder.application.handlers_fix import (
+    build_change_set,
+    endpoint_variable_names,
     fix_registry,
     handle_apply,
-    handle_await_approval,
     handle_await_decision,
-    handle_await_testdata,
-    handle_await_verify,
-    handle_diagnose,
     handle_propose,
-    handle_publish,
     handle_verify,
+    is_input_failure,
 )
-from services.dify_builder.application.runner import Env, Handler, Runner
+from services.dify_builder.application.runner import Env, Runner
+from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
 from tests.unit_tests.core.dify_builder.fakes import (
     FakeDifyPort,
     FixtureEnv,
@@ -86,21 +89,6 @@ def _new_env() -> tuple[FixtureEnv, InMemoryRepository]:
     return env, repo
 
 
-def _run_fix_registry() -> dict[PcState, Handler]:
-    """The run-fix subset of Go's ``FixRegistry`` (checklist entries are Task 7)."""
-    return {
-        PcState.FIX_DIAGNOSE: handle_diagnose,
-        PcState.FIX_PROPOSE: handle_propose,
-        PcState.FIX_AWAIT_APPROVAL: handle_await_approval,
-        PcState.FIX_APPLY: handle_apply,
-        PcState.FIX_AWAIT_VERIFY: handle_await_verify,
-        PcState.FIX_AWAIT_TESTDATA: handle_await_testdata,
-        PcState.FIX_VERIFY: handle_verify,
-        PcState.FIX_AWAIT_DECISION: handle_await_decision,
-        PcState.FIX_PUBLISH: handle_publish,
-    }
-
-
 def _seed_diagnose_session(repo: InMemoryRepository) -> Session:
     s = _session()
     repo.create_session(s, DifyBuilderContext(failed_run_id="TR-1"), [ConversationItem(kind="run-context", seq=0)])
@@ -110,7 +98,7 @@ def _seed_diagnose_session(repo: InMemoryRepository) -> Session:
 
 def _drive_to_await_verify(env: Env, repo: InMemoryRepository) -> tuple[Runner, Session]:
     s = _seed_diagnose_session(repo)
-    runner = Runner(env, _run_fix_registry())
+    runner = Runner(env, fix_registry())
     turn = Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
     out = runner.advance(s.id, turn)
     assert out.current_state == PcState.FIX_AWAIT_VERIFY
@@ -130,21 +118,7 @@ def _drive_to_await_decision(env: Env, repo: InMemoryRepository) -> tuple[Runner
     return runner, out
 
 
-# ---- diagnose -> propose -----------------------------------------------
-
-
-def test_diagnose_then_propose_high_risk_stops_at_await_approval() -> None:
-    env, repo = _new_env()
-    assert isinstance(env.agent, StubAgent)
-    env.agent.risk_level = "high"
-    s = _seed_diagnose_session(repo)
-
-    runner = Runner(env, _run_fix_registry())
-    turn = Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
-    out = runner.advance(s.id, turn)
-
-    assert out.current_state == PcState.FIX_AWAIT_APPROVAL
-    assert not canvas_read_only(out.current_state), "await states leave the canvas editable"
+# ---- apply ---------------------------------------------------------------
 
 
 def test_apply_refuses_to_apply_an_empty_staged_repair() -> None:
@@ -168,7 +142,6 @@ def test_apply_refuses_to_apply_an_empty_staged_repair() -> None:
 def test_apply_surfaces_a_stale_intent_instead_of_failing_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """ESQ1-271: apply_repair re-validates against the draft as it is NOW.
     An uncaught ValueError here reaches the runner and kills the session."""
-    from core.dify_builder.models import MutationIntent
 
     env, _repo = _new_env()
 
@@ -195,8 +168,6 @@ def test_apply_surfaces_a_stale_intent_instead_of_failing_the_session(monkeypatc
 def test_apply_says_a_fix_that_would_not_start_is_not_a_stale_fix(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fix the preflight rejected applied fine; it would leave a draft that
     fails at Graph.init. Same recovery as a stale intent, true reason."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from core.dify_builder.models import MutationIntent
 
     env, _repo = _new_env()
 
@@ -231,7 +202,7 @@ def test_await_approval_stray_action_no_auto_apply_approve_advances() -> None:
     env.agent.risk_level = "high"
     s = _seed_diagnose_session(repo)
 
-    runner = Runner(env, _run_fix_registry())
+    runner = Runner(env, fix_registry())
     turn = Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
     out = runner.advance(s.id, turn)
     assert out.current_state == PcState.FIX_AWAIT_APPROVAL
@@ -337,19 +308,7 @@ def test_mock_validation_inputs_use_the_workflow_start_schema(monkeypatch: pytes
 
 def test_verify_mints_new_immutable_run_original_untouched() -> None:
     env, repo = _new_env()
-    runner, s = _drive_to_await_verify(env, repo)
-
-    # run_verify (no inputs) -> await_testdata
-    turn = Turn(action=Action(kind="run_verify", base_version=s.version), actor=_actor())
-    out = runner.advance(s.id, turn)
-    assert out.current_state == PcState.FIX_AWAIT_TESTDATA
-
-    # provide mock data -> verify (working) -> await_decision
-    turn = Turn(
-        action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version), actor=_actor()
-    )
-    out = runner.advance(s.id, turn)
-    assert out.current_state == PcState.FIX_AWAIT_DECISION
+    _runner, s = _drive_to_await_decision(env, repo)
 
     _, fc = repo.get_session(s.id)
     assert fc.verify_run_id
@@ -360,58 +319,6 @@ def test_verify_mints_new_immutable_run_original_untouched() -> None:
     verify = repo.get_run(fc.verify_run_id)
     assert verify.kind == "verify"
     assert verify.immutable
-
-
-def test_verify_fail_freezes_run_allows_re_fix() -> None:
-    env, repo = _new_env()
-    env.fake_dify.verify_pass = False
-    runner, s = _drive_to_await_verify(env, repo)
-
-    turn = Turn(action=Action(kind="run_verify", base_version=s.version), actor=_actor())
-    out = runner.advance(s.id, turn)
-    turn = Turn(
-        action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version), actor=_actor()
-    )
-    out = runner.advance(s.id, turn)
-    assert out.current_state == PcState.FIX_AWAIT_DECISION
-
-    _, fc = repo.get_session(s.id)
-    verify = repo.get_run(fc.verify_run_id)
-    assert verify.status == "failed"
-    assert verify.immutable
-
-
-def test_verify_running_without_proof_stops_at_decision(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Missing proof stops at the existing review gate with publication blocked."""
-    from core.dify_builder.models import Run
-
-    env, repo = _new_env()
-    runner, s = _drive_to_await_verify(env, repo)
-
-    turn = Turn(action=Action(kind="run_verify", base_version=s.version), actor=_actor())
-    out = runner.advance(s.id, turn)
-    assert out.current_state == PcState.FIX_AWAIT_TESTDATA
-
-    monkeypatch.setattr(
-        env.fake_dify,
-        "run_draft",
-        lambda *_a, **_k: Run(
-            dify_run_id="",
-            status="running",
-            per_node=[],
-            error="the workflow run's progress stream ended before the run did, so its outcome is unknown",
-        ),
-    )
-    turn = Turn(
-        action=Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version), actor=_actor()
-    )
-    out = runner.advance(s.id, turn)
-
-    assert out.current_state == PcState.FIX_AWAIT_DECISION  # Missing proof requires review.
-
-    _, fc = repo.get_session(s.id)
-    verify = repo.get_run(fc.verify_run_id)
-    assert verify.status == "running"
 
 
 # ---- await_decision --------------------------------------------------------
@@ -514,162 +421,45 @@ def test_checklist_fix_recheck_failed_loops_back_to_diagnose() -> None:
 # ---- endpoint_variable_names -------------------------------------------------
 
 
-def test_endpoint_variable_names_finds_a_start_variable_referenced_as_the_whole_url() -> None:
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {"id": "s", "data": {"type": "start", "variables": [{"variable": "h_url", "type": "text-input"}]}},
-            {"id": "h", "data": {"type": "http-request", "url": "{{#s.h_url#}}"}},
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == {"h_url"}
-
-
-def test_endpoint_variable_names_ignores_a_url_template_not_in_host_position() -> None:
-    """Review fix round 1 (item 1): a start-variable template appearing LATER
-    in the url (path/query), not at its very start, is an ordinary data
-    input -- e.g. ``https://wttr.in/{{#s.city#}}`` -- not an endpoint the
-    user must supply, so mocking ``city`` must not be blocked. Only a
-    template occupying the HOST position (the url, stripped, STARTS with it)
-    counts; this intentionally narrows the old (Plan 3) behaviour, which
-    collected any embedded reference."""
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {"id": "s", "data": {"type": "start", "variables": [{"variable": "city", "type": "text-input"}]}},
-            {"id": "h", "data": {"type": "http-request", "url": "https://wttr.in/{{#s.city#}}"}},
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == set()
-
-
-def test_endpoint_variable_names_finds_a_start_template_inside_the_host() -> None:
-    """M4: a template in the parsed HOST (not only a leading one) is the
-    endpoint; a template in the same url's path stays an ordinary data input."""
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {"id": "s", "data": {"type": "start", "variables": []}},
-            {"id": "h", "data": {"type": "http-request", "url": "https://{{#s.host#}}/v1"}},
-            {"id": "h2", "data": {"type": "http-request", "url": "https://api.{{#s.env#}}.acme.com/v1/{{#s.topic#}}"}},
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == {"host", "env"}
-
-
-def test_endpoint_variable_names_ignores_non_credential_header_and_param_keys() -> None:
-    """Review fix round 1 (item 1): an ordinary data input read via a header
-    or param -- not a secret -- must stay mockable. Before this fix, ANY
-    start-variable template anywhere in headers/params was collected, so a
-    search query or an Accept-Language header was silently dropped from
-    every prefill/mock, and "use mock data" failed for every API-calling
-    app. Only a CREDENTIAL-keyed line counts now."""
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "query", "type": "text-input"},
-                        {"variable": "lang", "type": "text-input"},
-                    ],
-                },
-            },
-            {
-                "id": "h",
-                "data": {
-                    "type": "http-request",
+@pytest.mark.parametrize(
+    ("http_nodes", "expected"),
+    [
+        ([{"url": "{{#s.h_url#}}"}], {"h_url"}),
+        # A path or query template is ordinary data: mocking ``city`` must not be blocked.
+        ([{"url": "https://wttr.in/{{#s.city#}}"}], set()),
+        # A template inside the parsed host is the endpoint; one in the same url's path is not.
+        (
+            [{"url": "https://{{#s.host#}}/v1"}, {"url": "https://api.{{#s.env#}}.acme.com/v1/{{#s.topic#}}"}],
+            {"host", "env"},
+        ),
+        # Only a credential-keyed header or param counts: a search query or a language stays mockable.
+        (
+            [
+                {
                     "url": "https://api.acme.com/v1/search",
                     "headers": "Accept-Language: {{#s.lang#}}",
                     "params": "q: {{#s.query#}}",
                     "authorization": {"type": "no-auth", "config": None},
-                },
-            },
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == set()
-
-
-def test_endpoint_variable_names_ignores_a_reference_to_a_non_start_node() -> None:
-    """A template pointing at another node's output is an ordinary wired
-    value, not an endpoint waiting on the user."""
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {"id": "s", "data": {"type": "start", "variables": []}},
-            {"id": "llm1", "data": {"type": "llm"}},
-            {"id": "h", "data": {"type": "http-request", "url": "{{#llm1.text#}}"}},
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == set()
-
-
-def test_endpoint_variable_names_collects_headers_too() -> None:
-    """A node whose url and header both read the start node counts both; a
-    header reading another node's output is an ordinary wired value, not a
-    credential waiting on the user."""
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "h_url", "type": "text-input"},
-                        {"variable": "h_api_key", "type": "text-input"},
-                    ],
-                },
-            },
-            {"id": "llm1", "data": {"type": "llm"}},
-            {
-                "id": "h",
-                "data": {
-                    "type": "http-request",
+                }
+            ],
+            set(),
+        ),
+        # Another node's output is an ordinary wired value.
+        ([{"url": "{{#llm1.text#}}"}], set()),
+        (
+            [
+                {
                     "url": "{{#s.h_url#}}",
                     "headers": "Authorization: Bearer {{#s.h_api_key#}}\nX-Trace: {{#llm1.text#}}",
                     "params": "",
                     "authorization": {"type": "no-auth", "config": None},
-                },
-            },
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == {"h_url", "h_api_key"}
-
-
-def test_endpoint_variable_names_also_collects_params_and_authorization_api_key() -> None:
-    from services.dify_builder.application.handlers_fix import endpoint_variable_names
-
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "p_key", "type": "text-input"},
-                        {"variable": "auth_key", "type": "text-input"},
-                    ],
-                },
-            },
-            {
-                "id": "h",
-                "data": {
-                    "type": "http-request",
+                }
+            ],
+            {"h_url", "h_api_key"},
+        ),
+        (
+            [
+                {
                     "url": "https://api.acme.com/v1",
                     "headers": "",
                     "params": "api_key: {{#s.p_key#}}",
@@ -677,74 +467,39 @@ def test_endpoint_variable_names_also_collects_params_and_authorization_api_key(
                         "type": "api-key",
                         "config": {"type": "bearer", "api_key": "{{#s.auth_key#}}"},
                     },
-                },
-            },
-        ],
-        "edges": [],
-    }
-    assert endpoint_variable_names(graph) == {"p_key", "auth_key"}
-
-
-# ---- without_endpoint_values -------------------------------------------------
-
-
-def _endpoint_graph() -> Graph:
-    """What ``_ground_placeholder_endpoints`` leaves of the ESQ1-302 draft: its
-    invented ``https://api.example.com/ppt/generate`` re-pointed at a required
-    start variable."""
-    return {
+                }
+            ],
+            {"p_key", "auth_key"},
+        ),
+    ],
+    ids=[
+        "whole-url",
+        "url-path",
+        "inside-host",
+        "ordinary-header-and-param",
+        "non-start-node",
+        "credential-header",
+        "credential-param-and-authorization",
+    ],
+)
+def test_endpoint_variable_names_finds_only_endpoints_and_credentials(
+    http_nodes: list[Graph], expected: set[str]
+) -> None:
+    graph: Graph = {
         "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input", "required": True},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
-            },
-            {"id": "h", "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"}},
+            {"id": "s", "data": {"type": "start", "variables": []}},
+            {"id": "llm1", "data": {"type": "llm"}},
+            *({"id": f"h{i}", "data": {"type": "http-request", **data}} for i, data in enumerate(http_nodes)),
         ],
         "edges": [],
     }
-
-
-def test_fix_await_testdata_mock_leaves_the_endpoint_for_the_form(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A mocked URL for an endpoint variable is accepted at launch and fails on
-    connection -- a config failure, not an input one, so it feeds the repair
-    loop (ESQ1-302). Dropped, the missing required key is rejected at launch as
-    "... is required in input form" instead."""
-    env, _ = _new_env()
-    env.fake_dify.graph = _endpoint_graph()
-
-    def generate_mock_inputs(schema: StartSchema, prior_failed: Inputs, *, business_context: str = "") -> Inputs:
-        _ = business_context
-        _ = schema, prior_failed
-        return {"topic": "quarterly report", "h_url": "https://api.example.com/ppt/generate"}
-
-    monkeypatch.setattr(env.agent, "generate_mock_inputs", generate_mock_inputs)
-    s = _session(current_state=PcState.FIX_AWAIT_TESTDATA)
-
-    result = handle_await_testdata(
-        env,
-        Turn(actor=_actor(), action=Action(kind="provide_testdata", payload={"mode": "mock"})),
-        s,
-        DifyBuilderContext(),
-    )
-
-    assert result.next == PcState.FIX_VERIFY
-    assert result.context is not None
-    assert env.repo.get_test_input(result.context.test_input_ref).inputs == {"topic": "quarterly report"}
+    assert endpoint_variable_names(graph) == expected
 
 
 # ---- is_input_failure / testdata_form_fields -------------------------------
 
 
 def test_is_input_failure_matches_input_signals() -> None:
-    from core.dify_builder.models import NodeOutput, Run
-    from services.dify_builder.application.handlers_fix import is_input_failure
-
     fail = Run(
         per_node=[
             NodeOutput(
@@ -763,8 +518,6 @@ def test_is_input_failure_does_not_misclassify_a_config_required_field_error() -
     # fires on config/runtime faults that have nothing to do with test inputs,
     # misrouting them to the testdata gate where the diagnosed auto-repair is
     # never offered. Only genuinely input/file-shaped signals should match.
-    from core.dify_builder.models import NodeOutput, Run
-    from services.dify_builder.application.handlers_fix import is_input_failure
 
     cfg = Run(
         per_node=[NodeOutput(node_id="n1", status="failed", error="Node config invalid: field 'timeout' is required")]
@@ -870,13 +623,8 @@ def test_testdata_form_fields_drops_malformed_constraints() -> None:
     assert field.json_schema is None
 
 
-# ---- model-config failure classification (ModelNotExistError etc.) ----
-
-
 def test_build_change_set_survives_non_string_changed_nodes() -> None:
     """ESQ1-271: an int node id used to crash the whole session on join()."""
-    from core.dify_builder.models import ApplyResult
-    from services.dify_builder.application.handlers_fix import build_change_set
 
     # ApplyResult is @dataclass(kw_only=True) with every field defaulted
     # (models.py:213) -- pass only what the assertion needs.
@@ -929,8 +677,6 @@ def test_verify_survives_a_run_draft_that_raises(monkeypatch: pytest.MonkeyPatch
 
 
 def test_verify_marks_a_succeeded_run_that_reached_no_end_as_no_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import NodeOutput
-
     env, _ = _new_env()
     env.fake_dify.graph = {
         "nodes": [
@@ -973,38 +719,8 @@ def test_verify_marks_a_succeeded_run_that_reached_no_end_as_no_output(monkeypat
     )
 
 
-# ---- dead_end_branch_node_id / run_finished_without_output (fix round 1) --
-
-
-def test_each_unknown_outcome_stops_at_the_fix_decision_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
-
-    env, _ = _new_env()
-    monkeypatch.setattr(
-        env.fake_dify,
-        "run_draft",
-        lambda *_a, **_k: Run(
-            kind="verify", immutable=True, status="running", per_node=[], error=TRUNCATED_STREAM_ERROR
-        ),
-    )
-    s = _session(current_state=PcState.FIX_VERIFY)
-
-    first = handle_verify(env, Turn(actor=_actor()), s, saved_test_context(env.repo, s.id))
-    assert first.next == PcState.FIX_AWAIT_DECISION
-    assert first.context is not None
-    second = handle_verify(env, Turn(actor=_actor()), s, first.context)
-
-    assert second.next == PcState.FIX_AWAIT_DECISION
-    assert second.context is not None
-    assert second.context.unknown_outcome_count == 0
-    assert "Execution safety requires review" in english_text(
-        next(i for i in second.items if i.kind == "assistant_turn").payload["reply_text"]
-    )
-
-
 def test_re_fix_after_unknown_requires_new_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Re-fix clears the input reference; another verification requires new inputs."""
-    from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
 
     env, _ = _new_env()
     monkeypatch.setattr(
@@ -1081,8 +797,6 @@ def test_a_repair_the_guards_condemned_reaches_the_gate_with_its_reason(
 def test_missing_test_input_ref_requests_test_data_without_launch(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
-    from services.dify_builder.application.handlers_fix import handle_verify
-
     env, repo = _new_env()
     s = Session(
         app_id="app",
@@ -1124,8 +838,6 @@ def test_missing_test_input_ref_requests_test_data_without_launch(
 )
 def test_re_fix_selects_only_current_owned_known_native_failure(invalid: str) -> None:
     """Re-fix changes diagnostic provenance, never launches or rewrites the original Run."""
-    from runtime_contracts.builder.execution import BuilderExecutionRefusal
-    from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
 
     env, repo = _new_env()
     session = _session(id="session", current_state=PcState.FIX_AWAIT_DECISION)

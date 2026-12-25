@@ -1,10 +1,7 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { useAtomValueRawSync } from 'jotai/react'
-import dynamic from 'next/dynamic'
-import { useEffect } from 'react'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { lazy, Suspense, useEffect } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
 import {
   appAccessErrorAtom,
   appAccessStore,
@@ -12,18 +9,14 @@ import {
   getAppAccessScopeKey,
 } from './state'
 
-const AppNotAccessible = dynamic(() => import('./view'))
+const AppNotAccessible = lazy(() => import('./view'))
 
 export default function AppAccessBoundary({ children }: PropsWithChildren) {
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const search = searchParams.toString()
   const denial = useAtomValueRawSync(appAccessErrorAtom, { store: appAccessStore })
-  const scopeKey = getAppAccessScopeKey(
-    pathname,
-    search,
-    typeof window === 'undefined' ? undefined : window.location.origin,
-  )
+  const scopeKey = getAppAccessScopeKey(pathname, search, window.location.origin)
 
   // Stay mounted in the root layout to observe leaving application routes, even
   // when the next page makes no request that would otherwise reset the scope.
@@ -32,7 +25,11 @@ export default function AppAccessBoundary({ children }: PropsWithChildren) {
   }, [pathname, search])
 
   if (denial && denial.scope.key === scopeKey)
-    return <AppNotAccessible clientIp={denial.clientIp} />
+    return (
+      <Suspense fallback={null}>
+        <AppNotAccessible clientIp={denial.clientIp} />
+      </Suspense>
+    )
 
   return children
 }

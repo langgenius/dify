@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "¿Desconectar {{name}}?",
   "mcpServer.endsIfUnused": "Caduca si no se usa",
   "mcpServer.noAgents": "No hay agentes conectados",
-  "mcpServer.offDescription": "Los agentes no pueden conectarse hasta que un administrador lo active. Mientras esté desactivado, las conexiones existentes dejan de funcionar.",
+  "mcpServer.offDescription": "Mientras el servidor MCP esté desactivado, los agentes no pueden conectarse y las conexiones existentes dejan de funcionar.",
   "mcpServer.offTitle": "El servidor MCP está desactivado en esta implementación",
   "mcpServer.statusOff": "MCP: desactivado",
   "mcpServer.statusOn": "MCP: activado",

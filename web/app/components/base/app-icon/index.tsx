@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecommendedAppInfoResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { ReactNode } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'

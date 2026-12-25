@@ -1,10 +1,8 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderToString } from 'react-dom/server'
 import AccountAvatar from '@/app/account/avatar'
 import {
-  OAUTH_REGISTRATION_GA_SENT_KEY,
+  OAUTH_REGISTRATION_SIGNAL_KEY,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import EndUserAccountMenu from '@/app/components/end-user/layout/account-menu'
@@ -12,10 +10,15 @@ import AccountSection from '@/app/components/main-nav/components/account-section
 import EducationUserInfo from '@/app/education/user-info'
 import * as webAppPortal from '@/service/webapp/portal-login'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter } from '@/test/console/query-data'
 import { installFakeApi, route } from '@/test/fake-api'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import AccountMenu from '../index'
+
+const renderWithConsoleQueryWithoutUrlState = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutUrlStateWithoutRouter,
+)
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }))
 
@@ -40,7 +43,7 @@ function seedSession() {
       attribution: {},
     }),
   )
-  window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
+  window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
 }
 
 vi.mock('next-themes', () => ({
@@ -109,26 +112,6 @@ describe('AccountMenu', () => {
     await user.click(screen.getByRole('button', { name: accountMenuAccessibleName }))
 
     expect(await screen.findByText('current@example.com')).toBeInTheDocument()
-  })
-
-  it('keeps the composed trigger disabled in server-rendered markup', () => {
-    const html = renderToString(
-      <QueryClientProvider client={createAccountProfileQueryClient(userProfile)}>
-        <AccountMenu
-          trigger={({ ariaLabel }) => (
-            <button type="button" aria-label={ariaLabel}>
-              Current account
-            </button>
-          )}
-        />
-      </QueryClientProvider>,
-    )
-    const container = document.createElement('div')
-    container.innerHTML = html
-
-    expect(
-      within(container).getByRole('button', { name: 'accountSettings.account.account' }),
-    ).toBeDisabled()
   })
 
   it('opens preferences from the account menu', async () => {
@@ -211,7 +194,7 @@ describe('AccountMenu', () => {
       await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/signin'))
       expect(logout).toHaveBeenCalledOnce()
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
+      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_SIGNAL_KEY)).toBeNull()
     },
   )
 })

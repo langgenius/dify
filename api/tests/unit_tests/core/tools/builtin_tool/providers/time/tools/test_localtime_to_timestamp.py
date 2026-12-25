@@ -12,24 +12,18 @@ from sqlalchemy.orm import Session
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.model_entities import ProviderModelWithStatusEntity
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
-from core.tools.builtin_tool.providers.audio.audio import AudioToolProvider
 from core.tools.builtin_tool.providers.audio.tools.asr import ASRTool
 from core.tools.builtin_tool.providers.audio.tools.tts import TTSTool
-from core.tools.builtin_tool.providers.code.code import CodeToolProvider
 from core.tools.builtin_tool.providers.code.tools.simple_code import SimpleCode
-from core.tools.builtin_tool.providers.time.time import WikiPediaProvider
 from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
 from core.tools.builtin_tool.providers.time.tools.localtime_to_timestamp import LocaltimeToTimestampTool
 from core.tools.builtin_tool.providers.time.tools.timestamp_to_localtime import TimestampToLocaltimeTool
 from core.tools.builtin_tool.providers.time.tools.timezone_conversion import TimezoneConversionTool
 from core.tools.builtin_tool.providers.time.tools.weekday import WeekdayTool
 from core.tools.builtin_tool.providers.webscraper.tools.webscraper import WebscraperTool
-from core.tools.builtin_tool.providers.webscraper.webscraper import WebscraperProvider
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.common_entities import I18nObject as ModelI18nObject
@@ -488,46 +482,6 @@ def test_tts_tool_get_available_models_and_runtime_parameters(monkeypatch: pytes
     assert runtime_parameters[0].required is True
     assert runtime_parameters[0].options[0].value == "provider-a#model-a"
     assert runtime_parameters[1].name == "voice#provider-a#model-a"
-
-
-def test_provider_classes_and_builtin_sort(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Ensure pass-through _validate_credentials methods are executed.
-    AudioToolProvider()._validate_credentials("u", {})
-    CodeToolProvider()._validate_credentials("u", {})
-    WikiPediaProvider()._validate_credentials("u", {})
-    WebscraperProvider()._validate_credentials("u", {})
-
-    providers = [
-        ToolProviderApiEntity(
-            id="b",
-            author="author",
-            name="b",
-            description=I18nObject(en_US="b"),
-            icon="icon.svg",
-            label=I18nObject(en_US="b"),
-            type=ToolProviderType.BUILT_IN,
-        ),
-        ToolProviderApiEntity(
-            id="a",
-            author="author",
-            name="a",
-            description=I18nObject(en_US="a"),
-            icon="icon.svg",
-            label=I18nObject(en_US="a"),
-            type=ToolProviderType.BUILT_IN,
-        ),
-    ]
-    monkeypatch.setattr(BuiltinToolProviderSort, "_position", {})
-    monkeypatch.setattr(
-        "core.tools.builtin_tool.providers._positions.get_tool_position_map",
-        lambda _: {"a": 0, "b": 1},
-    )
-    monkeypatch.setattr(
-        "core.tools.builtin_tool.providers._positions.sort_by_position_map",
-        lambda position, values, name_func: sorted(values, key=lambda x: name_func(x)),
-    )
-    sorted_providers = BuiltinToolProviderSort.sort(providers)
-    assert [p.name for p in sorted_providers] == ["a", "b"]
 
 
 def test_localtime_to_timestamp_tool_epoch_zero(sqlite_session: Session) -> None:

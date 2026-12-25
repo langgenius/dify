@@ -13,14 +13,23 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import DatasetUpdateForm from '../index'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const api = vi.hoisted(() => ({
-  replace: vi.fn(),
   crawl: vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
   crawlStatus:
     vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
@@ -37,10 +46,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.datasets.byDatasetId.batch.byBatch.indexingStatus.get
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ replace: api.replace, push: vi.fn() }),
 }))
 vi.mock('@tanstack/react-virtual')
 vi.mock('@/config', async (importOriginal) => ({
@@ -176,7 +181,7 @@ function setup({
 }
 
 beforeEach(() => {
-  api.replace.mockReset()
+  navigation.router.replace.mockReset()
   api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job', status: 'active' })
   api.crawlStatus.mockReset().mockResolvedValue({
     job_id: 'crawl-job',
@@ -343,14 +348,16 @@ it('adds documents using the existing dataset permission and identity', async ()
 it('waits for permissions before redirecting a user who cannot add documents', async () => {
   const dataset = createDatasetFixture({ id: 'restricted-dataset', permission_keys: [] })
   const { queryClient } = setup({ dataset, pendingPermissions: true })
-  expect(api.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).not.toBeInTheDocument()
   const { seedWorkspacePermissionsQuery } = await import('@/test/console/workspace-permissions')
   act(() => seedWorkspacePermissionsQuery(queryClient, []))
   await waitFor(() =>
-    expect(api.replace).toHaveBeenCalledWith('/datasets/restricted-dataset/documents'),
+    expect(navigation.router.replace).toHaveBeenCalledWith(
+      '/datasets/restricted-dataset/documents',
+    ),
   )
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),

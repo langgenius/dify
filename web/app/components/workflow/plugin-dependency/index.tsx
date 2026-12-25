@@ -1,5 +1,3 @@
-'use client'
-
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
 import { useCallback, useState } from 'react'
 import InstallBundle from '@/app/components/plugins/install-plugin/install-bundle'
