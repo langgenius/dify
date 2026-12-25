@@ -13,13 +13,17 @@ import {
 } from './test-helpers'
 
 describe('useWorkflowNodeIterationStarted', () => {
-  it.each([{ x: 200, y: 310 }])(
+  it.each([
+    { autoFollowExecution: true, x: 200, y: 310 },
+    { autoFollowExecution: false, x: 0, y: 0 },
+  ])(
     'pushes to tracing, resets iterTimes, sets viewport, and updates node with _iterationLength: %j',
-    async ({ x, y }) => {
+    async ({ autoFollowExecution, x, y }) => {
       const { result, store } = renderViewportHook(() => useWorkflowNodeIterationStarted(), {
         nodes: createViewportNodes().slice(0, 2),
         initialStoreState: {
           workflowRunningData: baseRunningData(),
+          autoFollowExecution,
           iterTimes: 99,
         },
       })

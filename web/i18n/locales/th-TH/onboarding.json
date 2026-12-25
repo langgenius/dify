@@ -44,6 +44,8 @@
   "stepByStepTour.guides.studio.empty.learnDify.title": "หรือเริ่มต้นด้วย Learn Dify",
   "stepByStepTour.guides.studio.empty.template.description": "เรียกดูเทมเพลตของ Dify และเลือกอันที่ตรงกับสิ่งที่คุณต้องการสร้าง เป็นวิธีเริ่มต้นที่ดีโดยไม่ต้องเขียนอะไรตั้งแต่ต้น",
   "stepByStepTour.guides.studio.empty.template.title": "สร้างจากเทมเพลต",
+  "stepByStepTour.guides.studio.empty.workflow.description": "เริ่มจากเวิร์กโฟลว์ที่ทำงานหนึ่งครั้งแล้วสิ้นสุด",
+  "stepByStepTour.guides.studio.empty.workflow.title": "สร้างเวิร์กโฟลว์",
   "stepByStepTour.guides.studio.noCreate.empty.description": "ยังไม่มีแอปที่นี่ หากต้องการสร้างแอป ให้ขอสิทธิ์สร้างแอปหรือสลับพื้นที่ทำงาน",
   "stepByStepTour.guides.studio.noCreate.empty.title": "ยังไม่มีแอปให้ดู",
   "stepByStepTour.guides.studio.noCreate.withApps.description": "คุณเรียกดูแอปได้ที่นี่ หากต้องการสร้างหรือแก้ไขแอป ให้ขอสิทธิ์ที่จำเป็นหรือสลับพื้นที่ทำงาน",

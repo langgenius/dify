@@ -44,6 +44,8 @@
   "stepByStepTour.guides.studio.empty.learnDify.title": "或者从 Learn Dify 开始",
   "stepByStepTour.guides.studio.empty.template.description": "浏览 Dify 的模板，选一个最贴近你想做的事。无需从零开始。",
   "stepByStepTour.guides.studio.empty.template.title": "从模板创建",
+  "stepByStepTour.guides.studio.empty.workflow.description": "从运行一次后结束的工作流开始。",
+  "stepByStepTour.guides.studio.empty.workflow.title": "创建工作流",
   "stepByStepTour.guides.studio.noCreate.empty.description": "此工作空间还没有应用。如需创建应用，请申请创建应用的权限或切换工作空间。",
   "stepByStepTour.guides.studio.noCreate.empty.title": "暂时没有可查看的应用",
   "stepByStepTour.guides.studio.noCreate.withApps.description": "你可以在这里浏览应用。如需创建或编辑应用，请申请相应权限或切换工作空间。",

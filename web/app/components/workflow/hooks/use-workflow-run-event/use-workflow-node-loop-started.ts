@@ -38,7 +38,7 @@ export const useWorkflowNodeLoopStarted = () => {
       const zoom = transform[2]
 
       const state = workflowStore.getState()
-      if (!currentNode!.parentId) {
+      if (!currentNode!.parentId && state.autoFollowExecution) {
         setViewport({
           x:
             (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -

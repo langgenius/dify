@@ -44,6 +44,8 @@
   "stepByStepTour.guides.studio.empty.learnDify.title": "或從 Learn Dify 開始",
   "stepByStepTour.guides.studio.empty.template.description": "瀏覽 Dify 的範本，挑一個符合你想建構內容的範本。這是無需從零開始的絕佳起步方式。",
   "stepByStepTour.guides.studio.empty.template.title": "從範本建立",
+  "stepByStepTour.guides.studio.empty.workflow.description": "從執行一次後結束的工作流程開始。",
+  "stepByStepTour.guides.studio.empty.workflow.title": "建立工作流程",
   "stepByStepTour.guides.studio.noCreate.empty.description": "這裡還沒有應用。若要建立應用，請申請建立應用的權限或切換工作空間。",
   "stepByStepTour.guides.studio.noCreate.empty.title": "暫時沒有可查看的應用",
   "stepByStepTour.guides.studio.noCreate.withApps.description": "你可以在這裡瀏覽應用。若要建立或編輯應用，請申請所需權限或切換工作空間。",

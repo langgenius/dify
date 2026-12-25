@@ -59,12 +59,16 @@ describe('useWorkflowNodeStarted', () => {
     ])
   })
 
-  it.each([{ x: 200, y: 310 }])(
+  it.each([
+    { autoFollowExecution: true, x: 200, y: 310 },
+    { autoFollowExecution: false, x: 0, y: 0 },
+  ])(
     'pushes to tracing, sets node running, and adjusts viewport for root node: %j',
-    async ({ x, y }) => {
+    async ({ autoFollowExecution, x, y }) => {
       const { result, store } = renderViewportHook(() => useWorkflowNodeStarted(), {
         initialStoreState: {
           workflowRunningData: baseRunningData(),
+          autoFollowExecution,
         },
       })
 

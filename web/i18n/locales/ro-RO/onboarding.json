@@ -44,6 +44,8 @@
   "stepByStepTour.guides.studio.empty.learnDify.title": "Sau începe cu Learn Dify",
   "stepByStepTour.guides.studio.empty.template.description": "Răsfoiește șabloanele Dify și alege unul care se potrivește cu ceea ce vrei să construiești. O modalitate excelentă de a începe fără a scrie ceva de la zero.",
   "stepByStepTour.guides.studio.empty.template.title": "Creează dintr-un șablon",
+  "stepByStepTour.guides.studio.empty.workflow.description": "Începe cu un flux de lucru care rulează o singură dată și se încheie.",
+  "stepByStepTour.guides.studio.empty.workflow.title": "Creează un flux de lucru",
   "stepByStepTour.guides.studio.noCreate.empty.description": "Nu există încă aplicații aici. Pentru a crea o aplicație, solicită permisiunea de a crea aplicații sau schimbă spațiul de lucru.",
   "stepByStepTour.guides.studio.noCreate.empty.title": "Nu exista inca aplicatii de vazut",
   "stepByStepTour.guides.studio.noCreate.withApps.description": "Poți răsfoi aplicațiile aici. Pentru a crea sau edita aplicații, solicită accesul necesar sau schimbă spațiul de lucru.",

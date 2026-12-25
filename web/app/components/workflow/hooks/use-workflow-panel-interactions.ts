@@ -42,6 +42,10 @@ export const useWorkflowMoveMode = () => {
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const isRestoring = useStore((s) => s.isRestoring)
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
+  const viewportInteractiveWhileReadOnly = useStore(
+    (state) => state.viewportInteractiveWhileReadOnly,
+  )
+  const moveModeReadOnly = nodesReadOnly && !viewportInteractiveWhileReadOnly
   const { handleSelectionCancel } = useSelectionInteractions()
   const isCommentModeAvailable = useAtomValue(editorCollaborationEnabledAtom)
   const isCommentModeOperationBlocked = !!(
@@ -53,13 +57,13 @@ export const useWorkflowMoveMode = () => {
   const canUseCommentMode = !!(!isCommentModeOperationBlocked && isCommentModeAvailable)
 
   const handleModePointer = useCallback(() => {
-    if (getNodesReadOnly()) return
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Pointer)
   }, [getNodesReadOnly, setControlMode, workflowStore])
 
   const handleModeHand = useCallback(() => {
-    if (getNodesReadOnly()) return
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Hand)
     handleSelectionCancel()
@@ -78,5 +82,6 @@ export const useWorkflowMoveMode = () => {
     handleModeComment,
     isCommentModeAvailable,
     canUseCommentMode,
+    moveModeReadOnly,
   }
 }

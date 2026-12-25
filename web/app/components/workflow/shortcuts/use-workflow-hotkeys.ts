@@ -87,6 +87,7 @@ export const useWorkflowHotkeys = (
     handleModePointer,
     handleModeComment,
     canUseCommentMode,
+    moveModeReadOnly,
   } = useWorkflowMoveMode()
   const { handleLayout } = useWorkflowOrganize()
   const { nodesReadOnly } = useNodesReadOnly()
@@ -183,14 +184,14 @@ export const useWorkflowHotkeys = (
       () => {
         handleModeHand()
       },
-      { enabled: !nodesReadOnly },
+      { enabled: !moveModeReadOnly },
     ),
     ...bind(
       'workflow.pointer-mode',
       () => {
         handleModePointer()
       },
-      { enabled: !nodesReadOnly },
+      { enabled: !moveModeReadOnly },
     ),
     ...bind(
       'workflow.comment-mode',

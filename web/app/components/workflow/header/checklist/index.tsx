@@ -75,14 +75,18 @@ function useMissingTestConnections(
   })
 }
 
-const ChecklistView = ({
+export const ChecklistView = ({
   disabled,
   showGoTo = true,
   onItemClick,
   displayItems,
   testConnections,
   maxDepth,
-}: WorkflowChecklistProps & ReturnType<typeof useChecklist>) => {
+  renderActions,
+}: WorkflowChecklistProps &
+  ReturnType<typeof useChecklist> & {
+    renderActions?: (close: () => void) => ReactNode
+  }) => {
   const { t } = useTranslation(['common', 'workflow'])
   const triggerId = useId()
   const open = useStore((state) => state.checklistOpen)
@@ -228,6 +232,7 @@ const ChecklistView = ({
                   onItemClick={handleItemClick}
                 />
               ))}
+              {renderActions?.(() => setOpen(false))}
             </div>
           ) : (
             <div className="mx-4 mb-3 rounded-lg py-4 text-center text-xs text-text-tertiary">
