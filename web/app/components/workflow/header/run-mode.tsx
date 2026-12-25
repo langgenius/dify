@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { memo, useCallback, useId, useRef } from 'react'
+import { memo, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -61,11 +61,11 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const testRunMenuRef = useRef<TestRunMenuRef>(null)
   const validationHintId = useId()
 
-  const handleToggleTestRunMenu = useCallback(() => {
+  const handleToggleTestRunMenu = () => {
     if (isRunDisabled) return
 
     testRunMenuRef.current?.toggle()
-  }, [isRunDisabled])
+  }
 
   useHotkey(
     TEST_RUN_MENU_HOTKEY,
@@ -84,42 +84,32 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
     },
   )
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     handleStopRun(workflowStore.getState().workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowStore])
+  }
 
-  const handleTriggerSelect = useCallback(
-    (option: TriggerOption) => {
-      if (isRunDisabled) return
+  const handleTriggerSelect = (option: TriggerOption) => {
+    if (isRunDisabled) return
 
-      if (option.type === TriggerType.UserInput) {
-        handleWorkflowStartRunInWorkflow()
-        trackEvent('app_start_action_time', { action_type: 'user_input' })
-      } else if (option.type === TriggerType.Schedule) {
-        handleWorkflowTriggerScheduleRunInWorkflow(option.nodeId)
-        trackEvent('app_start_action_time', { action_type: 'schedule' })
-      } else if (option.type === TriggerType.Webhook) {
-        if (option.nodeId) handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: option.nodeId })
-        trackEvent('app_start_action_time', { action_type: 'webhook' })
-      } else if (option.type === TriggerType.Plugin) {
-        if (option.nodeId) handleWorkflowTriggerPluginRunInWorkflow(option.nodeId)
-        trackEvent('app_start_action_time', { action_type: 'plugin' })
-      } else if (option.type === TriggerType.All) {
-        const targetNodeIds = option.relatedNodeIds?.filter(Boolean)
-        if (targetNodeIds && targetNodeIds.length > 0)
-          handleWorkflowRunAllTriggersInWorkflow(targetNodeIds)
-        trackEvent('app_start_action_time', { action_type: 'all' })
-      }
-    },
-    [
-      isRunDisabled,
-      handleWorkflowStartRunInWorkflow,
-      handleWorkflowTriggerScheduleRunInWorkflow,
-      handleWorkflowTriggerWebhookRunInWorkflow,
-      handleWorkflowTriggerPluginRunInWorkflow,
-      handleWorkflowRunAllTriggersInWorkflow,
-    ],
-  )
+    if (option.type === TriggerType.UserInput) {
+      handleWorkflowStartRunInWorkflow()
+      trackEvent('app_start_action_time', { action_type: 'user_input' })
+    } else if (option.type === TriggerType.Schedule) {
+      handleWorkflowTriggerScheduleRunInWorkflow(option.nodeId)
+      trackEvent('app_start_action_time', { action_type: 'schedule' })
+    } else if (option.type === TriggerType.Webhook) {
+      if (option.nodeId) handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: option.nodeId })
+      trackEvent('app_start_action_time', { action_type: 'webhook' })
+    } else if (option.type === TriggerType.Plugin) {
+      if (option.nodeId) handleWorkflowTriggerPluginRunInWorkflow(option.nodeId)
+      trackEvent('app_start_action_time', { action_type: 'plugin' })
+    } else if (option.type === TriggerType.All) {
+      const targetNodeIds = option.relatedNodeIds?.filter(Boolean)
+      if (targetNodeIds && targetNodeIds.length > 0)
+        handleWorkflowRunAllTriggersInWorkflow(targetNodeIds)
+      trackEvent('app_start_action_time', { action_type: 'all' })
+    }
+  }
 
   useEventEmitterSubscription((v: EventEmitterValue) => {
     if (isWorkflowStopEvent(v)) handleStop()

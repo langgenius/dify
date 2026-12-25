@@ -24,7 +24,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { AgentOutputBlock, AgentOutputBlockReplacementBlock } from './plugins/agent-output-block'
 import ComponentPickerBlock from './plugins/component-picker-block'
 import { ContextBlock } from './plugins/context-block'
@@ -151,7 +151,7 @@ const PromptEditorContent = ({
   onEditorChange,
 }: PromptEditorContentProps) => {
   const [menuAria, setMenuAria] = useState<PromptEditorMenuAria>({})
-  const menuAriaContextValue = useMemo(() => ({ setMenuAria }), [])
+  const menuAriaContextValue = { setMenuAria }
   const resolvedAriaControls = ariaControls ?? menuAria.controls
 
   return (

@@ -125,9 +125,8 @@ const EmbeddedContent = ({
 }: Required<Pick<EmbeddedDialogContentProps, 'accessToken' | 'appBaseUrl'>> &
   Pick<EmbeddedDialogContentProps, 'siteInfo' | 'webAppRoute' | 'hiddenInputs'>) => {
   const { t } = useTranslation(['appOverview'])
-  const supportedHiddenInputs = useMemo<WorkflowHiddenStartVariable[]>(
-    () => (hiddenInputs ?? []).filter(isWorkflowLaunchInputSupported),
-    [hiddenInputs],
+  const supportedHiddenInputs: WorkflowHiddenStartVariable[] = (hiddenInputs ?? []).filter(
+    isWorkflowLaunchInputSupported,
   )
   const initialHiddenInputValues = useMemo(
     () => createWorkflowLaunchInitialValues(supportedHiddenInputs),

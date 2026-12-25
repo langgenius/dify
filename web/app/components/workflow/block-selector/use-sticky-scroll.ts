@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { throttle } from 'es-toolkit/function'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 export const ScrollPosition = {
   belowTheWrap: 'belowTheWrap',
@@ -41,9 +41,9 @@ const useStickyScroll = ({ wrapElemRef, nextToStickyELemRef }: Params) => {
     }
   }, [wrapElemRef, nextToStickyELemRef])
 
-  const handleScroll = useCallback(() => {
+  const handleScroll = () => {
     throttledScrollRef.current?.()
-  }, [])
+  }
 
   return {
     handleScroll,

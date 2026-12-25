@@ -19,7 +19,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { lazy, memo, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStore as useReactFlowStore } from 'reactflow'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -90,74 +90,62 @@ const InputFieldPanel = () => {
     return datasourceNodeDataMap
   }, [nodes])
 
-  const updateInputFields = useCallback(
-    async (key: string, value: InputVar[]) => {
-      if (shouldIgnoreInputFieldChange) return
+  const updateInputFields = async (key: string, value: InputVar[]) => {
+    if (shouldIgnoreInputFieldChange) return
 
-      const nextInputFieldsMap = { ...inputFieldsMapRef.current, [key]: value }
-      inputFieldsMapRef.current = nextInputFieldsMap
-      setInputFieldsMap(nextInputFieldsMap)
-      const datasourceNodeInputFields: RAGPipelineVariables = []
-      const globalInputFields: RAGPipelineVariables = []
-      Object.keys(nextInputFieldsMap).forEach((key) => {
-        const inputFields = nextInputFieldsMap[key]
-        inputFields!.forEach((inputField) => {
-          if (key === 'shared') {
-            globalInputFields.push({
-              ...inputField,
-              belong_to_node_id: key,
-            })
-          } else {
-            datasourceNodeInputFields.push({
-              ...inputField,
-              belong_to_node_id: key,
-            })
-          }
-        })
+    const nextInputFieldsMap = { ...inputFieldsMapRef.current, [key]: value }
+    inputFieldsMapRef.current = nextInputFieldsMap
+    setInputFieldsMap(nextInputFieldsMap)
+    const datasourceNodeInputFields: RAGPipelineVariables = []
+    const globalInputFields: RAGPipelineVariables = []
+    Object.keys(nextInputFieldsMap).forEach((key) => {
+      const inputFields = nextInputFieldsMap[key]
+      inputFields!.forEach((inputField) => {
+        if (key === 'shared') {
+          globalInputFields.push({
+            ...inputField,
+            belong_to_node_id: key,
+          })
+        } else {
+          datasourceNodeInputFields.push({
+            ...inputField,
+            belong_to_node_id: key,
+          })
+        }
       })
-      // Datasource node input fields come first, then global input fields
-      const newRagPipelineVariables = [...datasourceNodeInputFields, ...globalInputFields]
-      setRagPipelineVariables?.(newRagPipelineVariables)
-      handleSyncWorkflowDraft()
-    },
-    [shouldIgnoreInputFieldChange, setRagPipelineVariables, handleSyncWorkflowDraft],
-  )
+    })
+    // Datasource node input fields come first, then global input fields
+    const newRagPipelineVariables = [...datasourceNodeInputFields, ...globalInputFields]
+    setRagPipelineVariables?.(newRagPipelineVariables)
+    handleSyncWorkflowDraft()
+  }
 
-  const handlePreviewOpenChange = useCallback(
-    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
-      if (
-        !nextOpen &&
-        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
-      ) {
-        eventDetails.cancel()
-        return
-      }
-      setShowInputFieldPreviewPanel?.(nextOpen)
-    },
-    [setShowInputFieldPreviewPanel],
-  )
+  const handlePreviewOpenChange = (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+    if (
+      !nextOpen &&
+      (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+    ) {
+      eventDetails.cancel()
+      return
+    }
+    setShowInputFieldPreviewPanel?.(nextOpen)
+  }
 
-  const handleEditorOpenChange = useCallback(
-    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
-      if (
-        !nextOpen &&
-        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
-      ) {
-        eventDetails.cancel()
-        return
-      }
-      if (!nextOpen) inputFieldEditPanelProps?.onClose()
-    },
-    [inputFieldEditPanelProps],
-  )
+  const handleEditorOpenChange = (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+    if (
+      !nextOpen &&
+      (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+    ) {
+      eventDetails.cancel()
+      return
+    }
+    if (!nextOpen) inputFieldEditPanelProps?.onClose()
+  }
 
-  const handleEditorOpenChangeComplete = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen || isEditing) return
-      setShownEditorProps(null)
-    },
-    [isEditing],
-  )
+  const handleEditorOpenChangeComplete = (nextOpen: boolean) => {
+    if (nextOpen || isEditing) return
+    setShownEditorProps(null)
+  }
 
   const startCollisionPadding = 56
   const endCollisionPadding = 4
@@ -174,9 +162,7 @@ const InputFieldPanel = () => {
     collisionAvoidance: OVERLAY_COLLISION_AVOIDANCE,
   } as const satisfies PopoverPositionerProps
 
-  const allVariableNames = useMemo(() => {
-    return ragPipelineVariables?.map((variable) => variable.variable) || []
-  }, [ragPipelineVariables])
+  const allVariableNames = ragPipelineVariables?.map((variable) => variable.variable) || []
 
   return (
     <section
