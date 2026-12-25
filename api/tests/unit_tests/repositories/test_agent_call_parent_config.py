@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -17,6 +16,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.base import TypeBase
 from models.workflow import WorkflowRun
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.parent_config import StoredParentConfig
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
@@ -289,15 +289,10 @@ def test_invalid_stored_authority_never_restores_partial_grants(store: _Store, d
 
 def test_runtime_registration_requires_typed_grants_before_persistence(store: _Store) -> None:
     scope, config = _scope(ParentSurface.AGENT_APP), _config()
-    raw_target = Target(cast(TargetKind, "dify"), _id())
-    raw_capture = cast(
-        TemporaryCallConfiguration,
-        {
-            "configuration_id": config.configuration_id,
-            "configuration_kind": "snapshot",
-            "data": {},
-        },
-    )
+    # A JSON round trip loses the target enum and nested dataclass. Neither can authorize a new run.
+    stored = StoredParentConfig.from_config(_captured(config)).model_dump(mode="json")
+    raw_target = Target(**stored["configured_targets"][0])
+    raw_capture = stored["temporary_configuration"]
     for invalid in (
         replace(config, configured_targets=frozenset({raw_target})),
         replace(config, temporary_configuration=raw_capture),

@@ -139,7 +139,7 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.files import RunFileOwner
-from services.agent_calls.logs import AgentCallLogs
+from services.agent_calls.logs import AgentCallLogs, CallLogDetail
 from services.agent_calls.service import AgentCallService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -2500,7 +2500,8 @@ def test_workflow_stream_projects_direct_calls_only_for_the_authenticated_debugg
     assert all(event.data["target_id"] == target_id for event in handoffs)
     assert handoffs[0].data["input"] == {"task": "approved handoff"}
     assert handoffs[0].data["reply_state"] == "pending"
-    assert [item["payload"] for item in handoffs[1].data["messages"]] == [{"message": "actual child progress"}]
+    running = CallLogDetail.model_validate(handoffs[1].data)
+    assert [item.payload for item in running.messages] == [{"message": "actual child progress"}]
     assert handoffs[-1].data["output"] == {"response": "child reply"}
     assert handoffs[-1].data["reply_state"] == "received"
 
