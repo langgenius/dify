@@ -12,6 +12,8 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
+
 # Reverse map for keys renamed by `adapt_node_data_for_graph` so errors point at
 # the field name actually present in the caller's DSL payload.
 _ADAPTED_KEY_ALIASES: Final[Mapping[str, str]] = {
@@ -176,6 +178,15 @@ def format_node_validation_error(
             field_loc=field_loc,
             error_type=error_type,
         )
+    if isinstance(error, HumanInputInvalidConfigError):
+        detail = str(error).strip()
+        if detail:
+            suffix = "" if detail.endswith(".") else "."
+            return NodeConfigValidationError(
+                f"{label}: {detail}{suffix}",
+                node_id=node_id,
+                error_type=type(error).__name__,
+            )
     return NodeConfigValidationError(f"{label} has invalid settings.", node_id=node_id)
 
 

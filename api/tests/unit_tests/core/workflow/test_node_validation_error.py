@@ -10,8 +10,9 @@ from core.workflow.node_validation_error import (
     format_node_validation_error,
     resolve_dsl_loc,
 )
-from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError
+from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError, InvalidTransferMethodError
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+from graphon.file.enums import FileTransferMethod
 from graphon.nodes.code.entities import CodeNodeData
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.start.entities import StartNodeData
@@ -173,12 +174,21 @@ def test_format_covers_common_pydantic_error_kinds(
     assert str(formatted) == expected
 
 
-def test_format_handles_non_validation_errors_without_leaking_internals() -> None:
+def test_format_preserves_human_input_domain_reasons_and_hides_unknown_internals() -> None:
     raw: dict[str, object] = {"type": "human-input", "title": "Review"}
-    for err in (ExtensionsNotSetErrorValueError(), KeyError("type")):
-        formatted = format_node_validation_error(node_id="n0", raw_data=raw, error=err)
-        assert str(formatted) == "Node 'Review' (n0) has invalid settings."
-        assert formatted.field_loc == ()
+
+    ext_error = format_node_validation_error(node_id="n0", raw_data=raw, error=ExtensionsNotSetErrorValueError())
+    assert str(ext_error) == "Node 'Review' (n0): allowed_file_extensions not set."
+    assert ext_error.field_loc == ()
+
+    transfer_error = format_node_validation_error(
+        node_id="n0", raw_data=raw, error=InvalidTransferMethodError(FileTransferMethod.TOOL_FILE)
+    )
+    assert str(transfer_error) == "Node 'Review' (n0): invalid file transfer method: tool_file."
+
+    unknown_error = format_node_validation_error(node_id="n0", raw_data=raw, error=KeyError("secret_key"))
+    assert str(unknown_error) == "Node 'Review' (n0) has invalid settings."
+    assert "secret_key" not in str(unknown_error)
 
 
 def test_resolve_and_format_dsl_path_strip_leading_data_wrapper() -> None:
