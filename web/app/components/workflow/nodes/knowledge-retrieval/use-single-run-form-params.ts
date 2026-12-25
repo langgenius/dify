@@ -72,6 +72,9 @@ const useSingleRunFormParams = ({
       return acc
     }, [])
     const hasMultiModalDatasets = datasets.some((d) => d.is_multimodal)
+    const currentVariable = hasMultiModalDatasets
+      ? findVariableWhenOnLLMVision(payload.query_attachment_selector || [], availableFileVars)
+      : undefined
     const inputFields: FormProps[] = [
       {
         inputs: [
@@ -85,25 +88,24 @@ const useSingleRunFormParams = ({
         values: { query },
         onChange: (keyValue: Record<string, any>) => setQuery(keyValue.query),
       },
+      ...(hasMultiModalDatasets
+        ? [
+            {
+              inputs: [
+                {
+                  label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
+                  variable: 'queryAttachment',
+                  type: currentVariable?.formType as InputVarType,
+                  required: false,
+                },
+              ],
+              values: { queryAttachment },
+              onChange: (keyValue: Record<string, any>) =>
+                setQueryAttachment(keyValue.queryAttachment),
+            },
+          ]
+        : []),
     ]
-    if (hasMultiModalDatasets) {
-      const currentVariable = findVariableWhenOnLLMVision(
-        payload.query_attachment_selector || [],
-        availableFileVars,
-      )
-      inputFields.push({
-        inputs: [
-          {
-            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
-            variable: 'queryAttachment',
-            type: currentVariable?.formType as InputVarType,
-            required: false,
-          },
-        ],
-        values: { queryAttachment },
-        onChange: (keyValue: Record<string, any>) => setQueryAttachment(keyValue.queryAttachment),
-      })
-    }
     return inputFields
   }, [
     query,

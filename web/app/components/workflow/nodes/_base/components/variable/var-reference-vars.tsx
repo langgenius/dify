@@ -405,9 +405,8 @@ const VarReferenceVars = ({
 
   useEffect(() => {
     const listElement = listRef.current
-    const selectedElement = listElement?.querySelector(
-      '[data-selected="true"]',
-    ) as HTMLElement | null
+    const selectedElement =
+      listElement?.querySelectorAll<HTMLElement>('[data-selected]')[effectiveSelectedIndex]
     if (!listElement || !selectedElement) return
 
     const selectedTop = selectedElement.offsetTop

@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react'
 import { useAtomValueRawSync } from 'jotai/react'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import {
   appAccessErrorAtom,
@@ -18,9 +18,14 @@ export default function AppAccessBoundary({ children }: PropsWithChildren) {
   const denial = useAtomValueRawSync(appAccessErrorAtom, { store: appAccessStore })
   const scopeKey = getAppAccessScopeKey(pathname, search, window.location.origin)
 
+  const capturedLocationRef = useRef<string>(undefined)
+
   // Stay mounted in the root layout to observe leaving application routes, even
   // when the next page makes no request that would otherwise reset the scope.
   useEffect(() => {
+    const location = `${pathname}?${search}`
+    if (capturedLocationRef.current === location) return
+    capturedLocationRef.current = location
     captureAppAccessScope()
   }, [pathname, search])
 

@@ -59,7 +59,6 @@ const ChatWrapper = () => {
     currentConversationInputs,
     inputsForms,
     newConversationInputs,
-    newConversationInputsRef,
     handleNewConversationCompleted,
     isBelowSm,
     isInstalledApp,
@@ -129,9 +128,7 @@ const ChatWrapper = () => {
     undefined,
     { isNewAgent, timezone },
   )
-  const inputsFormValue = currentConversationId
-    ? currentConversationInputs
-    : newConversationInputsRef?.current
+  const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
     if (allInputsHidden) return false
 

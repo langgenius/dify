@@ -168,7 +168,7 @@ describe('useConfigVision', () => {
     )
 
     act(() => {
-      result.current.handleModelChanged()
+      result.current.handleModelChanged(result.current.isVisionModel)
     })
 
     expect(onChange).toHaveBeenCalledWith({
@@ -206,7 +206,7 @@ describe('useConfigVision', () => {
     )
 
     act(() => {
-      result.current.handleModelChanged()
+      result.current.handleModelChanged(result.current.isVisionModel)
     })
 
     expect(onChange).toHaveBeenCalledWith({

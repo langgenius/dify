@@ -3,7 +3,7 @@ import type { AgentDetailError, AgentV2NodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
@@ -106,7 +106,14 @@ function AgentNodeModel({
 export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const { id, data } = props
   const updateNodeInternals = useUpdateNodeInternals()
+  const measuredNodeRef = useRef<{ id: string; routes: typeof data.agent_output_routes } | null>(
+    null,
+  )
+  // Output routes add and remove handles, which React Flow has to measure again.
   useEffect(() => {
+    const measured = measuredNodeRef.current
+    if (measured?.id === id && measured.routes === data.agent_output_routes) return
+    measuredNodeRef.current = { id, routes: data.agent_output_routes }
     updateNodeInternals(id)
   }, [id, data.agent_output_routes, updateNodeInternals])
   const { t } = useTranslation(['workflow', 'workflowAgent'])

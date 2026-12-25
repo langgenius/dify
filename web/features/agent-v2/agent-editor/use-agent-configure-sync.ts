@@ -6,6 +6,7 @@ import type {
   CallTargetIdentity,
   ComposerSavePayloadWritable,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { RefObject } from 'react'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -584,8 +585,8 @@ export function useAgentConfigureSync({
 
   const debouncedSaveDraft = useMemo(
     () =>
-      debounce(() => {
-        if (enabledRef.current) latestDraftSaveRef.current()
+      debounce((enabled: RefObject<boolean>, save: RefObject<() => void>) => {
+        if (enabled.current) save.current()
       }, DRAFT_AUTOSAVE_WAIT),
     [],
   )
@@ -672,7 +673,7 @@ export function useAgentConfigureSync({
         return
       }
 
-      debouncedSaveDraft()
+      debouncedSaveDraft(enabledRef, latestDraftSaveRef)
     })
   }, [debouncedSaveDraft, draftConflictAtom, getAgentSoulDraft, store])
 
@@ -744,7 +745,8 @@ export function useAgentConfigureSync({
       throw error
     } finally {
       publishInFlightRef.current = false
-      if (enabledRef.current && store.get(isAgentComposerDirtyAtom)) debouncedSaveDraft()
+      if (enabledRef.current && store.get(isAgentComposerDirtyAtom))
+        debouncedSaveDraft(enabledRef, latestDraftSaveRef)
     }
   }, [
     agentId,

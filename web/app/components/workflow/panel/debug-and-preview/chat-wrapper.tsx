@@ -15,7 +15,7 @@ import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/cha
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
@@ -230,8 +230,7 @@ const ChatWrapper = ({
     )
   }, [chatList])
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
+  useEventEmitterSubscription((v: any) => {
     if (v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 

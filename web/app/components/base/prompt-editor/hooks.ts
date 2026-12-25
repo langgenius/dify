@@ -83,7 +83,7 @@ export const useSelectOrDelete: UseSelectOrDeleteHandler = (
       editor.registerCommand(KEY_DELETE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
     )
-  }, [editor, clearSelection, handleDelete])
+  }, [editor, handleDelete])
 
   return [ref, isSelected]
 }

@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import createFoldAnimInto from './create-fold-anim-into'
 
 const useHideLogic = (onClose: () => void) => {
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
-
-  const [controller] = useState(() => createFoldAnimInto(() => onCloseRef.current()))
+  const [controller] = useState(() => createFoldAnimInto(onClose))
+  useEffect(() => controller.setOnClose(onClose), [controller, onClose])
   useEffect(() => controller.clearCountDown, [controller])
 
   return {

@@ -902,8 +902,11 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
   const { stepKey } = useCoachmarkContext()
   const descriptionRef = React.useRef<HTMLParagraphElement>(null)
   const mergedRef = useMergedRefs(descriptionRef, ref)
+  const scrolledStepKeyRef = React.useRef(stepKey)
 
   React.useEffect(() => {
+    if (scrolledStepKeyRef.current === stepKey) return
+    scrolledStepKeyRef.current = stepKey
     if (descriptionRef.current) descriptionRef.current.scrollTop = 0
   }, [stepKey])
 

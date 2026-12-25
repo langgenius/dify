@@ -29,6 +29,13 @@ type OnlineDriveProps = {
   supportBatchUpload?: boolean
 }
 
+type OnlineDriveRequest = {
+  nextPageParameters: Record<string, unknown>
+  prefix: string[]
+  bucket: string
+  currentCredentialId: string
+}
+
 const OnlineDrive = ({
   nodeId,
   nodeData,
@@ -37,12 +44,7 @@ const OnlineDrive = ({
   onCredentialChange,
 }: OnlineDriveProps) => {
   const docLink = useDocLink()
-  const lastHandledRequestRef = useRef<{
-    nextPageParameters: Record<string, unknown>
-    prefix: string[]
-    bucket: string
-    currentCredentialId: string
-  } | null>(null)
+  const lastHandledRequestRef = useRef<OnlineDriveRequest | null>(null)
   const { dataset } = useDatasetDetailContext()
   const pipelineId = dataset?.pipeline_id
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
@@ -129,24 +131,19 @@ const OnlineDrive = ({
     )
   }
 
-  const loadOnlineDriveFiles = useEffectEvent(() => {
+  const loadOnlineDriveFiles = useEffectEvent((request: OnlineDriveRequest) => {
     const prev = lastHandledRequestRef.current
     if (
       prev &&
-      prev.nextPageParameters === nextPageParameters &&
-      prev.prefix === prefix &&
-      prev.bucket === bucket &&
-      prev.currentCredentialId === currentCredentialId
+      prev.nextPageParameters === request.nextPageParameters &&
+      prev.prefix === request.prefix &&
+      prev.bucket === request.bucket &&
+      prev.currentCredentialId === request.currentCredentialId
     )
       return
 
     const isInitialLoad = prev === null
-    lastHandledRequestRef.current = {
-      nextPageParameters,
-      prefix,
-      bucket,
-      currentCredentialId,
-    }
+    lastHandledRequestRef.current = request
     // Only fetch files on initial mount if fileList is empty
     if (isInitialLoad && onlineDriveFileList.length > 0) return
     void getOnlineDriveFiles()
@@ -154,7 +151,7 @@ const OnlineDrive = ({
 
   useEffect(() => {
     if (!currentCredentialId) return
-    loadOnlineDriveFiles()
+    loadOnlineDriveFiles({ nextPageParameters, prefix, bucket, currentCredentialId })
   }, [nextPageParameters, prefix, bucket, currentCredentialId])
 
   const filteredOnlineDriveFileList = useMemo(() => {

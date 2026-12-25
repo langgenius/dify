@@ -1,5 +1,4 @@
 import type { MemberInviteResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
 import type { EmailRecipient } from './email-recipients'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -248,7 +247,7 @@ function InviteForm({
 export function InviteModal({ onSend }: InviteModalProps) {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const locale = useLocale()
-  const actionsRef = useRef<DialogActions>(null)
+  const [open, setOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const { data: isEmailSetup } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -263,7 +262,7 @@ export function InviteModal({ onSend }: InviteModalProps) {
         const results = response.invitation_results
         onSend(results.map(({ email }) => email.toLowerCase()))
         if (results.every(({ status }) => status === 'success') && !showsInvitationLinks(results))
-          actionsRef.current?.close()
+          setOpen(false)
       },
     }),
   )
@@ -287,14 +286,15 @@ export function InviteModal({ onSend }: InviteModalProps) {
   return (
     <>
       <Dialog
-        actionsRef={actionsRef}
+        open={open}
         disablePointerDismissal
         onOpenChange={(nextOpen, details) => {
-          if (!nextOpen && isBusy && details.reason !== 'imperative-action') details.cancel()
+          if (!nextOpen && isBusy) details.cancel()
+          else setOpen(nextOpen)
         }}
-        onOpenChangeComplete={(open) => {
+        onOpenChangeComplete={(nextOpen) => {
           // A failure stays visible through the exit transition and ends with the session.
-          if (!open) {
+          if (!nextOpen) {
             reset()
           }
         }}

@@ -181,24 +181,27 @@ function UpdateDSLModal({
       if (response) await handleImportResponse(response)
     },
   })
-  const confirmImportMutation = useMutation(
+  const { mutateAsync: requestImportConfirmation } = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
       meta: { errorToast: false },
-      onError: (error) => notifyImportError(error),
-      onSettled: async (response) => {
-        if (response) await handleImportResponse(response)
-      },
     }),
   )
+  const confirmImportMutation = useMutation({
+    meta: { errorToast: false },
+    mutationFn: (importId: string) =>
+      requestImportConfirmation({ params: { import_id: importId } }),
+    onError: notifyImportError,
+    onSettled: async (response) => {
+      if (response) await handleImportResponse(response)
+    },
+  })
   const pendingImport = importMutation.data?.status === 'pending' ? importMutation.data : undefined
   const isImporting = importMutation.isPending || confirmImportMutation.isPending
 
   const onUpdateDSLConfirm = () => {
     if (!pendingImport || isImporting) return
 
-    confirmImportMutation.mutate({
-      params: { import_id: pendingImport.id },
-    })
+    confirmImportMutation.mutate(pendingImport.id)
   }
 
   return (

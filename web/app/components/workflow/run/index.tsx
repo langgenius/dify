@@ -214,12 +214,13 @@ function RunSession({
   const [height, setHeight] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustResultHeight = () => {
-    if (ref.current) setHeight(ref.current?.clientHeight - 16 - 16 - 2 - 1)
-  }
+  const measuredLoadingRef = useRef<boolean | null>(null)
 
   useEffect(() => {
-    adjustResultHeight()
+    // Measure on mount and again whenever the panel switches between loading and content.
+    if (measuredLoadingRef.current === loading) return
+    measuredLoadingRef.current = loading
+    if (ref.current) setHeight(ref.current.clientHeight - 16 - 16 - 2 - 1)
   }, [loading])
 
   return (

@@ -1,7 +1,6 @@
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { MutationKey, QueryKey } from '@tanstack/react-query'
-import type { RefObject } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LogExportCancellation,
@@ -81,7 +80,10 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
     ProcedureUtils<ConsoleClientContext, LogExportCreateInput<TParams, TBody>, TTask, TError>,
     'mutationOptions'
   >,
-  lastSubmissionRef: RefObject<LogExportSubmission<LogExportCreateInput<TParams, TBody>> | null>,
+  lastSubmission: {
+    get: () => LogExportSubmission<LogExportCreateInput<TParams, TBody>> | null
+    set: (submission: LogExportSubmission<LogExportCreateInput<TParams, TBody>>) => void
+  },
   {
     kind,
     targetId,
@@ -114,7 +116,7 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
       onMutate: () => ({ storageKey, timezone }),
       onSuccess: (task, input, scope) => {
         const submission = { taskId: task.task_id, input, ...scope }
-        lastSubmissionRef.current = submission
+        lastSubmission.set(submission)
         if (submission.storageKey) {
           writeLogExportSubmission(submission.storageKey, {
             taskId: submission.taskId,
@@ -183,7 +185,7 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
     retryForProgress,
     viewProgress: (task: LogExportTaskStatus) => {
       setRetryStatusCheck(null)
-      const saved = lastSubmissionRef.current
+      const saved = lastSubmission.get()
       if (saved?.taskId === task.task_id && isCurrentScope(saved)) {
         setProgress({ task, submission: saved })
         return

@@ -6,7 +6,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { createTestQueryClient } from '@/test/query-client'
 import { TabType } from '../../types'
-import useLastRun from '../use-last-run'
+import { lastRunHooks } from '../use-last-run'
 
 const mockHandleSyncWorkflowDraft = vi.fn()
 const mockShowSingleRun = vi.fn()
@@ -77,6 +77,8 @@ const humanInputData = (version?: string) => ({
   desc: '',
   version,
 })
+
+const useLastRun = lastRunHooks[BlockEnum.HumanInput]
 
 describe('useLastRun', () => {
   beforeEach(() => {

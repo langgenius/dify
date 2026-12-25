@@ -113,7 +113,10 @@ export const useChildSegmentData = (
     ])
   }
   // Scroll to bottom when child segments change
+  const scrolledChildSegmentsRef = useRef(childSegments)
   useEffect(() => {
+    if (scrolledChildSegmentsRef.current === childSegments) return
+    scrolledChildSegmentsRef.current = childSegments
     if (childSegmentListRef.current && needScrollToBottom.current) {
       childSegmentListRef.current.scrollTo({
         top: childSegmentListRef.current.scrollHeight,

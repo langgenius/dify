@@ -107,7 +107,7 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     if (!isHandlingModelChangeRef.current) return
     isHandlingModelChangeRef.current = false
     startTransition(() => {
-      handleVisionConfigAfterModelChanged()
+      handleVisionConfigAfterModelChanged(isVisionModel)
     })
   }, [handleVisionConfigAfterModelChanged, isVisionModel])
 

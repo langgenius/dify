@@ -93,7 +93,12 @@ export function LogExportSession<
   })
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
-    lastSubmissionRef,
+    {
+      get: () => lastSubmissionRef.current,
+      set: (submission) => {
+        lastSubmissionRef.current = submission
+      },
+    },
     { kind, targetId, params, bodySchema, timezone: submissionTimezone },
   )
   const latest = useQuery(

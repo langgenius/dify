@@ -44,7 +44,6 @@ const ChatWrapper = () => {
     currentConversationInputs,
     inputsForms,
     newConversationInputs,
-    newConversationInputsRef,
     handleNewConversationCompleted,
     isBelowSm,
     isInstalledApp,
@@ -110,9 +109,7 @@ const ChatWrapper = () => {
     undefined,
     { timezone },
   )
-  const inputsFormValue = currentConversationId
-    ? currentConversationInputs
-    : newConversationInputsRef?.current
+  const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
     if (allInputsHidden) return false
 
@@ -323,7 +320,7 @@ const ChatWrapper = () => {
   const descRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = descRef.current
-    if (!el) return
+    if (!description || !el) return
     if (el.offsetWidth > 0) {
       setShowDescToggle(el.scrollHeight > el.clientHeight)
       return

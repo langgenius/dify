@@ -22,6 +22,8 @@ const isSystemInputVar = (item: InputVar) => {
   return typeof item.variable === 'string' && item.variable.startsWith('#sys.')
 }
 
+type FormValues = Parameters<FormProps['onChange']>[0]
+
 type Params = {
   id: string
   payload: LLMNodeType
@@ -155,55 +157,57 @@ const useSingleRunFormParams = ({
     [runInputDataRef, setRunInputData],
   )
 
-  const forms = (() => {
-    const forms: FormProps[] = []
-
-    if (varInputs.length > 0) {
-      forms.push({
-        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
-        inputs: varInputs,
-        values: inputVarValues,
-        onChange: setInputVarValues,
-      })
-    }
-
-    if (inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0) {
-      forms.push({
-        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
-        inputs: [
+  const visionSelector =
+    isVisionModel && payload.vision?.enabled ? payload.vision.configs?.variable_selector : undefined
+  const currentVisionVariable = visionSelector
+    ? findVariableWhenOnLLMVision(visionSelector, availableVars)
+    : undefined
+  const forms: FormProps[] = [
+    ...(varInputs.length > 0
+      ? [
           {
-            label: '',
-            variable: '#context#',
-            type: InputVarType.contexts,
-            required: false,
+            label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
+            inputs: varInputs,
+            values: inputVarValues,
+            onChange: setInputVarValues,
           },
-        ],
-        values: { '#context#': contexts },
-        onChange: (keyValue) => setContexts(keyValue['#context#']),
-      })
-    }
-    if (isVisionModel && payload.vision?.enabled && payload.vision?.configs?.variable_selector) {
-      const currentVariable = findVariableWhenOnLLMVision(
-        payload.vision.configs.variable_selector,
-        availableVars,
-      )
-
-      forms.push({
-        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
-        inputs: [
+        ]
+      : []),
+    ...(inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0
+      ? [
           {
-            label: currentVariable?.variable as any,
-            variable: '#files#',
-            type: currentVariable?.formType as any,
-            required: false,
+            label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
+            inputs: [
+              {
+                label: '',
+                variable: '#context#',
+                type: InputVarType.contexts,
+                required: false,
+              },
+            ],
+            values: { '#context#': contexts },
+            onChange: (keyValue: FormValues) => setContexts(keyValue['#context#']),
           },
-        ],
-        values: { '#files#': visionFiles },
-        onChange: (keyValue) => setVisionFiles((keyValue as any)['#files#']),
-      })
-    }
-    return forms
-  })()
+        ]
+      : []),
+    ...(visionSelector
+      ? [
+          {
+            label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
+            inputs: [
+              {
+                label: currentVisionVariable?.variable as any,
+                variable: '#files#',
+                type: currentVisionVariable?.formType as any,
+                required: false,
+              },
+            ],
+            values: { '#files#': visionFiles },
+            onChange: (keyValue: FormValues) => setVisionFiles((keyValue as any)['#files#']),
+          },
+        ]
+      : []),
+  ]
 
   const getDependentVars = () => {
     const promptVars = varInputs

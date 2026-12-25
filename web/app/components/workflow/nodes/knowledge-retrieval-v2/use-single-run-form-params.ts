@@ -64,53 +64,54 @@ const useSingleRunFormParams = ({
       }),
     [runInputDataRef, setRunInputData],
   )
-  const forms = (() => {
-    const fields: FormProps[] = [
-      {
-        inputs: [
+  const currentAttachmentVariable = payload.query_attachment_selector?.length
+    ? findVariableWhenOnLLMVision(payload.query_attachment_selector, availableFileVars)
+    : undefined
+  const forms: FormProps[] = [
+    {
+      inputs: [
+        {
+          label: t(($) => $['nodes.knowledgeRetrievalV2.queryText'], { ns: 'workflow' }),
+          variable: 'query',
+          type: InputVarType.paragraph,
+          required: false,
+        },
+      ],
+      values: { query },
+      onChange: (values: Record<string, string>) => setQuery(values.query ?? ''),
+    },
+    ...(payload.query_attachment_selector?.length
+      ? [
           {
-            label: t(($) => $['nodes.knowledgeRetrievalV2.queryText'], { ns: 'workflow' }),
-            variable: 'query',
-            type: InputVarType.paragraph,
-            required: false,
+            inputs: [
+              {
+                label: t(($) => $['nodes.knowledgeRetrieval.queryAttachment'], {
+                  ns: 'workflowModels',
+                }),
+                variable: 'queryAttachment',
+                type: currentAttachmentVariable?.formType as InputVarType,
+                required: false,
+              },
+            ],
+            // Before-run Form's legacy value contract is typed as strings even though file controls
+            // carry file ids/arrays at runtime. Preserve the value without widening this hook to any.
+            values: { queryAttachment: queryAttachment as string },
+            onChange: (values: Record<string, unknown>) =>
+              setQueryAttachment(values.queryAttachment),
           },
-        ],
-        values: { query },
-        onChange: (values: Record<string, string>) => setQuery(values.query ?? ''),
-      },
-    ]
-    if (payload.query_attachment_selector?.length) {
-      const currentVariable = findVariableWhenOnLLMVision(
-        payload.query_attachment_selector,
-        availableFileVars,
-      )
-      fields.push({
-        inputs: [
+        ]
+      : []),
+    ...(metadataVarInputs.length > 0
+      ? [
           {
-            label: t(($) => $['nodes.knowledgeRetrieval.queryAttachment'], {
-              ns: 'workflowModels',
-            }),
-            variable: 'queryAttachment',
-            type: currentVariable?.formType as InputVarType,
-            required: false,
+            label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
+            inputs: metadataVarInputs,
+            values: metadataVarValues,
+            onChange: setMetadataVarValues,
           },
-        ],
-        // Before-run Form's legacy value contract is typed as strings even though file controls
-        // carry file ids/arrays at runtime. Preserve the value without widening this hook to any.
-        values: { queryAttachment: queryAttachment as string },
-        onChange: (values: Record<string, unknown>) => setQueryAttachment(values.queryAttachment),
-      })
-    }
-    if (metadataVarInputs.length > 0) {
-      fields.push({
-        label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
-        inputs: metadataVarInputs,
-        values: metadataVarValues,
-        onChange: setMetadataVarValues,
-      })
-    }
-    return fields
-  })()
+        ]
+      : []),
+  ]
 
   return {
     forms,

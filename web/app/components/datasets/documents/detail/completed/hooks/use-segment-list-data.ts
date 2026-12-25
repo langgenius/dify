@@ -124,7 +124,10 @@ export const useSegmentListData = (
     void invalidateQueryKeys(queryClient, [segmentListPrefixKey])
   }
   // Scroll to bottom when needed
+  const scrolledSegmentsRef = useRef(segments)
   useEffect(() => {
+    if (scrolledSegmentsRef.current === segments) return
+    scrolledSegmentsRef.current = segments
     if (segmentListRef.current && needScrollToBottom.current) {
       segmentListRef.current.scrollTo({
         top: segmentListRef.current.scrollHeight,

@@ -53,7 +53,10 @@ const MultipleToolSelector = ({
   )
   const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const toolItemTriggerByKeyRef = useRefWithInit(() => new Map<string, HTMLButtonElement>())
-  const pendingFocusTargetRef = useRef<{ toolKey?: string } | null>(null)
+  const pendingFocusTargetRef = useRef<{
+    toolKey?: string
+    previousValue: ToolValue[]
+  } | null>(null)
   const enabledCount = value.filter((item) => {
     const isMCPTool = mcpTools?.find((tool) => tool.id === item.provider_name)
     if (isMCPTool) return item.enabled && isMCPToolAllowed
@@ -63,7 +66,7 @@ const MultipleToolSelector = ({
 
   useLayoutEffect(() => {
     const pendingFocusTarget = pendingFocusTargetRef.current
-    if (!pendingFocusTarget) return
+    if (!pendingFocusTarget || pendingFocusTarget.previousValue === value) return
 
     const focusTarget = pendingFocusTarget.toolKey
       ? toolItemTriggerByKeyRef.current.get(pendingFocusTarget.toolKey)
@@ -118,6 +121,7 @@ const MultipleToolSelector = ({
     const nextFocusTool = value[index + 1] ?? value[index - 1]
     pendingFocusTargetRef.current = {
       toolKey: nextFocusTool ? getToolKey(nextFocusTool) : undefined,
+      previousValue: value,
     }
     onChange(newValue)
   }

@@ -12,7 +12,7 @@ import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useWorkflowRunValidation } from '../hooks/use-checklist'
 import { useDynamicTestRunOptions } from '../hooks/use-dynamic-test-run-options'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
@@ -121,8 +121,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
     ],
   )
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: EventEmitterValue) => {
+  useEventEmitterSubscription((v: EventEmitterValue) => {
     if (isWorkflowStopEvent(v)) handleStop()
   })
 

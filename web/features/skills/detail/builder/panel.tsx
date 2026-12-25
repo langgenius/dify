@@ -476,7 +476,7 @@ function SkillBuilderSession({
 
   useEffect(() => {
     messagesRef.current = messages
-  }, [messages])
+  }, [messages, messagesRef])
 
   useEffect(() => {
     return () => {

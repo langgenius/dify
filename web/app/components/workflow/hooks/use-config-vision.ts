@@ -32,11 +32,7 @@ const useConfigVision = (
 
   const isChatflow = useAtomValue(isChatflowAtom)
 
-  const getIsVisionModel = useCallback(() => {
-    return !!currModel?.features?.includes(ModelFeatureEnum.vision)
-  }, [currModel])
-
-  const isVisionModel = getIsVisionModel()
+  const isVisionModel = !!currModel?.features?.includes(ModelFeatureEnum.vision)
 
   const handleVisionResolutionEnabledChange = useCallback(
     (enabled: boolean) => {
@@ -63,22 +59,24 @@ const useConfigVision = (
     onChange(newPayload)
   }
 
-  const handleModelChanged = useCallback(() => {
-    const isVisionModel = getIsVisionModel()
-    if (!isVisionModel) {
-      handleVisionResolutionEnabledChange(false)
-      return
-    }
-    if (payload.enabled) {
-      onChange({
-        enabled: true,
-        configs: {
-          detail: Resolution.high,
-          variable_selector: [],
-        },
-      })
-    }
-  }, [getIsVisionModel, handleVisionResolutionEnabledChange, onChange, payload.enabled])
+  const handleModelChanged = useCallback(
+    (supportsVision: boolean) => {
+      if (!supportsVision) {
+        handleVisionResolutionEnabledChange(false)
+        return
+      }
+      if (payload.enabled) {
+        onChange({
+          enabled: true,
+          configs: {
+            detail: Resolution.high,
+            variable_selector: [],
+          },
+        })
+      }
+    },
+    [handleVisionResolutionEnabledChange, onChange, payload.enabled],
+  )
 
   return {
     isVisionModel,

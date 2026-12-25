@@ -76,6 +76,7 @@ export function useExternalConnectionVerification(
   )
   const [failureScope, setFailureScope] = useState<string>()
   const epochRef = useRef(0)
+  const verificationScopeRef = useRef(scope)
   const verification = useMutation(
     consoleQuery.externalAgents.verify.post.mutationOptions({
       meta: { errorToast: false },
@@ -87,6 +88,8 @@ export function useExternalConnectionVerification(
   const { reset: resetVerification } = verification
 
   useEffect(() => {
+    if (verificationScopeRef.current === scope) return
+    verificationScopeRef.current = scope
     epochRef.current += 1
     resetVerification()
   }, [scope, resetVerification])

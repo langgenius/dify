@@ -1,7 +1,7 @@
 import type { MouseEvent, TouchEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -16,80 +16,80 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [waveformData, setWaveformData] = useState<number[]>([])
-  const [bufferedTime, setBufferedTime] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const waveformTimeout = useTimeout()
-  const [hasStartedPlaying, setHasStartedPlaying] = useState(false)
   const [hoverTime, setHoverTime] = useState(0)
   const [isAudioAvailable, setIsAudioAvailable] = useState(true)
   const theme = useResolvedTheme()
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
     ns: 'common',
   })
-  const generateWaveformData = async (audioSrc: string, isCurrent: () => boolean) => {
-    if (!window.AudioContext && !(window as any).webkitAudioContext) {
-      setIsAudioAvailable(false)
-      toast.error('Web Audio API is not supported in this browser')
-      return null
-    }
-    let url: URL
-    try {
-      url = new URL(audioSrc, window.location.href)
-    } catch {
-      if (isCurrent()) setIsAudioAvailable(false)
-      return
-    }
-    if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) {
-      if (isCurrent()) setIsAudioAvailable(false)
-      return
-    }
-    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
-    const samples = 70
-    try {
-      // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
-      const response = await fetch(audioSrc, { mode: 'cors' })
-      if (!response || !response.ok) {
-        if (isCurrent()) setIsAudioAvailable(false)
+  const generateWaveformData = useEffectEvent(
+    async (audioSrc: string, isCurrent: () => boolean) => {
+      if (!window.AudioContext && !(window as any).webkitAudioContext) {
+        setIsAudioAvailable(false)
+        toast.error('Web Audio API is not supported in this browser')
         return null
       }
-      const arrayBuffer = await response.arrayBuffer()
-      const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
-      const channelData = audioBuffer.getChannelData(0)
-      const blockSize = Math.max(1, Math.floor(channelData.length / samples))
-      const waveformData: number[] = []
-      for (let i = 0; i < samples; i++) {
-        let sum = 0
-        for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
-        // Apply nonlinear scaling to enhance small amplitudes
-        waveformData.push((sum / blockSize) * 5)
+      let url: URL
+      try {
+        url = new URL(audioSrc, window.location.href)
+      } catch {
+        if (isCurrent()) setIsAudioAvailable(false)
+        return
       }
-      // Normalized waveform data
-      const maxAmplitude = Math.max(...waveformData) || 1
-      const normalizedWaveform = waveformData.map((amp) => amp / maxAmplitude)
-      if (isCurrent()) {
-        setWaveformData(normalizedWaveform)
-        setIsAudioAvailable(true)
+      if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) {
+        if (isCurrent()) setIsAudioAvailable(false)
+        return
       }
-    } catch {
-      const waveform: number[] = []
-      let prevValue = Math.random()
-      for (let i = 0; i < samples; i++) {
-        const targetValue = Math.random()
-        const interpolatedValue = prevValue + (targetValue - prevValue) * 0.3
-        waveform.push(interpolatedValue)
-        prevValue = interpolatedValue
+      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
+      const samples = 70
+      try {
+        // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
+        const response = await fetch(audioSrc, { mode: 'cors' })
+        if (!response || !response.ok) {
+          if (isCurrent()) setIsAudioAvailable(false)
+          return null
+        }
+        const arrayBuffer = await response.arrayBuffer()
+        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer)
+        const channelData = audioBuffer.getChannelData(0)
+        const blockSize = Math.max(1, Math.floor(channelData.length / samples))
+        const waveformData: number[] = []
+        for (let i = 0; i < samples; i++) {
+          let sum = 0
+          for (let j = 0; j < blockSize; j++) sum += Math.abs(channelData[i * blockSize + j] ?? 0)
+          // Apply nonlinear scaling to enhance small amplitudes
+          waveformData.push((sum / blockSize) * 5)
+        }
+        // Normalized waveform data
+        const maxAmplitude = Math.max(...waveformData) || 1
+        const normalizedWaveform = waveformData.map((amp) => amp / maxAmplitude)
+        if (isCurrent()) {
+          setWaveformData(normalizedWaveform)
+          setIsAudioAvailable(true)
+        }
+      } catch {
+        const waveform: number[] = []
+        let prevValue = Math.random()
+        for (let i = 0; i < samples; i++) {
+          const targetValue = Math.random()
+          const interpolatedValue = prevValue + (targetValue - prevValue) * 0.3
+          waveform.push(interpolatedValue)
+          prevValue = interpolatedValue
+        }
+        const maxAmplitude = Math.max(...waveform)
+        const randomWaveform = waveform.map((amp) => amp / maxAmplitude)
+        if (isCurrent()) {
+          setWaveformData(randomWaveform)
+          setIsAudioAvailable(true)
+        }
+      } finally {
+        await audioContext.close()
       }
-      const maxAmplitude = Math.max(...waveform)
-      const randomWaveform = waveform.map((amp) => amp / maxAmplitude)
-      if (isCurrent()) {
-        setWaveformData(randomWaveform)
-        setIsAudioAvailable(true)
-      }
-    } finally {
-      await audioContext.close()
-    }
-  }
+    },
+  )
   useEffect(() => {
     const audio = audioRef.current
     /* v8 ignore next 2 - @preserve */
@@ -100,8 +100,6 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     setDuration(0)
     setWaveformData([])
     setHoverTime(0)
-    setBufferedTime(0)
-    setHasStartedPlaying(false)
     setIsAudioAvailable(Boolean(srcs?.[0] || src))
     const handleError = () => {
       setIsPlaying(false)
@@ -113,15 +111,11 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     const setAudioTime = () => {
       setCurrentTime(audio.currentTime)
     }
-    const handleProgress = () => {
-      if (audio.buffered.length > 0) setBufferedTime(audio.buffered.end(audio.buffered.length - 1))
-    }
     const handleEnded = () => {
       setIsPlaying(false)
     }
     audio.addEventListener('loadedmetadata', setAudioData)
     audio.addEventListener('timeupdate', setAudioTime)
-    audio.addEventListener('progress', handleProgress)
     audio.addEventListener('ended', handleEnded)
     audio.addEventListener('error', handleError)
     // Preload audio metadata
@@ -139,7 +133,6 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
       audio.pause()
       audio.removeEventListener('loadedmetadata', setAudioData)
       audio.removeEventListener('timeupdate', setAudioTime)
-      audio.removeEventListener('progress', handleProgress)
       audio.removeEventListener('ended', handleEnded)
       audio.removeEventListener('error', handleError)
     }
@@ -148,14 +141,11 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     const audio = audioRef.current
     if (audio && isAudioAvailable) {
       if (isPlaying) {
-        setHasStartedPlaying(false)
         audio.pause()
       } else {
-        setHasStartedPlaying(true)
         audio.play().catch((error) => {
           console.error('Error playing audio:', error)
           setIsPlaying(false)
-          setHasStartedPlaying(false)
         })
       }
       setIsPlaying(!isPlaying)
@@ -238,7 +228,7 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   }, [currentTime, duration, hoverTime, theme, waveformData])
   useEffect(() => {
     drawWaveform()
-  }, [drawWaveform, bufferedTime, hasStartedPlaying])
+  }, [drawWaveform])
   const handleMouseMove = useCallback(
     (e: MouseEvent<HTMLCanvasElement> | TouchEvent<HTMLCanvasElement>) => {
       const canvas = canvasRef.current

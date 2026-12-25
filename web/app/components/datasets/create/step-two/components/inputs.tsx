@@ -50,7 +50,7 @@ export const DelimiterInput = ({
   const generatedInputId = useId()
   const inputId = rest.id ?? generatedInputId
   const isComposing = useRef(false)
-  const [compositionValue, setCompositionValue] = useState('')
+  const [compositionValue, setCompositionValue] = useState<string | null>(null)
 
   return (
     <FormField
@@ -73,7 +73,7 @@ export const DelimiterInput = ({
         id={inputId}
         type="text"
         placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })}
-        value={isComposing.current ? compositionValue : value}
+        value={compositionValue ?? value}
         onValueChange={(value) => {
           if (isComposing.current) setCompositionValue(value)
           else onValueChange?.(value)
@@ -85,7 +85,7 @@ export const DelimiterInput = ({
         onCompositionEnd={(e) => {
           const committed = e.currentTarget.value
           isComposing.current = false
-          setCompositionValue('')
+          setCompositionValue(null)
           onValueChange?.(committed)
         }}
         {...rest}

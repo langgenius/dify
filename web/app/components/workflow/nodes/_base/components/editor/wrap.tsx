@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
 type Props = {
@@ -19,6 +19,9 @@ type ExpandedAreaRect = {
 
 const EXPANDED_AREA_INSET = 8
 
+const getEditorArea = (element: HTMLElement | null) =>
+  element?.closest<HTMLElement>('[data-workflow-node-editor-area]')
+
 // It doesn't has workflow store
 const WrapInWebApp = ({ className, style, children }: Props) => {
   return (
@@ -33,34 +36,39 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [areaRect, setAreaRect] = useState<ExpandedAreaRect | null>(null)
 
+  const measuredPanelWidthRef = useRef(panelWidth)
+
+  const measure = useCallback(() => {
+    const area = getEditorArea(wrapRef.current)
+    if (!area) return
+
+    const rect = area.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) {
+      setAreaRect(null)
+      return
+    }
+    const next: ExpandedAreaRect = {
+      top: rect.top + EXPANDED_AREA_INSET,
+      left: rect.left + EXPANDED_AREA_INSET,
+      width: Math.max(0, rect.width - EXPANDED_AREA_INSET * 2),
+      height: Math.max(0, rect.height - EXPANDED_AREA_INSET * 2),
+    }
+    setAreaRect((prev) =>
+      prev &&
+      prev.top === next.top &&
+      prev.left === next.left &&
+      prev.width === next.width &&
+      prev.height === next.height
+        ? prev
+        : next,
+    )
+  }, [])
+
   useLayoutEffect(() => {
     if (!isExpand) return
 
-    const area = wrapRef.current?.closest<HTMLElement>('[data-workflow-node-editor-area]')
+    const area = getEditorArea(wrapRef.current)
     if (!area) return
-
-    const measure = () => {
-      const rect = area.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) {
-        setAreaRect(null)
-        return
-      }
-      const next: ExpandedAreaRect = {
-        top: rect.top + EXPANDED_AREA_INSET,
-        left: rect.left + EXPANDED_AREA_INSET,
-        width: Math.max(0, rect.width - EXPANDED_AREA_INSET * 2),
-        height: Math.max(0, rect.height - EXPANDED_AREA_INSET * 2),
-      }
-      setAreaRect((prev) =>
-        prev &&
-        prev.top === next.top &&
-        prev.left === next.left &&
-        prev.width === next.width &&
-        prev.height === next.height
-          ? prev
-          : next,
-      )
-    }
 
     measure()
     const resizeObserver =
@@ -76,7 +84,14 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [isExpand, panelWidth])
+  }, [isExpand, measure])
+
+  // Resizing the panel moves the area, so measure again before paint.
+  useLayoutEffect(() => {
+    if (measuredPanelWidthRef.current === panelWidth) return
+    measuredPanelWidthRef.current = panelWidth
+    if (isExpand) measure()
+  }, [isExpand, measure, panelWidth])
 
   const activeAreaRect = isExpand ? areaRect : null
   const wrapStyle: CSSProperties = (() => {

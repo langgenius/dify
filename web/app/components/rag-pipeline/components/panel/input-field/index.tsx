@@ -72,7 +72,9 @@ const InputFieldPanel = () => {
     })
     return inputFieldsMap
   }
-  const inputFieldsMapRef = useRef(getInputFieldsMap())
+  const [inputFieldsMap, setInputFieldsMap] = useState(getInputFieldsMap)
+  // Consecutive updates build on the latest map before the next render.
+  const inputFieldsMapRef = useRef(inputFieldsMap)
 
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
 
@@ -92,11 +94,13 @@ const InputFieldPanel = () => {
     async (key: string, value: InputVar[]) => {
       if (shouldIgnoreInputFieldChange) return
 
-      inputFieldsMapRef.current[key] = value
+      const nextInputFieldsMap = { ...inputFieldsMapRef.current, [key]: value }
+      inputFieldsMapRef.current = nextInputFieldsMap
+      setInputFieldsMap(nextInputFieldsMap)
       const datasourceNodeInputFields: RAGPipelineVariables = []
       const globalInputFields: RAGPipelineVariables = []
-      Object.keys(inputFieldsMapRef.current).forEach((key) => {
-        const inputFields = inputFieldsMapRef.current[key]
+      Object.keys(nextInputFieldsMap).forEach((key) => {
+        const inputFields = nextInputFieldsMap[key]
         inputFields!.forEach((inputField) => {
           if (key === 'shared') {
             globalInputFields.push({
@@ -303,7 +307,7 @@ const InputFieldPanel = () => {
         </div>
         <div className="flex flex-col gap-y-1 py-1">
           {Object.keys(datasourceNodeDataMap).map((key) => {
-            const inputFields = inputFieldsMapRef.current[key] || []
+            const inputFields = inputFieldsMap[key] || []
             return (
               <FieldList
                 key={key}
@@ -322,7 +326,7 @@ const InputFieldPanel = () => {
         <FieldList
           nodeId="shared"
           LabelRightContent={<GlobalInputs />}
-          inputFields={inputFieldsMapRef.current.shared || []}
+          inputFields={inputFieldsMap.shared || []}
           readonly={isReadonly}
           labelClassName="pt-2 pb-1"
           handleInputFieldsChange={updateInputFields}

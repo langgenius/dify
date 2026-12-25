@@ -67,6 +67,7 @@ const HITLInputComponentUI = ({
   // Lexical delegate the click make it unable to add click by the method of react
   const editBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (readonly) return
     const editBtn = editBtnRef.current
     const handleEditClick = () => setIsShowEditModal(true)
     if (editBtn) editBtn.addEventListener('click', handleEditClick)
@@ -78,6 +79,7 @@ const HITLInputComponentUI = ({
 
   const removeBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (readonly) return
     const removeBtn = removeBtnRef.current
     const removeHandler = () => onRemove(varName)
     if (removeBtn) removeBtn.addEventListener('click', removeHandler)

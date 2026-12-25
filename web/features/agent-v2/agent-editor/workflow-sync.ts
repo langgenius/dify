@@ -5,6 +5,7 @@ import type {
   ComposerSavePayloadWritable,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { RefObject } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -355,10 +356,7 @@ export function useWorkflowInlineAgentConfigureSync({
   }, [getAgentSoulDraft, saveComposer])
 
   const debouncedSaveDraft = useMemo(
-    () =>
-      debounce(() => {
-        latestDraftSaveRef.current()
-      }, DRAFT_AUTOSAVE_WAIT),
+    () => debounce((save: RefObject<() => void>) => save.current(), DRAFT_AUTOSAVE_WAIT),
     [],
   )
 
@@ -418,7 +416,7 @@ export function useWorkflowInlineAgentConfigureSync({
         return
       }
 
-      debouncedSaveDraft()
+      debouncedSaveDraft(latestDraftSaveRef)
     })
   }, [autoSaveEnabled, debouncedSaveDraft, getAgentSoulDraft, store])
 

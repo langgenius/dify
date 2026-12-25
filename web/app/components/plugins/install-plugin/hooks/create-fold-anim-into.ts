@@ -12,7 +12,8 @@ function getElemCenter(elem: HTMLElement) {
   }
 }
 
-const createFoldAnimInto = (onClose: () => void) => {
+const createFoldAnimInto = (initialOnClose: () => void) => {
+  let onClose = initialOnClose
   const popupRef = createRef<HTMLDivElement>()
   let active = true
   let isInstalling = false
@@ -50,6 +51,9 @@ const createFoldAnimInto = (onClose: () => void) => {
 
   return {
     popupRef,
+    setOnClose: (nextOnClose: () => void) => {
+      onClose = nextOnClose
+    },
     close,
     requestClose: () => {
       if (isInstalling) void foldIntoAnim()

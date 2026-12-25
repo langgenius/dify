@@ -143,22 +143,17 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
   const retryButtonRef = useRef<HTMLButtonElement>(null)
   const recovery = useAtomValueRawSync(dependencyRecoveryFactsAtom)
   const retry = useSetAtom(retryDocumentDependenciesAtom)
-  const { blocking, retryFetching, sourceBlocking, warning } = recovery
-  const identity = [
-    sourceBlocking ? 'sources-blocking' : '',
-    recovery.taskWarning ? 'tasks-warning' : '',
-    recovery.sourceWarning ? 'sources-warning' : '',
-  ].join(':')
+  const { blocking, retryFetching, sourceWarning, taskWarning, warning } = recovery
 
   useEffect(() => {
     if (!retryFocusRequestedRef.current) return
-    if (blocking || warning) {
+    if (blocking || taskWarning || sourceWarning) {
       retryButtonRef.current?.focus()
       return
     }
     retryFocusRequestedRef.current = false
     focusNextRecoveryTarget()
-  }, [blocking, identity, warning])
+  }, [blocking, sourceWarning, taskWarning])
 
   if (!canRead) return children
 

@@ -166,7 +166,7 @@ const Chat = ({
   // lifecycle transitions, never the streaming answer or elapsed-time counter.
   useEffect(() => {
     const status = responseStatusRef.current
-    if (!status) {
+    if (!hasAgentContent || !status) {
       wasRespondingRef.current = false
       return
     }

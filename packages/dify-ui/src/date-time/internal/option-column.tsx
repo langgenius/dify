@@ -33,7 +33,10 @@ function OptionColumn({
   const selectedIndex = options.findIndex((option) => option.value === value)
   const tabbableIndex = Math.max(0, selectedIndex)
   const searchRef = React.useRef({ text: '', time: 0, startIndex: 0 })
+  const searchNormalizerRef = React.useRef(normalizeDigits)
   React.useEffect(() => {
+    if (searchNormalizerRef.current === normalizeDigits) return
+    searchNormalizerRef.current = normalizeDigits
     searchRef.current = { text: '', time: 0, startIndex: 0 }
   }, [normalizeDigits])
   // At rest the scroll position is the selection. Only scrolls this column starts are positioning.
@@ -122,7 +125,10 @@ function OptionColumn({
   }, [cancelGesture, quietTimer])
 
   // Entry and Now are explicit positioning commands, never scroll-driven selections.
+  const handledScrollRequestRef = React.useRef<number | null>(null)
   React.useLayoutEffect(() => {
+    if (handledScrollRequestRef.current === scrollRequest) return
+    handledScrollRequestRef.current = scrollRequest
     cancelGesture()
     const selected = ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')
     if (selected) scrollToOption(selected)

@@ -160,9 +160,10 @@ const VarReferencePicker = ({
   }, [passedInAvailableVars, availableVars, isFilterFileVar])
 
   const [open, setOpen] = useState(false)
-  useEffect(() => {
-    onOpen()
-  }, [open, onOpen])
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (nextOpen) onOpen()
+  }
   const hasValue = getHasValue(!!isConstant, value)
 
   const isIterationVar = useMemo(
@@ -341,7 +342,7 @@ const VarReferencePicker = ({
 
   return (
     <div className={cn(className)}>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         {!!trigger && (
           <PopoverTrigger
             render={resolvedTrigger}

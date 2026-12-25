@@ -457,14 +457,18 @@ function PaginationPageJump({
   const restoreSummaryFocusRef = React.useRef(false)
   const pendingKeyboardValueRef = React.useRef<number | null>(null)
   const settledRef = React.useRef(false)
+  const previousPageRef = React.useRef(pagination.page)
   const mergedSummaryRef = useMergedRefs(summaryButtonRef, ref)
 
   if (props.disabled && editing) setEditing(false)
 
+  // Opening the editor resets this state in its click handler; a page change remounts the open editor.
   React.useLayoutEffect(() => {
+    if (previousPageRef.current === pagination.page) return
+    previousPageRef.current = pagination.page
     pendingKeyboardValueRef.current = null
     settledRef.current = false
-  }, [editing, pagination.page])
+  }, [pagination.page])
 
   React.useLayoutEffect(() => {
     if (editing || !restoreSummaryFocusRef.current) return

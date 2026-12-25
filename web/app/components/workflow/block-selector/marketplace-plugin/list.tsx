@@ -53,7 +53,10 @@ function List({
     handleScroll,
   }))
 
+  const measuredListRef = useRef<typeof list | null>(null)
   useEffect(() => {
+    if (measuredListRef.current === list) return
+    measuredListRef.current = list
     handleScroll()
   }, [handleScroll, list])
 

@@ -202,8 +202,9 @@ function PickerRoot({
       setEligible(
         Boolean(
           input &&
+          !disabled &&
           !input.matches(':disabled') &&
-          (!form || input.form === form || (!input.form && !input.hasAttribute('form'))),
+          (!form || input.form === form || (!input.form && props.form == null)),
         ),
       )
     }
@@ -289,7 +290,7 @@ function PickerRoot({
     })
   })
   React.useLayoutEffect(() => {
-    if (disabled || inputRef.current?.matches(':disabled')) releaseFocus()
+    if (disabled || (!eligible && inputRef.current?.matches(':disabled'))) releaseFocus()
   }, [disabled, eligible, releaseFocus])
 
   const resetTimeout = useTimeout()
@@ -321,7 +322,7 @@ function PickerRoot({
   }, [resetVersion, resetFieldFeedback])
   React.useEffect(() => {
     const input = inputRef.current
-    const form = input?.form ?? (!input?.hasAttribute('form') ? formElementRef.current : null)
+    const form = input?.form ?? (props.form == null ? formElementRef.current : null)
     if (!form) return
     function reset(event: Event) {
       // Wait for delegated React onReset handlers to be able to cancel the native reset.
