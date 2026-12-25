@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { trackChunkLoadErrors } from './chunk-load-error'
-import { createAppRouter } from './router'
+import { createAppRouter } from './routes/router'
 import '@/instrumentation-client'
 
 const rootElement = document.getElementById('root')

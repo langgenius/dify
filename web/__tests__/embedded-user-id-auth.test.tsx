@@ -1,8 +1,8 @@
 import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import MailAndCodeAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-code-auth'
-import MailAndPasswordAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-password-auth'
-import CheckCode from '@/app/(webapp)/webapp-signin/check-code/page'
+import { Component as CheckCode } from '@/app/routes/webapp/webapp-signin/check-code.route'
+import MailAndCodeAuth from '@/app/routes/webapp/webapp-signin/components/mail-and-code-auth'
+import MailAndPasswordAuth from '@/app/routes/webapp/webapp-signin/components/mail-and-password-auth'
 import { useWebAppStore } from '@/context/web-app-context'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
