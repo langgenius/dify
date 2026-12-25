@@ -27,7 +27,14 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { mergeRegister } from '@lexical/utils'
-import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
+import {
+  BLUR_COMMAND,
+  COMMAND_PRIORITY_EDITOR,
+  FOCUS_COMMAND,
+  getDOMSelection,
+  getDOMSelectionPoints,
+  KEY_ESCAPE_COMMAND,
+} from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
@@ -65,7 +72,40 @@ const PICKER_COLLISION_AVOIDANCE = {
   fallbackAxisSide: 'none',
 } as const satisfies PopoverPositionerProps['collisionAvoidance']
 
-function getTriggerRect(root: HTMLElement | null, resolution: MenuResolution | null): DOMRect {
+function createTriggerRange(editor: LexicalEditor, leadOffset: number): Range | null {
+  const rootElement = editor.getRootElement()
+  const editorWindow = rootElement?.ownerDocument.defaultView
+  if (!rootElement || !editorWindow) return null
+
+  const domSelection = getDOMSelection(editorWindow)
+  if (!domSelection || !domSelection.isCollapsed) return null
+
+  const { anchorNode, anchorOffset } = getDOMSelectionPoints(domSelection, rootElement)
+  if (anchorNode == null || anchorOffset == null) return null
+
+  const range = rootElement.ownerDocument.createRange()
+  try {
+    range.setStart(anchorNode, leadOffset)
+    range.setEnd(anchorNode, anchorOffset)
+  } catch {
+    return null
+  }
+  return range
+}
+
+function getTriggerRect(
+  root: HTMLElement | null,
+  triggerRange: Range | null,
+  resolution: MenuResolution | null,
+): DOMRect {
+  if (
+    triggerRange &&
+    triggerRange.startContainer.isConnected &&
+    triggerRange.endContainer.isConnected
+  ) {
+    const rect = triggerRange.getBoundingClientRect()
+    if (rect.width > 0 || rect.height > 0) return rect
+  }
   if (resolution) {
     const rect = resolution.getRect()
     if (rect.width > 0 || rect.height > 0) return rect
@@ -104,6 +144,8 @@ const ComponentPicker = ({
   const [editor] = useLexicalComposerContext()
   const [keyboardTarget, setKeyboardTarget] = useState<HTMLElement | null>(null)
   const [resolution, setResolution] = useState<MenuResolution | null>(null)
+  const [triggerRange, setTriggerRange] = useState<Range | null>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
   useEffect(() => editor.registerRootListener(setKeyboardTarget), [editor])
 
   const virtualAnchor = useMemo(
@@ -111,10 +153,10 @@ const ComponentPicker = ({
       keyboardTarget
         ? {
             contextElement: keyboardTarget,
-            getBoundingClientRect: () => getTriggerRect(keyboardTarget, resolution),
+            getBoundingClientRect: () => getTriggerRect(keyboardTarget, triggerRange, resolution),
           }
         : null,
-    [keyboardTarget, resolution],
+    [keyboardTarget, triggerRange, resolution],
   )
   const triggerMatchRef = useRef<MenuTextMatch | null>(null)
   const baseCheckForTriggerMatch = useBasicTypeaheadTriggerMatch(triggerString, {
@@ -126,6 +168,20 @@ const ComponentPicker = ({
     (text: string, editor: LexicalEditor) => {
       const match = baseCheckForTriggerMatch(text, editor)
       triggerMatchRef.current = match
+      if (match) {
+        const nextRange = createTriggerRange(editor, match.leadOffset)
+        if (nextRange) {
+          setTriggerRange((current) =>
+            current &&
+            current.startContainer === nextRange.startContainer &&
+            current.startOffset === nextRange.startOffset &&
+            current.endContainer === nextRange.endContainer &&
+            current.endOffset === nextRange.endOffset
+              ? current
+              : nextRange,
+          )
+        }
+      }
       return match
     },
     [baseCheckForTriggerMatch],
@@ -136,17 +192,31 @@ const ComponentPicker = ({
   const blurTimeout = useTimeout()
   const showAgentOutputAction = triggerString === '/' && agentOutputBlock?.show
 
+  const isTargetWithinPicker = useCallback((target: EventTarget | null) => {
+    if (!(target instanceof Node)) return false
+    if (popupRef.current?.contains(target)) return true
+    if (target instanceof HTMLElement) {
+      return Boolean(
+        target.classList.contains('var-search-input') ||
+        target.closest(`.${VAR_REFERENCE_CHILD_POPUP_CLASS_NAME}`),
+      )
+    }
+    return false
+  }, [])
+
   useEffect(() => {
     const unregister = mergeRegister(
       editor.registerCommand(
         BLUR_COMMAND,
         (event) => {
-          const target = event?.relatedTarget as HTMLElement
-          const isVariableMenuTarget =
-            target?.classList?.contains('var-search-input') ||
-            target?.closest?.(`.${VAR_REFERENCE_CHILD_POPUP_CLASS_NAME}`)
-          if (isVariableMenuTarget) blurTimeout.clear()
-          else blurTimeout.start(200, () => setBlurHidden(true))
+          const target = event?.relatedTarget ?? null
+          if (isTargetWithinPicker(target)) blurTimeout.clear()
+          else
+            blurTimeout.start(200, () => {
+              const activeElement = editor.getRootElement()?.ownerDocument.activeElement ?? null
+              if (isTargetWithinPicker(activeElement)) return
+              setBlurHidden(true)
+            })
           return false
         },
         COMMAND_PRIORITY_EDITOR,
@@ -166,7 +236,7 @@ const ComponentPicker = ({
       blurTimeout.clear()
       unregister()
     }
-  }, [editor, blurTimeout])
+  }, [editor, blurTimeout, isTargetWithinPicker])
 
   const { allFlattenOptions, workflowVariableOptions } = useOptions(
     contextBlock,
@@ -206,7 +276,7 @@ const ComponentPicker = ({
 
       editor.update(() => {
         const currentTriggerMatch =
-          triggerMatchRef.current ?? checkForTriggerMatch(triggerString, editor)
+          triggerMatchRef.current ?? baseCheckForTriggerMatch(triggerString, editor)
         const needRemove = currentTriggerMatch
           ? $splitNodeContainingQuery(currentTriggerMatch)
           : null
@@ -229,7 +299,7 @@ const ComponentPicker = ({
         editor.dispatchCommand(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, selector)
       }
     },
-    [editor, checkForTriggerMatch, triggerString, filterWorkflowVar],
+    [editor, baseCheckForTriggerMatch, triggerString, filterWorkflowVar],
   )
 
   const resetTypeaheadState = useCallback(() => {
@@ -246,15 +316,23 @@ const ComponentPicker = ({
   const handleOpenChange = useCallback(
     (open: boolean, details: PopoverChangeEventDetails) => {
       if (open) return
+      const root = editor.getRootElement()
       if (details.reason === 'focus-out') {
-        details.cancel()
-        return
+        const nextTarget = details.event instanceof FocusEvent ? details.event.relatedTarget : null
+        const activeElement = root?.ownerDocument.activeElement ?? null
+        if (
+          (nextTarget instanceof Node && root?.contains(nextTarget)) ||
+          (activeElement instanceof Node && root?.contains(activeElement))
+        ) {
+          details.cancel()
+          return
+        }
       }
       if (
         details.reason === 'outside-press' &&
         details.event instanceof Event &&
         details.event.target instanceof Node &&
-        editor.getRootElement()?.contains(details.event.target)
+        root?.contains(details.event.target)
       ) {
         details.cancel()
         return
@@ -263,6 +341,12 @@ const ComponentPicker = ({
     },
     [editor, handleClose],
   )
+
+  const getFinalFocus = useCallback(() => {
+    const root = editor.getRootElement()
+    const activeElement = root?.ownerDocument.activeElement ?? null
+    return isTargetWithinPicker(activeElement) ? root : false
+  }, [editor, isTargetWithinPicker])
 
   const showWorkflowVariables = workflowVariableBlock?.show
   const showManageInputField = workflowVariableBlock?.showManageInputField
@@ -315,11 +399,15 @@ const ComponentPicker = ({
               collisionAvoidance={PICKER_COLLISION_AVOIDANCE}
             >
               <PopoverPopup
+                ref={popupRef}
                 id={pickerId}
                 role="listbox"
                 aria-label="Typeahead menu"
                 initialFocus={false}
-                finalFocus={false}
+                finalFocus={getFinalFocus}
+                onFocus={() => {
+                  blurTimeout.clear()
+                }}
                 className="w-65 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg transition-none"
               >
                 {showWorkflowVariables && (
@@ -337,7 +425,6 @@ const ComponentPicker = ({
                       maxHeightClass="max-h-[34vh]"
                       isSupportFileVar={isSupportFileVar}
                       onClose={handleClose}
-                      onBlur={handleClose}
                       showManageInputField={showManageInputField}
                       onManageInputField={onManageInputField}
                       isInCodeGeneratorInstructionEditor={
@@ -382,7 +469,8 @@ const ComponentPicker = ({
                       onClick={() => {
                         editor.update(() => {
                           const currentTriggerMatch =
-                            triggerMatchRef.current ?? checkForTriggerMatch(triggerString, editor)
+                            triggerMatchRef.current ??
+                            baseCheckForTriggerMatch(triggerString, editor)
                           const needRemove = currentTriggerMatch
                             ? $splitNodeContainingQuery(currentTriggerMatch)
                             : null
@@ -415,6 +503,8 @@ const ComponentPicker = ({
       showWorkflowVariables,
       showAgentOutputAction,
       handleOpenChange,
+      getFinalFocus,
+      blurTimeout,
       pickerId,
       virtualAnchor,
       workflowVariableOptions,
@@ -429,7 +519,7 @@ const ComponentPicker = ({
       onManageInputField,
       filterWorkflowVar,
       editor,
-      checkForTriggerMatch,
+      baseCheckForTriggerMatch,
       t,
       resetTypeaheadState,
     ],
@@ -437,6 +527,7 @@ const ComponentPicker = ({
 
   const handleMenuClose = useCallback(() => {
     setResolution(null)
+    setTriggerRange(null)
   }, [])
 
   return (

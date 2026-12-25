@@ -299,6 +299,7 @@ const Item = ({
         side="left"
         align="start"
         sideOffset={0}
+        finalFocus={onClose ? false : undefined}
         className={cn(
           VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
           'border-none bg-transparent p-0 shadow-none backdrop-blur-none',

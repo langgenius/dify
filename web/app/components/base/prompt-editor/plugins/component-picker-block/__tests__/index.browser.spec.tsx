@@ -102,6 +102,7 @@ function PickerHarness({
   contextBlock,
   queryBlock,
   containerStyle,
+  afterEditor,
   onInsertVar,
   onInsertContext,
   onInsertQuery,
@@ -112,6 +113,7 @@ function PickerHarness({
   contextBlock?: ContextBlockType
   queryBlock?: QueryBlockType
   containerStyle?: React.CSSProperties
+  afterEditor?: React.ReactNode
   onInsertVar?: (selector: string[]) => void
   onInsertContext?: () => void
   onInsertQuery?: () => void
@@ -165,6 +167,7 @@ function PickerHarness({
           />
         )}
       </div>
+      {afterEditor}
     </TestLexicalComposer>
   )
 }
@@ -334,9 +337,9 @@ it('keeps the picker open when interacting with a nested object-variable popover
   await userEvent.keyboard('{Escape}')
   await expect.element(pickerMenu().getByText('payload')).not.toBeInTheDocument()
   await expect.element(allowedField).not.toBeInTheDocument()
+  await expect.element(editor()).toHaveFocus()
 
   // Re-open, hover object var, and click an allowed child to insert its full selector.
-  await editor().click({ position: { x: 40, y: 14 } })
   await userEvent.keyboard('{Backspace}/')
   await expect.element(pickerMenu().getByText('payload')).toBeVisible()
   await pickerMenu().getByText('payload').hover()
@@ -424,4 +427,74 @@ it('does not loop aria-controls when both slash and brace pickers open simultane
   expect(controlledListbox).toHaveAttribute('role', 'listbox')
 
   await userEvent.keyboard('{Escape}')
+})
+
+it('keeps focus inside the slash picker when tabbing into choices and closes when tabbing past them', async () => {
+  await page.viewport(800, 600)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  await render(
+    <PickerHarness
+      triggerString="/"
+      workflowVariableBlock={{ show: true, variables: defaultWorkflowVars }}
+      afterEditor={<button type="button">After editor</button>}
+    />,
+  )
+
+  await editor().click({ position: { x: 10, y: 12 } })
+  await userEvent.keyboard('/')
+  const firstOption = pickerMenu().getByRole('button', { name: /alpha/ })
+  await expect.element(firstOption).toBeVisible()
+
+  await userEvent.keyboard('{Tab}')
+  await expect.element(firstOption).toHaveFocus()
+
+  await vi.advanceTimersByTimeAsync(250)
+  await expect.element(firstOption).toBeVisible()
+  await expect.element(firstOption).toHaveFocus()
+
+  await userEvent.keyboard('{Tab}')
+  await expect.element(pickerMenu().getByRole('button', { name: /beta/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(pickerMenu().getByRole('button', { name: /payload/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(page.getByRole('button', { name: 'After editor' })).toHaveFocus()
+  await expect.element(pickerMenu()).not.toBeInTheDocument()
+})
+
+it('repositions the open picker when moving from a slash match on line three to line one', async () => {
+  await page.viewport(800, 600)
+  await render(
+    <PickerHarness
+      triggerString="/"
+      workflowVariableBlock={{ show: true, variables: defaultWorkflowVars }}
+      containerStyle={{ height: 240 }}
+    />,
+  )
+
+  await editor().click({ position: { x: 10, y: 12 } })
+  await userEvent.keyboard('/old')
+  await expect.element(pickerMenu()).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(pickerMenu()).not.toBeInTheDocument()
+
+  await userEvent.keyboard('{Enter}{Enter}/new')
+  await expect.element(pickerMenu()).toBeVisible()
+  const lineThreeTop = pickerMenu().element().getBoundingClientRect().top
+
+  const lineOneMatch = editor().getByText('/old')
+  const lineOneRect = lineOneMatch.element().getBoundingClientRect()
+  await lineOneMatch.click({
+    position: {
+      x: Math.max(1, Math.floor(lineOneRect.width - 1)),
+      y: Math.floor(lineOneRect.height / 2),
+    },
+  })
+
+  await expect.element(pickerMenu()).toBeVisible()
+  await expect
+    .poll(() => pickerMenu().element().getBoundingClientRect().top)
+    .toBeLessThan(lineThreeTop - 20)
 })
