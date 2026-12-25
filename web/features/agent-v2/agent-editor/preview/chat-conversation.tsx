@@ -36,7 +36,6 @@ import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useCallAgentPresentation } from '../configuration/call-agents/use-agent-presentation'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import styles from './chat-layout.module.css'
@@ -240,102 +239,95 @@ export function AgentPreviewChatConversation({
       setIsSendPending(true)
       let sendStarted = false
 
-      return await runWithCleanup(
-        async () => {
-          try {
-            const preparedAgentSoulConfig = await onSaveDraftBeforeRun?.()
-            const runtimeAgentSoulConfig = preparedAgentSoulConfig || agentSoulConfig
-            const runtimeInputsForm = preparedAgentSoulConfig
-              ? getAgentSoulInputsForm(runtimeAgentSoulConfig)
-              : inputsForm
-            const runtimeInputs = preparedAgentSoulConfig
-              ? getAgentSoulInputs(runtimeInputsForm)
-              : inputs
-            const data: Record<string, unknown> = {
-              query: message,
-              inputs: runtimeInputs,
-              overrideInputsForm: runtimeInputsForm,
-              parent_message_id:
-                (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
-            }
-            if (draftType) data.draft_type = draftType
+      try {
+        const preparedAgentSoulConfig = await onSaveDraftBeforeRun?.()
+        const runtimeAgentSoulConfig = preparedAgentSoulConfig || agentSoulConfig
+        const runtimeInputsForm = preparedAgentSoulConfig
+          ? getAgentSoulInputsForm(runtimeAgentSoulConfig)
+          : inputsForm
+        const runtimeInputs = preparedAgentSoulConfig
+          ? getAgentSoulInputs(runtimeInputsForm)
+          : inputs
+        const data: Record<string, unknown> = {
+          query: message,
+          inputs: runtimeInputs,
+          overrideInputsForm: runtimeInputsForm,
+          parent_message_id:
+            (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
+        }
+        if (draftType) data.draft_type = draftType
 
-            if (files?.length) data.files = files
+        if (files?.length) data.files = files
 
-            // Continuing a loaded conversation makes it this session's, so refreshing its history
-            // after the answer must not remount the conversation and drop the completion.
-            if (conversationId) onCurrentSessionConversationIdChange(conversationId)
-            sendMessage({
-              agentId,
-              data: data as Parameters<typeof handleSend>[1],
-              handleSend,
-              callbacks: {
-                onGetConversationMessages: async (conversationId) => {
-                  return queryClient.query({
-                    ...consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
-                      input: {
-                        params: {
-                          agent_id: agentId,
-                        },
-                        query: {
-                          conversation_id: conversationId,
-                        },
-                      },
-                    }),
-                    staleTime: 0,
-                  })
-                },
-                onGetSuggestedQuestions: (responseItemId) =>
-                  fetchAgentSuggestedQuestions(agentId, responseItemId),
-                onNotifyError: (message, errorCode) => {
-                  if (errorCode === 'agent_run_limit_exceeded') {
-                    if (mountedRunLimitToastIdRef.current !== runLimitToastId) return
-                    // The backend currently uses the same code for time and request-count limits.
-                    // Pydantic AI's request-count error includes its `request_limit` field name.
-                    const errorMessage = message.includes('request_limit')
-                      ? t(
-                          ($) =>
-                            $[
-                              'agentDetail.configure.preview.errors.agentModelRequestLimitExceeded'
-                            ],
-                        )
-                      : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
-                    toast.error(errorMessage, {
-                      id: runLimitToastId,
-                      description: (
-                        <TextLink
-                          href={docLink('/use-dify/build/new-agent/build#publish')}
-                          target="_blank"
-                          onClick={() => toast.dismiss(runLimitToastId)}
-                        >
-                          {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
-                        </TextLink>
-                      ),
-                      timeout: 0,
-                    })
-                  }
-                },
-                onConversationComplete: (completedConversationId, workflowRunId) => {
-                  if (completedConversationId && completedConversationId !== conversationId)
-                    onCurrentSessionConversationIdChange(completedConversationId)
-                  onConversationIdChange?.(completedConversationId)
-                  onConversationComplete?.(completedConversationId, workflowRunId)
-                },
-                onSendSettled: (hasError) => {
-                  setIsSendPending(false)
-                  if (hasError) notifySendInterrupted()
-                },
-              },
-            })
-            sendStarted = true
-          } catch {
-            return false
-          }
-        },
-        () => {
-          if (!sendStarted) setIsSendPending(false)
-        },
-      )
+        // Continuing a loaded conversation makes it this session's, so refreshing its history
+        // after the answer must not remount the conversation and drop the completion.
+        if (conversationId) onCurrentSessionConversationIdChange(conversationId)
+        sendMessage({
+          agentId,
+          data: data as Parameters<typeof handleSend>[1],
+          handleSend,
+          callbacks: {
+            onGetConversationMessages: async (conversationId) => {
+              return queryClient.query({
+                ...consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
+                  input: {
+                    params: {
+                      agent_id: agentId,
+                    },
+                    query: {
+                      conversation_id: conversationId,
+                    },
+                  },
+                }),
+                staleTime: 0,
+              })
+            },
+            onGetSuggestedQuestions: (responseItemId) =>
+              fetchAgentSuggestedQuestions(agentId, responseItemId),
+            onNotifyError: (message, errorCode) => {
+              if (errorCode === 'agent_run_limit_exceeded') {
+                if (mountedRunLimitToastIdRef.current !== runLimitToastId) return
+                // The backend currently uses the same code for time and request-count limits.
+                // Pydantic AI's request-count error includes its `request_limit` field name.
+                const errorMessage = message.includes('request_limit')
+                  ? t(
+                      ($) =>
+                        $['agentDetail.configure.preview.errors.agentModelRequestLimitExceeded'],
+                    )
+                  : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
+                toast.error(errorMessage, {
+                  id: runLimitToastId,
+                  description: (
+                    <TextLink
+                      href={docLink('/use-dify/build/new-agent/build#publish')}
+                      target="_blank"
+                      onClick={() => toast.dismiss(runLimitToastId)}
+                    >
+                      {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
+                    </TextLink>
+                  ),
+                  timeout: 0,
+                })
+              }
+            },
+            onConversationComplete: (completedConversationId, workflowRunId) => {
+              if (completedConversationId && completedConversationId !== conversationId)
+                onCurrentSessionConversationIdChange(completedConversationId)
+              onConversationIdChange?.(completedConversationId)
+              onConversationComplete?.(completedConversationId, workflowRunId)
+            },
+            onSendSettled: (hasError) => {
+              setIsSendPending(false)
+              if (hasError) notifySendInterrupted()
+            },
+          },
+        })
+        sendStarted = true
+      } catch {
+        return false
+      } finally {
+        if (!sendStarted) setIsSendPending(false)
+      }
     },
     [
       agentId,

@@ -2,7 +2,6 @@ import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.ge
 import type { AgentConfigureRightPanelMode } from './state'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type PendingDraftSaveResult = { status: 'saved' } | { status: 'failed'; error: unknown }
 
@@ -117,23 +116,18 @@ export function useAgentConfigureSessionController({
       })()
       pendingBuildDraftPreparationRef.current = preparation
 
-      return await runWithCleanup(
-        async () => {
-          try {
-            return await preparation
-          } catch (error) {
-            if (markBuildChatStarted && isBuildCallbackCurrent(generation)) {
-              setBuildDraftActionsDisabled(false)
-              hasStartedBuildChatRef.current = false
-            }
-            throw error
-          }
-        },
-        () => {
-          if (pendingBuildDraftPreparationRef.current === preparation)
-            pendingBuildDraftPreparationRef.current = null
-        },
-      )
+      try {
+        return await preparation
+      } catch (error) {
+        if (markBuildChatStarted && isBuildCallbackCurrent(generation)) {
+          setBuildDraftActionsDisabled(false)
+          hasStartedBuildChatRef.current = false
+        }
+        throw error
+      } finally {
+        if (pendingBuildDraftPreparationRef.current === preparation)
+          pendingBuildDraftPreparationRef.current = null
+      }
     },
     [isBuildCallbackCurrent],
   )
@@ -156,14 +150,11 @@ export function useAgentConfigureSessionController({
 
   const resetBuildSession = useCallback(
     async (onResetBuildSession: () => Promise<void>) => {
-      await runWithCleanup(
-        async () => {
-          await onResetBuildSession()
-        },
-        () => {
-          resetBuildSessionState()
-        },
-      )
+      try {
+        await onResetBuildSession()
+      } finally {
+        resetBuildSessionState()
+      }
     },
     [resetBuildSessionState],
   )
@@ -189,23 +180,15 @@ export function useAgentConfigureSessionController({
   const confirmSwitchToPreview = useCallback(
     async (discardBuildDraft: () => Promise<boolean>, stopBuildChat: () => void) => {
       setIsConfirmingSwitchToPreview(true)
-      return await runWithCleanup(
-        async () => {
-          try {
-            const switched = await discardBuildDraftAndSwitchToPreview(
-              discardBuildDraft,
-              stopBuildChat,
-            )
-            if (switched) switchToPreviewConfirmDialog.close()
-            return switched
-          } catch {
-            return false
-          }
-        },
-        () => {
-          setIsConfirmingSwitchToPreview(false)
-        },
-      )
+      try {
+        const switched = await discardBuildDraftAndSwitchToPreview(discardBuildDraft, stopBuildChat)
+        if (switched) switchToPreviewConfirmDialog.close()
+        return switched
+      } catch {
+        return false
+      } finally {
+        setIsConfirmingSwitchToPreview(false)
+      }
     },
     [discardBuildDraftAndSwitchToPreview, switchToPreviewConfirmDialog],
   )

@@ -13,7 +13,6 @@ import { useNodesReadOnlyByCanEdit } from '@/app/components/workflow/hooks/use-w
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useSnippetDraftStore } from '../draft-store'
 import { useSnippetRefreshDraft } from './use-snippet-refresh-draft'
 
@@ -112,25 +111,22 @@ export const useNodesSyncDraft = (snippetId: string) => {
           },
         }),
       )
-      return await runWithCleanup(
-        async () => {
-          if (error) {
-            const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-            if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(onRefresh)
-            if (!isDraftNotSync) reportRequestError(error)
-            callback?.onError?.(error)
-            return undefined
-          }
+      try {
+        if (error) {
+          const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
+          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(onRefresh)
+          if (!isDraftNotSync) reportRequestError(error)
+          callback?.onError?.(error)
+          return undefined
+        }
 
-          setSyncWorkflowDraftHash(response.hash)
-          setDraftUpdatedAt(response.updated_at)
-          callback?.onSuccess?.()
-          return response
-        },
-        () => {
-          callback?.onSettled?.()
-        },
-      )
+        setSyncWorkflowDraftHash(response.hash)
+        setDraftUpdatedAt(response.updated_at)
+        callback?.onSuccess?.()
+        return response
+      } finally {
+        callback?.onSettled?.()
+      }
     },
     [getNodesReadOnly, handleRefreshWorkflowDraft, snippetId, workflowStore],
   )

@@ -13,7 +13,6 @@ import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { usePipelineRefreshDraft } from './use-pipeline-refresh-draft'
 
 const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
@@ -97,24 +96,21 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           body: { ...baseParams.params, hash: syncWorkflowDraftHash },
         }),
       )
-      return await runWithCleanup(
-        async () => {
-          if (error) {
-            const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-            if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft()
-            // A conflict reloads the draft; a caller that passes `onError` presents other failures.
-            if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
-            callback?.onError?.(error)
-            return
-          }
-          setSyncWorkflowDraftHash(res.hash)
-          setDraftUpdatedAt(res.updated_at)
-          callback?.onSuccess?.()
-        },
-        () => {
-          callback?.onSettled?.()
-        },
-      )
+      try {
+        if (error) {
+          const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
+          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft()
+          // A conflict reloads the draft; a caller that passes `onError` presents other failures.
+          if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+          return
+        }
+        setSyncWorkflowDraftHash(res.hash)
+        setDraftUpdatedAt(res.updated_at)
+        callback?.onSuccess?.()
+      } finally {
+        callback?.onSettled?.()
+      }
     },
     [getNodesReadOnly, workflowStore, handleRefreshWorkflowDraft],
   )

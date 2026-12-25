@@ -10,7 +10,6 @@ import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export const CreateFromDSLModalTab = {
   FROM_FILE: 'from-file',
@@ -94,70 +93,61 @@ export const useDSLImport = ({
     if (currentTab === CreateFromDSLModalTab.FROM_URL && !dslUrlValue) return
     if (isCreatingRef.current) return
     isCreatingRef.current = true
-    return await runWithCleanup(
-      async () => {
-        try {
-          let response
-          if (currentTab === CreateFromDSLModalTab.FROM_FILE) {
-            response = await importDSL({
-              body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: fileContent || '' },
-            })
-          }
-          if (currentTab === CreateFromDSLModalTab.FROM_URL) {
-            response = await importDSL({
-              body: { mode: DSLImportMode.YAML_URL, yaml_url: dslUrlValue || '' },
-            })
-          }
-          if (!response) {
-            notifyError()
-            return
-          }
-          const { id, status, imported_dsl_version, current_dsl_version } = response
-          if (
-            status === DSLImportStatus.COMPLETED ||
-            status === DSLImportStatus.COMPLETED_WITH_WARNINGS
-          ) {
-            onSuccess?.()
-            onClose?.()
-            toast(
-              t(
-                ($) =>
-                  $[
-                    status === DSLImportStatus.COMPLETED
-                      ? 'creation.successTip'
-                      : 'creation.caution'
-                  ],
-                { ns: 'datasetPipeline' },
-              ),
-              {
-                type: status === DSLImportStatus.COMPLETED ? 'success' : 'warning',
-                description:
-                  status === DSLImportStatus.COMPLETED_WITH_WARNINGS &&
-                  t(($) => $['newApp.appCreateDSLWarning'], { ns: 'app' }),
-              },
-            )
-            await openImportedPipeline(response)
-          } else if (status === DSLImportStatus.PENDING) {
-            setVersions({
-              importedVersion: imported_dsl_version ?? '',
-              systemVersion: current_dsl_version ?? '',
-            })
-            onClose?.()
-            confirmModalTimeout.start(300, () => {
-              setShowConfirmModal(true)
-            })
-            setImportId(id)
-          } else {
-            notifyError(response.error)
-          }
-        } catch (error) {
-          notifyError(getErrorMessage(error)?.trim() || undefined)
-        }
-      },
-      () => {
-        isCreatingRef.current = false
-      },
-    )
+    try {
+      let response
+      if (currentTab === CreateFromDSLModalTab.FROM_FILE) {
+        response = await importDSL({
+          body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: fileContent || '' },
+        })
+      }
+      if (currentTab === CreateFromDSLModalTab.FROM_URL) {
+        response = await importDSL({
+          body: { mode: DSLImportMode.YAML_URL, yaml_url: dslUrlValue || '' },
+        })
+      }
+      if (!response) {
+        notifyError()
+        return
+      }
+      const { id, status, imported_dsl_version, current_dsl_version } = response
+      if (
+        status === DSLImportStatus.COMPLETED ||
+        status === DSLImportStatus.COMPLETED_WITH_WARNINGS
+      ) {
+        onSuccess?.()
+        onClose?.()
+        toast(
+          t(
+            ($) =>
+              $[status === DSLImportStatus.COMPLETED ? 'creation.successTip' : 'creation.caution'],
+            { ns: 'datasetPipeline' },
+          ),
+          {
+            type: status === DSLImportStatus.COMPLETED ? 'success' : 'warning',
+            description:
+              status === DSLImportStatus.COMPLETED_WITH_WARNINGS &&
+              t(($) => $['newApp.appCreateDSLWarning'], { ns: 'app' }),
+          },
+        )
+        await openImportedPipeline(response)
+      } else if (status === DSLImportStatus.PENDING) {
+        setVersions({
+          importedVersion: imported_dsl_version ?? '',
+          systemVersion: current_dsl_version ?? '',
+        })
+        onClose?.()
+        confirmModalTimeout.start(300, () => {
+          setShowConfirmModal(true)
+        })
+        setImportId(id)
+      } else {
+        notifyError(response.error)
+      }
+    } catch (error) {
+      notifyError(getErrorMessage(error)?.trim() || undefined)
+    } finally {
+      isCreatingRef.current = false
+    }
   }, [
     currentTab,
     currentFile,
@@ -184,33 +174,28 @@ export const useDSLImport = ({
   const onDSLConfirm = useCallback(async () => {
     if (!importId) return
     setIsConfirming(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          const response = await importDSLConfirm({ params: { import_id: importId } })
-          if (!response) {
-            notifyError()
-            return
-          }
-          const { status, error } = response
-          if (
-            status === DSLImportStatus.COMPLETED ||
-            status === DSLImportStatus.COMPLETED_WITH_WARNINGS
-          ) {
-            onSuccess?.()
-            setShowConfirmModal(false)
-            await openImportedPipeline(response)
-          } else if (status === DSLImportStatus.FAILED) {
-            notifyError(error)
-          }
-        } catch (error) {
-          notifyError(getErrorMessage(error)?.trim() || undefined)
-        }
-      },
-      () => {
-        setIsConfirming(false)
-      },
-    )
+    try {
+      const response = await importDSLConfirm({ params: { import_id: importId } })
+      if (!response) {
+        notifyError()
+        return
+      }
+      const { status, error } = response
+      if (
+        status === DSLImportStatus.COMPLETED ||
+        status === DSLImportStatus.COMPLETED_WITH_WARNINGS
+      ) {
+        onSuccess?.()
+        setShowConfirmModal(false)
+        await openImportedPipeline(response)
+      } else if (status === DSLImportStatus.FAILED) {
+        notifyError(error)
+      }
+    } catch (error) {
+      notifyError(getErrorMessage(error)?.trim() || undefined)
+    } finally {
+      setIsConfirming(false)
+    }
   }, [importId, importDSLConfirm, notifyError, onSuccess, openImportedPipeline])
   const handleCancelConfirm = useCallback(() => {
     setShowConfirmModal(false)

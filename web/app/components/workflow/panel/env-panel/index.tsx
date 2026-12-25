@@ -31,7 +31,6 @@ import {
   mergeValidCompletionParams,
 } from '@/utils/completion-params'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
 import EnvItem from './env-item'
@@ -542,16 +541,13 @@ const EnvPanel = () => {
       pendingSaveEnvIdsRef.current.set(envId, (pendingSaveEnvIdsRef.current.get(envId) ?? 0) + 1)
       const runOperation = async () => {
         committedEnvListRef.current = mergeLatestUntouchedEnvList(committedEnvListRef.current)
-        await runWithCleanup(
-          async () => {
-            await operation()
-          },
-          () => {
-            const pendingCount = pendingSaveEnvIdsRef.current.get(envId) ?? 0
-            if (pendingCount <= 1) pendingSaveEnvIdsRef.current.delete(envId)
-            else pendingSaveEnvIdsRef.current.set(envId, pendingCount - 1)
-          },
-        )
+        try {
+          await operation()
+        } finally {
+          const pendingCount = pendingSaveEnvIdsRef.current.get(envId) ?? 0
+          if (pendingCount <= 1) pendingSaveEnvIdsRef.current.delete(envId)
+          else pendingSaveEnvIdsRef.current.set(envId, pendingCount - 1)
+        }
       }
       const queuedOperation = saveOperationQueueRef.current.then(runOperation, runOperation)
       saveOperationQueueRef.current = queuedOperation.catch(() => undefined)

@@ -7,7 +7,6 @@ import { produce } from 'immer'
 import { useCallback, useEffect, useRef } from 'react'
 import { abortStoppedStream, streamEvents } from '@/service/event-stream'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { settleActiveTraces } from '@/utils/workflow-run-status'
 
 // Without a terminal event the client only knows that a stop has been requested.
@@ -50,20 +49,15 @@ export function useChatflowStop() {
       if (pendingRef.current) return false
       const attempt = Symbol('stop request')
       pendingRef.current = attempt
-      return await runWithCleanup(
-        async () => {
-          try {
-            await stop(taskId)
-            return pendingRef.current === attempt
-          } catch (error) {
-            if (pendingRef.current === attempt) onError?.(error)
-            return false
-          }
-        },
-        () => {
-          if (pendingRef.current === attempt) pendingRef.current = null
-        },
-      )
+      try {
+        await stop(taskId)
+        return pendingRef.current === attempt
+      } catch (error) {
+        if (pendingRef.current === attempt) onError?.(error)
+        return false
+      } finally {
+        if (pendingRef.current === attempt) pendingRef.current = null
+      }
     },
     [],
   )

@@ -9,7 +9,6 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -74,69 +73,62 @@ export function useBulkReindexAction() {
   const run = useCallback(async () => {
     if (!canWrite || selectionDisabled || !selectedDocumentIds.size || reindexDisabled || !begin())
       return
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (
-            (await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready'
-          )
-            return
-          const result = await reindexDocuments({
-            body: { documentIds: [...selectedDocumentIds].sort() },
-            params: { control_space_id: knowledgeSpaceId },
-          })
-          const missingIds = result.items
-            .filter((item) => item.status === 'not_found')
-            .flatMap((item) => (item.document_id ? [item.document_id] : []))
-          const failedIds = result.items
-            .filter((item) => item.status === 'disabled' || item.status === 'failed')
-            .flatMap((item) => (item.document_id ? [item.document_id] : []))
-          const queuedCount = result.items.filter((item) => item.status === 'queued').length
-          const failureMessageKey = result.items
-            .filter((item) => item.status === 'failed')
-            .map((item) => knowledgeFsTaskFailureMessageKey(undefined, item.code ?? undefined))
-            .find((messageKey) => messageKey !== undefined)
-          const failureMessage = failureMessageKey
-            ? tError(($) => $[failureMessageKey])
-            : t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' })
-          replaceSelection(queuedCount ? [...missingIds, ...failedIds] : failedIds)
-          if (!queuedCount)
-            toast.error(
-              failedIds.length
-                ? failureMessage
-                : t(($) => $.documentsReindexPartial, {
-                    missing: missingIds.length,
-                    queued: 0,
-                  }),
-            )
-          else if (failedIds.length) toast.warning(failureMessage)
-          else if (missingIds.length)
-            toast.warning(
-              t(($) => $.documentsReindexPartial, {
+    try {
+      if ((await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready')
+        return
+      const result = await reindexDocuments({
+        body: { documentIds: [...selectedDocumentIds].sort() },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+      const missingIds = result.items
+        .filter((item) => item.status === 'not_found')
+        .flatMap((item) => (item.document_id ? [item.document_id] : []))
+      const failedIds = result.items
+        .filter((item) => item.status === 'disabled' || item.status === 'failed')
+        .flatMap((item) => (item.document_id ? [item.document_id] : []))
+      const queuedCount = result.items.filter((item) => item.status === 'queued').length
+      const failureMessageKey = result.items
+        .filter((item) => item.status === 'failed')
+        .map((item) => knowledgeFsTaskFailureMessageKey(undefined, item.code ?? undefined))
+        .find((messageKey) => messageKey !== undefined)
+      const failureMessage = failureMessageKey
+        ? tError(($) => $[failureMessageKey])
+        : t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' })
+      replaceSelection(queuedCount ? [...missingIds, ...failedIds] : failedIds)
+      if (!queuedCount)
+        toast.error(
+          failedIds.length
+            ? failureMessage
+            : t(($) => $.documentsReindexPartial, {
                 missing: missingIds.length,
-                queued: queuedCount,
+                queued: 0,
               }),
-            )
-          else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) onWriteDenied()
-          else {
-            const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-            toast.error(
-              messageKey
-                ? tError(($) => $[messageKey])
-                : describeRequestError(
-                    error,
-                    t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
-                  ),
-            )
-          }
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+        )
+      else if (failedIds.length) toast.warning(failureMessage)
+      else if (missingIds.length)
+        toast.warning(
+          t(($) => $.documentsReindexPartial, {
+            missing: missingIds.length,
+            queued: queuedCount,
+          }),
+        )
+      else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      else {
+        const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+        toast.error(
+          messageKey
+            ? tError(($) => $[messageKey])
+            : describeRequestError(
+                error,
+                t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
+              ),
+        )
+      }
+    } finally {
+      finish()
+    }
   }, [
     begin,
     canWrite,
@@ -219,33 +211,28 @@ export function useBulkAvailabilityAction() {
       !begin()
     )
       return
-    await runWithCleanup(
-      async () => {
-        try {
-          const result = await updateDocuments({
-            body: {
-              documents: selectedDocuments.map((document) => ({
-                documentId: document.id,
-                expectedRowVersion: document.rowVersion,
-              })),
-              enabled: availabilityTargetEnabled,
-            },
-            params: { control_space_id: knowledgeSpaceId },
-          })
-          const failedIds = result.items.flatMap((item) =>
-            item.status === 'conflict' || item.status === 'not_found' ? [item.document_id] : [],
-          )
-          replaceSelection(failedIds)
-          if (failedIds.length) toast.warning(t(($) => $.documentsErrorDescription))
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) onWriteDenied()
-          else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      const result = await updateDocuments({
+        body: {
+          documents: selectedDocuments.map((document) => ({
+            documentId: document.id,
+            expectedRowVersion: document.rowVersion,
+          })),
+          enabled: availabilityTargetEnabled,
+        },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+      const failedIds = result.items.flatMap((item) =>
+        item.status === 'conflict' || item.status === 'not_found' ? [item.document_id] : [],
+      )
+      replaceSelection(failedIds)
+      if (failedIds.length) toast.warning(t(($) => $.documentsErrorDescription))
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
+    } finally {
+      finish()
+    }
   }, [
     availabilityDisabled,
     availabilityTargetEnabled,
@@ -292,43 +279,38 @@ export function useBulkRemoveAction() {
       !begin()
     )
       return false
-    return await runWithCleanup(
-      async () => {
-        try {
-          const result = await removeDocuments({
-            body: {
-              documents: selectedDocuments.map((document) => ({
-                documentId: document.id,
-                expectedRevision: document.rowVersion,
-              })),
-            },
-            headers: { 'Idempotency-Key': createRequestId() },
-            params: { control_space_id: knowledgeSpaceId },
-          })
-          const rejectedIds = (result.results ?? []).flatMap((item) =>
-            item.status === 'rejected' ? [item.document_id] : [],
-          )
-          replaceSelection(rejectedIds)
-          if (rejectedIds.length) {
-            const message = t(($) => $.documentsRemovePartial, {
-              ns: 'knowledgeDocuments',
-              rejected: rejectedIds.length,
-              removed: selectedDocuments.length - rejectedIds.length,
-            })
-            if (rejectedIds.length === selectedDocuments.length) toast.error(message)
-            else toast.warning(message)
-          }
-          return true
-        } catch (error) {
-          if (getHttpErrorStatus(error) === 403) onWriteDenied()
-          else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
-          return false
-        }
-      },
-      () => {
-        finish()
-      },
-    )
+    try {
+      const result = await removeDocuments({
+        body: {
+          documents: selectedDocuments.map((document) => ({
+            documentId: document.id,
+            expectedRevision: document.rowVersion,
+          })),
+        },
+        headers: { 'Idempotency-Key': createRequestId() },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+      const rejectedIds = (result.results ?? []).flatMap((item) =>
+        item.status === 'rejected' ? [item.document_id] : [],
+      )
+      replaceSelection(rejectedIds)
+      if (rejectedIds.length) {
+        const message = t(($) => $.documentsRemovePartial, {
+          ns: 'knowledgeDocuments',
+          rejected: rejectedIds.length,
+          removed: selectedDocuments.length - rejectedIds.length,
+        })
+        if (rejectedIds.length === selectedDocuments.length) toast.error(message)
+        else toast.warning(message)
+      }
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
+      return false
+    } finally {
+      finish()
+    }
   }
 
   return { busy, pending, run }

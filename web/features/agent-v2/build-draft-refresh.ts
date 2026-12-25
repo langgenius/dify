@@ -1,7 +1,6 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef } from 'react'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 export function useAgentBuildDraftRefresh({
   refetchBuildDraft,
@@ -24,19 +23,15 @@ export function useAgentBuildDraftRefresh({
       const generation = generationRef.current
       refreshTimeout.start(1000, () => {
         void (async () => {
-          return await runWithCleanup(
-            async () => {
-              try {
-                const result = await refetchBuildDraft()
-                if (generation !== generationRef.current) return
-                const config = result.data?.agent_soul
-                if (config) rebaseComposerDraft(config)
-              } catch {}
-            },
-            () => {
-              if (generation === generationRef.current) onRefreshed?.()
-            },
-          )
+          try {
+            const result = await refetchBuildDraft()
+            if (generation !== generationRef.current) return
+            const config = result.data?.agent_soul
+            if (config) rebaseComposerDraft(config)
+          } catch {
+          } finally {
+            if (generation === generationRef.current) onRefreshed?.()
+          }
         })()
       })
     },

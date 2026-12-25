@@ -47,7 +47,6 @@ import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DatasetACLPermission, hasPermission } from '@/utils/permission'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { ModelCostNotice } from '../components/model-cost-notice'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
@@ -251,11 +250,12 @@ function CreateKnowledgeSession() {
     if (addedUploads.some((upload) => !upload.issue)) {
       uploadSelectionPendingRef.current = true
       setStagingCount((count) => count + 1)
-      const withinQuota = await runWithCleanup(checkUploadQuota, () => {
+      try {
+        if (!(await checkUploadQuota())) return
+      } finally {
         uploadSelectionPendingRef.current = false
         setStagingCount((count) => Math.max(0, count - 1))
-      })
-      if (!withinQuota) return
+      }
     }
     uploadsRef.current = nextUploads
     setUploads(nextUploads)
@@ -340,10 +340,13 @@ function CreateKnowledgeSession() {
       setSubmissionLocked(true)
       setUploading(true)
       setUploadError(undefined)
-      const withinQuota = await runWithCleanup(checkUploadQuota, () => setUploading(false))
-      if (!withinQuota) {
-        setSubmissionLocked(submissionLocked)
-        return
+      try {
+        if (!(await checkUploadQuota())) {
+          setSubmissionLocked(submissionLocked)
+          return
+        }
+      } finally {
+        setUploading(false)
       }
     }
 
@@ -381,85 +384,76 @@ function CreateKnowledgeSession() {
         const hadUnsettledUploads = validUploads.some(
           ({ id }) => !isKnowledgeFsUploadSettled(uploadProgressRef.current, id),
         )
-        const uploadsFinished = await runWithCleanup(
-          async () => {
-            let claimingUploads = false
-            try {
-              await waitForKnowledgeSpaceReady(created.control_space_id)
-              claimingUploads = true
-              const result = await uploadKnowledgeFsDocuments(
-                created.control_space_id,
-                validUploads.map(({ file, id, stagedUploadId }) => ({
-                  file,
-                  id,
-                  uploadId: stagedUploadId!,
-                })),
-                uploadProgressRef.current,
-                (file, phase) => {
-                  setUploadPhases((current) => {
-                    const next = new Map(current)
-                    next.set(file, phase)
-                    return next
-                  })
-                },
-              )
-              setUploadFailures(
-                new Map(result.failures.map(({ failure, upload }) => [upload.file, failure])),
-              )
-              // Stay so each rejected file can be read, retried or removed. Once only final
-              // rejections are left, submitting again opens the new knowledge base.
-              if (result.failures.length && hadUnsettledUploads) {
-                setUploadError({ kind: 'someFilesNotAdded' })
-                return false
-              }
-              return true
-            } catch (error) {
-              const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-              // A failed upload claim keeps this page's copy; the readiness wait reports the
-              // server's message.
-              const reason: UploadFailureReason = messageKey
-                ? { kind: 'messageKey', messageKey }
-                : claimingUploads
-                  ? { kind: 'uploadFailed' }
-                  : { kind: 'request', error }
-              const completed = validUploads.filter(
-                ({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed',
-              ).length
-              setUploadError(
-                completed
-                  ? {
-                      kind: 'incomplete',
-                      completed,
-                      remaining: validUploads.length - completed,
-                      reason,
-                    }
-                  : reason,
-              )
-              return false
-            }
-          },
-          () => {
-            setUploading(false)
-            setUploadPhases(
-              (current) =>
-                new Map(
-                  [...current].filter(([, phase]) => phase === 'completed' || phase === 'failed'),
-                ),
-            )
-            if (
-              deploymentEdition === 'CLOUD' &&
-              validUploads.some(
-                ({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed',
-              )
-            )
-              void invalidateQueryKeys(
-                queryClient,
-                [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
-                { cancelRefetch: false },
-              ).catch(() => undefined)
-          },
-        )
-        if (!uploadsFinished) return
+        let claimingUploads = false
+        try {
+          await waitForKnowledgeSpaceReady(created.control_space_id)
+          claimingUploads = true
+          const result = await uploadKnowledgeFsDocuments(
+            created.control_space_id,
+            validUploads.map(({ file, id, stagedUploadId }) => ({
+              file,
+              id,
+              uploadId: stagedUploadId!,
+            })),
+            uploadProgressRef.current,
+            (file, phase) => {
+              setUploadPhases((current) => {
+                const next = new Map(current)
+                next.set(file, phase)
+                return next
+              })
+            },
+          )
+          setUploadFailures(
+            new Map(result.failures.map(({ failure, upload }) => [upload.file, failure])),
+          )
+          // Stay so each rejected file can be read, retried or removed. Once only final
+          // rejections are left, submitting again opens the new knowledge base.
+          if (result.failures.length && hadUnsettledUploads) {
+            setUploadError({ kind: 'someFilesNotAdded' })
+            return
+          }
+        } catch (error) {
+          const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+          // A failed upload claim keeps this page's copy; the readiness wait reports the
+          // server's message.
+          const reason: UploadFailureReason = messageKey
+            ? { kind: 'messageKey', messageKey }
+            : claimingUploads
+              ? { kind: 'uploadFailed' }
+              : { kind: 'request', error }
+          const completed = validUploads.filter(
+            ({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed',
+          ).length
+          setUploadError(
+            completed
+              ? {
+                  kind: 'incomplete',
+                  completed,
+                  remaining: validUploads.length - completed,
+                  reason,
+                }
+              : reason,
+          )
+          return
+        } finally {
+          setUploading(false)
+          setUploadPhases(
+            (current) =>
+              new Map(
+                [...current].filter(([, phase]) => phase === 'completed' || phase === 'failed'),
+              ),
+          )
+          if (
+            deploymentEdition === 'CLOUD' &&
+            validUploads.some(({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed')
+          )
+            void invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+              { cancelRefetch: false },
+            ).catch(() => undefined)
+        }
       }
 
       void navigate(

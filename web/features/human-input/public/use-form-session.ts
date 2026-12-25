@@ -1,7 +1,6 @@
 import type { HumanInputV2FormTransport } from './types'
 import type { Locale } from '@/i18n/locale'
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { isTerminalFormError, normalizeHumanInputV2Error } from './errors'
 import { humanInputV2SessionReducer, initialHumanInputV2SessionState } from './session-reducer'
 
@@ -41,37 +40,32 @@ export const useHumanInputV2FormSession = ({
       if (!isCurrent(signal) || runtime.accessing || runtime.submitting) return
       runtime.accessing = true
       dispatch({ type: 'access-requested' })
-      return await runWithCleanup(
-        async () => {
-          try {
-            const response = await runtime.transport.requestAccess(runtime.token, {
-              signal,
-              language: requestLanguageRef.current,
-            })
-            if (!isCurrent(signal)) return
-            const receivedAt = now()
-            dispatch({
-              type: 'access-succeeded',
-              challenge: {
-                ...response,
-                receivedAt,
-                resendAt: receivedAt + response.resendAfterSeconds * 1000,
-                expiresAt: receivedAt + response.expiresInSeconds * 1000,
-              },
-            })
-          } catch (error) {
-            if (isCurrent(signal))
-              dispatch({
-                type: 'access-failed',
-                error: normalizeHumanInputV2Error(error).category,
-                preserveChallenge,
-              })
-          }
-        },
-        () => {
-          if (isCurrent(signal)) runtime.accessing = false
-        },
-      )
+      try {
+        const response = await runtime.transport.requestAccess(runtime.token, {
+          signal,
+          language: requestLanguageRef.current,
+        })
+        if (!isCurrent(signal)) return
+        const receivedAt = now()
+        dispatch({
+          type: 'access-succeeded',
+          challenge: {
+            ...response,
+            receivedAt,
+            resendAt: receivedAt + response.resendAfterSeconds * 1000,
+            expiresAt: receivedAt + response.expiresInSeconds * 1000,
+          },
+        })
+      } catch (error) {
+        if (isCurrent(signal))
+          dispatch({
+            type: 'access-failed',
+            error: normalizeHumanInputV2Error(error).category,
+            preserveChallenge,
+          })
+      } finally {
+        if (isCurrent(signal)) runtime.accessing = false
+      }
     },
     [isCurrent, now],
   )
@@ -170,34 +164,29 @@ export const useHumanInputV2FormSession = ({
       }
       runtime.submitting = true
       dispatch({ type: 'submit-requested' })
-      return await runWithCleanup(
-        async () => {
-          try {
-            await runtime.transport.submit(
-              runtime.token,
-              {
-                inputs,
-                action,
-                otp_code: state.otpCode,
-                challenge_token: challenge.challengeToken,
-              },
-              { signal },
-            )
-            if (isCurrent(signal)) dispatch({ type: 'submit-succeeded' })
-          } catch (error) {
-            if (!isCurrent(signal)) return
-            const category = normalizeHumanInputV2Error(error).category
-            if (category === 'challenge-expired' || category === 'challenge-stale')
-              dispatch({ type: 'submit-challenge-failed', error: category })
-            else if (category === 'already-submitted' || category === 'form-expired')
-              dispatch({ type: 'submit-terminal-failed', error: category })
-            else dispatch({ type: 'submit-proof-failed', error: category })
-          }
-        },
-        () => {
-          if (isCurrent(signal)) runtime.submitting = false
-        },
-      )
+      try {
+        await runtime.transport.submit(
+          runtime.token,
+          {
+            inputs,
+            action,
+            otp_code: state.otpCode,
+            challenge_token: challenge.challengeToken,
+          },
+          { signal },
+        )
+        if (isCurrent(signal)) dispatch({ type: 'submit-succeeded' })
+      } catch (error) {
+        if (!isCurrent(signal)) return
+        const category = normalizeHumanInputV2Error(error).category
+        if (category === 'challenge-expired' || category === 'challenge-stale')
+          dispatch({ type: 'submit-challenge-failed', error: category })
+        else if (category === 'already-submitted' || category === 'form-expired')
+          dispatch({ type: 'submit-terminal-failed', error: category })
+        else dispatch({ type: 'submit-proof-failed', error: category })
+      } finally {
+        if (isCurrent(signal)) runtime.submitting = false
+      }
     },
     [isCurrent, now, state.challenge, state.otpCode],
   )

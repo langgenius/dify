@@ -34,7 +34,6 @@ import { hydratePendingExternalAgentBindings } from '@/features/agent-v2/externa
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 
 const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: boolean) =>
@@ -283,57 +282,54 @@ const useNodesSyncDraftBase = ({
 
       const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
 
-      return await runWithCleanup(
-        async () => {
-          const latestHash = workflowStore.getState().syncWorkflowDraftHash
+      try {
+        const latestHash = workflowStore.getState().syncWorkflowDraftHash
 
-          const body = {
-            ...baseParams.params,
-            hash: latestHash || null,
-            ...(emptyGraph ? { force: true } : {}),
-            ...(options?.environmentVariablePatch
-              ? {
-                  environment_variable_patch: {
-                    environment_variables: options.environmentVariablePatch.environmentVariables,
-                    deleted_environment_variable_ids:
-                      options.environmentVariablePatch.deletedEnvironmentVariableIds,
-                  },
-                }
-              : {}),
-          }
+        const body = {
+          ...baseParams.params,
+          hash: latestHash || null,
+          ...(emptyGraph ? { force: true } : {}),
+          ...(options?.environmentVariablePatch
+            ? {
+                environment_variable_patch: {
+                  environment_variables: options.environmentVariablePatch.environmentVariables,
+                  deleted_environment_variable_ids:
+                    options.environmentVariablePatch.deletedEnvironmentVariableIds,
+                },
+              }
+            : {}),
+        }
 
-          const [error, res, isDefined] = await safe(
-            consoleClient.apps.byAppId.workflows.draft.post({
-              params: { app_id: baseParams.appId },
-              body,
-            }),
-          )
-          if (error) {
-            const { isWorkflowDataLoaded } = workflowStore.getState()
-            if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
+        const [error, res, isDefined] = await safe(
+          consoleClient.apps.byAppId.workflows.draft.post({
+            params: { app_id: baseParams.appId },
+            body,
+          }),
+        )
+        if (error) {
+          const { isWorkflowDataLoaded } = workflowStore.getState()
+          if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
-            const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-            if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
-            // A conflict reloads the draft; a caller that passes `onError` presents other failures.
-            if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
-            callback?.onError?.(error)
-            return null
-          }
+          const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
+          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
+          // A conflict reloads the draft; a caller that passes `onError` presents other failures.
+          if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+          return null
+        }
 
-          setSyncWorkflowDraftHash(res.hash, baseParams.params.graph)
-          setDraftUpdatedAt(res.updated_at)
-          await hydratePendingExternalAgentBindings(
-            baseParams.appId,
-            baseParams.params.graph.nodes,
-            () => (isMountedRef.current ? collaborativeWorkflow.getState() : undefined),
-          )
-          callback?.onSuccess?.()
-          return { hash: res.hash, updatedAt: res.updated_at }
-        },
-        () => {
-          callback?.onSettled?.()
-        },
-      )
+        setSyncWorkflowDraftHash(res.hash, baseParams.params.graph)
+        setDraftUpdatedAt(res.updated_at)
+        await hydratePendingExternalAgentBindings(
+          baseParams.appId,
+          baseParams.params.graph.nodes,
+          () => (isMountedRef.current ? collaborativeWorkflow.getState() : undefined),
+        )
+        callback?.onSuccess?.()
+        return { hash: res.hash, updatedAt: res.updated_at }
+      } finally {
+        callback?.onSettled?.()
+      }
     },
     [
       workflowStore,
@@ -399,44 +395,36 @@ const useNodesSyncDraftBase = ({
       if (!shouldRequestLeader) {
         // Empty graphs stay in this tab so any required consent belongs to the initiating user.
         if (emptyGraph) emptySyncPendingRef.current = true
-        return await runWithCleanup(
-          async () => {
-            return await doSyncWorkflowDraftLocally(
-              baseParams,
-              notRefreshWhenSyncError,
-              callback,
-              options,
-            )
-          },
-          () => {
-            if (emptyGraph) emptySyncPendingRef.current = false
-          },
-        )
+        try {
+          return await doSyncWorkflowDraftLocally(
+            baseParams,
+            notRefreshWhenSyncError,
+            callback,
+            options,
+          )
+        } finally {
+          if (emptyGraph) emptySyncPendingRef.current = false
+        }
       }
 
-      return await runWithCleanup(
-        async () => {
-          try {
-            const result = await collaborationManager.requestWorkflowSync()
-            const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
-            setSyncWorkflowDraftHash(result.hash, baseParams.params.graph)
-            setDraftUpdatedAt(result.updatedAt)
-            callback?.onSuccess?.()
-            return result
-          } catch (error) {
-            const { isWorkflowDataLoaded } = workflowStore.getState()
-            if (!shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
-              // The collaboration leader saved nothing; an autosave has no other owner.
-              if (!callback?.onError) reportRequestError(error)
-              callback?.onError?.(error)
-            }
-            return null
-          }
-        },
-        () => {
-          callback?.onSettled?.()
-        },
-      )
+      try {
+        const result = await collaborationManager.requestWorkflowSync()
+        const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
+        setSyncWorkflowDraftHash(result.hash, baseParams.params.graph)
+        setDraftUpdatedAt(result.updatedAt)
+        callback?.onSuccess?.()
+        return result
+      } catch (error) {
+        const { isWorkflowDataLoaded } = workflowStore.getState()
+        if (!shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
+          // The collaboration leader saved nothing; an autosave has no other owner.
+          if (!callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+        }
+        return null
+      } finally {
+        callback?.onSettled?.()
+      }
     },
     [
       doSyncWorkflowDraftLocally,

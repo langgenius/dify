@@ -40,7 +40,6 @@ import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refre
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { AgentMetadataFilterContext } from './configuration/knowledge/metadata-filter-context'
@@ -444,43 +443,38 @@ function WorkflowInlineAgentEditorContent({
     const isCurrent = () => buildSessionRef.current === session
     cancelBuildDraftRefresh()
     setIsApplyingInlineBuildDraft(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          const latestBuildDraft = await buildDraft.refetch()
-          const agentSoulConfig = latestBuildDraft.data?.agent_soul
-          if (!isCurrent() || latestBuildDraft.isError || !agentSoulConfig) return
+    try {
+      const latestBuildDraft = await buildDraft.refetch()
+      const agentSoulConfig = latestBuildDraft.data?.agent_soul
+      if (!isCurrent() || latestBuildDraft.isError || !agentSoulConfig) return
 
-          const toolsValid = await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
-            validateInlineTools(agentSoulConfig),
-          )
-          if (!isCurrent() || !toolsValid) return
+      const toolsValid = await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
+        validateInlineTools(agentSoulConfig),
+      )
+      if (!isCurrent() || !toolsValid) return
 
-          const savedComposerState = await saveAgentSoulConfig(agentSoulConfig, isCurrent)
-          if (!savedComposerState || !isCurrent()) return
-          await discardBuildDraft({
-            params: {
-              agent_id: agentId,
-            },
-          })
-          if (!isCurrent()) return
-          await resetBuildSession().catch(() => undefined)
-          if (!isCurrent()) return
-          setBuildDraftSoulSourceOverride('draft')
-          queryClient.removeQueries({
-            queryKey: buildDraftQueryOptions.queryKey,
-          })
-          rebaseComposerDraftFromSoulConfig(savedComposerState.agent_soul)
-          toast.success(t(($) => $['api.actionSuccess']))
-        } catch (error) {
-          if (!isCurrent()) return
-          toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
-        }
-      },
-      () => {
-        setIsApplyingInlineBuildDraft(false)
-      },
-    )
+      const savedComposerState = await saveAgentSoulConfig(agentSoulConfig, isCurrent)
+      if (!savedComposerState || !isCurrent()) return
+      await discardBuildDraft({
+        params: {
+          agent_id: agentId,
+        },
+      })
+      if (!isCurrent()) return
+      await resetBuildSession().catch(() => undefined)
+      if (!isCurrent()) return
+      setBuildDraftSoulSourceOverride('draft')
+      queryClient.removeQueries({
+        queryKey: buildDraftQueryOptions.queryKey,
+      })
+      rebaseComposerDraftFromSoulConfig(savedComposerState.agent_soul)
+      toast.success(t(($) => $['api.actionSuccess']))
+    } catch (error) {
+      if (!isCurrent()) return
+      toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
+    } finally {
+      setIsApplyingInlineBuildDraft(false)
+    }
   }
   const discardInlineBuildDraft = useCallback(async () => {
     cancelBuildDraftRefresh()

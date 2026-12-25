@@ -16,7 +16,6 @@ import {
   updateFeedback,
 } from '@/service/share'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 
 type Notify = (payload: { type: 'error'; message: string }) => void
 
@@ -201,25 +200,19 @@ export const useResultRun = ({
 
     const abortController = abortControllerRef.current
     setIsStopping(true)
-    return await runWithCleanup(
-      async () => {
-        try {
-          if (isWorkflow)
-            await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '')
-          else await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '')
+    try {
+      if (isWorkflow) await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '')
+      else await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '')
 
-          if (isCurrentRequest()) abortController?.abort()
-        } catch (error) {
-          if (!isCurrentRequest() || isAppAccessError(error)) return
+      if (isCurrentRequest()) abortController?.abort()
+    } catch (error) {
+      if (!isCurrentRequest() || isAppAccessError(error)) return
 
-          const message = getErrorMessage(error) ?? String(error)
-          notify({ type: 'error', message })
-        }
-      },
-      () => {
-        if (isCurrentRequest()) setIsStopping(false)
-      },
-    )
+      const message = getErrorMessage(error) ?? String(error)
+      notify({ type: 'error', message })
+    } finally {
+      if (isCurrentRequest()) setIsStopping(false)
+    }
   }, [appId, appSourceType, currentTaskId, isStopping, isWorkflow, notify, setIsStopping])
 
   const clearMoreLikeThis = useCallback(() => {

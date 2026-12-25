@@ -12,7 +12,6 @@ import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -190,41 +189,32 @@ const FireCrawl = ({
         return
       }
       setStep(Step.running)
-      return await runWithCleanup(
-        async () => {
-          try {
-            const passToServerCrawlOptions: any = {
-              ...crawlOptions,
-            }
-            if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-            const res = (await consoleClient.website.crawl.post({
-              body: {
-                url,
-                options: passToServerCrawlOptions,
-                provider: DataSourceProvider.fireCrawl,
-              },
-            })) as any
-            if (!isMountedRef.current) return
-            const jobId = res.job_id
-            onJobIdChange(jobId)
-            const { isCancelled, isError, data, errorMessage } = await waitForCrawlFinished(jobId)
-            if (isCancelled || !isMountedRef.current) return
-            if (isError) {
-              setCrawlFailure({ message: errorMessage })
-            } else {
-              setCrawlResult(data as CrawlState)
-              onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-              setCrawlFailure(undefined)
-            }
-          } catch (e) {
-            if (!isMountedRef.current) return
-            setCrawlFailure({ error: e })
-          }
-        },
-        () => {
-          if (isMountedRef.current) setStep(Step.finished)
-        },
-      )
+      try {
+        const passToServerCrawlOptions: any = {
+          ...crawlOptions,
+        }
+        if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.fireCrawl },
+        })) as any
+        if (!isMountedRef.current) return
+        const jobId = res.job_id
+        onJobIdChange(jobId)
+        const { isCancelled, isError, data, errorMessage } = await waitForCrawlFinished(jobId)
+        if (isCancelled || !isMountedRef.current) return
+        if (isError) {
+          setCrawlFailure({ message: errorMessage })
+        } else {
+          setCrawlResult(data as CrawlState)
+          onCheckedCrawlResultChange(data.data || []) // default select the crawl result
+          setCrawlFailure(undefined)
+        }
+      } catch (e) {
+        if (!isMountedRef.current) return
+        setCrawlFailure({ error: e })
+      } finally {
+        if (isMountedRef.current) setStep(Step.finished)
+      }
     },
     [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
   )

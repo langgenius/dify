@@ -39,7 +39,6 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { runWithCleanup } from '@/utils/run-with-cleanup'
 import { RAG_PIPELINE_PUBLISH_HOTKEY } from '../hotkeys'
 
 type PopupProps = {
@@ -107,65 +106,60 @@ export function Popup({
     async (params?: PublishWorkflowParams) => {
       if (publishing) return
       let startedPublishing = false
-      return await runWithCleanup(
-        async () => {
-          try {
-            const checked = await handleCheckBeforePublish()
-            if (checked) {
-              if (!publishedAt && !confirmVisible) {
-                showConfirm()
-                return
-              }
-              startedPublishing = true
-              setPublishing(true)
-              const res = await publishWorkflow({
-                params: { pipeline_id: pipelineId },
-              })
-              setPublished(true)
-              trackEvent('app_published_time', {
-                action_mode: 'pipeline',
-                app_id: datasetId,
-                app_name: params?.title || '',
-              })
-              if (res) {
-                const toastId = `publish-pipeline:${datasetId}`
-                toast.success(
-                  t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
-                  {
-                    id: toastId,
-                    description: (
-                      <Trans
-                        i18nKey={($) => $['publishPipeline.success.tip']}
-                        ns="datasetPipeline"
-                        components={{
-                          CustomLink: (
-                            <TextLink
-                              className="system-xs-medium"
-                              render={<Link to={`/datasets/${datasetId}/documents`} />}
-                              onClick={() => toast.dismiss(toastId)}
-                            />
-                          ),
-                        }}
-                      />
-                    ),
-                  },
-                )
-                workflowStore.getState().setPublishedAt(res.created_at)
-                mutateDatasetRes?.()
-              }
-            }
-          } catch (error) {
-            toast.error(
-              getErrorMessage(error) ??
-                t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
-            )
+      try {
+        const checked = await handleCheckBeforePublish()
+        if (checked) {
+          if (!publishedAt && !confirmVisible) {
+            showConfirm()
+            return
           }
-        },
-        () => {
-          if (startedPublishing) setPublishing(false)
-          if (confirmVisible) handleHideConfirm()
-        },
-      )
+          startedPublishing = true
+          setPublishing(true)
+          const res = await publishWorkflow({
+            params: { pipeline_id: pipelineId },
+          })
+          setPublished(true)
+          trackEvent('app_published_time', {
+            action_mode: 'pipeline',
+            app_id: datasetId,
+            app_name: params?.title || '',
+          })
+          if (res) {
+            const toastId = `publish-pipeline:${datasetId}`
+            toast.success(
+              t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
+              {
+                id: toastId,
+                description: (
+                  <Trans
+                    i18nKey={($) => $['publishPipeline.success.tip']}
+                    ns="datasetPipeline"
+                    components={{
+                      CustomLink: (
+                        <TextLink
+                          className="system-xs-medium"
+                          render={<Link to={`/datasets/${datasetId}/documents`} />}
+                          onClick={() => toast.dismiss(toastId)}
+                        />
+                      ),
+                    }}
+                  />
+                ),
+              },
+            )
+            workflowStore.getState().setPublishedAt(res.created_at)
+            mutateDatasetRes?.()
+          }
+        }
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
+        )
+      } finally {
+        if (startedPublishing) setPublishing(false)
+        if (confirmVisible) handleHideConfirm()
+      }
     },
     [
       publishing,
