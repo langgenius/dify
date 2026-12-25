@@ -16,7 +16,7 @@
   "debug.variableInspect.largeData": "Veel gegevens, alleen-lezen voorbeeld. Exporteer om alles te bekijken.",
   "debug.variableInspect.largeDataNoExport": "Veel gegevens - alleen gedeeltelijk voorbeeld",
   "debug.variableInspect.listening.defaultNodeName": "deze trigger",
-  "debug.variableInspect.listening.defaultPluginName": "this plugin trigger",
+  "debug.variableInspect.listening.defaultPluginName": "deze integratietrigger",
   "debug.variableInspect.listening.defaultScheduleTime": "Niet geconfigureerd",
   "debug.variableInspect.listening.stopButton": "Stoppen",
   "debug.variableInspect.listening.tip": "Je kunt nu gebeurtenistriggers simuleren door testverzoeken naar het HTTP-eindpunt van {{nodeName}} te sturen, of dit eindpunt gebruiken als callback-URL om live gebeurtenissen te debuggen. Alle uitvoer is direct te bekijken in Variabele-inspectie.",

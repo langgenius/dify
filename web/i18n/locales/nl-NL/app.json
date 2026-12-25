@@ -120,7 +120,7 @@
   "gotoAnything.contextTokenHint": "Bij een leeg veld verwijdert Backspace het huidige filter of de pagina.",
   "gotoAnything.emptyState.noAppsFound": "Geen apps gevonden",
   "gotoAnything.emptyState.noKnowledgeBasesFound": "Geen kennisbanken gevonden",
-  "gotoAnything.emptyState.noPluginsFound": "No integraties found",
+  "gotoAnything.emptyState.noPluginsFound": "Geen integraties gevonden",
   "gotoAnything.emptyState.noWorkflowNodesFound": "Geen workflowknooppunten gevonden",
   "gotoAnything.emptyState.tryDifferentTerm": "Probeer een andere zoekterm",
   "gotoAnything.groups.apps": "Apps",
