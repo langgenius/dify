@@ -4,13 +4,11 @@ import type { RoutePreloads } from '../../utils/document-markers.ts'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { BUILD_ID_META_NAME, ROUTE_PRELOADS_TYPE } from '../../utils/document-markers.ts'
-import { getBundledLocale } from './i18n-locale-bundles.ts'
+import { getBundledLocale } from './i18n-locale-files.ts'
 import { extractRouteManifest } from './route-manifest.ts'
 
 type Bundle = Record<string, Rolldown.OutputAsset | Rolldown.OutputChunk>
 type Chunk = Rolldown.OutputChunk
-
-const LOCALE_RESOURCES_RE = /\/i18n\/locale-resources\/([^/]+)\.ts$/
 
 function joinRoutePath(parent: string, segment?: string): string {
   if (!segment) return parent || '/'
@@ -31,8 +29,6 @@ export function collectRoutePreloads(
   const chunks = Object.values(bundle).filter((output): output is Chunk => output.type === 'chunk')
   const chunkByFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
   const chunkByModule = new Map<string, Chunk>()
-  const namespaceChunks = new Map<string, Chunk>()
-  const localeBundleChunks = new Map<string, Chunk>()
 
   for (const chunk of chunks) {
     const module = chunk.facadeModuleId
@@ -41,10 +37,6 @@ export function collectRoutePreloads(
       const relativeModule = path.relative(projectRoot, module).replaceAll('\\', '/')
       if (!relativeModule.startsWith('..')) chunkByModule.set(relativeModule, chunk)
     }
-    const locale = LOCALE_RESOURCES_RE.exec(module)?.[1]
-    if (locale) namespaceChunks.set(locale, chunk)
-    const bundledLocale = getBundledLocale(module)
-    if (bundledLocale) localeBundleChunks.set(bundledLocale, chunk)
   }
 
   const collect = (chunk: Chunk | undefined, files: Set<string>) => {
@@ -64,7 +56,6 @@ export function collectRoutePreloads(
   }
 
   const routes: RoutePreloads['routes'] = []
-  const namespaceRoutes: string[] = []
   const localeBundleRoutes: string[] = []
 
   const visit = (
@@ -93,25 +84,21 @@ export function collectRoutePreloads(
       for (const modulePath of modules) collect(chunkByModule.get(modulePath), files)
       routes.push([routePath, Array.from(files, getIndex)])
 
-      if (i18nPreload === 'namespaces') namespaceRoutes.push(routePath)
-      else if (i18nPreload === 'bundle') localeBundleRoutes.push(routePath)
+      if (i18nPreload === 'bundle') localeBundleRoutes.push(routePath)
     }
   }
 
   visit(manifestRoutes, '', [], 'none')
 
-  const getFilesByLocale = (chunksByLocale: Map<string, Chunk>) =>
-    Object.fromEntries(
-      Array.from(chunksByLocale, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
-    )
-  const translations = [
-    { routes: namespaceRoutes, files: getFilesByLocale(namespaceChunks) },
-    { routes: localeBundleRoutes, files: getFilesByLocale(localeBundleChunks) },
-  ]
+  const localeBundles: Record<string, number> = {}
+  for (const { fileName } of Object.values(bundle)) {
+    const locale = getBundledLocale(fileName)
+    if (locale) localeBundles[locale] = getIndex(fileName)
+  }
   return {
     files: Array.from(fileIndexes.keys(), (file) => base + file),
     routes,
-    translations,
+    translations: { routes: localeBundleRoutes, files: localeBundles },
   }
 }
 

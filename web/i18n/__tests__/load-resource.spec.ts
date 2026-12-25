@@ -1,5 +1,7 @@
 import { loadI18nResource } from '../load-resource'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('locale resource loading', () => {
   it.each([
     ['en_US', 'Save'],
