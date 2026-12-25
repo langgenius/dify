@@ -7802,6 +7802,7 @@ export type PostAppsByAppIdCompletionMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   404: AppNotFoundError | ErrorResponse
+  429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }
 

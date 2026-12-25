@@ -12,6 +12,7 @@ from flask_restx import Resource
 from sqlalchemy.orm import Session
 
 from controllers.console.app import completion as completion_module
+from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.app_config.easy_ui_based_app.model_config import manager as model_config_manager_module
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_configuration import ProviderConfigurations
@@ -24,6 +25,7 @@ from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from libs.external_api import ExternalApi
 from models.model import AppMode, AppModelConfig
 from services.app_generate_service import AppGenerateService
+from services.errors.llm import InvokeRateLimitError
 from tests.helpers.unit.model_factories import make_account, make_app
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -146,3 +148,39 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
         "message": "Each item in agent_mode.tools must be a non-empty object",
         "status": 400,
     }
+
+
+class _QuotaExhaustedGeneration:
+    def generate(self, **_kwargs: object) -> object:
+        raise InvokeRateLimitError("Cloud workspace workflow quota reached")
+
+
+class _QuotaExhaustedServices:
+    def __init__(self) -> None:
+        self.app_generation = _QuotaExhaustedGeneration()
+
+
+def test_completion_maps_cloud_quota_to_rate_limit_error(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hosted-quota refusal before generation is a 429, not an opaque 500."""
+    account = make_account(account_id=str(uuid4()))
+    app_model = make_app(
+        app_id=str(uuid4()),
+        mode=AppMode.COMPLETION,
+        max_active_requests=0,
+        created_by=account.id,
+    )
+    monkeypatch.setattr(completion_module, "application_services", lambda: _QuotaExhaustedServices())
+    req_data = completion_module.CompletionMessagePayload(inputs={}, query="hello", response_mode="blocking")
+
+    with Flask(__name__).test_request_context("/apps/completion-messages", method="POST"):
+        with pytest.raises(InvokeRateLimitHttpError) as exc_info:
+            unwrap(completion_module.CompletionMessageApi.post)(
+                completion_module.CompletionMessageApi(), req_data, sqlite_session, account, app_model
+            )
+
+    assert exc_info.value.code == 429
+    assert exc_info.value.error_code == "rate_limit_error"
+    assert exc_info.value.description == "Cloud workspace workflow quota reached"
