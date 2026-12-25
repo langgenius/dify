@@ -27,16 +27,22 @@ from models.workflow import Workflow, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
 
 
-@pytest.fixture
-def app(sqlite_engine: Engine) -> Iterator[Flask]:
+@pytest.fixture(scope="module")
+def _mcp_app() -> Flask:
     app = Flask(__name__)
-    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
     db.init_app(app)
+    app.register_blueprint(mcp_controller.bp)
+    return app
 
-    with app.app_context():
-        yield app
+
+@pytest.fixture
+def app(_mcp_app: Flask, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
+    monkeypatch.setitem(db._app_engines, _mcp_app, {None: sqlite_engine})
+
+    with _mcp_app.app_context():
+        yield _mcp_app
         db.session.remove()
-        db.engine.dispose()
 
 
 class FakeMCPRequestNamespace:
@@ -654,7 +660,6 @@ class TestForwardedMCPIdentity:
         )
         db.session.commit()
         monkeypatch.setattr(module, "mcp_ns", mcp_controller.mcp_ns)
-        app.register_blueprint(mcp_controller.bp)
         return app.test_client()
 
     @pytest.fixture(autouse=True)

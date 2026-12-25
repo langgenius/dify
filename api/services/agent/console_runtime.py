@@ -126,12 +126,19 @@ class AgentConsoleRuntime:
         return response
 
     def finalize_build_chat(
-        self, context: RequestContext, agent_id: str, *, external_trace_id: str | None = None
+        self,
+        context: RequestContext,
+        agent_id: str,
+        *,
+        external_trace_id: str | None = None,
+        on_conversation_resolved: Callable[[str], None] | None = None,
     ) -> None:
         """Finalize the admitted account's Build draft in its stable debug conversation.
 
         Raise AgentAppNotFoundError when the Agent has no available runtime App in the workspace.
-        Commit the Build conversation mapping before invoking the engine. Engine errors propagate.
+        Commit the Build conversation mapping and invoke ``on_conversation_resolved`` (when
+        supplied) before calling the engine so callers retain the resolved conversation ID even
+        when the engine raises. Engine errors propagate.
         """
         tenant_id = context.active_workspace_id
         account_id = context.account_id
@@ -150,6 +157,8 @@ class AgentConsoleRuntime:
             )
             account = console_app_actor(session, context)
             session.commit()
+            if on_conversation_resolved is not None:
+                on_conversation_resolved(resolved)
             self._finalize_build_chat(
                 session=session,
                 app_model=app,

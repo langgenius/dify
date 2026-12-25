@@ -18,10 +18,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
 import { formatNumber } from '@/utils/format'
@@ -258,7 +257,7 @@ function FeaturedTriggerUninstalledItem({
   })
   const [actionOpen, setActionOpen] = useState(false)
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
 
   useEffect(() => {
     if (!actionOpen) return
@@ -325,7 +324,7 @@ function FeaturedTriggerUninstalledItem({
               : 'pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
-          {canInstallPlugin && (
+          {canInstall && (
             <Button
               variant="ghost"
               size="sm"
@@ -348,24 +347,19 @@ function FeaturedTriggerUninstalledItem({
           />
         </div>
       </div>
-      {canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isInstallModalOpen}
-            uniqueIdentifier={plugin.latest_package_identifier}
-            manifest={plugin}
-            onSuccess={async () => {
-              setIsInstallModalOpen(false)
-              await onInstallSuccess?.()
-            }}
-            onClose={() => {
-              setIsInstallModalOpen(false)
-            }}
-          />
-        </PluginInstallPermissionProvider>
+      {canInstall && (
+        <InstallFromMarketplace
+          open={isInstallModalOpen}
+          uniqueIdentifier={plugin.latest_package_identifier}
+          manifest={plugin}
+          onSuccess={async () => {
+            setIsInstallModalOpen(false)
+            await onInstallSuccess?.()
+          }}
+          onClose={() => {
+            setIsInstallModalOpen(false)
+          }}
+        />
       )}
     </>
   )

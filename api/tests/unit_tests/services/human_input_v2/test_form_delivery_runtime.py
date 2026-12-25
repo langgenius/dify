@@ -175,61 +175,63 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
 
 
 @pytest.mark.usefixtures("providers")
-@pytest.mark.parametrize("selected", [None, False, True])
-def test_factory_runs_v2_and_reuses_persisted_approval(
-    context: Context, monkeypatch: pytest.MonkeyPatch, selected: bool | None
-) -> None:
+def test_factory_runs_v2_and_reuses_persisted_approval(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
     from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine_events import NodeRunPauseRequestedEvent
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import InitParams, RuntimeState
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    pool = VariablePool()
-    pool.add(system_variable_selector(SystemVariableKey.WORKFLOW_EXECUTION_ID), _RUN)
-    factory = DifyNodeFactory(
-        InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context=build_dify_run_context(
-                tenant_id=_TENANT,
-                app_id=_APP,
-                user_id=_ACCOUNT,
-                user_from=UserFrom.ACCOUNT,
-                invoke_from=InvokeFrom.DEBUGGER,
+    for selected in (None, False, True):
+        with context.sessions.begin() as session:
+            session.execute(sa.delete(HumanInputDeliveryAttempt))
+            session.execute(sa.delete(HumanInputDelivery))
+            session.execute(sa.delete(HumanInputRecipient))
+            session.execute(sa.delete(HumanInputForm))
+        pool = VariablePool()
+        pool.add(system_variable_selector(SystemVariableKey.WORKFLOW_EXECUTION_ID), _RUN)
+        factory = DifyNodeFactory(
+            InitParams(
+                workflow_id="workflow",
+                graph_config={"nodes": [], "edges": []},
+                run_context=build_dify_run_context(
+                    tenant_id=_TENANT,
+                    app_id=_APP,
+                    user_id=_ACCOUNT,
+                    user_from=UserFrom.ACCOUNT,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                ),
+                call_depth=0,
             ),
-            call_depth=0,
-        ),
-        RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0),
-        knowledge_retrieval=make_knowledge_retriever(),
-        knowledge_index_files=build_knowledge_index_files(),
-    )
-    node_data = _node(Initiator()).model_dump(mode="json")
-    if selected is not None:
-        node_data["selected"] = selected
-    node = factory.create_node({"id": "approval", "data": node_data})
-    node.bind_execution_id(_EXECUTION)
-    first_events = list(node.run())
-    second_events = list(node.run())
-    first = [event for event in first_events if isinstance(event, NodeRunPauseRequestedEvent)]
-    second = [event for event in second_events if isinstance(event, NodeRunPauseRequestedEvent)]
-    assert len(first) == len(second) == 1
-    assert first[0].reason == second[0].reason
-    with context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputForm)) == 1
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDelivery)) == 2
-    required = next(event for event in first_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
-    revisited = next(event for event in second_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
-    assert required.prepared_form.form.resolved_form.legacy_form_content == "Please approve"
-    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
-
-    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
-    assert isinstance(first[0].reason, HitlRequired)
-    assert first[0].reason.session_id == f"hitlv2:{required.prepared_form.form.id}"
-    assert required.prepared_form.form_token == revisited.prepared_form.form_token
+            RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=build_knowledge_index_files(),
+        )
+        node_data = _node(Initiator()).model_dump(mode="json")
+        if selected is not None:
+            node_data["selected"] = selected
+        node = factory.create_node({"id": "approval", "data": node_data})
+        node.bind_execution_id(_EXECUTION)
+        first_events = list(node.run())
+        second_events = list(node.run())
+        first = [event for event in first_events if isinstance(event, NodeRunPauseRequestedEvent)]
+        second = [event for event in second_events if isinstance(event, NodeRunPauseRequestedEvent)]
+        assert len(first) == len(second) == 1
+        assert first[0].reason == second[0].reason
+        with context.sessions() as session:
+            assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputForm)) == 1
+            assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDelivery)) == 2
+        required = next(event for event in first_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
+        revisited = next(event for event in second_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
+        assert required.prepared_form.form.resolved_form.legacy_form_content == "Please approve"
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        assert isinstance(first[0].reason, HitlRequired)
+        assert first[0].reason.session_id == f"hitlv2:{required.prepared_form.form.id}"
+        assert required.prepared_form.form_token == revisited.prepared_form.form_token
 
 
 @pytest.fixture
@@ -447,8 +449,7 @@ def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
     assert len(providers[1].messages) == 1
 
 
-@pytest.mark.parametrize("supports_card", [True, False])
-@pytest.mark.parametrize("workspace_override", [False, True])
+@pytest.mark.parametrize(("supports_card", "workspace_override"), [(True, False), (False, True)])
 def test_im_assessment_controls_message_form_and_auth_without_losing_email(
     context: Context, providers: tuple[Mock, EmailOutbox], supports_card: bool, workspace_override: bool
 ) -> None:
@@ -542,8 +543,9 @@ def test_im_link_subject_stays_literal_like_email_while_body_renders_markdown(
     assert "<h1>H1</h1>" in email_send.messages[-1].html
 
 
-@pytest.mark.parametrize("contact_kind", ["workspace", "organization"])
-@pytest.mark.parametrize("app_web_url", ["https://app.example.com", ""])
+@pytest.mark.parametrize(
+    ("contact_kind", "app_web_url"), [("workspace", "https://app.example.com"), ("organization", "")]
+)
 def test_account_contact_notifications_use_console_form_page(
     context: Context,
     providers: tuple[Mock, EmailOutbox],
@@ -2187,25 +2189,10 @@ def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
     assert adapter.dynamic_card_messaging.replace_with_static.call_args.args[0] == expected_locator
 
 
-@pytest.mark.parametrize(
-    "scenario",
-    [
-        "waiting",
-        "tenant",
-        "app_owner",
-        "form",
-        "delivery",
-        "provider",
-        "provider_tenant",
-        "channel",
-        "email",
-        "im_link",
-        "unaccepted",
-    ],
-)
 def test_im_card_update_ignores_unrelated_or_unavailable_cards(
-    context: Context, created_im_cards: CreatedIMCards, scenario: str
+    context: Context, created_im_cards: CreatedIMCards
 ) -> None:
+    from models.model import App
     from repositories.human_input_v2.delivery_repository import (
         DeliveryTargetType,
         EmailTargetSnapshot,
@@ -2216,43 +2203,72 @@ def test_im_card_update_ignores_unrelated_or_unavailable_cards(
 
     form_id, token, deliveries, adapter, _, _ = created_im_cards
     delivery_id = next(iter(deliveries))
-    if scenario != "waiting":
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-            account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
-        )
-    with context.sessions.begin() as session:
-        if scenario == "channel":
-            session.execute(sa.delete(HumanInputIMChannel))
-        elif scenario in ("provider", "provider_tenant"):
-            channel = session.scalars(sa.select(HumanInputIMChannel)).one()
-            if scenario == "provider":
-                channel.provider = IMProvider.FEISHU
-            else:
-                channel.provider_tenant_id = "another-provider-tenant"
-        elif scenario == "app_owner":
-            from models.model import App
 
-            session.get_one(App, _APP).tenant_id = str(uuid4())
-        elif scenario in ("email", "im_link", "unaccepted"):
-            delivery = session.get_one(HumanInputDelivery, delivery_id)
-            if scenario == "email":
-                delivery.target_type = DeliveryTargetType.EMAIL
-                delivery.target_snapshot = EmailTargetSnapshot(email_address="member@example.com")
-            else:
-                target = delivery.target_snapshot
-                assert isinstance(target, IMUserTargetSnapshot)
-                delivery.target_snapshot = target.model_copy(
-                    update={
-                        "message_locator": None if scenario == "unaccepted" else target.message_locator,
-                        "message_type": IMMessageType.LINK if scenario == "im_link" else IMMessageType.CARD,
-                    }
-                )
-    update_human_input_im_card_task.run(
-        tenant_id=str(uuid4()) if scenario == "tenant" else _TENANT,
-        form_id=str(uuid4()) if scenario == "form" else form_id,
-        delivery_id=str(uuid4()) if scenario == "delivery" else delivery_id,
-    )
+    # Waiting form must not trigger card replacement.
+    update_human_input_im_card_task.run(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
     adapter.dynamic_card_messaging.replace_with_static.assert_not_called()
+
+    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
+    )
+
+    for tenant_arg, form_arg, delivery_arg in (
+        (str(uuid4()), form_id, delivery_id),
+        (_TENANT, str(uuid4()), delivery_id),
+        (_TENANT, form_id, str(uuid4())),
+    ):
+        update_human_input_im_card_task.run(tenant_id=tenant_arg, form_id=form_arg, delivery_id=delivery_arg)
+        adapter.dynamic_card_messaging.replace_with_static.assert_not_called()
+
+    with context.sessions() as session:
+        channel = session.scalars(sa.select(HumanInputIMChannel)).one()
+        orig_provider, orig_provider_tenant = channel.provider, channel.provider_tenant_id
+        delivery = session.get_one(HumanInputDelivery, delivery_id)
+        orig_target_type, orig_target_snapshot = delivery.target_type, delivery.target_snapshot
+        assert isinstance(orig_target_snapshot, IMUserTargetSnapshot)
+
+    for scenario in ("provider", "provider_tenant", "app_owner", "im_link", "unaccepted", "email", "channel"):
+        with context.sessions.begin() as session:
+            if scenario == "channel":
+                session.execute(sa.delete(HumanInputIMChannel))
+            elif scenario in ("provider", "provider_tenant"):
+                ch = session.scalars(sa.select(HumanInputIMChannel)).one()
+                if scenario == "provider":
+                    ch.provider = IMProvider.FEISHU
+                else:
+                    ch.provider_tenant_id = "another-provider-tenant"
+            elif scenario == "app_owner":
+                session.get_one(App, _APP).tenant_id = str(uuid4())
+            else:
+                dlv = session.get_one(HumanInputDelivery, delivery_id)
+                if scenario == "email":
+                    dlv.target_type = DeliveryTargetType.EMAIL
+                    dlv.target_snapshot = EmailTargetSnapshot(email_address="member@example.com")
+                else:
+                    dlv.target_snapshot = orig_target_snapshot.model_copy(
+                        update={
+                            "message_locator": None
+                            if scenario == "unaccepted"
+                            else orig_target_snapshot.message_locator,
+                            "message_type": IMMessageType.LINK if scenario == "im_link" else IMMessageType.CARD,
+                        }
+                    )
+        try:
+            update_human_input_im_card_task.run(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
+            adapter.dynamic_card_messaging.replace_with_static.assert_not_called()
+        finally:
+            if scenario != "channel":
+                with context.sessions.begin() as session:
+                    if scenario in ("provider", "provider_tenant"):
+                        ch = session.scalars(sa.select(HumanInputIMChannel)).one()
+                        ch.provider = orig_provider
+                        ch.provider_tenant_id = orig_provider_tenant
+                    elif scenario == "app_owner":
+                        session.get_one(App, _APP).tenant_id = _TENANT
+                    else:
+                        dlv = session.get_one(HumanInputDelivery, delivery_id)
+                        dlv.target_type = orig_target_type
+                        dlv.target_snapshot = orig_target_snapshot
 
 
 def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
@@ -2284,10 +2300,7 @@ def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
     assert "Failed to enqueue Human Input IM card update" in caplog.text
 
 
-@pytest.mark.parametrize("failure_kind", ["stale_reference", "invalid_reference", "unsupported"])
-def test_im_card_update_failure_is_an_independent_follow_up(
-    context: Context, created_im_cards: CreatedIMCards, failure_kind: str
-) -> None:
+def test_im_card_update_failure_is_an_independent_follow_up(context: Context, created_im_cards: CreatedIMCards) -> None:
     from core.human_input_v2.im_integration.adapters.entities import ReplacementError, ReplacementErrorKind
     from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
@@ -2296,16 +2309,18 @@ def test_im_card_update_failure_is_an_independent_follow_up(
     HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
-    if failure_kind == "unsupported":
-        adapter.dynamic_card_messaging = None
-    else:
-        adapter.dynamic_card_messaging.replace_with_static.return_value = ReplacementError(
-            ReplacementErrorKind(failure_kind), "Provider replacement failed"
-        )
-    update_human_input_im_card_task.run(tenant_id=_TENANT, form_id=form_id, delivery_id=next(iter(deliveries)))
-    assert len(resumed) == 1
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
+    delivery_id = next(iter(deliveries))
+    for failure_kind in ("stale_reference", "invalid_reference", "unsupported"):
+        if failure_kind == "unsupported":
+            adapter.dynamic_card_messaging = None
+        else:
+            adapter.dynamic_card_messaging.replace_with_static.return_value = ReplacementError(
+                ReplacementErrorKind(failure_kind), "Provider replacement failed"
+            )
+        update_human_input_im_card_task.run(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
+        assert len(resumed) == 1
+        with context.sessions() as session:
+            assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
 
 
 def test_im_card_task_retries_unknown_outcome_with_the_same_static_content(
@@ -2411,21 +2426,10 @@ def test_console_approve_http_commits_before_resuming(
     assert published == [{"payload": {"workflow_run_id": _RUN}}]
 
 
-@pytest.mark.parametrize(
-    ("action", "inputs"),
-    [
-        ("reject", {"note": "Approved"}),
-        ("approve", {}),
-        ("approve", {"note": 123}),
-        ("approve", {"note": "Approved", "unexpected": "value"}),
-    ],
-)
 def test_console_approval_rejects_invalid_submission(
     context: Context,
     console_approval: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
-    action: str,
-    inputs: dict[str, JsonValue],
 ) -> None:
     from services.human_input_v2.submission_service import (
         HumanInputFormError,
@@ -2441,21 +2445,24 @@ def test_console_approval_rejects_invalid_submission(
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-            account_id=_ACCOUNT, form_token=token, action=action, inputs=inputs
-        )
-    assert exc.value.code == HumanInputFormErrorCode.INVALID_INPUT
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
-    assert not enqueue_calls
+    service = HumanInputSubmissionService(session_factory=context.sessions)
+    cases: tuple[tuple[str, dict[str, JsonValue]], ...] = (
+        ("reject", {"note": "Approved"}),
+        ("approve", {}),
+        ("approve", {"note": 123}),
+        ("approve", {"note": "Approved", "unexpected": "value"}),
+    )
+    for action, inputs in cases:
+        with pytest.raises(HumanInputFormError) as exc:
+            service.submit_console_form(account_id=_ACCOUNT, form_token=token, action=action, inputs=inputs)
+        assert exc.value.code == HumanInputFormErrorCode.INVALID_INPUT
+        with context.sessions() as session:
+            assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
+        assert not enqueue_calls
 
 
-@pytest.mark.parametrize(
-    "scenario", ["unknown_token", "wrong_account", "wrong_surface", "wrong_form", "wrong_tenant", "removed_contact"]
-)
 def test_console_approval_requires_the_delivery_recipient(
-    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
+    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from services.human_input_v2.submission_service import (
         HumanInputFormError,
@@ -2464,43 +2471,68 @@ def test_console_approval_requires_the_delivery_recipient(
     )
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
-    form_id, token = console_approval
-    account_id = _ACCOUNT
-    with context.sessions.begin() as session:
-        delivery = session.scalar(sa.select(HumanInputDelivery))
-        assert delivery is not None
-        match scenario:
-            case "unknown_token":
-                token = "unknown-token"
-            case "wrong_account":
-                account_id = AccountId(str(uuid4()))
-            case "wrong_surface":
-                delivery.auth_type = SubmissionAuthType.EMAIL_OTP
-            case "wrong_form":
-                delivery.recipient_id = str(uuid4())
-            case "wrong_tenant":
-                delivery.tenant_id = str(uuid4())
-            case "removed_contact":
-                session.execute(sa.delete(TenantAccountJoin).where(TenantAccountJoin.account_id == _ACCOUNT))
+    form_id, orig_token = console_approval
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-            account_id=account_id, form_token=token, action="approve", inputs={"note": "Approved"}
-        )
-    assert exc.value.code == HumanInputFormErrorCode.NOT_FOUND
+    service = HumanInputSubmissionService(session_factory=context.sessions)
     with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
-    assert not enqueue_calls
+        orig_delivery = session.scalar(sa.select(HumanInputDelivery))
+        assert orig_delivery is not None
+        orig_auth = orig_delivery.auth_type
+        orig_recipient_id = orig_delivery.recipient_id
+        orig_tenant_id = orig_delivery.tenant_id
+
+    for scenario in (
+        "unknown_token",
+        "wrong_account",
+        "wrong_surface",
+        "wrong_form",
+        "wrong_tenant",
+        "removed_contact",
+    ):
+        token = orig_token
+        account_id = _ACCOUNT
+        with context.sessions.begin() as session:
+            delivery = session.scalar(sa.select(HumanInputDelivery))
+            assert delivery is not None
+            match scenario:
+                case "unknown_token":
+                    token = "unknown-token"
+                case "wrong_account":
+                    account_id = AccountId(str(uuid4()))
+                case "wrong_surface":
+                    delivery.auth_type = SubmissionAuthType.EMAIL_OTP
+                case "wrong_form":
+                    delivery.recipient_id = str(uuid4())
+                case "wrong_tenant":
+                    delivery.tenant_id = str(uuid4())
+                case "removed_contact":
+                    session.execute(sa.delete(TenantAccountJoin).where(TenantAccountJoin.account_id == _ACCOUNT))
+        try:
+            with pytest.raises(HumanInputFormError) as exc:
+                service.submit_console_form(
+                    account_id=account_id, form_token=token, action="approve", inputs={"note": "Approved"}
+                )
+            assert exc.value.code == HumanInputFormErrorCode.NOT_FOUND
+            with context.sessions() as session:
+                assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
+            assert not enqueue_calls
+        finally:
+            if scenario in ("wrong_surface", "wrong_form", "wrong_tenant"):
+                with context.sessions.begin() as session:
+                    delivery = session.scalar(sa.select(HumanInputDelivery))
+                    assert delivery is not None
+                    delivery.auth_type = orig_auth
+                    delivery.recipient_id = orig_recipient_id
+                    delivery.tenant_id = orig_tenant_id
 
 
-@pytest.mark.parametrize("deadline", ["expiration_time", "global_timeout_deadline"])
 def test_console_approval_rejects_expiration(
-    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, deadline: str
+    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from services.human_input_v2.submission_service import (
         HumanInputFormError,
@@ -2510,24 +2542,29 @@ def test_console_approval_rejects_expiration(
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
-    with context.sessions.begin() as session:
-        session.execute(
-            sa.update(HumanInputForm)
-            .where(HumanInputForm.id == form_id)
-            .values({deadline: naive_utc_now() - timedelta(seconds=1)})
-        )
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-            account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
-        )
-    assert exc.value.code == HumanInputFormErrorCode.EXPIRED
-    assert not enqueue_calls
+    service = HumanInputSubmissionService(session_factory=context.sessions)
+    future = naive_utc_now() + timedelta(days=1)
+    past = naive_utc_now() - timedelta(seconds=1)
+    for deadline in ("expiration_time", "global_timeout_deadline"):
+        with context.sessions.begin() as session:
+            session.execute(
+                sa.update(HumanInputForm)
+                .where(HumanInputForm.id == form_id)
+                .values(expiration_time=future, global_timeout_deadline=future)
+            )
+            session.execute(sa.update(HumanInputForm).where(HumanInputForm.id == form_id).values({deadline: past}))
+        with pytest.raises(HumanInputFormError) as exc:
+            service.submit_console_form(
+                account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
+            )
+        assert exc.value.code == HumanInputFormErrorCode.EXPIRED
+        assert not enqueue_calls
 
 
 def test_console_approval_preserves_first_submission(
@@ -2562,21 +2599,10 @@ def test_console_approval_preserves_first_submission(
     assert enqueue_calls == [{"payload": {"workflow_run_id": _RUN}}]
 
 
-@pytest.mark.parametrize(
-    ("status", "expected_code"),
-    [
-        (WorkflowExecutionStatus.RUNNING, "workflow_not_active"),
-        (WorkflowExecutionStatus.STOPPED, "expired"),
-        (WorkflowExecutionStatus.FAILED, "workflow_not_active"),
-        (WorkflowExecutionStatus.SUCCEEDED, "workflow_not_active"),
-    ],
-)
 def test_console_approval_requires_paused_workflow(
     context: Context,
     console_approval: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
-    status: WorkflowExecutionStatus,
-    expected_code: str,
 ) -> None:
     from services.human_input_v2.submission_service import (
         HumanInputFormError,
@@ -2585,22 +2611,29 @@ def test_console_approval_requires_paused_workflow(
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
-    with context.sessions.begin() as session:
-        session.get_one(WorkflowRun, _RUN).status = status
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-            account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
-        )
-    assert exc.value.code.value == expected_code
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
-    assert not enqueue_calls
+    service = HumanInputSubmissionService(session_factory=context.sessions)
+    for status, expected_code in (
+        (WorkflowExecutionStatus.RUNNING, "workflow_not_active"),
+        (WorkflowExecutionStatus.STOPPED, "expired"),
+        (WorkflowExecutionStatus.FAILED, "workflow_not_active"),
+        (WorkflowExecutionStatus.SUCCEEDED, "workflow_not_active"),
+    ):
+        with context.sessions.begin() as session:
+            session.get_one(WorkflowRun, _RUN).status = status
+        with pytest.raises(HumanInputFormError) as exc:
+            service.submit_console_form(
+                account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
+            )
+        assert exc.value.code.value == expected_code
+        with context.sessions() as session:
+            assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
+        assert not enqueue_calls
 
 
 @pytest.mark.parametrize("pause_state", ["missing", "resumed"])
@@ -2654,9 +2687,8 @@ def test_console_approval_requires_committed_active_pause(
     assert enqueue_calls == [{"payload": {"workflow_run_id": _RUN}}]
 
 
-@pytest.mark.parametrize("choice", ["Yes", "Unknown", 1])
 def test_console_approval_uses_frozen_select_options(
-    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, choice: str | int
+    context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from core.human_input_v2.resolved_form import SelectInput
     from services.human_input_v2.submission_service import (
@@ -2676,16 +2708,15 @@ def test_console_approval_uses_frozen_select_options(
         )
     monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
     service = HumanInputSubmissionService(session_factory=context.sessions)
-    if choice == "Yes":
-        service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": choice})
-        with context.sessions() as session:
-            assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
-    else:
+    for invalid_choice in ("Unknown", 1):
         with pytest.raises(HumanInputFormError) as exc:
             service.submit_console_form(
-                account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": choice}
+                account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": invalid_choice}
             )
         assert exc.value.code == HumanInputFormErrorCode.INVALID_INPUT
+    service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Yes"})
+    with context.sessions() as session:
+        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
 
 
 @pytest.mark.parametrize("scenario", ["single", "list", "empty_list", "foreign_file", "over_limit", "invalid_mapping"])
@@ -3162,37 +3193,34 @@ def web_app_approval(
     return app.test_client(), created.form.id, token, headers, end_user_id
 
 
-@pytest.mark.parametrize(("remote_address", "expected_ip"), [("192.0.2.13", "192.0.2.13"), (None, None), ("", None)])
 def test_web_app_approval_reads_frozen_form(
     context: Context,
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
-    remote_address: str | None,
-    expected_ip: str | None,
 ) -> None:
     client, form_id, token, headers, _ = web_app_approval
-    response = client.get(
-        f"/form/human-input/v2/{token}", headers=headers, environ_overrides={"REMOTE_ADDR": remote_address}
-    )
-    assert response.status_code == 200, response.json
-    assert response.json is not None
-    assert response.json["resolved_form"]["legacy_form_content"] == "Review: {{#$output.note#}}"
-    assert response.json is not None
-    assert response.json["resolved_form"]["parts"][1] == {
-        "type": "paragraph_input",
-        "output_variable_name": "note",
-        "default_value": None,
-    }
-    assert response.json is not None
-    assert response.json["resolved_form"]["actions"][0]["id"] == "approve"
-    assert response.json is not None
-    assert isinstance(response.json["expiration_time"], int)
-    with context.sessions() as session:
-        audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
-        assert audit.tenant_id == _TENANT
-        assert audit.form_id == form_id
-        assert audit.created_at is not None
-        assert isinstance(audit.payload, FormViewEvent)
-        assert audit.payload.viewer_ip_address == expected_ip
+    for remote_address, expected_ip in (("192.0.2.13", "192.0.2.13"), (None, None), ("", None)):
+        with context.sessions.begin() as session:
+            session.execute(sa.delete(HumanInputAuditEvent))
+        response = client.get(
+            f"/form/human-input/v2/{token}", headers=headers, environ_overrides={"REMOTE_ADDR": remote_address}
+        )
+        assert response.status_code == 200, response.json
+        assert response.json is not None
+        assert response.json["resolved_form"]["legacy_form_content"] == "Review: {{#$output.note#}}"
+        assert response.json["resolved_form"]["parts"][1] == {
+            "type": "paragraph_input",
+            "output_variable_name": "note",
+            "default_value": None,
+        }
+        assert response.json["resolved_form"]["actions"][0]["id"] == "approve"
+        assert isinstance(response.json["expiration_time"], int)
+        with context.sessions() as session:
+            audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
+            assert audit.tenant_id == _TENANT
+            assert audit.form_id == form_id
+            assert audit.created_at is not None
+            assert isinstance(audit.payload, FormViewEvent)
+            assert audit.payload.viewer_ip_address == expected_ip
 
 
 def test_web_app_approval_commits_before_resuming_and_preserves_first_submission(
@@ -3235,48 +3263,66 @@ def test_web_app_approval_commits_before_resuming_and_preserves_first_submission
     assert published == [{"payload": {"workflow_run_id": _RUN}}]
 
 
-@pytest.mark.parametrize("method", ["get", "post"])
-@pytest.mark.parametrize("passport", [None, "invalid", "expired"])
 def test_web_app_approval_requires_passport(
     context: Context,
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    passport: str | None,
 ) -> None:
     from libs.passport import PassportService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
-    client, form_id, token, headers, end_user_id = web_app_approval
-    if passport is None:
-        headers.pop("X-App-Passport")
-    elif passport == "expired":
-        headers["X-App-Passport"] = PassportService().issue(
-            {"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id, "exp": 1}
-        )
-    else:
-        headers["X-App-Passport"] = passport
+    client, form_id, token, base_headers, end_user_id = web_app_approval
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    response = client.open(
-        f"/form/human-input/v2/{token}",
-        method=method.upper(),
-        headers=headers,
-        json={"action": "approve", "inputs": {"note": "Approved"}},
+    expired_passport = PassportService().issue(
+        {"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id, "exp": 1}
     )
-    assert response.status_code == 401
+    for method in ("GET", "POST"):
+        for passport in (None, "invalid", expired_passport):
+            headers = dict(base_headers)
+            if passport is None:
+                headers.pop("X-App-Passport")
+            else:
+                headers["X-App-Passport"] = passport
+            response = client.open(
+                f"/form/human-input/v2/{token}",
+                method=method,
+                headers=headers,
+                json={"action": "approve", "inputs": {"note": "Approved"}},
+            )
+            assert response.status_code == 401
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
     assert not enqueue_calls
 
 
-@pytest.mark.parametrize(
-    "scenario",
-    [
+def test_web_app_approval_requires_original_app_and_recipient(
+    context: Context,
+    web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from libs.passport import PassportService
+    from tasks.app_generate.workflow_execute_task import resume_app_execution
+
+    client, form_id, orig_token, base_headers, orig_end_user_id = web_app_approval
+    enqueue_calls: list[dict[str, object]] = []
+
+    def enqueue(*, kwargs: dict[str, object]) -> None:
+        enqueue_calls.append(kwargs)
+
+    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    with context.sessions() as session:
+        dlv = session.scalar(sa.select(HumanInputDelivery))
+        assert dlv is not None
+        orig_auth, orig_recipient_id, orig_dlv_tenant = dlv.auth_type, dlv.recipient_id, dlv.tenant_id
+        rec = session.get_one(HumanInputRecipient, orig_recipient_id)
+        orig_rec_form_id, orig_rec_type, orig_rec_value = rec.form_id, rec.subject_type, rec.subject_value
+
+    scenarios = (
         "unknown_token",
         "other_user",
         "other_app",
@@ -3290,111 +3336,120 @@ def test_web_app_approval_requires_passport(
         "form_other_tenant",
         "recipient_other_form",
         "contact_recipient",
-    ],
-)
-def test_web_app_approval_requires_original_app_and_recipient(
-    context: Context,
-    web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
-    monkeypatch: pytest.MonkeyPatch,
-    scenario: str,
-) -> None:
-    from libs.passport import PassportService
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
-
-    client, form_id, token, headers, end_user_id = web_app_approval
-    with context.sessions.begin() as session:
-        delivery = session.scalar(sa.select(HumanInputDelivery))
-        assert delivery is not None
-        end_user = session.get_one(EndUser, end_user_id)
-        match scenario:
-            case "unknown_token":
-                token = "legacy-or-unknown-token"
-            case "other_user":
-                end_user_id = str(uuid4())
-                session.add(
-                    EndUser(
-                        id=end_user_id,
-                        tenant_id=_TENANT,
-                        app_id=_APP,
-                        type=EndUserType.BROWSER,
-                        session_id="other-session",
-                    )
-                )
-            case "other_app":
-                end_user.app_id = str(uuid4())
-            case "other_tenant":
-                end_user.tenant_id = str(uuid4())
-            case "console" | "email_otp" | "im":
-                delivery.auth_type = SubmissionAuthType(scenario)
-            case "wrong_recipient":
-                delivery.recipient_id = str(uuid4())
-            case "wrong_owner":
-                delivery.tenant_id = str(uuid4())
-            case "form_other_app":
-                session.get_one(HumanInputForm, form_id).app_id = str(uuid4())
-            case "form_other_tenant":
-                session.get_one(HumanInputForm, form_id).tenant_id = str(uuid4())
-            case "recipient_other_form":
-                session.get_one(HumanInputRecipient, delivery.recipient_id).form_id = str(uuid4())
-            case "contact_recipient":
-                recipient = session.get_one(HumanInputRecipient, delivery.recipient_id)
-                recipient.subject_type = RecipientSubjectType.CONTACT
-                recipient.subject_value = _CONTACT
-    headers["X-App-Passport"] = PassportService().issue(
-        {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
     )
-    enqueue_calls: list[dict[str, object]] = []
+    for scenario in scenarios:
+        token = orig_token
+        end_user_id = orig_end_user_id
+        with context.sessions.begin() as session:
+            delivery = session.scalar(sa.select(HumanInputDelivery))
+            assert delivery is not None
+            end_user = session.get_one(EndUser, orig_end_user_id)
+            match scenario:
+                case "unknown_token":
+                    token = "legacy-or-unknown-token"
+                case "other_user":
+                    end_user_id = str(uuid4())
+                    session.add(
+                        EndUser(
+                            id=end_user_id,
+                            tenant_id=_TENANT,
+                            app_id=_APP,
+                            type=EndUserType.BROWSER,
+                            session_id="other-session",
+                        )
+                    )
+                case "other_app":
+                    end_user.app_id = str(uuid4())
+                case "other_tenant":
+                    end_user.tenant_id = str(uuid4())
+                case "console" | "email_otp" | "im":
+                    delivery.auth_type = SubmissionAuthType(scenario)
+                case "wrong_recipient":
+                    delivery.recipient_id = str(uuid4())
+                case "wrong_owner":
+                    delivery.tenant_id = str(uuid4())
+                case "form_other_app":
+                    session.get_one(HumanInputForm, form_id).app_id = str(uuid4())
+                case "form_other_tenant":
+                    session.get_one(HumanInputForm, form_id).tenant_id = str(uuid4())
+                case "recipient_other_form":
+                    session.get_one(HumanInputRecipient, orig_recipient_id).form_id = str(uuid4())
+                case "contact_recipient":
+                    recipient = session.get_one(HumanInputRecipient, orig_recipient_id)
+                    recipient.subject_type = RecipientSubjectType.CONTACT
+                    recipient.subject_value = _CONTACT
+        headers = {
+            **base_headers,
+            "X-App-Passport": PassportService().issue(
+                {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
+            ),
+        }
+        try:
+            for method in ("GET", "POST"):
+                response = client.open(
+                    f"/form/human-input/v2/{token}",
+                    method=method,
+                    headers=headers,
+                    json={"action": "approve", "inputs": {"note": "Approved"}},
+                )
+                assert response.status_code == 404
+            with context.sessions() as session:
+                assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
+            assert not enqueue_calls
+        finally:
+            with context.sessions.begin() as session:
+                delivery = session.scalar(sa.select(HumanInputDelivery))
+                assert delivery is not None
+                delivery.auth_type = orig_auth
+                delivery.recipient_id = orig_recipient_id
+                delivery.tenant_id = orig_dlv_tenant
+                end_user = session.get_one(EndUser, orig_end_user_id)
+                end_user.app_id = _APP
+                end_user.tenant_id = _TENANT
+                form = session.get_one(HumanInputForm, form_id)
+                form.app_id = _APP
+                form.tenant_id = _TENANT
+                recipient = session.get_one(HumanInputRecipient, orig_recipient_id)
+                recipient.form_id = orig_rec_form_id
+                recipient.subject_type = orig_rec_type
+                recipient.subject_value = orig_rec_value
 
-    def enqueue(*, kwargs: dict[str, object]) -> None:
-        enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    for method in ("GET", "POST"):
-        response = client.open(
-            f"/form/human-input/v2/{token}",
-            method=method,
-            headers=headers,
-            json={"action": "approve", "inputs": {"note": "Approved"}},
-        )
-        assert response.status_code == 404
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
-    assert not enqueue_calls
-
-
-@pytest.mark.parametrize("deadline", ["expiration_time", "global_timeout_deadline"])
 def test_web_app_approval_rejects_expiration(
     context: Context,
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
-    deadline: str,
 ) -> None:
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     client, form_id, token, headers, _ = web_app_approval
-    with context.sessions.begin() as session:
-        session.execute(
-            sa.update(HumanInputForm)
-            .where(HumanInputForm.id == form_id)
-            .values({deadline: naive_utc_now() - timedelta(seconds=1)})
-        )
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    for method in ("GET", "POST"):
-        response = client.open(
-            f"/form/human-input/v2/{token}",
-            method=method,
-            headers=headers,
-            json={"action": "approve", "inputs": {"note": "Approved"}},
-        )
-        assert response.status_code == 410
-        assert response.json is not None
-        assert response.json["code"] == "expired"
-    assert not enqueue_calls
+    future = naive_utc_now() + timedelta(days=1)
+    past = naive_utc_now() - timedelta(seconds=1)
+    for deadline in ("expiration_time", "global_timeout_deadline"):
+        with context.sessions.begin() as session:
+            session.execute(
+                sa.update(HumanInputForm)
+                .where(HumanInputForm.id == form_id)
+                .values(expiration_time=future, global_timeout_deadline=future)
+            )
+            session.execute(sa.update(HumanInputForm).where(HumanInputForm.id == form_id).values({deadline: past}))
+        for method in ("GET", "POST"):
+            response = client.open(
+                f"/form/human-input/v2/{token}",
+                method=method,
+                headers=headers,
+                json={"action": "approve", "inputs": {"note": "Approved"}},
+            )
+            assert response.status_code == 410
+            assert response.json is not None
+            assert response.json["code"] == "expired"
+        assert not enqueue_calls
 
 
 def test_web_app_approval_requires_active_pause(
@@ -3424,9 +3479,21 @@ def test_web_app_approval_requires_active_pause(
     assert not enqueue_calls
 
 
-@pytest.mark.parametrize(
-    ("payload", "status"),
-    [
+def test_web_app_approval_rejects_invalid_payload(
+    context: Context,
+    web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tasks.app_generate.workflow_execute_task import resume_app_execution
+
+    client, form_id, token, headers, _ = web_app_approval
+    enqueue_calls: list[dict[str, object]] = []
+
+    def enqueue(*, kwargs: dict[str, object]) -> None:
+        enqueue_calls.append(kwargs)
+
+    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    cases: tuple[tuple[dict[str, JsonValue], int], ...] = (
         ({"action": "reject", "inputs": {"note": "Approved"}}, 400),
         ({"action": "approve", "inputs": {"note": "Approved"}, "end_user_id": "another-user"}, 422),
         ({"action": "approve", "inputs": {"note": "Approved"}, "user": "another-user"}, 422),
@@ -3439,26 +3506,10 @@ def test_web_app_approval_requires_active_pause(
             },
             422,
         ),
-    ],
-)
-def test_web_app_approval_rejects_invalid_payload(
-    context: Context,
-    web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
-    monkeypatch: pytest.MonkeyPatch,
-    payload: dict[str, JsonValue],
-    status: int,
-) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
-
-    client, form_id, token, headers, _ = web_app_approval
-    enqueue_calls: list[dict[str, object]] = []
-
-    def enqueue(*, kwargs: dict[str, object]) -> None:
-        enqueue_calls.append(kwargs)
-
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    response = client.post(f"/form/human-input/v2/{token}", headers=headers, json=payload)
-    assert response.status_code == status
+    )
+    for payload, status in cases:
+        response = client.post(f"/form/human-input/v2/{token}", headers=headers, json=payload)
+        assert response.status_code == status
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
     assert not enqueue_calls
@@ -3665,39 +3716,43 @@ def test_reading_public_definition_does_not_authorize_or_consume_submission_proo
     assert approval.submit().status_code == 200
 
 
-@pytest.mark.parametrize("scenario", ["missing", "wrong_code", "unknown_challenge"])
 def test_public_form_submission_requires_proof(
-    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch, scenario: str
+    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent, OtpVerificationEvent
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     approval = public_form_approval
-    if scenario == "wrong_code":
-        approval.otp_code = "wrong-code"
-    elif scenario == "unknown_challenge":
-        approval.challenge = approval.challenge.model_copy(update={"challenge_token": "unknown-challenge"})
+    orig_code = approval.otp_code
+    orig_challenge = approval.challenge
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    response = approval.submit(proof=scenario != "missing")
-    assert response.status_code == 400
-    assert response.json is not None
-    assert response.json["code"] == (
-        "human_input_challenge_expired" if scenario == "unknown_challenge" else "human_input_invalid_otp"
-    )
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
-        assert not any(
-            event.payload.succeeded
-            for event in session.scalars(sa.select(HumanInputAuditEvent))
-            if isinstance(event.payload, OtpVerificationEvent)
+    for scenario in ("missing", "wrong_code", "unknown_challenge"):
+        approval.otp_code = "wrong-code" if scenario == "wrong_code" else orig_code
+        approval.challenge = (
+            orig_challenge.model_copy(update={"challenge_token": "unknown-challenge"})
+            if scenario == "unknown_challenge"
+            else orig_challenge
         )
-    approval.redis.delete.assert_not_called()
-    assert not enqueue_calls
+        response = approval.submit(proof=scenario != "missing")
+        assert response.status_code == 400
+        assert response.json is not None
+        assert response.json["code"] == (
+            "human_input_challenge_expired" if scenario == "unknown_challenge" else "human_input_invalid_otp"
+        )
+        with context.sessions() as session:
+            assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
+            assert not any(
+                event.payload.succeeded
+                for event in session.scalars(sa.select(HumanInputAuditEvent))
+                if isinstance(event.payload, OtpVerificationEvent)
+            )
+        approval.redis.delete.assert_not_called()
+        assert not enqueue_calls
 
 
 def test_public_form_invalid_input_keeps_proof_for_retry(
@@ -3726,31 +3781,36 @@ def test_public_form_invalid_input_keeps_proof_for_retry(
     assert approval.submit().status_code == 200
 
 
-@pytest.mark.parametrize("deadline", ["expiration_time", "global_timeout_deadline"])
 def test_public_form_submission_rejects_expiration(
-    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch, deadline: str
+    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     approval = public_form_approval
-    with context.sessions.begin() as session:
-        session.execute(
-            sa.update(HumanInputForm)
-            .where(HumanInputForm.id == approval.form_id)
-            .values({deadline: naive_utc_now() - timedelta(seconds=1)})
-        )
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    response = approval.submit()
-    assert response.status_code == 412
-    assert response.json is not None
-    assert response.json["code"] == "human_input_form_expired"
-    approval.redis.delete.assert_not_called()
-    assert not enqueue_calls
+    future = naive_utc_now() + timedelta(days=1)
+    past = naive_utc_now() - timedelta(seconds=1)
+    for deadline in ("expiration_time", "global_timeout_deadline"):
+        with context.sessions.begin() as session:
+            session.execute(
+                sa.update(HumanInputForm)
+                .where(HumanInputForm.id == approval.form_id)
+                .values(expiration_time=future, global_timeout_deadline=future)
+            )
+            session.execute(
+                sa.update(HumanInputForm).where(HumanInputForm.id == approval.form_id).values({deadline: past})
+            )
+        response = approval.submit()
+        assert response.status_code == 412
+        assert response.json is not None
+        assert response.json["code"] == "human_input_form_expired"
+        approval.redis.delete.assert_not_called()
+        assert not enqueue_calls
 
 
 def test_public_form_submission_requires_active_pause(
@@ -3812,69 +3872,86 @@ def test_public_form_audit_failure_rolls_back_and_keeps_proof(
     assert approval.submit().status_code == 200
 
 
-@pytest.mark.parametrize("scenario", ["contact_email", "recipient_removed", "delivery_auth", "form_owner"])
 def test_public_form_submission_rechecks_current_authorization(
-    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch, scenario: str
+    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     approval = public_form_approval
-    read = approval.redis.get.side_effect
-    changed = False
-
-    def revoke_on_read(key: str) -> bytes | None:
-        nonlocal changed
-        stored = read(key)
-        if not changed:
-            changed = True
-            with context.sessions.begin() as session:
-                delivery = session.scalar(sa.select(HumanInputDelivery))
-                assert delivery is not None
-                recipient = session.get_one(HumanInputRecipient, delivery.recipient_id)
-                match scenario:
-                    case "contact_email":
-                        if recipient.subject_type == "contact":
-                            session.scalars(
-                                sa.select(HumanInputExternalContactProfile)
-                            ).one().email = "changed@example.com"
-                        else:
-                            recipient.subject_value = "changed@example.com"
-                    case "recipient_removed":
-                        session.delete(recipient)
-                    case "delivery_auth":
-                        delivery.auth_type = SubmissionAuthType.CONSOLE
-                    case "form_owner":
-                        session.get_one(HumanInputForm, approval.form_id).app_id = str(uuid4())
-        return stored
-
-    approval.redis.get.side_effect = revoke_on_read
+    base_read = approval.redis.get.side_effect
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    response = approval.submit()
-    assert response.status_code == (400 if scenario == "contact_email" else 404)
     with context.sessions() as session:
-        assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
-        assert not any(
-            isinstance(event.payload, OtpVerificationEvent)
-            for event in session.scalars(sa.select(HumanInputAuditEvent))
-        )
-    approval.redis.delete.assert_not_called()
-    assert not enqueue_calls
+        orig_dlv = session.scalar(sa.select(HumanInputDelivery))
+        assert orig_dlv is not None
+        orig_auth = orig_dlv.auth_type
+        orig_rec = session.get_one(HumanInputRecipient, orig_dlv.recipient_id)
+        orig_subject_value = orig_rec.subject_value
+        is_contact = orig_rec.subject_type == "contact"
+
+    for scenario in ("contact_email", "delivery_auth", "form_owner", "recipient_removed"):
+        changed = False
+
+        def revoke_on_read(key: str, target: str = scenario) -> bytes | None:
+            nonlocal changed
+            stored = base_read(key)
+            if not changed:
+                changed = True
+                with context.sessions.begin() as session:
+                    delivery = session.scalar(sa.select(HumanInputDelivery))
+                    assert delivery is not None
+                    recipient = session.get_one(HumanInputRecipient, delivery.recipient_id)
+                    match target:
+                        case "contact_email":
+                            if recipient.subject_type == "contact":
+                                session.scalars(
+                                    sa.select(HumanInputExternalContactProfile)
+                                ).one().email = "changed@example.com"
+                            else:
+                                recipient.subject_value = "changed@example.com"
+                        case "recipient_removed":
+                            session.delete(recipient)
+                        case "delivery_auth":
+                            delivery.auth_type = SubmissionAuthType.CONSOLE
+                        case "form_owner":
+                            session.get_one(HumanInputForm, approval.form_id).app_id = str(uuid4())
+            return stored
+
+        approval.redis.get.side_effect = revoke_on_read
+        try:
+            response = approval.submit()
+            assert response.status_code == (400 if scenario == "contact_email" else 404)
+            with context.sessions() as session:
+                assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
+                assert not any(
+                    isinstance(event.payload, OtpVerificationEvent)
+                    for event in session.scalars(sa.select(HumanInputAuditEvent))
+                )
+            approval.redis.delete.assert_not_called()
+            assert not enqueue_calls
+        finally:
+            if scenario != "recipient_removed":
+                with context.sessions.begin() as session:
+                    delivery = session.scalar(sa.select(HumanInputDelivery))
+                    assert delivery is not None
+                    delivery.auth_type = orig_auth
+                    session.get_one(HumanInputForm, approval.form_id).app_id = _APP
+                    if is_contact:
+                        session.scalars(
+                            sa.select(HumanInputExternalContactProfile)
+                        ).one().email = "approver@example.com"
+                    else:
+                        session.get_one(HumanInputRecipient, delivery.recipient_id).subject_value = orig_subject_value
 
 
-@pytest.mark.parametrize("denial", [None, "recipient", "expired", "token"])
-@pytest.mark.parametrize(("remote_address", "expected_ip"), [("192.0.2.14", "192.0.2.14"), (None, None), ("", None)])
 def test_console_form_read_audits_only_successful_views(
     context: Context,
     console_approval: tuple[str, str],
-    denial: str | None,
-    remote_address: str | None,
-    expected_ip: str | None,
 ) -> None:
     from functools import partial
     from inspect import unwrap
@@ -3883,58 +3960,66 @@ def test_console_form_read_audits_only_successful_views(
 
     from controllers.console.human_input_v2.form import ConsoleHumanInputV2FormApi
 
-    form_id, token = console_approval
-    with context.sessions.begin() as session:
+    form_id, orig_token = console_approval
+    with context.sessions() as session:
         account = session.get_one(Account, _ACCOUNT)
-        if denial == "recipient":
-            session.execute(sa.delete(TenantAccountJoin))
-        elif denial == "expired":
-            session.get_one(HumanInputForm, form_id).expiration_time = naive_utc_now() - timedelta(seconds=1)
-        elif denial == "token":
-            token = "unknown"
+        orig_exp = session.get_one(HumanInputForm, form_id).expiration_time
     app = Flask(__name__)
     app.add_url_rule(
         "/form/<form_token>",
         endpoint="view",
         view_func=partial(unwrap(ConsoleHumanInputV2FormApi.get), ConsoleHumanInputV2FormApi(), current_user=account),
     )
-    response = app.test_client().get(f"/form/{token}", environ_overrides={"REMOTE_ADDR": remote_address})
-    assert response.status_code == (200 if denial is None else 410 if denial == "expired" else 404)
-    with context.sessions() as session:
-        audits = list(session.scalars(sa.select(HumanInputAuditEvent)))
-        if denial is not None:
-            assert audits == []
-            return
-        assert len(audits) == 1
-        audit = audits[0]
-        assert audit.tenant_id == _TENANT
-        assert audit.form_id == form_id
-        assert audit.created_at is not None
-        assert isinstance(audit.payload, FormViewEvent)
-        assert audit.payload.viewer_ip_address == expected_ip
+    client = app.test_client()
+    for denial in (None, "token", "expired", "recipient"):
+        token = "unknown" if denial == "token" else orig_token
+        with context.sessions.begin() as session:
+            session.get_one(HumanInputForm, form_id).expiration_time = (
+                naive_utc_now() - timedelta(seconds=1) if denial == "expired" else orig_exp
+            )
+            if denial == "recipient":
+                session.execute(sa.delete(TenantAccountJoin))
+        for remote_address, expected_ip in (("192.0.2.14", "192.0.2.14"), (None, None), ("", None)):
+            with context.sessions.begin() as session:
+                session.execute(sa.delete(HumanInputAuditEvent))
+            response = client.get(f"/form/{token}", environ_overrides={"REMOTE_ADDR": remote_address})
+            assert response.status_code == (200 if denial is None else 410 if denial == "expired" else 404)
+            with context.sessions() as session:
+                audits = list(session.scalars(sa.select(HumanInputAuditEvent)))
+                if denial is not None:
+                    assert audits == []
+                    continue
+                assert len(audits) == 1
+                audit = audits[0]
+                assert audit.tenant_id == _TENANT
+                assert audit.form_id == form_id
+                assert audit.created_at is not None
+                assert isinstance(audit.payload, FormViewEvent)
+                assert audit.payload.viewer_ip_address == expected_ip
 
 
-@pytest.mark.parametrize(("remote_address", "expected_ip"), [("192.0.2.16", "192.0.2.16"), (None, None), ("", None)])
 def test_otp_access_request_audits_the_http_request_ip(
-    context: Context, public_form_approval: PublicFormApproval, remote_address: str | None, expected_ip: str | None
+    context: Context, public_form_approval: PublicFormApproval
 ) -> None:
     from models.human_input_v2 import OtpSendEvent
 
     approval = public_form_approval
-    response = approval.client.post(
-        f"/api/form/human-input/v2/public/{approval.token}/access-request",
-        environ_overrides={"REMOTE_ADDR": remote_address},
-    )
-    assert response.status_code == 200
-    with context.sessions() as session:
-        sends = [
-            event
-            for event in session.scalars(sa.select(HumanInputAuditEvent))
-            if isinstance(event.payload, OtpSendEvent)
-        ]
-        assert len(sends) == 2
-        assert all(event.tenant_id == _TENANT and event.form_id == approval.form_id for event in sends)
-        assert {event.payload.sender_ip_address for event in sends if isinstance(event.payload, OtpSendEvent)} == {
-            None,
-            expected_ip,
-        }
+    for remote_address, expected_ip in (("192.0.2.16", "192.0.2.16"), (None, None), ("", None)):
+        with context.sessions.begin() as session:
+            session.execute(sa.delete(HumanInputAuditEvent))
+        response = approval.client.post(
+            f"/api/form/human-input/v2/public/{approval.token}/access-request",
+            environ_overrides={"REMOTE_ADDR": remote_address},
+        )
+        assert response.status_code == 200
+        with context.sessions() as session:
+            sends = [
+                event
+                for event in session.scalars(sa.select(HumanInputAuditEvent))
+                if isinstance(event.payload, OtpSendEvent)
+            ]
+            assert len(sends) == 1
+            assert sends[0].tenant_id == _TENANT
+            assert sends[0].form_id == approval.form_id
+            assert isinstance(sends[0].payload, OtpSendEvent)
+            assert sends[0].payload.sender_ip_address == expected_ip

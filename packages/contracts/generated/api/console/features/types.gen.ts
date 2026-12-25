@@ -37,6 +37,7 @@ export type ConsoleFeatureResponse = {
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
   workflow_max_tree_depth: number | null
+  workflow_point_and_talk_enabled: boolean
   workspace_members: LicenseLimitationModel
 }
 

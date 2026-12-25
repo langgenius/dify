@@ -308,7 +308,7 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     )
 
 
-def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
+def test_generate_specs_match_live_openapi_payloads(generated_specs: list[Path], tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
     app = module.create_spec_app()
     client = app.test_client()
@@ -335,8 +335,11 @@ def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
             _reset_schema_cache(api)
 
     assert {path.name for path in written_paths} == set(live_payloads)
-    for path in written_paths:
-        assert json.loads(path.read_text(encoding="utf-8")) == live_payloads[path.name]
+    assert [path.name for path in generated_specs] == [path.name for path in written_paths]
+    for first_path, path in zip(generated_specs, written_paths, strict=True):
+        written_text = path.read_text(encoding="utf-8")
+        assert json.loads(written_text) == live_payloads[path.name]
+        assert first_path.read_text(encoding="utf-8") == written_text
 
 
 @pytest.mark.timeout(75)  # Allow one cold, coverage-instrumented export with its own 60-second limit.
@@ -861,16 +864,6 @@ def test_standalone_inline_model_name_includes_list_constraints() -> None:
         second_inline_model = {"items": fields.List(fields.String, **second_kwargs)}
 
         assert module._inline_model_name(first_inline_model) != module._inline_model_name(second_inline_model)
-
-
-def test_generate_specs_is_idempotent(generated_specs: list[Path], tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    second_paths = module.generate_specs(tmp_path / "second")
-
-    assert [path.name for path in generated_specs] == [path.name for path in second_paths]
-    for first_path, second_path in zip(generated_specs, second_paths, strict=False):
-        assert first_path.read_text(encoding="utf-8") == second_path.read_text(encoding="utf-8")
 
 
 def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(generated_specs: list[Path]) -> None:

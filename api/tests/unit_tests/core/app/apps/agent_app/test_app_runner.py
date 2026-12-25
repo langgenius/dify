@@ -1214,17 +1214,47 @@ def test_failed_run_prefers_run_failure_type_over_binding_lost_reason() -> None:
     assert raised.value.reason == "binding_lost"
 
 
-def test_agent_backend_failure_to_exception_maps_rate_limit_reason() -> None:
+def test_binding_lost_failure_preserves_backend_error_cause() -> None:
+    client = _ScriptedAgentBackendRunClient(
+        _failed(
+            RunFailedEventData(
+                error="sandbox container missing",
+                error_type=None,
+                reason="binding_lost",
+            )
+        )
+    )
+
+    with pytest.raises(AgentBackendError) as raised:
+        _run(_runner(client, _FakeSessionStore()), _FakeQueueManager())
+
+    assert type(raised.value) is AgentBackendError
+    assert str(raised.value) == "The retained agent working environment is no longer available."
+    assert isinstance(raised.value.__cause__, AgentBackendRunFailedError)
+    assert raised.value.__cause__.run_id == "fake-run-1"
+    assert raised.value.__cause__.reason == "binding_lost"
+    assert raised.value.__cause__.detail == {
+        "error": "sandbox container missing",
+        "reason": "binding_lost",
+        "source_event_id": "2-0",
+    }
+
+
+@pytest.mark.parametrize("message", ["quota exceeded", ""])
+def test_agent_backend_failure_to_exception_maps_rate_limit_reason(message: str) -> None:
     err = app_runner_module._agent_backend_failure_to_exception(
         AgentBackendRunFailedInternalEvent(
             run_id="run-1",
-            error="quota exceeded",
+            error=message,
             reason="InvokeRateLimitError",
         )
     )
 
     assert isinstance(err, InvokeRateLimitError)
-    assert str(err) == "quota exceeded"
+    assert str(err) == (message or InvokeRateLimitError.description)
+    assert isinstance(err.__cause__, AgentBackendRunFailedError)
+    assert err.__cause__.run_id == "run-1"
+    assert err.__cause__.reason == "InvokeRateLimitError"
 
 
 def test_agent_backend_failure_to_exception_preserves_unknown_reason_context() -> None:
@@ -1475,29 +1505,7 @@ class _FinalizationClient(_RecordingFakeAgentBackendRunClient):
         return result
 
 
-@pytest.mark.parametrize(
-    ("outcome", "cancel_fails", "expected_error", "expected_message"),
-    [
-        ("success", False, None, None),
-        ("failed", False, AgentBackendRunFailedError, "finalization failed"),
-        ("cancelled", False, AgentBackendError, "Agent backend run did not complete successfully."),
-        (
-            "binding_lost",
-            False,
-            AgentBackendError,
-            "The retained agent working environment is no longer available.",
-        ),
-        ("provider_auth", False, InvokeAuthorizationError, "finalization failed"),
-        ("eof", False, AgentBackendError, "Agent backend run did not complete successfully."),
-        ("stream_error", False, RuntimeError, "finalization stream interrupted"),
-        ("stream_error", True, RuntimeError, "finalization stream interrupted"),
-    ],
-)
 def test_finalization_preserves_chat_records_and_binding_history(
-    outcome: str,
-    cancel_fails: bool,
-    expected_error: type[Exception] | None,
-    expected_message: str | None,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1568,6 +1576,7 @@ def test_finalization_preserves_chat_records_and_binding_history(
     sqlite_session.rollback()
 
     history_checked = False
+    scoped_read_opened = False
 
     def check_chat_history() -> None:
         """Read committed history from a fresh session before the runtime emits its terminal event."""
@@ -1586,8 +1595,6 @@ def test_finalization_preserves_chat_records_and_binding_history(
             assert observer.scalar(select(func.count()).select_from(MessageAgentThought)) == 0
         history_checked = True
 
-    scoped_read_opened = False
-
     def resolve_model_profile(**_kwargs: object) -> ModelRuntimeProfile:
         """Open a scoped read during runtime assembly, as model and tool resolution may do."""
         nonlocal scoped_read_opened
@@ -1600,47 +1607,73 @@ def test_finalization_preserves_chat_records_and_binding_history(
     hooks = RecordingTracingHooks(None)
     trace_app = Flask(__name__)
     bind_tracing(trace_app, scopes=StoredPolicyTraceScopes(untraced_scopes()), hooks=hooks)
-    client = _FinalizationClient(
-        outcome, scoped_session=sqlite_session, check_chat_history=check_chat_history, cancel_fails=cancel_fails
-    )
-    runner = AgentAppRunner(
-        request_builder=AgentAppRuntimeRequestBuilder(),
-        agent_backend_client=client,
-        event_adapter=AgentBackendRunEventAdapter(),
-        session_store=AgentAppWorkspaceStore(),
-        text_delta_debounce_seconds=0,
-    )
-    expectation = nullcontext() if expected_error is None else pytest.raises(expected_error, match=expected_message)
-    with trace_app.app_context(), expectation as exc_info:
-        _run_finalization(runner)
-    assert scoped_read_opened
-    assert history_checked
-    if expected_error is not None:
-        assert exc_info is not None
-        assert type(exc_info.value) is expected_error
-    assert client.request is not None
-    assert client.request.session_snapshot == history
-    assert UUID(client.request.idempotency_key).version == 4
-    config_layer = next(layer for layer in client.request.composition.layers if layer.name == "config")
-    assert config_layer.config["config_version"] == {"id": "build-1", "kind": "build_draft", "writable": True}
-    prompt_layer = next(layer for layer in client.request.composition.layers if layer.name == "agent_app_user_prompt")
-    prompt = DifyUserPromptLayerConfig.model_validate(prompt_layer.config).text
-    assert "Build chat message history" in prompt
-    assert "update the build-draft config note" in prompt
-    assert "respond FINISHED" in prompt
-    assert client.cancelled_run_ids == (["run-1"] if outcome == "stream_error" else [])
-    assert client.cancel_after == (["5-0"] if outcome == "stream_error" else [])
-    assert client.cancel_timeouts == ([5.0] if outcome == "stream_error" else [])
-    if cancel_fails:
-        assert "Failed to cancel Agent App finalization run: run_id=run-1" in caplog.text
-    assert hooks.agent_apps == []
-    assert hooks.terminals == []
-    assert count_agent_debug_conversation_messages(sqlite_session, conversation_id="conv-1") == 1
-    after = [
-        sqlite_session.execute(select(model.__table__)).all()
-        for model in (Conversation, Message, MessageAgentThought, AgentWorkspaceBinding)
+
+    outcomes: list[tuple[str, bool, type[Exception] | None, str | None]] = [
+        ("success", False, None, None),
+        ("failed", False, AgentBackendRunFailedError, "finalization failed"),
+        ("cancelled", False, AgentBackendError, "Agent backend run did not complete successfully."),
+        ("binding_lost", False, AgentBackendError, "The retained agent working environment is no longer available."),
+        ("provider_auth", False, InvokeAuthorizationError, "finalization failed"),
+        ("eof", False, AgentBackendError, "Agent backend run did not complete successfully."),
+        ("stream_error", False, RuntimeError, "finalization stream interrupted"),
+        ("stream_error", True, RuntimeError, "finalization stream interrupted"),
     ]
-    assert after == before
+
+    for outcome, cancel_fails, expected_error, expected_message in outcomes:
+        scoped_read_opened = False
+        history_checked = False
+        hooks.agent_apps.clear()
+        hooks.terminals.clear()
+        caplog.clear()
+
+        client = _FinalizationClient(
+            outcome, scoped_session=sqlite_session, check_chat_history=check_chat_history, cancel_fails=cancel_fails
+        )
+        runner = AgentAppRunner(
+            request_builder=AgentAppRuntimeRequestBuilder(),
+            agent_backend_client=client,
+            event_adapter=AgentBackendRunEventAdapter(),
+            session_store=AgentAppWorkspaceStore(),
+            text_delta_debounce_seconds=0,
+        )
+        expectation = nullcontext() if expected_error is None else pytest.raises(expected_error, match=expected_message)
+        with trace_app.app_context(), expectation as exc_info:
+            _run_finalization(runner)
+        assert scoped_read_opened
+        assert history_checked
+        if expected_error is not None:
+            assert exc_info is not None
+            assert type(exc_info.value) is expected_error
+            if outcome in {"binding_lost", "provider_auth"}:
+                assert isinstance(exc_info.value.__cause__, AgentBackendRunFailedError)
+                assert exc_info.value.__cause__.run_id == "run-1"
+                assert exc_info.value.__cause__.reason == (
+                    "binding_lost" if outcome == "binding_lost" else "InvokeAuthorizationError"
+                )
+        assert client.request is not None
+        assert client.request.session_snapshot == history
+        assert UUID(client.request.idempotency_key).version == 4
+        config_layer = next(layer for layer in client.request.composition.layers if layer.name == "config")
+        assert config_layer.config["config_version"] == {"id": "build-1", "kind": "build_draft", "writable": True}
+        prompt_layer = next(
+            layer for layer in client.request.composition.layers if layer.name == "agent_app_user_prompt"
+        )
+        prompt = DifyUserPromptLayerConfig.model_validate(prompt_layer.config).text
+        assert prompt == app_runner_module._BUILD_CHAT_FINALIZATION_QUERY
+        assert client.cancelled_run_ids == (["run-1"] if outcome == "stream_error" else [])
+        assert client.cancel_after == (["5-0"] if outcome == "stream_error" else [])
+        assert client.cancel_timeouts == ([5.0] if outcome == "stream_error" else [])
+        if cancel_fails:
+            assert "Failed to cancel Agent App finalization run: run_id=run-1" in caplog.text
+        assert hooks.agent_apps == []
+        assert hooks.terminals == []
+        assert count_agent_debug_conversation_messages(sqlite_session, conversation_id="conv-1") == 1
+        after = [
+            sqlite_session.execute(select(model.__table__)).all()
+            for model in (Conversation, Message, MessageAgentThought, AgentWorkspaceBinding)
+        ]
+        assert after == before
+        sqlite_session.rollback()
 
 
 @pytest.mark.parametrize("close_fails", [False, True])

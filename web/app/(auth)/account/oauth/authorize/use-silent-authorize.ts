@@ -1,13 +1,8 @@
-import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { flushEvents } from '@/app/components/base/amplitude/utils'
-import {
-  OAUTH_NEW_USER_PARAM,
-  reportOAuthRegistrationIfNewUser,
-} from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { getErrorMessage } from '@/utils/error-message'
 
@@ -41,16 +36,8 @@ async function flushAnalyticsBestEffort() {
   }
 }
 
-/** Leaves out the new-account marker, which must not count the account that signs in next. */
 export function buildReturnUrl(pathname: string, searchParams: URLSearchParams) {
-  const params = new URLSearchParams(searchParams)
-  params.delete(OAUTH_NEW_USER_PARAM)
-  const search = `?${params.toString()}`
-  try {
-    return `${globalThis.location.origin}${pathname}${search}`
-  } catch {
-    return pathname + search
-  }
+  return `${globalThis.location.origin}${pathname}?${searchParams.toString()}`
 }
 
 export function buildOAuthCallbackUrl(redirectUri: string, code: string, state: string | null) {
@@ -107,10 +94,6 @@ export function useSilentAuthorize({
     }
 
     startedRef.current = true
-    const authorizeSearchParams = new URLSearchParams(searchParams)
-    const persistedNewUser = reportOAuthRegistrationIfNewUser(authorizeSearchParams)
-    if (persistedNewUser) Cookies.remove('utm_info')
-
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
         await flushAnalyticsBestEffort()

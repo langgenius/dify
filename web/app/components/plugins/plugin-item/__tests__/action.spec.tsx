@@ -29,11 +29,14 @@ vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': requests.uploadGitHub,
       'workspaces.current.plugin.upgrade.github.post': requests.updateFromGitHub,
     }),
@@ -74,7 +77,10 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
 })
 
 const render = (ui: ReactElement) =>
-  renderWithConfigurationModals(ui, { features: { plugin_github_install_enabled: true } })
+  renderWithConfigurationModals(ui, {
+    features: { plugin_github_install_enabled: true },
+    workspacePermissionKeys: ['plugin.install'],
+  })
 
 const deleteButton = () => screen.getByRole('button', { name: 'plugin.action.delete' })
 const updateButton = () => screen.getByRole('button', { name: 'plugin.action.checkForUpdates' })

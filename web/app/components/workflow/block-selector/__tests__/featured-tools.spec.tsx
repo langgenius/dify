@@ -22,12 +22,9 @@ vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () =
     !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({ canInstallPlugin: true, currentDifyVersion: '1.0.0' }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()

@@ -1,23 +1,19 @@
 import type { ComponentProps, ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
-import type { PluginPageSelection } from '../context'
-import type { FilterState } from '../filter-management'
 import type { Collection } from '@/app/components/tools/types'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   getStepByStepTourTargetSelector,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginCategoryEnum } from '../../types'
-import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
 
 const requests = vi.hoisted(() => ({ list: vi.fn() }))
@@ -27,7 +23,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.get': requests.list,
       'workspaces.current.plugin.byCategory.list.get': requests.list,
     }),
   }
@@ -144,49 +139,35 @@ const createBuiltinTool = (id: string, label: string, labels: string[] = []): Co
 let plugins: ReturnType<typeof createPluginEntity>[]
 let builtinTools: Collection[]
 const observers: IntersectionObserverCallback[] = []
-const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '' }
-function Harness({
-  children,
-  filters: initial = initialFilters,
-  selection,
-}: {
-  children: ReactNode
-  filters?: FilterState
-  selection?: PluginPageSelection
-}) {
-  const [filters, setFilters] = useState(initial)
-  const [selectedItem, setSelectedItem] = useState(selection)
-  return (
-    <ContextSelectorProvider
-      context={PluginPageContext}
-      value={{
-        filters,
-        setFilters,
-        selectedItem,
-        setSelectedItem,
-      }}
-    >
-      {children}
-    </ContextSelectorProvider>
-  )
-}
 
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
 const renderPanel = async (
-  props: ComponentProps<typeof PluginsPanel> = {},
-  filters = initialFilters,
-  marketplace = true,
-  selection?: PluginPageSelection,
+  category: ComponentProps<typeof PluginsPanel>['category'],
+  { marketplace = true, toolbarAction }: { marketplace?: boolean; toolbarAction?: ReactNode } = {},
 ) => {
   const result = render(
-    <Harness filters={filters} selection={selection}>
-      <PluginsPanel {...props} />
-    </Harness>,
-    { systemFeatures: { enable_marketplace: marketplace } },
+    <PluginsPanel
+      category={category}
+      githubDialog={createDialogHandle()}
+      localPackageDialog={createDialogHandle()}
+      layout={({ body, toolbar }) => (
+        <>
+          {toolbar}
+          {body}
+        </>
+      )}
+      toolbarAction={toolbarAction}
+    />,
+    { systemFeatures: { enable_marketplace: marketplace }, workspacePermissionKeys: [] },
   )
   await waitFor(() => expect(result.queryClient.isFetching()).toBe(0))
   return result
+}
+
+const search = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+  await user.type(screen.getByRole('searchbox', { name: 'plugin.search' }), text)
+  await act(async () => vi.advanceTimersByTimeAsync(600))
 }
 
 const pluginButton = (name: string) => screen.getByRole('button', { name })
@@ -224,25 +205,23 @@ describe('Plugin list panel', () => {
       total: number
     }>()
     requests.list.mockReturnValue(request.promise)
-    const rendered = renderPanel()
+    const rendered = renderPanel(PluginCategoryEnum.tool)
     expect(screen.getByRole('status')).toHaveTextContent('common.loading')
     expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
     await act(async () => request.resolve({ plugins: [], total: 0 }))
     await rendered
   })
 
-  it('locks the fixed category while retaining tag filters and toolbar actions', async () => {
+  it('shows only its category, with the tag filter and the toolbar action', async () => {
     plugins = [
       createPlugin('trigger', 'Trigger Plugin', [], PluginCategoryEnum.trigger),
       createPlugin('tool', 'Tool Plugin'),
     ]
-    await renderPanel({
-      fixedCategory: PluginCategoryEnum.trigger,
+    await renderPanel(PluginCategoryEnum.trigger, {
       toolbarAction: <button type="button">Update settings</button>,
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'common.tag.tags' })).toBeInTheDocument()
     expect(pluginButton('Update settings')).toBeInTheDocument()
     expect(requests.list).toHaveBeenCalledWith({
@@ -262,7 +241,7 @@ describe('Plugin list panel', () => {
       createBuiltinTool('search-builtin', 'Search Builtin', ['search']),
       createBuiltinTool('rag-builtin', 'Rag Builtin', ['rag']),
     ]
-    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    await renderPanel(PluginCategoryEnum.tool)
     await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
     await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
     await user.keyboard('{Escape}')
@@ -281,7 +260,7 @@ describe('Plugin list panel', () => {
     const user = userEvent.setup()
     plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
     builtinTools = [createBuiltinTool('builtin-tool', 'Builtin Tool')]
-    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    await renderPanel(PluginCategoryEnum.tool)
     const builtin = screen.getByRole('button', { name: /Builtin Tool/ })
     await user.click(builtin)
     expect(builtin).toHaveAttribute('aria-current', 'true')
@@ -322,15 +301,12 @@ describe('Plugin list panel', () => {
   ])(
     'keeps the $category catalog browsable without install permission and hides unsupported filters',
     async ({ category, empty, target, supportsTags }) => {
-      await renderPanel({ fixedCategory: category, canInstall: false })
+      await renderPanel(category)
       expect(screen.getByText(`plugin.list.${empty}`)).toBeInTheDocument()
       expect(screen.getByRole('region', { name: `${category} marketplace` })).toBeInTheDocument()
       expect(
         screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
       ).toHaveAttribute('href', `#plugin-category-marketplace-${category}`)
-      expect(
-        screen.queryByRole('combobox', { name: 'plugin.allCategories' }),
-      ).not.toBeInTheDocument()
       expect(!!screen.queryByRole('combobox', { name: 'common.tag.tags' })).toBe(supportsTags)
       expect(document.querySelector(getStepByStepTourTargetSelector(target))).toContainElement(
         screen.getByText(`plugin.list.${empty}`),
@@ -341,32 +317,13 @@ describe('Plugin list panel', () => {
   it.each([PluginCategoryEnum.trigger, PluginCategoryEnum.agent, PluginCategoryEnum.extension])(
     'omits %s marketplace navigation when disabled',
     async (category) => {
-      await renderPanel({ fixedCategory: category }, initialFilters, false)
+      await renderPanel(category, { marketplace: false })
       expect(
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
-    },
-  )
-
-  it.each([PluginCategoryEnum.agent, PluginCategoryEnum.extension])(
-    'ignores hidden tag filters for %s in both local results and service requests',
-    async (category) => {
-      plugins = [
-        createPlugin('rag', 'Rag Plugin', ['rag'], category),
-        createPlugin('search', 'Search Plugin', ['search'], category),
-      ]
-      await renderPanel({ fixedCategory: category }, { ...initialFilters, tags: ['search'] })
-      expect(pluginButton('Rag Plugin')).toBeInTheDocument()
-      expect(pluginButton('Search Plugin')).toBeInTheDocument()
-      expect(requests.list).toHaveBeenCalledWith(
-        expect.objectContaining({ query: { page: 1, page_size: 30, language: 'en_US' } }),
-      )
-      expect(screen.getByRole('region', { name: `${category} marketplace` })).not.toHaveTextContent(
-        'search',
-      )
     },
   )
 
@@ -381,7 +338,7 @@ describe('Plugin list panel', () => {
       createBuiltinTool('alpha-builtin', 'Alpha Builtin'),
       createBuiltinTool('beta-builtin', 'Beta Builtin'),
     ]
-    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    await renderPanel(PluginCategoryEnum.tool)
     await user.type(screen.getByRole('searchbox', { name: 'plugin.search' }), 'beta')
     expect(pluginButton('Alpha Plugin')).toBeInTheDocument()
     await act(async () => vi.advanceTimersByTimeAsync(600))
@@ -392,12 +349,31 @@ describe('Plugin list panel', () => {
     expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('beta')
   })
 
+  it('ignores the spaces around a search', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
+    await renderPanel(PluginCategoryEnum.tool)
+
+    await search(user, '  ')
+    expect(requests.list).toHaveBeenCalledOnce()
+    expect(pluginButton('Tool Plugin')).toBeInTheDocument()
+
+    await search(user, 'tool ')
+    await waitFor(() => expect(requests.list).toHaveBeenCalledTimes(2))
+    expect(requests.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: expect.objectContaining({ query: 'tool' }) }),
+    )
+    expect(pluginButton('Tool Plugin')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('tool')
+  })
+
   it('keeps the previous results and the marketplace on screen while a search loads', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const search = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
     plugins = [createPlugin('alpha-plugin', 'Alpha Plugin')]
-    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    await renderPanel(PluginCategoryEnum.tool)
     const marketplace = screen.getByRole('region', { name: 'Tool marketplace' })
     requests.list.mockReturnValueOnce(search.promise)
 
@@ -419,39 +395,21 @@ describe('Plugin list panel', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const fullList = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
-    await renderPanel(
-      { fixedCategory: PluginCategoryEnum.trigger },
-      { ...initialFilters, searchQuery: 'missing' },
-    )
+    requests.list.mockRejectedValueOnce(new Error('Unavailable'))
+    await renderPanel(PluginCategoryEnum.trigger)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await search(user, 'missing')
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     requests.list.mockReturnValueOnce(fullList.promise)
 
     await user.clear(screen.getByRole('searchbox', { name: 'plugin.search' }))
     await act(async () => vi.advanceTimersByTimeAsync(600))
-    expect(requests.list).toHaveBeenCalledTimes(2)
+    expect(requests.list).toHaveBeenCalledTimes(3)
     expect(screen.getByRole('status')).toHaveTextContent('common.loading')
     expect(screen.queryByText('plugin.list.noTriggerFound')).not.toBeInTheDocument()
 
     await act(async () => fullList.resolve({ plugins: [] }))
     expect(await screen.findByText('plugin.list.noTriggerFound')).toBeInTheDocument()
-  })
-
-  it('offers manual pagination on the standalone plugin page and appends the returned cards', async () => {
-    const user = userEvent.setup()
-    const firstPage = Array.from({ length: 100 }, (_, index) =>
-      createPlugin(`tool-${index}`, `Tool ${index}`),
-    )
-    requests.list
-      .mockResolvedValueOnce({ plugins: firstPage, total: 101 })
-      .mockResolvedValueOnce({ plugins: [createPlugin('last-tool', 'Last Tool')], total: 101 })
-    await renderPanel()
-    await user.click(pluginButton('workflow.common.loadMore'))
-    expect(await screen.findByRole('button', { name: 'Last Tool' })).toBeVisible()
-    expect(pluginButton('Tool 0')).toBeVisible()
-    expect(pluginButton('Tool 99')).toBeVisible()
-    expect(
-      screen.queryByRole('button', { name: 'workflow.common.loadMore' }),
-    ).not.toBeInTheDocument()
-    expect(requests.list).toHaveBeenLastCalledWith({ query: { page: 2, page_size: 100 } })
   })
 
   it('loads another integration page once per intersection and announces pagination without replacing the status', async () => {
@@ -465,7 +423,7 @@ describe('Plugin list panel', () => {
     requests.list
       .mockResolvedValueOnce({ plugins: firstPage, has_more: true })
       .mockReturnValueOnce(nextPage.promise)
-    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    await renderPanel(PluginCategoryEnum.tool)
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('plugin.marketplace.pluginsResult')
     const intersect = () =>
@@ -497,26 +455,29 @@ describe('Plugin list panel', () => {
   })
 
   it('preserves the selected plugin details when filtering hides its card', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
-    await renderPanel({}, { ...initialFilters, searchQuery: 'missing' }, true, {
-      type: 'plugin',
-      id: 'tool-plugin',
-    })
-    expect(screen.getByText('plugin.list.notFound')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
+    await renderPanel(PluginCategoryEnum.tool)
+    await user.click(pluginButton('Tool Plugin'))
+    await search(user, 'missing')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument(),
+    )
     expect(screen.getByRole('region', { name: 'Plugin details' })).toHaveTextContent('tool-plugin')
     await user.click(pluginButton('Close plugin details'))
     expect(screen.queryByRole('region', { name: 'Plugin details' })).not.toBeInTheDocument()
   })
 
   it('keeps category marketplace search available without presenting a no-installation prompt for unmatched searches', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     plugins = [createPlugin('trigger', 'Trigger Plugin', [], PluginCategoryEnum.trigger)]
-    await renderPanel(
-      { fixedCategory: PluginCategoryEnum.trigger },
-      { ...initialFilters, searchQuery: 'missing' },
+    await renderPanel(PluginCategoryEnum.trigger)
+    await search(user, 'missing')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Trigger Plugin' })).not.toBeInTheDocument(),
     )
-    expect(screen.queryByRole('button', { name: 'Trigger Plugin' })).not.toBeInTheDocument()
     expect(screen.queryByText('plugin.list.noTriggerFound')).not.toBeInTheDocument()
     expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'trigger marketplace' })).toHaveTextContent('missing')

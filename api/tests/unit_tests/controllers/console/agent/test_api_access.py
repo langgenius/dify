@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -10,7 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from typing import override
+from typing import Self, override
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -21,7 +21,13 @@ from celery import current_app as current_celery_app
 from celery.signals import before_task_publish
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.history import State as HistoryState
-from dify_agent.protocol import RunEvent, RunSucceededEvent, RunSucceededEventData
+from dify_agent.protocol import (
+    RunEvent,
+    RunFailedEvent,
+    RunFailedEventData,
+    RunSucceededEvent,
+    RunSucceededEventData,
+)
 from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Blueprint, Flask, request
 from flask.testing import FlaskClient
@@ -33,7 +39,7 @@ from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
 from yarl import URL
 
-from clients.agent_backend import FakeAgentBackendRunClient
+from clients.agent_backend import AgentBackendHTTPError, AgentBackendStreamError, FakeAgentBackendRunClient
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
@@ -3239,11 +3245,38 @@ class _AgentFinalizationCall:
     external_trace_id: str | None
 
 
+class _ClosableAgentStream:
+    """Iterator wrapper that counts only explicit ``close()`` calls rather than generator exhaustion or GC."""
+
+    def __init__(self, chunks: Generator[str], on_close: Callable[[], None]) -> None:
+        self._chunks = chunks
+        self._on_close = on_close
+        self._closed = False
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._on_close()
+        self._chunks.close()
+
+
 @dataclass
 class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     finalizations: list[_AgentFinalizationCall] = field(default_factory=list)
+    closed_streams: int = 0
     collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+    custom_chunks: list[str] | None = None
+    finalize_error: Exception | None = None
+
+    def _record_stream_close(self) -> None:
+        self.closed_streams += 1
 
     def __call__(
         self,
@@ -3260,10 +3293,12 @@ class _AgentGenerator:
         assert isinstance(conversation_id, str)
         self.calls.append(_AgentGenerationCall(app_model.id, user.id, dict(args), invoke_from, streaming))
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
-        return self._stream(conversation_id)
+        return _ClosableAgentStream(self._stream(conversation_id), self._record_stream_close)
 
-    @staticmethod
-    def _stream(conversation_id: str) -> Iterator[str]:
+    def _stream(self, conversation_id: str) -> Generator[str]:
+        if self.custom_chunks is not None:
+            yield from self.custom_chunks
+            return
         yield "event: ping\n\n"
         for event_name in ("message", "message_end"):
             payload = {"event": event_name, "conversation_id": conversation_id}
@@ -3281,6 +3316,8 @@ class _AgentGenerator:
         """Record finalization after the runtime closes its preparation transaction."""
         self.finalizations.append(_AgentFinalizationCall(app_model.id, user.id, conversation_id, external_trace_id))
         assert not session.in_transaction()
+        if self.finalize_error is not None:
+            raise self.finalize_error
 
 
 @pytest.fixture
@@ -3673,6 +3710,193 @@ def test_agent_build_finalize_persists_draft_note_and_keeps_build_history(
         assert session.get_one(AgentWorkspaceBinding, binding_id).session_snapshot == history.model_dump_json()
         assert session.scalars(select(Message.id)).all() == []
         assert session.scalars(select(MessageAgentThought.id)).all() == []
+
+
+@pytest.mark.usefixtures("finalization_model_bundle")
+def test_agent_build_finalize_relays_model_rate_limit_from_real_engine_without_persisting_messages(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the real finalization stack against a rate-limited backend and relay 429 with zero chat writes."""
+    agent_id, app_id = harness.create_agent()
+    soul = AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai", model_provider="langgenius/openai/openai", model="gpt-4o-mini"
+        ),
+    )
+    with harness.sessions.begin() as session:
+        session.add(
+            AgentConfigDraft(
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                draft_type=AgentConfigDraftType.DRAFT,
+                config_snapshot=soul,
+            )
+        )
+
+    path = f"/console/api/agent/{agent_id}"
+    checkout = harness.client.post(f"{path}/build-draft/checkout", headers=harness.headers, json={})
+    assert checkout.status_code == HTTPStatus.OK, checkout.get_json()
+    build_draft_id = checkout.get_json()["draft"]["id"]
+
+    history = SessionSnapshot(
+        layers={
+            "history": HistoryState(
+                messages=[ModelRequest(parts=[UserPromptPart(content="Existing Build chat context")])]
+            ).model_dump(mode="json")
+        }
+    )
+    with harness.sessions.begin() as session:
+        build = session.get_one(AgentConfigDraft, build_draft_id)
+        workspace = AgentWorkspace(
+            tenant_id=harness.tenant_id,
+            app_id=app_id,
+            owner_type=AgentWorkspaceOwnerType.BUILD_DRAFT,
+            owner_id=build.id,
+            owner_scope_key="root",
+            backend_workspace_ref="backend-workspace",
+        )
+        binding = AgentWorkspaceBinding(
+            tenant_id=harness.tenant_id,
+            app_id=app_id,
+            workspace_id=workspace.id,
+            agent_id=agent_id,
+            agent_config_version_id=build.id,
+            agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+            base_home_snapshot_id=build.home_snapshot_id,
+            backend_binding_ref="backend-binding",
+            session_snapshot=history.model_dump_json(),
+        )
+        build.agent_workspace_binding_id = binding.id
+        session.add_all([workspace, binding])
+        binding_id = binding.id
+
+    class RateLimitedAgentBackend(FakeAgentBackendRunClient):
+        @override
+        def stream_events(
+            self,
+            run_id: str,
+            *,
+            after: str | None = None,
+            timeout_seconds: float | None = None,
+            should_stop: Callable[[], bool] | None = None,
+        ) -> Iterator[RunEvent]:
+            del after, timeout_seconds, should_stop
+            yield RunFailedEvent(
+                id="1-0",
+                run_id=run_id,
+                data=RunFailedEventData(
+                    error="Provider rate limit exceeded",
+                    reason="InvokeRateLimitError",
+                ),
+            )
+
+    monkeypatch.setattr(app_generator, "create_agent_backend_run_client", lambda **_kwargs: RateLimitedAgentBackend())
+    response = harness.client.post(
+        f"{path}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-rate-limit-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+        assert session.scalars(select(Message.id)).all() == []
+        assert session.scalars(select(MessageAgentThought.id)).all() == []
+        assert session.get_one(AgentWorkspaceBinding, binding_id).session_snapshot == history.model_dump_json()
+
+    assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    body = response.get_json()
+    assert body["code"] == "rate_limit_error"
+    assert body["status"] == HTTPStatus.TOO_MANY_REQUESTS
+    assert body["message"] == "Provider rate limit exceeded"
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["trace_id"] == "finalize-rate-limit-trace"
+
+
+def test_agent_build_finalize_returns_502_with_resolved_conversation_id_on_premature_eof(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Return 502 agent_backend_error with the resolved build conversation ID when the backend stream ends early."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.finalize_error = AgentBackendStreamError("SSE stream ended before a terminal event")
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-eof-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    body = response.get_json()
+    assert body["code"] == "agent_backend_error"
+    assert body["status"] == HTTPStatus.BAD_GATEWAY
+    assert body["message"] == "SSE stream ended before a terminal event"
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["trace_id"] == "finalize-eof-trace"
+    assert len(agent_generator.finalizations) == 1
+
+
+def test_agent_build_finalize_relays_backend_http_error_status_code_and_details(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Relay downstream backend HTTP error status, code, message, and correlation IDs."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.finalize_error = AgentBackendHTTPError(
+        "Agent backend HTTP 503: Upstream overloaded",
+        status_code=503,
+        detail={"code": "backend_unavailable", "message": "Upstream overloaded"},
+    )
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-error-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Agent backend HTTP 503: Upstream overloaded"
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["trace_id"] == "finalize-error-trace"
+    assert len(agent_generator.finalizations) == 1
+
+
+def test_agent_chat_messages_preflight_relays_sse_error_before_streaming(
+    harness: Harness, agent_chat_target: _AgentChatTarget, agent_generator: _AgentGenerator
+) -> None:
+    """Relay an immediate post-ping SSE error as a JSON HTTP error before committing text/event-stream."""
+    agent_generator.custom_chunks = [
+        "event: ping\n\n",
+        (
+            'data: {"event":"error","status":503,"code":"backend_unavailable",'
+            '"message":"Upstream overloaded","conversation_id":"conv-1","message_id":"msg-1","task_id":"task-1"}\n\n'
+        ),
+    ]
+
+    response = harness.client.post(
+        agent_chat_target.path,
+        headers={**harness.headers, "X-Trace-Id": "chat-error-trace"},
+        json={"inputs": {}, "query": "Build", "draft_type": "debug_build"},
+    )
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert response.mimetype == "application/json"
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Upstream overloaded"
+    assert body["details"]["conversation_id"] == "conv-1"
+    assert body["details"]["message_id"] == "msg-1"
+    assert body["details"]["task_id"] == "task-1"
+    assert body["details"]["trace_id"] == "chat-error-trace"
+    assert agent_generator.closed_streams == 1
 
 
 @pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])

@@ -1,5 +1,5 @@
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,9 +8,7 @@ import AccessRulesEditor from '@/app/components/access-rules-editor'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -27,21 +25,8 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(RESOURCE_ACCESS_SETTINGS_PAGE_SIZE)
   const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ rbac_enabled }) => rbac_enabled,
-  })
-  const canAccessConfig = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  }).canAccessConfig
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canAccessConfig = getDatasetACLCapabilities(dataset, permissionContext).canAccessConfig
   const resource = consoleQuery.workspaces.current.rbac.datasets.byDatasetId
   const params = { dataset_id: datasetId }
   const { data: datasetAccessRulesResponse, isLoading: isLoadingDatasetAccessRules } = useQuery(

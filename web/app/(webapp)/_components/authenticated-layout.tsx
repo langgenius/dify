@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -17,15 +17,10 @@ import {
   webAppMetaQueryOptions,
   webAppParamsQueryOptions,
 } from '@/service/share-queries'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppScopeKey, resolveWebAppAddress } from '@/service/webapp-address'
-import {
-  expireWebAppAccountSession,
-  getWebAppAuthSessionSnapshot,
-  getWebAppLoginMode,
-  subscribeWebAppAuthSession,
-  webAppLogout,
-} from '@/service/webapp-auth'
+import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
 import { getErrorMessage } from '@/utils/error-message'
 
 const AuthenticatedApp = ({
@@ -39,11 +34,7 @@ const AuthenticatedApp = ({
   const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const {
     isLoading: isLoadingAppParams,
     data: appParams,

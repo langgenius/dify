@@ -12,8 +12,6 @@ vi.mock('@/config', () => ({
   CSRF_HEADER_NAME: 'X-CSRF-Token',
 }))
 
-vi.mock('server-only', () => ({}))
-
 vi.mock('@/config/server', () => ({
   SERVER_CONSOLE_API_PREFIX: undefined,
 }))

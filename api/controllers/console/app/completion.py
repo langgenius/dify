@@ -1,19 +1,19 @@
 import json
 import logging
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, NoReturn, Protocol, runtime_checkable
 from uuid import UUID
 
-from flask import Response, request
+from flask import Response, has_request_context, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
 import services
-from clients.agent_backend import AgentBackendError
+from clients.agent_backend import AgentBackendError, backend_error_http_relay
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
@@ -48,10 +48,17 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id
+from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
+from graphon.model_runtime.errors.invoke import (
+    InvokeAuthorizationError,
+    InvokeError,
+)
+from graphon.model_runtime.errors.invoke import (
+    InvokeRateLimitError as ModelInvokeRateLimitError,
+)
 from libs import helper
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import uuid_value
 from libs.login import login_required
@@ -235,6 +242,7 @@ class ChatMessageApi(Resource):
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
+        RelayedHTTPError,
     )
     @console_ns.doc("create_chat_message")
     @console_ns.doc(description="Generate chat message for debugging")
@@ -266,6 +274,7 @@ class AgentChatMessageApi(Resource):
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
+        RelayedHTTPError,
     )
     @console_ns.doc("create_agent_chat_message")
     @console_ns.doc(description="Generate an Agent App chat message for debugging")
@@ -310,6 +319,7 @@ class AgentBuildChatFinalizeApi(Resource):
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
+        RelayedHTTPError,
     )
     @console_ns.doc("finalize_agent_build_chat")
     @console_ns.doc(description="Finalize Build chat synchronously without recording a chat message")
@@ -323,10 +333,23 @@ class AgentBuildChatFinalizeApi(Resource):
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Finalize the admitted account's Build draft and return success without creating a chat message."""
         default_error_message = "Build chat finalization failed."
-        with _chat_generation_errors(default_agent_error_message=default_error_message):
+        external_trace_id = get_external_trace_id(request)
+        resolved_conversation_id: str | None = None
+
+        def remember_conversation_id(conversation_id: str) -> None:
+            nonlocal resolved_conversation_id
+            resolved_conversation_id = conversation_id
+
+        with _chat_generation_errors(
+            default_agent_error_message=default_error_message,
+            conversation_id_getter=lambda: resolved_conversation_id,
+        ):
             try:
                 application_services().agent_apps.runtime.finalize_build_chat(
-                    context, str(agent_id), external_trace_id=get_external_trace_id(request)
+                    context,
+                    str(agent_id),
+                    external_trace_id=external_trace_id,
+                    on_conversation_resolved=remember_conversation_id,
                 )
             except AgentWorkspaceError as e:
                 raise CompletionRequestError(str(e) or default_error_message) from e
@@ -400,6 +423,46 @@ def _create_chat_message(*, session: Session, current_user: Account, app_model: 
     )
 
 
+def _relay_error_details(
+    *,
+    conversation_id: str | None = None,
+    payload: Mapping[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """Collect non-empty correlation IDs from request context and any SSE error payload."""
+    details: dict[str, str] = {}
+    if payload is not None:
+        for key in ("conversation_id", "message_id", "task_id"):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                details[key] = value
+    if "conversation_id" not in details and conversation_id:
+        details["conversation_id"] = conversation_id
+    trace_id = (get_external_trace_id(request) if has_request_context() else None) or get_trace_id()
+    if trace_id:
+        details["trace_id"] = trace_id
+    request_id = get_request_id()
+    if request_id:
+        details["request_id"] = request_id
+    return details or None
+
+
+def _raise_http_error_from_sse_error(payload: Mapping[str, Any], *, fallback_message: str) -> NoReturn:
+    """Relay a parsed SSE error with valid status/code/message and existing correlation IDs only.
+
+    Invalid fields use boundary defaults.
+    """
+    status = payload.get("status")
+    code = payload.get("code")
+    message = payload.get("message")
+    details = _relay_error_details(payload=payload)
+    raise RelayedHTTPError(
+        status=status if isinstance(status, int) and not isinstance(status, bool) else 400,
+        error_code=code if isinstance(code, str) and code else "completion_request_error",
+        message=message if isinstance(message, str) and message else fallback_message,
+        details=details,
+    )
+
+
 def _generate_chat_message(
     *,
     session: Session,
@@ -421,12 +484,25 @@ def _generate_chat_message(
 
 
 @contextmanager
-def _chat_generation_errors(*, default_agent_error_message: str = "Agent request failed.") -> Generator[None]:
+def _chat_generation_errors(
+    *,
+    default_agent_error_message: str = "Agent request failed.",
+    conversation_id_getter: Callable[[], str | None] | None = None,
+) -> Generator[None]:
     """Translate synchronous chat and finalization failures to Console response errors.
 
-    Configuration ValueErrors propagate. Empty backend errors use the supplied fallback;
-    synchronous workspace persistence errors remain 500 unless translated by the caller.
+    Configuration ValueErrors propagate. Model-runtime rate limits relay as 429
+    ``rate_limit_error`` and downstream Agent backend failures selected by
+    ``backend_error_http_relay`` relay their HTTP status, error code, and correlation
+    IDs through ``RelayedHTTPError`` (matching ``AppGenerateResponseConverter._error_to_stream_response``).
+    Empty backend errors use the supplied fallback; synchronous workspace persistence errors
+    remain 500 unless translated by the caller.
     """
+
+    def correlation_details() -> dict[str, str] | None:
+        conversation_id = conversation_id_getter() if conversation_id_getter is not None else None
+        return _relay_error_details(conversation_id=conversation_id)
+
     try:
         yield
     except AgentConsoleConversationMissingError as exc:
@@ -458,9 +534,25 @@ def _chat_generation_errors(*, default_agent_error_message: str = "Agent request
         raise
     except InvokeAuthorizationError as e:
         raise CompletionRequestError("Incorrect API key provided") from e
+    except ModelInvokeRateLimitError as e:
+        raise RelayedHTTPError(
+            status=int(HTTPStatus.TOO_MANY_REQUESTS),
+            error_code="rate_limit_error",
+            message=e.description or str(e) or InvokeRateLimitHttpError.description or "Rate Limit Error",
+            details=correlation_details(),
+        ) from e
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
     except AgentBackendError as e:
+        relayed = backend_error_http_relay(e)
+        if relayed is not None:
+            status, error_code = relayed
+            raise RelayedHTTPError(
+                status=status,
+                error_code=error_code,
+                message=str(e) or default_agent_error_message,
+                details=correlation_details(),
+            ) from e
         raise CompletionRequestError(str(e) or default_agent_error_message) from e
     except ValueError:
         raise
@@ -506,8 +598,8 @@ def _raise_agent_stream_error_before_response(response):
     The shared streaming helper always returns HTTP 200 once the SSE response is
     created. Agent v2 configuration errors, such as an invalid model API key,
     can be the first real stream event after the initial ping; pre-reading that
-    first non-ping event lets the console API return the existing 400 error
-    contract instead of a successful HTTP response carrying only an SSE error.
+    first non-ping event lets the console API relay the downstream error status,
+    code and existing correlation IDs before committing the SSE response.
     """
     if isinstance(response, Mapping):
         return response
@@ -531,8 +623,7 @@ def _raise_agent_stream_error_before_response(response):
         if error_payload is not None:
             if isinstance(response, _ClosableStream):
                 response.close()
-            message = error_payload.get("message")
-            raise CompletionRequestError(str(message or "Agent App chat failed."))
+            _raise_http_error_from_sse_error(error_payload, fallback_message="Agent App chat failed.")
 
         return _prepend_stream_chunks(buffered, chunk, iterator)
 

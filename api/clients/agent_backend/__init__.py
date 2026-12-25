@@ -15,6 +15,7 @@ from clients.agent_backend.errors import (
     AgentBackendTimeoutError,
     AgentBackendTransportError,
     AgentBackendValidationError,
+    backend_error_http_relay,
 )
 from clients.agent_backend.event_adapter import (
     AgentBackendAgentMessageDeltaInternalEvent,
@@ -82,6 +83,7 @@ __all__ = [
     "DifyAgentBackendRunClient",
     "FakeAgentBackendRunClient",
     "FakeAgentBackendScenario",
+    "backend_error_http_relay",
     "create_agent_backend_run_client",
     "redact_for_agent_backend_log",
     "redact_run_request_for_log",

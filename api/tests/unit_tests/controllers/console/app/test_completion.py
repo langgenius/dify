@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from enum import StrEnum
 from http import HTTPStatus
 from inspect import unwrap
@@ -8,13 +8,21 @@ from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
+from dify_agent.protocol import RunFailureType
 from flask import Flask
 from flask.typing import ResponseReturnValue
 from flask_restx import Resource
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, HTTPException, InternalServerError, NotFound
 
-from clients.agent_backend import AgentBackendError
+from clients.agent_backend import (
+    AgentBackendError,
+    AgentBackendHTTPError,
+    AgentBackendRunFailedError,
+    AgentBackendStreamError,
+    AgentBackendTransportError,
+    AgentBackendValidationError,
+)
 from controllers.console.app import completion as completion_module
 from controllers.console.app import error as console_errors
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -25,6 +33,7 @@ from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeReque
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_configuration import ProviderConfigurations
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.logging.context import clear_request_context, get_request_id, get_trace_id, init_request_context
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums import DeploymentEdition
 from extensions.application_services.agent import AgentAppServices
@@ -32,7 +41,15 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeBadRequestError, InvokeError
+from graphon.model_runtime.errors.invoke import (
+    InvokeAuthorizationError,
+    InvokeBadRequestError,
+    InvokeError,
+)
+from graphon.model_runtime.errors.invoke import (
+    InvokeRateLimitError as ModelInvokeRateLimitError,
+)
+from libs.exception import RelayedHTTPError
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models.model import AppMode, AppModelConfig
@@ -68,10 +85,15 @@ def _invoke_console_chat_endpoint_with_error(
     error: Exception,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
+    resolved_conversation_id: str | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> object:
     """Invoke a public Console chat or finalization Resource.post against a failing engine boundary."""
 
-    def fail(*_args: object, **_kwargs: object) -> None:
+    def fail(*_args: object, **kwargs: object) -> None:
+        on_resolved = kwargs.get("on_conversation_resolved")
+        if callable(on_resolved) and resolved_conversation_id is not None:
+            on_resolved(resolved_conversation_id)
         raise error
 
     services = create_autospec(ApplicationServices, instance=True)
@@ -97,16 +119,16 @@ def _invoke_console_chat_endpoint_with_error(
 
     if endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE:
         finalize_resource = completion_module.AgentBuildChatFinalizeApi()
-        with app.test_request_context():
+        with app.test_request_context(headers=headers):
             return unwrap(finalize_resource.post)(finalize_resource, context, uuid4())
 
     if endpoint is _ConsoleChatEndpoint.AGENT_CHAT_MESSAGE:
         agent_chat_resource = completion_module.AgentChatMessageApi()
-        with app.test_request_context(json=chat_payload):
+        with app.test_request_context(json=chat_payload, headers=headers):
             return unwrap(agent_chat_resource.post)(agent_chat_resource, context, uuid4())
 
     chat_resource = completion_module.ChatMessageApi()
-    with Session() as session, app.test_request_context(json=chat_payload):
+    with Session() as session, app.test_request_context(json=chat_payload, headers=headers):
         return unwrap(chat_resource.post)(
             chat_resource,
             session,
@@ -115,7 +137,6 @@ def _invoke_console_chat_endpoint_with_error(
         )
 
 
-@pytest.mark.parametrize("endpoint", list(_ConsoleChatEndpoint))
 @pytest.mark.parametrize(
     ("error", "expected_type", "description"),
     [
@@ -151,7 +172,11 @@ def _invoke_console_chat_endpoint_with_error(
         (InvokeBadRequestError("invalid model"), console_errors.CompletionRequestError, "invalid model"),
         (InvokeError("invoke failed"), console_errors.CompletionRequestError, "invoke failed"),
         (AgentBackendError("backend failed"), console_errors.CompletionRequestError, "backend failed"),
-        (AgentBackendError(""), console_errors.CompletionRequestError, None),
+        (
+            AgentBackendRunFailedError("run-1", {}, message="run failed", reason="unknown"),
+            console_errors.CompletionRequestError,
+            "run failed (agent_run_id=run-1)",
+        ),
         (
             console_errors.CompletionRequestError("existing error"),
             console_errors.CompletionRequestError,
@@ -167,55 +192,283 @@ def _invoke_console_chat_endpoint_with_error(
         (RuntimeError("unexpected"), InternalServerError, None),
     ],
 )
-def test_chat_and_finalization_share_console_error_mapping(
-    endpoint: _ConsoleChatEndpoint,
+def test_chat_generation_errors_translates_console_errors(
     error: Exception,
     expected_type: type[Exception],
     description: str | None,
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Public Console chat and finalization endpoints preserve Console errors and empty-error fallbacks."""
+    """Translate shared synchronous chat and finalization errors to Console HTTP exceptions."""
     with pytest.raises(expected_type) as caught:
-        _invoke_console_chat_endpoint_with_error(endpoint=endpoint, error=error, app=app, monkeypatch=monkeypatch)
+        with completion_module._chat_generation_errors():
+            raise error
     if type(error) is expected_type:
         assert caught.value is error
     else:
         assert caught.value.__cause__ is error
-    if isinstance(error, AgentBackendError) and not str(error):
-        description = (
-            "Build chat finalization failed."
-            if endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE
-            else "Agent request failed."
-        )
     if description is not None:
         assert isinstance(caught.value, HTTPException)
         assert caught.value.description == description
 
 
-@pytest.mark.parametrize("endpoint", list(_ConsoleChatEndpoint))
 @pytest.mark.parametrize(
-    ("error", "expected_finalization_description"),
+    ("endpoint", "error", "expected_type", "expected_description"),
     [
-        (AgentWorkspaceError("binding unavailable"), "binding unavailable"),
-        (AgentWorkspaceError(""), "Build chat finalization failed."),
+        pytest.param(
+            _ConsoleChatEndpoint.CHAT_MESSAGE,
+            AgentBackendError(""),
+            console_errors.CompletionRequestError,
+            "Agent request failed.",
+            id="chat-empty-backend-error",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.AGENT_CHAT_MESSAGE,
+            AgentBackendError(""),
+            console_errors.CompletionRequestError,
+            "Agent request failed.",
+            id="agent-chat-empty-backend-error",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE,
+            AgentBackendError(""),
+            console_errors.CompletionRequestError,
+            "Build chat finalization failed.",
+            id="finalize-empty-backend-error",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.CHAT_MESSAGE,
+            AgentWorkspaceError("binding unavailable"),
+            InternalServerError,
+            None,
+            id="chat-workspace-error-stays-500",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.AGENT_CHAT_MESSAGE,
+            AgentWorkspaceError("binding unavailable"),
+            InternalServerError,
+            None,
+            id="agent-chat-workspace-error-stays-500",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE,
+            AgentWorkspaceError("binding unavailable"),
+            console_errors.CompletionRequestError,
+            "binding unavailable",
+            id="finalize-workspace-error-maps-400",
+        ),
+        pytest.param(
+            _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE,
+            AgentWorkspaceError(""),
+            console_errors.CompletionRequestError,
+            "Build chat finalization failed.",
+            id="finalize-empty-workspace-error-fallback",
+        ),
     ],
 )
-def test_workspace_error_maps_to_completion_request_error_only_for_finalization(
+def test_console_chat_endpoints_apply_endpoint_specific_error_contracts(
     endpoint: _ConsoleChatEndpoint,
-    error: AgentWorkspaceError,
-    expected_finalization_description: str,
+    error: Exception,
+    expected_type: type[HTTPException],
+    expected_description: str | None,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Finalize maps synchronous workspace errors to 400; chat routes leave them as 500."""
-    finalization = endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE
-    expected_type: type[HTTPException] = console_errors.CompletionRequestError if finalization else InternalServerError
+    """Verify endpoint-specific empty backend fallbacks and workspace error translation across routes."""
     with pytest.raises(expected_type) as caught:
         _invoke_console_chat_endpoint_with_error(endpoint=endpoint, error=error, app=app, monkeypatch=monkeypatch)
     assert caught.value.__cause__ is error
-    if finalization:
-        assert caught.value.description == expected_finalization_description
+    if expected_description is not None:
+        assert caught.value.description == expected_description
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_code", "expected_message"),
+    [
+        pytest.param(
+            ModelInvokeRateLimitError("Provider rate limit exceeded"),
+            429,
+            "rate_limit_error",
+            "Provider rate limit exceeded",
+            id="model-rate-limit-custom-description",
+        ),
+        pytest.param(
+            ModelInvokeRateLimitError(),
+            429,
+            "rate_limit_error",
+            "Rate Limit Error",
+            id="model-rate-limit-default-description",
+        ),
+        pytest.param(
+            AgentBackendHTTPError(
+                "Agent backend HTTP 503: Upstream overloaded",
+                status_code=503,
+                detail={"code": "backend_unavailable", "message": "Upstream overloaded"},
+            ),
+            503,
+            "backend_unavailable",
+            "Agent backend HTTP 503: Upstream overloaded",
+            id="http-503-envelope",
+        ),
+        pytest.param(
+            AgentBackendHTTPError("Agent backend HTTP 429: Too many runs", status_code=429, detail="Too many runs"),
+            429,
+            "agent_backend_error",
+            "Agent backend HTTP 429: Too many runs",
+            id="http-429-string-detail",
+        ),
+        pytest.param(
+            AgentBackendHTTPError("Agent backend HTTP 200", status_code=200, detail=[]),
+            502,
+            "agent_backend_error",
+            "Agent backend HTTP 200",
+            id="http-2xx-downgraded-to-502",
+        ),
+        pytest.param(
+            AgentBackendHTTPError("", status_code=503, detail={"code": "backend_unavailable"}),
+            503,
+            "backend_unavailable",
+            "Build chat finalization failed.",
+            id="http-empty-message-fallback",
+        ),
+        pytest.param(
+            AgentBackendStreamError("SSE stream ended before a terminal event"),
+            502,
+            "agent_backend_error",
+            "SSE stream ended before a terminal event",
+            id="stream-error",
+        ),
+        pytest.param(
+            AgentBackendTransportError("connection reset"),
+            502,
+            "agent_backend_error",
+            "connection reset",
+            id="transport-error",
+        ),
+        pytest.param(
+            AgentBackendValidationError("Agent backend request or response validation failed", detail=[]),
+            502,
+            "agent_backend_error",
+            "Agent backend request or response validation failed",
+            id="validation-error",
+        ),
+        pytest.param(
+            AgentBackendRunFailedError(
+                "run-1",
+                {},
+                message="Run limit exceeded",
+                error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+            ),
+            400,
+            RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value,
+            "Run limit exceeded (agent_run_id=run-1)",
+            id="run-limit-exceeded",
+        ),
+    ],
+)
+def test_chat_generation_errors_relays_downstream_backend_failures_with_correlation_ids(
+    error: Exception,
+    expected_status: int,
+    expected_code: str,
+    expected_message: str,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relay model rate limits and Agent backend failures with status, code, and correlation details."""
+    init_request_context()
+    try:
+        expected_details = {
+            "conversation_id": "build-conv-1",
+            "trace_id": "ext-trace-1",
+            "request_id": get_request_id(),
+        }
+        with pytest.raises(RelayedHTTPError) as caught:
+            _invoke_console_chat_endpoint_with_error(
+                endpoint=_ConsoleChatEndpoint.AGENT_BUILD_FINALIZE,
+                error=error,
+                app=app,
+                monkeypatch=monkeypatch,
+                resolved_conversation_id="build-conv-1",
+                headers={"X-Trace-Id": "ext-trace-1"},
+            )
+        assert caught.value.__cause__ is error
+        assert caught.value.code == expected_status
+        assert caught.value.error_code == expected_code
+        assert caught.value.data == {
+            "code": expected_code,
+            "status": expected_status,
+            "message": expected_message,
+            "details": expected_details,
+        }
+    finally:
+        clear_request_context()
+
+
+def test_chat_generation_errors_relay_details_follow_available_correlation_context(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fall back to internal trace_id when header is absent, and omit details when no IDs exist."""
+    error = AgentBackendStreamError("")
+    init_request_context()
+    try:
+        expected_internal_trace = get_trace_id()
+        expected_request_id = get_request_id()
+        with pytest.raises(RelayedHTTPError) as caught:
+            _invoke_console_chat_endpoint_with_error(
+                endpoint=_ConsoleChatEndpoint.AGENT_CHAT_MESSAGE,
+                error=error,
+                app=app,
+                monkeypatch=monkeypatch,
+            )
+        assert caught.value.data == {
+            "code": "agent_backend_error",
+            "status": 502,
+            "message": "Agent request failed.",
+            "details": {
+                "trace_id": expected_internal_trace,
+                "request_id": expected_request_id,
+            },
+        }
+    finally:
+        clear_request_context()
+
+    with pytest.raises(RelayedHTTPError) as no_details_caught:
+        _invoke_console_chat_endpoint_with_error(
+            endpoint=_ConsoleChatEndpoint.AGENT_BUILD_FINALIZE,
+            error=AgentBackendTransportError("upstream unavailable"),
+            app=app,
+            monkeypatch=monkeypatch,
+        )
+    assert no_details_caught.value.data == {
+        "code": "agent_backend_error",
+        "status": 502,
+        "message": "upstream unavailable",
+    }
+
+
+def test_agent_build_chat_finalize_rejects_malformed_json_as_bad_request(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Malformed JSON bodies fail request parsing with 400 BadRequest before entering error translation."""
+    services = create_autospec(ApplicationServices, instance=True)
+    agent_apps = create_autospec(AgentAppServices, instance=True)
+    runtime = create_autospec(AgentConsoleRuntime, instance=True)
+    runtime.finalize_build_chat.side_effect = AssertionError("must not invoke runtime on malformed JSON")
+    agent_apps.runtime = runtime
+    services.agent_apps = agent_apps
+    monkeypatch.setitem(app.extensions, "application_services", services)
+
+    context = RequestContext(
+        request_id="finalize-bad-json",
+        trace_id=None,
+        account_id="account-1",
+        active_workspace_id=_TENANT_ID,
+    )
+    resource = completion_module.AgentBuildChatFinalizeApi()
+    with (
+        app.test_request_context(data="{invalid", content_type="application/json"),
+        pytest.raises(BadRequest),
+    ):
+        unwrap(resource.post)(resource, context, uuid4())
+    runtime.finalize_build_chat.assert_not_called()
 
 
 def test_agent_build_chat_finalize_reports_missing_runtime_app(

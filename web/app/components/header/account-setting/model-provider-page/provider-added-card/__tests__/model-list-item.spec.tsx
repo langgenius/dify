@@ -1,4 +1,5 @@
 import type { ModelItem } from '../../declarations'
+import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -32,7 +33,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 const renderWithConsoleQuery: typeof renderWithQuery = (ui, options) =>
-  renderWithQuery(ui, {
+  renderWithQuery(<Dialog>{ui}</Dialog>, {
     workspacePermissionKeys: ['plugin.model_config'],
     features: {},
     ...options,
@@ -108,20 +109,23 @@ function renderConfigurableItem({
   balancing: boolean
 }) {
   const user = userEvent.setup()
-  const onModifyLoadBalancing = vi.fn()
   renderWithConsoleQuery(
-    <ModelListItem
-      model={model}
-      provider={provider}
-      isConfigurable
-      onModifyLoadBalancing={onModifyLoadBalancing}
-    />,
+    <Dialog<ModelItem>>
+      {({ payload }) => (
+        <>
+          <ModelListItem model={model} provider={provider} isConfigurable />
+          <DialogContent>
+            <DialogTitle>Settings of {payload?.model}</DialogTitle>
+          </DialogContent>
+        </>
+      )}
+    </Dialog>,
     {
       systemFeatures: { deployment_edition: edition },
       features: { billing: { subscription: { plan } }, model_load_balancing_enabled: balancing },
     },
   )
-  return { user, onModifyLoadBalancing }
+  return { user }
 }
 
 it.each([
@@ -129,9 +133,9 @@ it.each([
   { edition: 'CLOUD' as const, plan: 'sandbox' as const, balancing: false },
   { edition: 'CLOUD' as const, plan: 'professional' as const, balancing: true },
 ])('allows configuration for $edition/$plan with load balancing $balancing', async (options) => {
-  const { user, onModifyLoadBalancing } = renderConfigurableItem(options)
+  const { user } = renderConfigurableItem(options)
   await user.click(screen.getByRole('button', { name: configName }))
-  expect(onModifyLoadBalancing).toHaveBeenCalledExactlyOnceWith(model)
+  expect(await screen.findByRole('dialog', { name: 'Settings of gpt-4' })).toBeInTheDocument()
 })
 
 it('hides configuration for CLOUD/professional when load balancing is disabled', () => {

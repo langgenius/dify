@@ -173,62 +173,60 @@ def test_create_binding_without_home_snapshot_uses_backend_default(sqlite_sessio
     assert request.home_snapshot_ref is None
 
 
-@pytest.mark.parametrize(
-    ("backend_status", "cause"),
-    [
-        (503, DifyAgentHTTPError),
-        (None, DifyAgentClientError),
-    ],
-)
 def test_create_binding_maps_backend_failures_without_writing_rows(
-    backend_status: int | None,
-    cause: type[DifyAgentClientError],
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A failed allocation logs its diagnostic, exposes a safe error, and leaves no ledger rows."""
     diagnostic = "Failed to provision /internal/sandboxes/worker-1"
+    cases: tuple[tuple[int | None, type[DifyAgentClientError]], ...] = (
+        (503, DifyAgentHTTPError),
+        (None, DifyAgentClientError),
+    )
 
-    def fail(request: httpx.Request) -> httpx.Response:
-        """Return a backend error or simulate an unreachable allocation endpoint."""
-        assert request.url.path == "/execution-bindings"
-        if backend_status is None:
-            raise httpx.ConnectError(diagnostic, request=request)
-        return httpx.Response(
-            backend_status,
-            json={"detail": {"code": "workspace_unavailable", "message": diagnostic}},
-        )
+    for backend_status, cause in cases:
+        caplog.clear()
 
-    with httpx.Client(transport=httpx.MockTransport(fail)) as http_client:
-        monkeypatch.setattr(
-            agent_backend_factory,
-            "create_workspace_client",
-            lambda: Client(base_url="http://agent", sync_http_client=http_client),
-        )
-        with pytest.raises(AgentWorkspaceError) as caught:
-            AgentWorkspaceService.create_binding(
-                store=AgentWorkspaceRepository(session=sqlite_session),
-                allocate=allocate_execution_binding,
-                scope=WorkspaceOwnerScope(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    owner_type=AgentWorkspaceOwnerType.BUILD_DRAFT,
-                    owner_id="draft-1",
-                ),
-                agent_id="agent-1",
-                base_home_snapshot_id=None,
-                agent_config_version_id="draft-1",
-                agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+        def fail(request: httpx.Request, *, status: int | None = backend_status) -> httpx.Response:
+            """Return a backend error or simulate an unreachable allocation endpoint."""
+            assert request.url.path == "/execution-bindings"
+            if status is None:
+                raise httpx.ConnectError(diagnostic, request=request)
+            return httpx.Response(
+                status,
+                json={"detail": {"code": "workspace_unavailable", "message": diagnostic}},
             )
 
-    assert str(caught.value) == "Agent workspace allocation failed."
-    assert type(caught.value.__cause__) is cause
-    assert diagnostic in str(caught.value.__cause__)
-    assert diagnostic in caplog.text
-    sqlite_session.commit()
-    assert sqlite_session.scalars(select(AgentWorkspace)).all() == []
-    assert sqlite_session.scalars(select(AgentWorkspaceBinding)).all() == []
+        with httpx.Client(transport=httpx.MockTransport(fail)) as http_client:
+            monkeypatch.setattr(
+                agent_backend_factory,
+                "create_workspace_client",
+                lambda client=http_client: Client(base_url="http://agent", sync_http_client=client),
+            )
+            with pytest.raises(AgentWorkspaceError) as caught:
+                AgentWorkspaceService.create_binding(
+                    store=AgentWorkspaceRepository(session=sqlite_session),
+                    allocate=allocate_execution_binding,
+                    scope=WorkspaceOwnerScope(
+                        tenant_id="tenant-1",
+                        app_id="app-1",
+                        owner_type=AgentWorkspaceOwnerType.BUILD_DRAFT,
+                        owner_id="draft-1",
+                    ),
+                    agent_id="agent-1",
+                    base_home_snapshot_id=None,
+                    agent_config_version_id="draft-1",
+                    agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+                )
+
+        assert str(caught.value) == "Agent workspace allocation failed."
+        assert type(caught.value.__cause__) is cause
+        assert diagnostic in str(caught.value.__cause__)
+        assert diagnostic in caplog.text
+        sqlite_session.commit()
+        assert sqlite_session.scalars(select(AgentWorkspace)).all() == []
+        assert sqlite_session.scalars(select(AgentWorkspaceBinding)).all() == []
 
 
 @pytest.mark.parametrize(

@@ -1,11 +1,10 @@
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { consoleQuery } from '@/service/console'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { setupFakeApi } from '@/test/fake-api'
-import MCPList from '../index'
+import { MCPList } from '../index'
 
 const weatherProvider = createToolProviderFixture({
   id: 'mcp-weather',
@@ -21,7 +20,7 @@ setupFakeApi({
   console: {
     workspaces: {
       current: {
-        tools: { mcp: { get: () => [weatherProvider] } },
+        toolProviders: { get: () => [weatherProvider] },
         toolProvider: {
           mcp: { tools: { byProviderId: { get: () => ({ ...weatherProvider, tools: [] }) } } },
         },
@@ -36,15 +35,12 @@ it('names the provider drawer after the provider and keeps it on screen througho
     vi.unstubAllGlobals()
   })
   await emulateReducedMotion(false)
-  const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper({
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['mcp.manage'],
   })
-  queryClient.setQueryData(consoleQuery.workspaces.current.tools.mcp.get.queryKey(), [
-    weatherProvider,
-  ])
   await render(
     <Wrapper>
-      <MCPList searchText="" showCreateCard={false} />
+      <MCPList layout={({ body }) => <div className="flex h-dvh flex-col">{body}</div>} />
     </Wrapper>,
   )
   await page.getByRole('button', { name: /Weather MCP/ }).click()

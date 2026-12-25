@@ -38,6 +38,7 @@ from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, 
 from services.app.audio.service import AppAudioService
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
+from services.errors.app import ConsoleAppNotFoundError
 from services.errors.audio import NoAudioUploadedServiceError, SpeechToTextDisabledServiceError
 from tests.helpers.unit.model_factories import make_conversation
 
@@ -180,6 +181,25 @@ def test_asr_reads_upload_and_invokes_provider_after_releasing_session(
     ]
     with sqlite_session_factory() as session:
         assert session.scalar(select(AccountTrialAppRecord)) is None
+
+
+# spec: workflow-point-and-talk/open-voice-input-in-either-editor
+def test_dictation_rechecks_editor_mode_before_transcribing(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    context = RequestContext("test", None, _ACCOUNT_ID, harness.app.tenant_id)
+    with pytest.raises(ConsoleAppNotFoundError):
+        harness.console.admit_dictation(context, harness.app.app_id)
+    for mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+        with sqlite_session_factory.begin() as session:
+            app = session.get(App, harness.app.app_id)
+            assert app is not None
+            app.mode = mode
+        admitted = harness.console.admit_dictation(context, harness.app.app_id)
+        assert harness.console.dictate(context, admitted, b"voice") == {"text": " transcript "}
+        with pytest.raises(ConsoleAppNotFoundError):
+            harness.console.dictate(context, harness.app, b"stale")
+    assert [audio for _, audio, _ in harness.asr_calls] == [b"voice", b"voice"]
 
 
 @pytest.mark.parametrize("disabled", [False, True])

@@ -26,6 +26,7 @@ from clients.agent_backend import (
     AgentBackendRunRequestBuilder,
     AgentBackendStreamError,
     AgentBackendTimeoutError,
+    AgentBackendTransportError,
     AgentBackendValidationError,
     AgentBackendWorkflowNodeRunInput,
     DifyAgentBackendRunClient,
@@ -153,19 +154,32 @@ def test_dify_agent_backend_run_client_maps_validation_error() -> None:
     assert exc_info.value.detail == {"field": "bad"}
 
 
-def test_dify_agent_backend_run_client_maps_http_error() -> None:
+@pytest.mark.parametrize(
+    ("status", "detail", "message"),
+    [
+        (503, "unavailable", "Agent backend HTTP 503: unavailable"),
+        (429, {"code": "rate_limit_error", "message": "Too many runs"}, "Agent backend HTTP 429: Too many runs"),
+        (500, {"message": ""}, "Agent backend HTTP 500"),
+        (500, {"message": None}, "Agent backend HTTP 500"),
+        (500, "", "Agent backend HTTP 500"),
+        (200, [], "Agent backend HTTP 200"),
+    ],
+)
+def test_dify_agent_backend_run_client_maps_http_error(status: int, detail: object, message: str) -> None:
     class HTTPErrorClient(_SuccessfulClient):
         @override
         def create_run_sync(
             self, request: CreateRunRequest, *, timeout_seconds: float | None = None
         ) -> CreateRunResponse:
-            raise DifyAgentHTTPError(status_code=503, detail="unavailable")
+            raise DifyAgentHTTPError(status_code=status, detail=detail)
 
     with pytest.raises(AgentBackendHTTPError) as exc_info:
         DifyAgentBackendRunClient(HTTPErrorClient()).create_run(_request())
 
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.detail == "unavailable"
+    assert exc_info.value.status_code == status
+    assert exc_info.value.detail == detail
+    assert str(exc_info.value) == message
+    assert isinstance(exc_info.value.__cause__, DifyAgentHTTPError)
 
 
 def test_dify_agent_backend_run_client_maps_timeout_error() -> None:
@@ -177,16 +191,14 @@ def test_dify_agent_backend_run_client_maps_timeout_error() -> None:
     with pytest.raises(AgentBackendTimeoutError) as exc_info:
         DifyAgentBackendRunClient(TimeoutClient()).wait_run("run-1")
 
+    assert isinstance(exc_info.value, AgentBackendTransportError)
     assert str(exc_info.value) == "timeout"
 
 
-@pytest.mark.parametrize("scenario", ["numeric", "hostname", "hostname-resolved"])
-def test_gevent_cancel_deadline_with_saturated_resolver(scenario: str) -> None:
-    """Exercise the real gevent resolver and TCP socket without patching the pytest process."""
+def test_gevent_cancel_deadline_with_saturated_resolver() -> None:
+    """Exercise the real gevent resolver and TCP socket across scenarios in one isolated process."""
     script = dedent(
         """
-        import sys
-
         import gevent
         from gevent import monkey
 
@@ -198,82 +210,103 @@ def test_gevent_cancel_deadline_with_saturated_resolver(scenario: str) -> None:
 
         import httpx
         from dify_agent.client import Client
+        from gevent import event as gevent_event
         from gevent import socket as gevent_socket
 
         from clients.agent_backend import AgentBackendTimeoutError, DifyAgentBackendRunClient
 
-        scenario = sys.argv[1]
         budget = 0.2
         pool = gevent.get_hub().threadpool
         pool.maxsize = 1
-        gate = monkey.get_original("_thread", "allocate_lock")()
-        gate.acquire()
-        blockers = []
-        lookups = []
-        connections = []
-        getaddrinfo = socket.getaddrinfo
-        connect = socket.socket.connect
+        orig_getaddrinfo = socket.getaddrinfo
+        orig_gevent_getaddrinfo = gevent_socket.getaddrinfo
+        orig_connect = socket.socket.connect
 
-        def hold_resolver_thread():
-            with gate:
-                pass
+        def run_scenario(scenario):
+            gate = monkey.get_original("_thread", "allocate_lock")()
+            gate.acquire()
+            blockers = []
+            lookups = []
+            connections = []
+            pending_lookups = []
 
-        def occupy_pool():
-            blockers.append(pool.spawn(hold_resolver_thread))
+            def hold_resolver_thread():
+                with gate:
+                    pass
 
-        def resolve(host, *args, **kwargs):
-            lookups.append(host)
-            addresses = getaddrinfo(host, *args, **kwargs)
-            if scenario == "hostname-resolved":
-                occupy_pool()
-            return addresses
+            def occupy_pool():
+                blockers.append(pool.spawn(hold_resolver_thread))
 
-        def connect_then_stall(sock, address):
-            # Run gevent's real address handling before simulating a stalled connect.
-            connect(sock, address)
-            connections.append(address)
-            timeout = sock.gettimeout()
-            assert 0 < timeout <= budget, timeout
-            gevent.sleep(timeout)
-            raise TimeoutError("connect timed out")
+            def resolve(host, *args, **kwargs):
+                done = gevent_event.Event()
+                pending_lookups.append(done)
+                try:
+                    lookups.append(host)
+                    addresses = orig_getaddrinfo(host, *args, **kwargs)
+                    if scenario == "hostname-resolved":
+                        occupy_pool()
+                    return addresses
+                finally:
+                    done.set()
 
-        try:
-            with socket.socket() as listener, httpx.Client(trust_env=False) as http_client:
-                listener.bind(("127.0.0.1", 0))
-                listener.listen()
-                port = listener.getsockname()[1]
-                host = "127.0.0.1" if scenario == "numeric" else "localhost"
-                socket.getaddrinfo = gevent_socket.getaddrinfo = resolve
-                socket.socket.connect = connect_then_stall
-                if scenario != "hostname-resolved":
-                    occupy_pool()
-                sdk = Client(base_url=f"http://{host}:{port}", sync_http_client=http_client)
-                client = DifyAgentBackendRunClient(sdk)
+            def connect_then_stall(sock, address):
+                # Run gevent's real address handling before simulating a stalled connect.
+                orig_connect(sock, address)
+                connections.append(address)
+                timeout = sock.gettimeout()
+                assert 0 < timeout <= budget, timeout
+                gevent.sleep(timeout)
+                raise TimeoutError("connect timed out")
 
-                started_at = time.monotonic()
-                with gevent.Timeout(2.0):
-                    try:
-                        client.cancel_run_and_wait("run-1", timeout_seconds=budget)
-                    except AgentBackendTimeoutError:
-                        pass
-                    else:
-                        raise AssertionError("Expected the SDK deadline to expire")
+            try:
+                with socket.socket() as listener, httpx.Client(trust_env=False) as http_client:
+                    listener.bind(("127.0.0.1", 0))
+                    listener.listen()
+                    port = listener.getsockname()[1]
+                    host = "127.0.0.1" if scenario == "numeric" else "localhost"
+                    socket.getaddrinfo = gevent_socket.getaddrinfo = resolve
+                    socket.socket.connect = connect_then_stall
+                    if scenario != "hostname-resolved":
+                        occupy_pool()
+                    sdk = Client(base_url=f"http://{host}:{port}", sync_http_client=http_client)
+                    client = DifyAgentBackendRunClient(sdk)
 
-                assert time.monotonic() - started_at < 1.0
-                assert len(blockers) == 1 and not blockers[0].ready()
-                assert lookups == ([] if scenario == "numeric" else ["localhost"]), lookups
-                assert connections == ([] if scenario == "hostname" else [("127.0.0.1", port)]), connections
-        finally:
-            gate.release()
-            for blocker in blockers:
-                blocker.get(timeout=2.0)
+                    started_at = time.monotonic()
+                    with gevent.Timeout(2.0):
+                        try:
+                            client.cancel_run_and_wait("run-1", timeout_seconds=budget)
+                        except AgentBackendTimeoutError:
+                            pass
+                        else:
+                            raise AssertionError(f"{scenario}: expected the SDK deadline to expire")
+
+                    assert time.monotonic() - started_at < 1.0, scenario
+                    assert len(blockers) == 1 and not blockers[0].ready(), scenario
+                    assert lookups == ([] if scenario == "numeric" else ["localhost"]), (scenario, lookups)
+                    assert connections == ([] if scenario == "hostname" else [("127.0.0.1", port)]), (
+                        scenario,
+                        connections,
+                    )
+            finally:
+                socket.getaddrinfo = orig_getaddrinfo
+                gevent_socket.getaddrinfo = orig_gevent_getaddrinfo
+                socket.socket.connect = orig_connect
+                gate.release()
+                for blocker in blockers:
+                    blocker.get(timeout=2.0)
+                for done in pending_lookups:
+                    assert done.wait(timeout=2.0), scenario
+                pool.join()
+
+        for scenario in ("numeric", "hostname", "hostname-resolved"):
+            run_scenario(scenario)
         """
     )
     subprocess.run(
-        [sys.executable, "-c", script, scenario],
+        [sys.executable, "-c", script],
         cwd=Path(__file__).resolve().parents[4],
         check=True,
-        timeout=10,
+        timeout=15,
     )
 
 

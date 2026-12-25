@@ -2178,13 +2178,8 @@ def test_runtime_request_adds_required_route_selection_with_resolved_conditions(
     assert schema["properties"]["text"] == {"type": "string"}
 
 
-@pytest.mark.parametrize("source", ["start", "upstream"])
-@pytest.mark.parametrize("is_array", [False, True])
 @pytest.mark.parametrize("supports_vision", [True, False])
-def test_referenced_workflow_images_reach_vision_models(
-    monkeypatch: pytest.MonkeyPatch, source: str, is_array: bool, supports_vision: bool
-) -> None:
-
+def test_referenced_workflow_images_reach_vision_models(monkeypatch: pytest.MonkeyPatch, supports_vision: bool) -> None:
     image = File(
         type=FileType.IMAGE,
         transfer_method=FileTransferMethod.LOCAL_FILE,
@@ -2199,12 +2194,6 @@ def test_referenced_workflow_images_reach_vision_models(
         filename="document.pdf",
         mime_type="application/pdf",
     )
-    pool = VariablePool()
-    pool.add([source, "attachment"], [image, document] if is_array else image)
-    context = replace(_context(), variable_pool=pool)
-    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
-        {"workflow_prompt": f"Describe {{{{#{source}.attachment#}}}}"}
-    )
     monkeypatch.setattr(
         "core.app.llm.model_access.resolve_model_runtime_profile",
         lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"] if supports_vision else []),
@@ -2216,25 +2205,35 @@ def test_referenced_workflow_images_reach_vision_models(
         return ImagePromptMessageContent(format="png", base64_data="aW1hZ2U=", mime_type="image/png")
 
     monkeypatch.setattr(file_manager, "to_prompt_message_content", convert)
-    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
-    assert converted == (["referenced.png"] if supports_vision else [])
-    layers = _request_layers(result)
-    config = layers["user_prompt" if supports_vision else "workflow_user_prompt"]["config"]
-    assert isinstance(config, dict)
-    text = config["text" if supports_vision else "user"]
-    assert isinstance(text, str)
-    assert isinstance(image.reference, str)
-    assert image.reference in text
-    if is_array:
-        assert isinstance(document.reference, str)
-        assert document.reference in text
-    if supports_vision:
-        files = config["files"]
-        assert isinstance(files, list)
-        assert len(files) == 1
-        assert isinstance(files[0], dict)
-        assert files[0]["delivery"] == "multimodal"
+    for source in ("start", "upstream"):
+        for is_array in (False, True):
+            converted.clear()
+            pool = VariablePool()
+            pool.add([source, "attachment"], [image, document] if is_array else image)
+            context = replace(_context(), variable_pool=pool)
+            context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+                {"workflow_prompt": f"Describe {{{{#{source}.attachment#}}}}"}
+            )
+            result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+            assert converted == (["referenced.png"] if supports_vision else [])
+            layers = _request_layers(result)
+            config = layers["user_prompt" if supports_vision else "workflow_user_prompt"]["config"]
+            assert isinstance(config, dict)
+            text = config["text" if supports_vision else "user"]
+            assert isinstance(text, str)
+            assert isinstance(image.reference, str)
+            assert image.reference in text
+            if is_array:
+                assert isinstance(document.reference, str)
+                assert document.reference in text
+            if supports_vision:
+                files = config["files"]
+                assert isinstance(files, list)
+                assert len(files) == 1
+                assert isinstance(files[0], dict)
+                assert files[0]["delivery"] == "multimodal"
 
 
 def test_workflow_images_deduplicate_uploads_and_referenced_files(monkeypatch: pytest.MonkeyPatch) -> None:

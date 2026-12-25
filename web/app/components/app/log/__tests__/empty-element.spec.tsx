@@ -142,8 +142,12 @@ describe('EmptyElement', () => {
       systemFeatures: { webapp_auth: { enabled: true } },
     })
     expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
-    await waitFor(() => {
-      expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
-    })
+    // The first request in this file also loads the enterprise contract.
+    await waitFor(
+      () => {
+        expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+      },
+      { timeout: 4000 },
+    )
   })
 })
