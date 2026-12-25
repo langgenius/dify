@@ -66,7 +66,7 @@ describe('OnBlurBlock', () => {
       expect(onFocus).toHaveBeenCalledTimes(1)
     })
 
-    it('should call onBlur when blur target is not var-search-input', async () => {
+    it('should call onBlur when blur command is dispatched', async () => {
       const onBlur = vi.fn()
       const { getEditor } = renderOnBlurBlock({ onBlur })
 
@@ -87,29 +87,6 @@ describe('OnBlurBlock', () => {
 
       expect(handled).toBe(true)
       expect(onBlur).toHaveBeenCalledTimes(1)
-    })
-
-    it('should skip onBlur when blur target is var-search-input', async () => {
-      const onBlur = vi.fn()
-      const { getEditor } = renderOnBlurBlock({ onBlur })
-
-      await waitFor(() => {
-        expect(getEditor()).not.toBeNull()
-      })
-
-      const editor = getEditor()
-      expect(editor).not.toBeNull()
-
-      const target = document.createElement('input')
-      target.classList.add('var-search-input')
-
-      let handled = false
-      act(() => {
-        handled = editor!.dispatchCommand(BLUR_COMMAND, createBlurEvent(target))
-      })
-
-      expect(handled).toBe(true)
-      expect(onBlur).not.toHaveBeenCalled()
     })
   })
 

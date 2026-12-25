@@ -202,7 +202,7 @@ it('keeps a newly inserted output focused until its declaration is saved', async
   const { screen, task, getNodeData } = await setup()
   await task.fill('Generate ')
   await userEvent.keyboard('/')
-  await screen.getByRole('button', { name: `${outputPrefix}.newOutput` }).click()
+  await screen.getByRole('option', { name: `${outputPrefix}.newOutput` }).click()
   const name = screen.getByRole('textbox', { name: `${outputPrefix}.nameLabel` })
   await expect.element(name).toHaveFocus()
   await name.fill('report')

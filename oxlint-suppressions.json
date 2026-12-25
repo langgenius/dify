@@ -1310,11 +1310,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/history-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component-ui.tsx": {
     "dify/feature-boundary": {
       "count": 4
@@ -1371,11 +1366,6 @@
     "dify/feature-boundary": {
       "count": 6
     },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -3594,11 +3584,6 @@
       "count": 1
     },
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
