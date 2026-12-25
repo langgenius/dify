@@ -9,7 +9,6 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { useIsClient } from 'foxact/use-is-client'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -26,10 +25,9 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
   const docLink = useDocLink()
   const guideDismissed = useNewKnowledgeGuideDismissedValue()
   const setGuideDismissed = useSetNewKnowledgeGuideDismissed()
-  const isClient = useIsClient()
   const [guideOpenOverride, setGuideOpenOverride] = useState<boolean | null>(null)
   const gotItRef = useRef<HTMLButtonElement>(null)
-  const guideOpen = isClient && (guideOpenOverride ?? !guideDismissed)
+  const guideOpen = guideOpenOverride ?? !guideDismissed
 
   const dismissGuide = () => {
     setGuideDismissed(true)

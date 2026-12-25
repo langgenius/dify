@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentAppReferenceResponse,
   AgentReferencingWorkflowResponse,
@@ -8,10 +6,10 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import { getReferencedAppPath, referencingApps } from '@/features/agent-v2/agent-references'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
 type WorkflowReferencesTableProps = {
@@ -171,7 +169,7 @@ function WorkflowAccessRow({
       </td>
       <td className="px-3">
         <Link
-          href={getReferencedAppPath(reference.app_id, callerId)}
+          to={getReferencedAppPath(reference.app_id, callerId)}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

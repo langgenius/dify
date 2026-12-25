@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './analytics'
@@ -26,10 +24,9 @@ import {
 } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Skeleton } from '@langgenius/dify-ui/skeleton'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import dynamic from '@/next/dynamic'
 import { useExternalAgentGuideTracking } from './analytics'
 import { sampleAgent } from './sample'
 
@@ -41,16 +38,20 @@ function SceneLoading() {
 
 type GuideStepKey = (typeof steps)[number]
 
-const sceneLoaders = {
-  connect: () => import('./connect-scene').then((m) => m.ExternalAgentGuideConnectScene),
-  test: () => import('./test-scene').then((m) => m.ExternalAgentGuideTestScene),
+const sceneLoaders: Record<
+  GuideStepKey,
+  () => Promise<{ default: ComponentType<ExternalAgentGuideSceneProps> }>
+> = {
+  connect: () =>
+    import('./connect-scene').then((m) => ({ default: m.ExternalAgentGuideConnectScene })),
+  test: () => import('./test-scene').then((m) => ({ default: m.ExternalAgentGuideTestScene })),
   orchestrate: () =>
-    import('./orchestrate-scene').then((m) => m.ExternalAgentGuideOrchestrateScene),
-} satisfies Record<GuideStepKey, () => Promise<ComponentType<ExternalAgentGuideSceneProps>>>
+    import('./orchestrate-scene').then((m) => ({ default: m.ExternalAgentGuideOrchestrateScene })),
+}
 const scenes = {
-  connect: dynamic(sceneLoaders.connect, { ssr: false, loading: SceneLoading }),
-  test: dynamic(sceneLoaders.test, { ssr: false, loading: SceneLoading }),
-  orchestrate: dynamic(sceneLoaders.orchestrate, { ssr: false, loading: SceneLoading }),
+  connect: lazy(sceneLoaders.connect),
+  test: lazy(sceneLoaders.test),
+  orchestrate: lazy(sceneLoaders.orchestrate),
 }
 
 export type ExternalAgentGuideConnection =
@@ -183,7 +184,9 @@ function GuideSession({
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody className="@container">
-        <Scene playback={playback} onPlaybackChange={setPlayback} />
+        <Suspense key={steps[step]} fallback={<SceneLoading />}>
+          <Scene playback={playback} onPlaybackChange={setPlayback} />
+        </Suspense>
       </DialogBody>
       <DialogFooter>
         <Button variant="secondary" onClick={() => (step === 0 ? onClose() : goTo(step - 1))}>

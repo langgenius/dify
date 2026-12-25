@@ -7,6 +7,7 @@ import { act } from '@testing-library/react'
 import { createNodeTracing } from '../../../__tests__/fixtures'
 import { baseRunningData, renderWorkflowHook } from '../../../__tests__/workflow-test-env'
 import { finishNodeTrace } from '../../../run/utils/update-tracing'
+import { applyCallStatuses, indexCallStatuses } from '../../preview-call-status'
 import { recordAgentTraceLog, useWorkflowAgentLog } from '../use-workflow-agent-log'
 
 const event = (id: string, overrides: Partial<AgentLogStreamData> = {}): AgentLogResponse => ({
@@ -202,6 +203,49 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
       ...terminalCall,
       messages: [callMessage(1), callMessage(2), callMessage(3)],
     }),
+  ])
+})
+
+it('matches a stopped preview child to its graph attempt and ignores late unknown outcomes', () => {
+  const graph = 'cb08535e-26c8-4287-8e24-21dc0bec4ca3'
+  const id = '74a7f0ae-90ec-4dcb-95ee-4bce272b140a'
+  const confirmedAt = '2026-12-14T01:00:03Z'
+  const call = { ...runningCall, call_id: id.replaceAll('-', '').toUpperCase() }
+  const earlier = createNodeTracing({ id: 'earlier', node_id: 'n1', subagentCalls: [call] })
+  const attempt = createNodeTracing({
+    id: graph.replaceAll('-', '').toUpperCase(),
+    node_id: 'n1',
+    subagentCalls: [call, { ...runningCall, call_id: 'sibling' }],
+  })
+  const lookup = indexCallStatuses([
+    {
+      call_id: id,
+      node_id: 'n1',
+      node_execution_id: 'persisted',
+      graph_node_execution_id: graph,
+      status: 'stopped',
+      stop_requested_at: null,
+      stop_confirmed_at: confirmedAt,
+      terminal_at: confirmedAt,
+    },
+  ])
+  applyCallStatuses([earlier, attempt], lookup)
+  recordAgentTraceLog(
+    [attempt],
+    event(call.call_id, {
+      node_execution_id: attempt.id,
+      metadata: { type: 'agent_call' },
+      data: {
+        ...call,
+        status: 'outcome_unknown',
+        status_details: { lifecycle_status: 'outcome_unknown' },
+      },
+    }).data,
+  )
+  expect(earlier.subagentCalls).toEqual([call])
+  expect(attempt.subagentCalls).toMatchObject([
+    { status: 'stopped', status_details: { terminal_at: confirmedAt } },
+    { status: 'running' },
   ])
 })
 

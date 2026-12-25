@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryParam } from './filter'
 import type { AnnotationReplyConfig } from '@/models/debug'
@@ -142,7 +140,7 @@ function Annotation({ appDetail }: AnnotationProps) {
       void invalidateAnnotations()
       setSelectedIds([])
     } catch (e: any) {
-      toast.error(e.message || t(($) => $['api.actionFailed'], { ns: 'common' }))
+      toast.error(getErrorMessage(e) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
       throw e
     }
   }

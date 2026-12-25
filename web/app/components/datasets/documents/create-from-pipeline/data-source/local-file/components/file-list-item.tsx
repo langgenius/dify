@@ -1,17 +1,14 @@
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { getFileType } from '@/app/components/datasets/common/image-uploader/utils'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import dynamic from '@/next/dynamic'
 import { formatFileSize } from '@/utils/format'
 import { PROGRESS_ERROR } from '../constants'
 
-const SimplePieChart = dynamic(() => import('@/app/components/base/simple-pie-chart'), {
-  ssr: false,
-})
+const SimplePieChart = lazy(() => import('@/app/components/base/simple-pie-chart'))
 
 type FileListItemProps = {
   fileItem: FileItem
@@ -71,12 +68,14 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
       </button>
       <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
-          <SimplePieChart
-            percentage={fileItem.progress}
-            stroke={chartColor}
-            fill={chartColor}
-            animationDuration={0}
-          />
+          <Suspense fallback={null}>
+            <SimplePieChart
+              percentage={fileItem.progress}
+              stroke={chartColor}
+              fill={chartColor}
+              animationDuration={0}
+            />
+          </Suspense>
         )}
         {isError && (
           <span

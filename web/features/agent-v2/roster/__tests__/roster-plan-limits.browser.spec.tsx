@@ -1,10 +1,10 @@
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import RosterPage from '../page'
 
 const activeId = '00000000-0000-4000-8000-000000000001'

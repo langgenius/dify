@@ -142,12 +142,24 @@ class _Harness:
     execution: _ToolExecution
 
 
+_INNER_TOOLS_APP: Flask | None = None
+
+
+def _get_inner_tools_app() -> Flask:
+    global _INNER_TOOLS_APP
+    if _INNER_TOOLS_APP is None:
+        app = Flask(__name__)
+        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+        app.register_blueprint(inner_api_bp)
+        _INNER_TOOLS_APP = app
+    return _INNER_TOOLS_APP
+
+
 def _flask_app(
     *, sqlite_session_factory: sessionmaker[Session], redis: RedisClientWrapper, service: AgentToolInnerService
 ) -> Flask:
     """Compose the application graph with the test's selected tool service and register its real route."""
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app = _get_inner_tools_app()
     app.extensions["application_services"] = replace(
         build_application_services(
             database_client=sqlite_session_factory,
@@ -157,7 +169,6 @@ def _flask_app(
         ),
         agent_tools=service,
     )
-    app.register_blueprint(inner_api_bp)
     return app
 
 

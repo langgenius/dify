@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,7 +14,9 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -31,7 +31,6 @@ import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { getCreditBalanceStatus } from '@/features/model-credits/status'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -142,7 +141,7 @@ function WorkspaceCardTrigger({
           {credits !== null && (
             <>
               <Link
-                href={creditsHref}
+                to={creditsHref}
                 aria-describedby={creditBalanceStatus ? creditBalanceStatusId : undefined}
                 className={cn(
                   'flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start -outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid',
@@ -297,6 +296,7 @@ export function WorkspaceCard() {
   const currentWorkspace = currentWorkspaceQuery.data
   const workspaces = workspacesQuery.data?.workspaces
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const isCloudEdition = deploymentEdition === 'CLOUD'
@@ -390,7 +390,7 @@ export function WorkspaceCard() {
             })}
             onOpenSettings={() => {
               setOpen(false)
-              setSettingsDestination(hasBillingPlan ? 'billing' : 'members')
+              void setSettingsDestination(hasBillingPlan && canViewBilling ? 'billing' : 'members')
             }}
             onInviteMembers={() => {
               setOpen(false)

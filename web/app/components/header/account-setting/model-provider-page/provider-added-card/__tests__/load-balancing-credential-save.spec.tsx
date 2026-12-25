@@ -40,7 +40,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         zModelCredentialResponse.parse({
           credentials: {},
           available_credentials: [],
-          load_balancing: { enabled: false, configs: [] },
+          load_balancing: { enabled: false, effective_enabled: false, configs: [] },
         }),
     }),
   }
@@ -89,7 +89,7 @@ function CredentialFlow({
   configurationMethod: ConfigurationMethodEnum
   hasExistingCredential: boolean
 }) {
-  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig | undefined>({
+  const [draftConfig, setDraftConfig] = useState<ModelLoadBalancingConfig>({
     enabled: true,
     configs: [],
   })

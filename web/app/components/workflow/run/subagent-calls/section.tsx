@@ -1,6 +1,7 @@
 import type {
   CallLogSummary,
   ConsoleCallLogDetail,
+  PreviewCallStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { CallLogSource } from './use-call-logs'
@@ -12,6 +13,7 @@ import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { mergeCallStatus, normalizeId } from '../../hooks/preview-call-status'
 import {
   tracingItemClassName,
   tracingItemHeaderClassName,
@@ -24,11 +26,22 @@ import { CallLogLoadError, CallLogLoading } from './load-state'
 import { CallPanelEntry } from './navigation'
 import { useCallAgent, useCallDetail, useCallList } from './use-call-logs'
 
-function CallStatus({ call, stopRequested }: { call: CallLogSummary; stopRequested?: boolean }) {
+function CallStatus({
+  call,
+  stopRequested,
+  preview,
+}: {
+  call: CallLogSummary
+  stopRequested?: boolean
+  preview: boolean
+}) {
   const { t, i18n } = useTranslation(['workflow', 'agentV2', 'agentRoster', 'difyBuilder'])
   const status =
     stopRequested &&
-    (call.status === 'queued' || call.status === 'dispatching' || call.status === 'running')
+    (call.status === 'queued' ||
+      call.status === 'dispatching' ||
+      call.status === 'running' ||
+      (preview && call.status === 'stopped' && !call.status_details.stop_confirmed_at))
       ? 'stop_unconfirmed'
       : call.status
   const running = status === 'queued' || status === 'dispatching' || status === 'running'
@@ -110,6 +123,7 @@ function ChildCalls({
 function SubagentCallRow({
   call,
   liveDetail,
+  update,
   stopRequested,
   source,
   open,
@@ -118,6 +132,7 @@ function SubagentCallRow({
   call: CallLogSummary
   stopRequested?: boolean
   liveDetail?: ConsoleCallLogDetail
+  update?: PreviewCallStatus
   source?: CallLogSource
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -126,11 +141,13 @@ function SubagentCallRow({
   const kind = call.target_kind
   const agent = useCallAgent(call)
   const { detailPages, detail: response } = useCallDetail(source, call.call_id, open)
+  // A draft log read may finish after the stop check. Keep its authorized
+  // content, but don't let a pending status replace a confirmed result.
   const savedDetail =
     response?.call_id === call.call_id &&
     response.target_kind === kind &&
     response.target_id === call.target_id
-      ? response
+      ? mergeCallStatus(response, update)
       : undefined
   const parentFallback = use(CallPanelFallbackContext)
   const detail = savedDetail ?? liveDetail
@@ -196,7 +213,11 @@ function SubagentCallRow({
             </Badge>
           )}
         </span>
-        <CallStatus call={savedDetail ?? call} stopRequested={stopRequested} />
+        <CallStatus
+          call={savedDetail ?? mergeCallStatus(call, update)}
+          preview={!source || source.kind === 'draft'}
+          stopRequested={stopRequested}
+        />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-1 px-1 pb-1">
@@ -232,11 +253,13 @@ export function SubagentCallsSection({
   caller,
   source,
   liveCalls,
+  previewStatuses,
   stopRequested,
 }: {
   caller?: { title: string; icon: ReactNode }
   source?: CallLogSource
   liveCalls?: ConsoleCallLogDetail[]
+  previewStatuses?: Record<string, PreviewCallStatus>
   stopRequested?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
@@ -252,25 +275,28 @@ export function SubagentCallsSection({
   if ((source?.kind === 'workflow' || nested) && logs.isError && !logs.data)
     return <CallLogLoadError onRetry={() => void logs.refetch()} />
 
-  const liveById = new Map(liveCalls?.map((call) => [call.call_id, call]))
+  // A live draft row gains its log source when the node finishes. Keep its open state.
+  const callKey = !source || source.kind === 'draft' ? normalizeId : (id: string) => id
+  const liveById = new Map(liveCalls?.map((call) => [callKey(call.call_id), call]))
   const callsById = new Map<string, CallLogSummary>(liveById)
   for (const response of logs.data?.pages ?? []) {
-    for (const call of response.page?.items ?? []) callsById.set(call.call_id, call)
+    for (const call of response.page?.items ?? []) callsById.set(callKey(call.call_id), call)
   }
   if (!callsById.size) return null
   const count = `${callsById.size}${logs.hasNextPage ? '+' : ''}`
 
   const rows = (
     <>
-      {[...callsById.values()].map((call) => (
+      {[...callsById].map(([id, call]) => (
         <SubagentCallRow
-          key={JSON.stringify([call.call_id, call.target_kind, call.target_id])}
+          key={JSON.stringify([id, call.target_kind, call.target_id])}
           call={call}
           source={source}
-          liveDetail={liveById.get(call.call_id)}
+          liveDetail={liveById.get(id)}
+          update={previewStatuses?.[id]}
           stopRequested={stopRequested}
-          open={expandedCallId === call.call_id}
-          onOpenChange={(open) => setExpandedCallId(open ? call.call_id : undefined)}
+          open={expandedCallId === id}
+          onOpenChange={(open) => setExpandedCallId(open ? id : undefined)}
         />
       ))}
       {logs.hasNextPage && (

@@ -1,5 +1,3 @@
-'use client'
-
 import { PluginTagsFilter } from '../../plugin-tags-filter'
 import { useMarketplaceTagsFilter } from '../use-marketplace-tags-filter'
 

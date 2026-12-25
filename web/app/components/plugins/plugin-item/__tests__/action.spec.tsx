@@ -29,11 +29,15 @@ vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': requests.uploadGitHub,
       'workspaces.current.plugin.upgrade.github.post': requests.updateFromGitHub,
     }),
@@ -58,7 +62,7 @@ type ActionProps = {
 
 const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps => ({
   author: 'test-author',
-  pluginUniqueIdentifier: 'test-author/test-plugin@1.0.0',
+  pluginUniqueIdentifier: 'test-author/test-plugin:1.0.0@hash',
   pluginName: 'test-plugin',
   category: 'tool',
   isShowFetchNewVersion: false,
@@ -74,7 +78,10 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
 })
 
 const render = (ui: ReactElement) =>
-  renderWithConfigurationModals(ui, { features: { plugin_github_install_enabled: true } })
+  renderWithConfigurationModals(ui, {
+    features: { plugin_github_install_enabled: true },
+    workspacePermissionKeys: ['plugin.install'],
+  })
 
 const deleteButton = () => screen.getByRole('button', { name: 'plugin.action.delete' })
 const updateButton = () => screen.getByRole('button', { name: 'plugin.action.checkForUpdates' })
@@ -127,7 +134,7 @@ describe('installed plugin actions', () => {
       { tag_name: '1.0.0', assets: [] },
     ])
     requests.uploadGitHub.mockResolvedValue({
-      unique_identifier: 'test-author/test-plugin@2.0.0',
+      unique_identifier: 'test-author/test-plugin:2.0.0@hash',
       manifest: createPluginDeclarationFixture({ version: '2.0.0' }),
     })
     const pending = createDeferred<{ all_installed: boolean; task_id: string }>()
@@ -149,7 +156,9 @@ describe('installed plugin actions', () => {
     )
     await user.click(await screen.findByRole('option', { name: 'test-plugin.difypkg' }))
     await user.click(screen.getByRole('button', { name: 'plugin.installModal.next' }))
-    await user.click(await screen.findByRole('button', { name: 'plugin.installModal.install' }))
+    const install = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+    await waitFor(() => expect(install).toBeEnabled())
+    await user.click(install)
     expect(requests.uploadGitHub).toHaveBeenCalledExactlyOnceWith({
       body: {
         repo: 'test-author/test-plugin',
@@ -162,8 +171,8 @@ describe('installed plugin actions', () => {
         repo: 'test-author/test-plugin',
         version: '2.0.0',
         package: 'test-plugin.difypkg',
-        original_plugin_unique_identifier: 'test-author/test-plugin@1.0.0',
-        new_plugin_unique_identifier: 'test-author/test-plugin@2.0.0',
+        original_plugin_unique_identifier: 'test-author/test-plugin:1.0.0@hash',
+        new_plugin_unique_identifier: 'test-author/test-plugin:2.0.0@hash',
       },
     })
     expect(requests.invalidate).not.toHaveBeenCalled()

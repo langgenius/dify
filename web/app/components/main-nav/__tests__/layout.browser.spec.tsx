@@ -17,7 +17,7 @@ import {
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import MainNavLayout from '../main-nav-layout'
@@ -56,7 +56,7 @@ async function renderPendingWorkflow() {
         <ThemeProvider defaultPreference="light">
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <div className="flex h-dvh flex-col">
-              <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<AppDetailSidebar />}>
+              <MainNavLayout detailSidebar={<AppDetailSidebar />}>
                 <AppDetailLayout appId={TEST_APP_ID}>
                   <div>Workflow editor</div>
                 </AppDetailLayout>
@@ -70,7 +70,7 @@ async function renderPendingWorkflow() {
   )
 
   await detail.arrived
-  const loading = screen.getByRole('main').getByRole('progressbar', { name: 'common.loading' })
+  const loading = screen.getByRole('main').getByRole('status', { name: 'common.loading' })
   const sidebarToggle = screen.getByRole('button', {
     name: /^layout\.sidebar\.(collapse|expand)Sidebar$/,
   })
@@ -123,7 +123,6 @@ it.each([
         <ThemeProvider defaultPreference="light">
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <MainNavLayout
-              initialDetailSidebarMode="expand"
               detailSidebar={
                 <DetailSidebarFrame
                   renderTop={() => <div>Detail sidebar</div>}
@@ -164,7 +163,6 @@ it('skips navigation into main via fragment navigation without capturing pointer
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <div className="flex h-dvh flex-col">
               <MainNavLayout
-                initialDetailSidebarMode="expand"
                 detailSidebar={
                   <DetailSidebarFrame
                     renderTop={() => <button type="button">Sidebar action</button>}

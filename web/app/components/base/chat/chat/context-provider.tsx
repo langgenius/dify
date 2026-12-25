@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
 import { useMemo } from 'react'

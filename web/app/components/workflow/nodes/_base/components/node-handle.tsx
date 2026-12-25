@@ -45,7 +45,7 @@ export const NodeTargetHandle = memo(
     const triggerRef = useRef<HTMLButtonElement>(null)
     const preserveOutsideFocusRef = useRef(false)
     const { handleNodeAdd } = useNodesInteractions()
-    const { getNodesReadOnly } = useNodesReadOnly()
+    const { nodesReadOnly } = useNodesReadOnly()
     const connected = data._connectedTargetHandleIds?.includes(handleId)
     const { availablePrevBlocks } = useAvailableBlocks(
       getNodeCatalogType(data),
@@ -109,7 +109,7 @@ export const NodeTargetHandle = memo(
           isConnectable={isConnectable}
           onClick={handleHandleClick}
         >
-          {!connected && isConnectable && !getNodesReadOnly() && (
+          {!connected && isConnectable && !nodesReadOnly && (
             <BlockSelector
               triggerRef={triggerRef}
               finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
@@ -155,7 +155,7 @@ export const NodeSourceHandle = memo(
     const setHasSelectedStartNode = useStore((s) => s.setHasSelectedStartNode)
     const workflowStoreApi = useWorkflowStore()
     const { handleNodeAdd } = useNodesInteractions()
-    const { getNodesReadOnly } = useNodesReadOnly()
+    const { nodesReadOnly } = useNodesReadOnly()
     const { availableNextBlocks } = useAvailableBlocks(
       getNodeCatalogType(data),
       data.isInIteration || data.isInLoop,
@@ -270,7 +270,7 @@ export const NodeSourceHandle = memo(
             </div>
           </div>
         </div>
-        {isConnectable && !getNodesReadOnly() && (
+        {isConnectable && !nodesReadOnly && (
           <BlockSelector
             triggerRef={triggerRef}
             finalFocus={() => {

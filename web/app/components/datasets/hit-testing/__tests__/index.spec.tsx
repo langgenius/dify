@@ -13,26 +13,29 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createHitTestingRecordFixture } from '@/test/fixtures/hit-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { RETRIEVE_METHOD } from '@/types/app'
 import HitTestingPage from '../index'
+
+const navigation = createTestNavigation({ url: '/datasets/dataset-1/hit-testing' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   return createReactI18nextMock({ 'datasetHitTesting.hit.title': '{{num}} Retrieved Chunks' })
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useParams: () => ({}),
-  usePathname: () => '/datasets/dataset-1/hit-testing',
-  useSearchParams: () => new URLSearchParams(),
-}))
 const { getRecords, mockHitTestingMutateAsync, mockExternalHitTestingMutateAsync } = vi.hoisted(
   () => ({
     getRecords: vi.fn<typeof consoleClient.datasets.byDatasetId.queries.get>(),

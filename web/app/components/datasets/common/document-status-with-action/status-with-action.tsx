@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo } from 'react'

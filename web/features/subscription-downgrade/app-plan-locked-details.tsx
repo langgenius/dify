@@ -1,16 +1,14 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import AppIcon from '@/app/components/base/app-icon'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
-import Link from '@/next/link'
 
 type AppPlanLockedDetailsProps = Readonly<{
   resource?: Pick<AppDetailWithSite, 'name'> & NonNullable<AppIconProps['icon']>
@@ -85,7 +83,7 @@ export function AppPlanLockedDetails({
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
           <Link
-            href={returnToAgents ? '/agents' : '/apps'}
+            to={returnToAgents ? '/agents' : '/apps'}
             className={buttonVariants({ variant: 'secondary' })}
           >
             {returnToAgents

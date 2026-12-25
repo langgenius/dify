@@ -1,10 +1,9 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { SearchInput } from '@/app/components/base/search-input'
 import CheckboxWithLabel from '@/app/components/datasets/create/website/base/checkbox-with-label'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
@@ -13,7 +12,6 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { TagFilter } from '@/features/tag-management/tag-filter'
-import Link from '@/next/link'
 
 type Props = {
   canConnectExternalDataset: boolean
@@ -99,7 +97,7 @@ const DatasetListHeader = ({
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {showStorageButton && canConnectExternalDataset && (
           <Link
-            href="/datasets/connect"
+            to="/datasets/connect"
             className={buttonVariants({ variant: 'secondary', size: 'md' })}
           >
             {t(($) => $.connectDataset, { ns: 'dataset' })}

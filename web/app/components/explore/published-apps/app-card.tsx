@@ -1,5 +1,3 @@
-'use client'
-
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   app: InstalledAppResponse
@@ -123,7 +122,7 @@ export default function PublishedAppCard({ app, dialog, planLockDialog }: Props)
       </div>
       {!isLocked && pin.error && (
         <p role="alert" className="px-4 system-xs-regular text-text-destructive">
-          {pin.error.message}
+          {getErrorMessage(pin.error)}
         </p>
       )}
     </li>

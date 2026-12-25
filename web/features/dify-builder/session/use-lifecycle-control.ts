@@ -1,5 +1,3 @@
-'use client'
-
 import type { SessionControllerContext } from './controller-types'
 import type { DifyBuilderLifecycleControl } from './state'
 import { useSetAtom, useStore } from 'jotai'

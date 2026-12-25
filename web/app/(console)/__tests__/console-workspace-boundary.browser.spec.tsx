@@ -5,7 +5,7 @@ import { isErrorHandled } from '@/service/handled-error'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { ConsoleWorkspaceBoundary } from '../console-workspace-boundary'
 
 const activeProfile = {

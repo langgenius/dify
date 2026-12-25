@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { AgentSoulConfigFormState } from '../agent-composer/form-state'
 import type { ToolSettingIssue } from '@/app/components/tools/utils/agent-settings'

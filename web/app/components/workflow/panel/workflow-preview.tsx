@@ -17,8 +17,10 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
+import { usePreviewCallStatuses } from '../hooks/use-preview-call-statuses'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
+import { EmptyTracing } from '../run/empty-tracing'
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
@@ -59,6 +61,12 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
+  usePreviewCallStatuses({
+    appId,
+    runId: workflowRunningData?.result.id,
+    status: workflowRunningData?.result.status,
+    tracing: workflowRunningData?.tracing,
+  })
   const isRunActive =
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
     workflowRunningData?.result.status === WorkflowRunningStatus.Paused
@@ -423,13 +431,11 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
               />
             </AgentInputTruncationCanvasScope>
           )}
-          {currentTab === 'TRACING' &&
-            (!workflowRunningData || isRunActive) &&
-            !workflowRunningData?.tracing?.length && (
-              <div className="flex h-full items-center justify-center bg-background-section-burn!">
-                <LoadingPlaceholder />
-              </div>
-            )}
+          {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
+            <div className="flex h-full items-center justify-center bg-background-section-burn!">
+              <EmptyTracing status={workflowRunningData?.result?.status} />
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentAppPublishedReferenceResponse,
   AgentAppReferenceResponse,
@@ -13,8 +11,8 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 import { getReferencedAppPath } from '../../agent-references'
 
 export function AgentWorkflowReferencesMenu({
@@ -51,7 +49,7 @@ export function AgentWorkflowReferencesMenu({
                 key={reference.app_id}
                 render={
                   <Link
-                    href={getReferencedAppPath(
+                    to={getReferencedAppPath(
                       reference.app_id,
                       'agent_id' in reference ? reference.agent_id : null,
                     )}

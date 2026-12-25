@@ -1,10 +1,9 @@
-'use client'
-
 import type { AgentDetailSectionKey } from './section'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import NavLink from '@/app/components/app-sidebar/nav-link'
 import { NavLinkSkeleton } from '@/app/components/app-sidebar/nav-link/skeleton'
 import AppIcon from '@/app/components/base/app-icon'
@@ -12,7 +11,6 @@ import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { getAgentSectionAccess } from '@/features/agent-v2/acl'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getAgentDetailPath, getAgentIdFromPathname } from './routes'
 import { AgentDetailSidebarActions } from './sidebar-actions'
@@ -86,7 +84,7 @@ export function AgentDetailTop({ expand, onToggle }: AgentDetailTopProps) {
 
 export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const { t } = useTranslation(['agentV2'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const agentId = getAgentIdFromPathname(pathname)
   const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
   const { data: isEvaluationVisible = false } = useQuery(

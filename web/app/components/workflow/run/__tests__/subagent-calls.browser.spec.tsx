@@ -24,8 +24,10 @@ import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import { normalizeId } from '../../hooks/preview-call-status'
 import { SubagentCallDetail } from '../subagent-calls/call-detail'
 import { SubagentCallsSection } from '../subagent-calls/section'
+import { updateDraftCallCache } from '../subagent-calls/use-call-logs'
 import TracingPanel from '../tracing-panel'
 import {
   analyst,
@@ -278,7 +280,7 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   expect(log.agentCalls.byCallId.files.byFileId.get).toHaveBeenLastCalledWith({
     params: { ...runParams, call_id: failedCall.call_id, file_id: chartFileId },
   })
-  await preview.getByRole('button', { name: 'Cancel' }).click()
+  await preview.getByRole('button', { name: 'Close' }).click()
   await expect.element(screen.getByText('evidence', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('array[file]', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('quote.txt', { exact: true })).toBeVisible()
@@ -751,7 +753,10 @@ it('opens only the matching Chatflow preview execution without querying publishe
     ...successfulCall,
     target_execution: undefined,
     status: 'stopped' as const,
-    status_details: { lifecycle_status: 'stopped' as const },
+    status_details: {
+      lifecycle_status: 'stopped' as const,
+      stop_confirmed_at: '2026-12-14T02:00:02Z',
+    },
     status_message: 'Stopped because the parent run ended.',
   }
   const agent = createNodeTracing({
@@ -839,6 +844,66 @@ it('shows a temporary task title or its explicit name in a saved Workflow execut
   await screen.getByRole('button', { name: /Subagent calls\s*2/i }).click()
   await expect.element(screen.getByRole('button', { name: /Confirm stock/ })).toBeVisible()
   await expect.element(screen.getByRole('button', { name: /First batch/ })).toBeVisible()
+})
+
+it('keeps a confirmed draft stop when expanding a call returns older detail', async () => {
+  const pending: ConsoleCallLogDetail = {
+    ...retainedPreviewCall,
+    status: 'stopped',
+    status_details: { lifecycle_status: 'stopped', stop_confirmed_at: null },
+  }
+  const draft =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+  draft.get
+    .mockImplementationOnce(() => ({ page: { items: [pending] } }))
+    .mockImplementationOnce(() => ({ detail: pending }))
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_id: 'agent-node',
+    node_type: BlockEnum.Agent,
+    title: 'Research agent',
+    status: NodeRunningStatus.Stopped,
+  })
+  const screen = await renderTracing({ workflowDraftAppId: TEST_APP_ID, list: [agent] })
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await expect
+    .element(screen.getByRole('button', { name: /Schedule analyst.*Stop unconfirmed/i }))
+    .toBeVisible()
+
+  const confirmed = {
+    call_id: pending.call_id,
+    node_id: agent.node_id,
+    node_execution_id: agent.id,
+    graph_node_execution_id: graphAttemptId,
+    status: 'stopped' as const,
+    stop_requested_at: '2026-12-14T02:00:01Z',
+    stop_confirmed_at: '2026-12-14T02:00:04Z',
+    terminal_at: '2026-12-14T02:00:04Z',
+  }
+  updateDraftCallCache(
+    screen.queryClient,
+    TEST_APP_ID,
+    agent,
+    new Map([[normalizeId(pending.call_id), confirmed]]),
+  )
+  const row = screen.getByRole('button', { name: /Schedule analyst.*Stopped/i })
+  await expect.element(row).toBeVisible()
+
+  await screen.rerender(
+    <TracingPanel
+      workflowDraftAppId={TEST_APP_ID}
+      list={[
+        {
+          ...agent,
+          previewCallStatuses: { [normalizeId(pending.call_id)]: confirmed },
+        },
+      ]}
+    />,
+  )
+  await row.click()
+  await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
+  await expect.element(row).toHaveAttribute('aria-expanded', 'true')
 })
 
 // spec: agent-v2-conversation-runtime/explain-external-authorization

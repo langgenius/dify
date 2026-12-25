@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -56,7 +54,6 @@ export function AmplitudeIdentitySync() {
   const lastIdentityRef = useRef<string | undefined>(undefined)
   const registrationSnapshot = useSyncExternalStore(
     subscribeRegistrationSuccess,
-    getRegistrationSuccessSnapshot,
     getRegistrationSuccessSnapshot,
   )
 

@@ -36,7 +36,7 @@ function DraftEditor({
 }: Partial<Omit<Props, 'draftConfig' | 'setDraftConfig'>> & {
   initialConfig?: ModelLoadBalancingConfig
 }) {
-  const [draft, setDraft] = useState<ModelLoadBalancingConfig | undefined>(initialConfig)
+  const [draft, setDraft] = useState(initialConfig)
   return (
     <>
       <output aria-label="Draft load balancing configuration">{JSON.stringify(draft)}</output>

@@ -1,15 +1,13 @@
-'use client'
-
 import { skipToken, useQuery } from '@tanstack/react-query'
+import { useLocation } from 'react-router'
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import { isQuotaLockedConsoleResource } from '@/features/subscription-downgrade/locked-resource-error'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSection, AgentDetailTop } from './navigation'
 import { getAgentIdFromPathname } from './routes'
 
 export function AgentDetailSidebar() {
-  const agentId = getAgentIdFromPathname(usePathname())
+  const agentId = getAgentIdFromPathname(useLocation().pathname)
   const { error } = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: agentId ? { params: { agent_id: agentId } } : skipToken,

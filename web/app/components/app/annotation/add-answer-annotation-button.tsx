@@ -1,4 +1,3 @@
-'use client'
 import type { AddChatAnnotationProps } from '@/app/components/base/chat/chat'
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

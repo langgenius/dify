@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
 import type { OpenUndeployDialog, UndeployHandler } from './types'
@@ -9,11 +7,10 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
-import dynamic from '@/next/dynamic'
 import {
   appEnvironmentDeploymentsAtom,
   appEnvironmentDeploymentsIsErrorAtom,
@@ -31,8 +28,8 @@ import { EnvironmentTableEmpty } from './empty-state'
 import { EnvironmentRow } from './row'
 import { UndeployConfirmDialogContent } from './undeploy-confirm-dialog'
 
-const DeploymentDialogContent = dynamic(() =>
-  import('../deployment-dialog').then((module) => module.DeploymentDialogContent),
+const DeploymentDialogContent = lazy(() =>
+  import('../deployment-dialog').then((module) => ({ default: module.DeploymentDialogContent })),
 )
 
 type EnvironmentTableProps = {
@@ -241,16 +238,18 @@ export const EnvironmentTable = memo(
           }}
         >
           {deploymentSession && (
-            <DeploymentDialogContent
-              appId={appId}
-              request={deploymentSession.request}
-              onClose={closeDeployment}
-              finalFocus={() =>
-                deploymentSession.returnFocusElement?.isConnected
-                  ? deploymentSession.returnFocusElement
-                  : environmentsTitleRef.current
-              }
-            />
+            <Suspense fallback={null}>
+              <DeploymentDialogContent
+                appId={appId}
+                request={deploymentSession.request}
+                onClose={closeDeployment}
+                finalFocus={() =>
+                  deploymentSession.returnFocusElement?.isConnected
+                    ? deploymentSession.returnFocusElement
+                    : environmentsTitleRef.current
+                }
+              />
+            </Suspense>
           )}
         </Dialog>
         <AlertDialog

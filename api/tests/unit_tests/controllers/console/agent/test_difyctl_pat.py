@@ -20,7 +20,7 @@ from controllers.console.agent.difyctl_pat import AgentDifyctlPatApi
 from controllers.console.wraps import _is_setup_completed
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
-from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from extensions.ext_login import DifyLoginManager, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
@@ -102,8 +102,25 @@ class _Harness:
         return self.client.delete(f"/console/api/agent/{agent_id}/difyctl-pat", headers=self.headers)
 
 
+@pytest.fixture(scope="module")
+def _difyctl_pat_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    manager = DifyLoginManager()
+    manager.request_loader(load_user_from_request)
+    manager.unauthorized_handler(unauthorized_handler)
+    manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(AgentDifyctlPatApi, "/agent/<uuid:agent_id>/difyctl-pat")
+    app.register_blueprint(blueprint)
+    return app
+
+
 @pytest.fixture
 def harness(
+    _difyctl_pat_app: Flask,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     log_export_redis: LogExportRedisIo,
@@ -123,26 +140,16 @@ def harness(
         CONSOLE_WEB_URL="",
         SERVICE_API_URL="https://api.example.test/v1",
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _difyctl_pat_app
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         services = build_application_services(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
             redis=log_export_redis.client,
         )
-        app.extensions["application_services"] = services
-        bind_account_loader(app, services.accounts.identity.load_user)
-        manager = DifyLoginManager()
-        manager.request_loader(load_user_from_request)
-        manager.unauthorized_handler(unauthorized_handler)
-        manager.init_app(app)
-
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        api.add_resource(AgentDifyctlPatApi, "/agent/<uuid:agent_id>/difyctl-pat")
-        app.register_blueprint(blueprint)
+        monkeypatch.setitem(app.extensions, "application_services", services)
+        monkeypatch.setitem(app.extensions, "account_identity_loader", services.accounts.identity.load_user)
 
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
@@ -184,7 +191,6 @@ def harness(
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
 
 
 def test_get_post_rotate_delete_lifecycle_and_response_serialization(harness: _Harness) -> None:

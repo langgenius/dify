@@ -1,4 +1,3 @@
-'use client'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { Locale } from '@/i18n/locale'
 import { Field } from '@langgenius/dify-ui/field'
@@ -24,6 +23,7 @@ import { themeOptions } from '@/features/theme/theme'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const languageItems = languages
   .filter((item) => item.supported)
@@ -45,11 +45,7 @@ export default function PreferencePage({ persistTheme = false }: { persistTheme?
         const language = variables.body.interface_language
         if (!language) return
         await setLocaleOnClient(language).catch((error: unknown) => {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : t(($) => $['api.actionFailed'], { ns: 'common' }),
-          )
+          toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
         })
       },
     }),

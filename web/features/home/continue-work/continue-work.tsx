@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
@@ -8,11 +6,11 @@ import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
 import { deploymentEditionAtom } from '@/features/system-features/state'
-import Link from '@/next/link'
 import { ContinueWorkItem, ContinueWorkItemSkeleton } from './item'
 
 function ContinueWorkSection({ children }: { children: ReactNode }) {
@@ -26,7 +24,7 @@ function ContinueWorkSection({ children }: { children: ReactNode }) {
           {t(($) => $['continueWork.title'], { ns: 'explore' })}
         </h2>
         <Link
-          href="/apps"
+          to="/apps"
           className="-my-1 -me-1 flex min-h-6 shrink-0 touch-manipulation items-center gap-1 rounded-md p-1 system-xs-medium text-text-tertiary outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none"
         >
           {t(($) => $['continueWork.exploreStudio'], { ns: 'explore' })}

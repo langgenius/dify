@@ -7,7 +7,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { SnippetSidebarContent } from '../snippet-sidebar'
 
 const MIB = 1024 * 1024

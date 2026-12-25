@@ -4,7 +4,6 @@ import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import billing from '@/i18n/locales/en-US/billing.json'
@@ -15,6 +14,7 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
 import { ContinueWork } from '../continue-work'
@@ -43,6 +43,7 @@ async function renderRecents(
   apps: RecentAppResponse[],
   rbacEnabled = true,
   role: 'owner' | 'editor' = 'owner',
+  edition: 'CLOUD' | 'ENTERPRISE' = 'ENTERPRISE',
 ) {
   onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
@@ -56,7 +57,7 @@ async function renderRecents(
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
     currentWorkspace: { role },
-    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    systemFeatures: { deployment_edition: edition, rbac_enabled: rbacEnabled },
   })
   for (const app of apps) {
     queryClient.setQueryData(
@@ -142,6 +143,7 @@ it.each([true, false])(
       apps,
       true,
       canUpgrade ? 'owner' : 'editor',
+      'CLOUD',
     )
     const card = screen.getByRole('button', { name: 'Disabled app Chatbot', exact: true })
     await card.click()

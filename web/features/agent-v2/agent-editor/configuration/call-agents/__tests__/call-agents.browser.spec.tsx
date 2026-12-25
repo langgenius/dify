@@ -26,6 +26,7 @@ import {
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/navigation'
 import { AgentCallAgents } from '..'
 
 vi.unmock('react-i18next')
@@ -236,21 +237,27 @@ async function setup(
   const onReplace = vi
     .fn<(previous: AgentCallCandidateRef, target: CallTargetIdentity) => Promise<boolean>>()
     .mockResolvedValue(true)
+  const { NavigationProvider } = createTestNavigation()
   await render(
-    <QueryProvider>
-      <I18nextProvider i18n={i18n}>
-        <div className="w-120 p-8" style={{ paddingTop: placement === 'top' ? '80vh' : undefined }}>
-          <AgentCallAgents
-            agentId={TEST_AGENT_ID}
-            candidates={savedCandidates}
-            canReadReferences={canReadReferences}
-            onAdd={canReadReferences ? onAdd : undefined}
-            onRemove={canReadReferences ? onRemove : undefined}
-            onReplace={canReadReferences ? onReplace : undefined}
-          />
-        </div>
-      </I18nextProvider>
-    </QueryProvider>,
+    <NavigationProvider>
+      <QueryProvider>
+        <I18nextProvider i18n={i18n}>
+          <div
+            className="w-120 p-8"
+            style={{ paddingTop: placement === 'top' ? '80vh' : undefined }}
+          >
+            <AgentCallAgents
+              agentId={TEST_AGENT_ID}
+              candidates={savedCandidates}
+              canReadReferences={canReadReferences}
+              onAdd={canReadReferences ? onAdd : undefined}
+              onRemove={canReadReferences ? onRemove : undefined}
+              onReplace={canReadReferences ? onReplace : undefined}
+            />
+          </div>
+        </I18nextProvider>
+      </QueryProvider>
+    </NavigationProvider>,
   )
   return {
     i18n,

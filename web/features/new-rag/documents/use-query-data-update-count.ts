@@ -1,5 +1,3 @@
-'use client'
-
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { hashKey } from '@tanstack/react-query'
 import { useCallback, useSyncExternalStore } from 'react'
@@ -22,5 +20,5 @@ export function useQueryDataUpdateCount(queryClient: QueryClient, queryKey: Quer
     () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0,
     [queryClient, queryKey],
   )
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return useSyncExternalStore(subscribe, getSnapshot)
 }

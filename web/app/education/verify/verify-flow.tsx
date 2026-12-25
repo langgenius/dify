@@ -1,5 +1,3 @@
-'use client'
-
 import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
@@ -12,12 +10,10 @@ import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { EducationStatusCard } from '../status-card'
@@ -75,7 +71,7 @@ export function EducationVerifyFlow() {
 function EducationVerification({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation(['billing', 'education'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { data: userEmail } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.email,
@@ -107,10 +103,12 @@ function EducationVerification({ enabled }: { enabled: boolean }) {
     verifyEducation(undefined, {
       onSuccess: (result) => {
         if (result.status === 'eligible')
-          router.replace(`/education/apply?token=${encodeURIComponent(result.token)}`)
+          void navigate(`/education/apply?token=${encodeURIComponent(result.token)}`, {
+            replace: true,
+          })
       },
     })
-  }, [router, verifyEducation])
+  }, [navigate, verifyEducation])
 
   const educationStatus = educationStatusQuery.data
   const isAlreadyVerified =
@@ -150,7 +148,7 @@ function EducationVerification({ enabled }: { enabled: boolean }) {
         title={t(($) => $.rejectTitle, { ns: 'education' })}
         actions={
           <>
-            <Link className={buttonVariants({ variant: 'secondary' })} href="/">
+            <Link className={buttonVariants({ variant: 'secondary' })} to="/">
               <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
               {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
             </Link>
@@ -219,10 +217,10 @@ function EducationVerifiedContent() {
       title={t(($) => $['applied.step1.description'], { ns: 'education' })}
       actions={
         <>
-          <Link className={buttonVariants({ variant: 'primary' })} href="/?settings=billing">
+          <Link className={buttonVariants({ variant: 'primary' })} to="/?settings=billing">
             {t(($) => $['settings.billing'], { ns: 'navigation' })}
           </Link>
-          <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+          <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">
             <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
             {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
           </Link>
@@ -249,7 +247,7 @@ function EducationVerifyError({ message, onRetry }: { message: string; onRetry: 
           <Button variant="primary" onClick={onRetry}>
             {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
           </Button>
-          <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+          <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">
             <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
             {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
           </Link>

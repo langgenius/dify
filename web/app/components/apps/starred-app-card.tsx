@@ -1,11 +1,8 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AppListDialogHandles } from './app-list-dialogs'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,9 +17,7 @@ import {
   ResourceCardTitle,
 } from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -53,13 +48,7 @@ export const StarredAppCard = memo(
   }: StarredAppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
     const { t } = useTranslation(['app', 'common', 'time'])
-    const { data: currentUserId } = useSuspenseQuery({
-      ...userProfileQueryOptions(),
-      select: (data) => data.profile.id,
-    })
-    const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-    const isRbacEnabled = systemFeatures.rbac_enabled
+    const permissionContext = useAtomValue(permissionContextAtom)
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
     const isLocked = app.status === 'disabled'
 
@@ -73,12 +62,7 @@ export const StarredAppCard = memo(
       })
       return `${t(($) => $.editedAt, { ns: 'common' })} ${timeText}`
     }, [app.created_at, app.updated_at, t])
-    const href = getRedirectionPath(app, {
-      currentUserId,
-      resourceMaintainer: app.maintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    })
+    const href = getRedirectionPath(app, permissionContext)
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])

@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue, ToolValue } from '../types'

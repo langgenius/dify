@@ -1,30 +1,22 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
-import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'
+import type { PermissionContext } from '@/utils/permission'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate } from 'react-router'
+import { Navigate, useLocation } from 'react-router'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
 import {
   getQuotaLockedConsoleResourceDetails,
   isQuotaLockedConsoleResource,
   retryConsoleResourceDetail,
 } from '@/features/subscription-downgrade/locked-resource-error'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -55,12 +47,12 @@ const appDetailPageTitle = (pathname: string, t: ReturnType<typeof useTranslatio
 const getAppDetailRedirectPath = (
   appDetail: AppDetailWithSite,
   pathname: string,
-  permissionOptions: ResourceMaintainerPermissionOptions,
+  permissionContext: PermissionContext,
 ) => {
   if (appDetail.mode === 'agent' && pathname.endsWith('/access-point'))
     return appDetail.bound_agent_id ? `/agents/${appDetail.bound_agent_id}/access` : '/agents'
 
-  const appACLCapabilities = getAppACLCapabilities(appDetail.permission_keys, permissionOptions)
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
   const isLayoutPath = pathname.endsWith('configuration') || pathname.endsWith('workflow')
   const isLogsPath = pathname.endsWith('logs')
@@ -80,7 +72,7 @@ const getAppDetailRedirectPath = (
     (isEvaluationPath && (appDetail.mode !== 'workflow' || !appACLCapabilities.canViewLayout)) ||
     (isDeployPath && (!isWorkflowApp || !appACLCapabilities.canDeploy))
   )
-    return getRedirectionPath(appDetail, permissionOptions)
+    return getRedirectionPath(appDetail, permissionContext)
 
   return undefined
 }
@@ -91,17 +83,11 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     appId, // get appId in path
   } = props
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const pathname = usePathname()
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const pathname = useLocation().pathname.replace(/\/+$/, '').toLowerCase()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const pageTitle = appDetailPageTitle(pathname, t)
   // Not useSuspenseQuery: a missing app has to stay a returned error so it can redirect to /apps.
   const { data: appDetail, error: appDetailError } = useQuery(
@@ -112,16 +98,10 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     }),
   )
   const isPermissionContextReady =
-    !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingWorkspacePermissionKeys
-  const permissionOptions = {
-    currentUserId,
-    resourceMaintainer: appDetail?.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  }
+    !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingPermissionContext
   const redirectPath =
     appDetail && isPermissionContextReady
-      ? getAppDetailRedirectPath(appDetail, pathname, permissionOptions)
+      ? getAppDetailRedirectPath(appDetail, pathname, permissionContext)
       : undefined
   const lockedResource = getQuotaLockedConsoleResourceDetails(appDetailError, 'app_disabled', appId)
   const resourceName = lockedResource?.name ?? appDetail?.name
@@ -135,7 +115,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
       lockedResource?.can_export ??
       (appDetail &&
         isPermissionContextReady &&
-        getAppACLCapabilities(appDetail.permission_keys, permissionOptions).canImportExportDSL)
+        getAppACLCapabilities(appDetail, permissionContext).canImportExportDSL)
     const resource = lockedResource ?? appDetail
     return (
       <AppPlanLockedDetails resource={resource} exportableApp={canExport ? resource : undefined} />

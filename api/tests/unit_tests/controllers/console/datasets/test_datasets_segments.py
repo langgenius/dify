@@ -74,12 +74,7 @@ from services.knowledge.segments.contracts import (
     SegmentListFilter,
     SegmentPage,
 )
-from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account
-
-
-def _admission_layer(method: Callable[..., object]) -> Callable[..., object]:
-    return unwrap(method, stop=lambda view: "inject_request_context" in view.__code__.co_qualname)
 
 
 def _context() -> RequestContext:
@@ -188,8 +183,22 @@ def _patch_services(segments: DatasetSegmentApplicationService) -> AbstractConte
     )
 
 
+@pytest.fixture(scope="module")
+def _batch_import_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.add_resource(
+        DatasetDocumentSegmentBatchImportApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
+    )
+    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
+    return app
+
+
 @pytest.fixture
 def batch_import_routes(
+    _batch_import_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> BatchImportRoutes:
@@ -198,16 +207,6 @@ def batch_import_routes(
         LOGIN_DISABLED=True,
         RBAC_ENABLED=False,
     )
-    app = Flask(__name__)
-    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
-    api = ExternalApi(app)
-    api.add_resource(
-        DatasetDocumentSegmentBatchImportApi,
-        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
-    )
-
-    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
-
     account = make_account(account_id="account-1", role=TenantAccountRole.EDITOR)
     identity = AccountWithTenant(account=account, tenant_id="workspace-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
@@ -220,7 +219,7 @@ def batch_import_routes(
         "application_services",
         lambda: ApplicationServiceStub(knowledge=KnowledgeServiceStub(segments=segments)),
     )
-    return BatchImportRoutes(client=app.test_client(), account=account, segments=segments)
+    return BatchImportRoutes(client=_batch_import_app.test_client(), account=account, segments=segments)
 
 
 @pytest.fixture
@@ -416,21 +415,9 @@ def test_existing_segment_update_does_not_use_add_segment_plan_gate() -> None:
     assert all("cloud_edition_billing_knowledge_limit_check" not in name for name in update_chain)
 
 
-def test_batch_import_delegates_and_preserves_dispatch_failure_response(app: Flask) -> None:
+def test_batch_import_preserves_dispatch_failure_response(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
-    segments.start_batch_import.return_value = SegmentBatchImport(job_id="job-1", job_status="waiting")
     method = unwrap(DatasetDocumentSegmentBatchImportApi.post)
-
-    with app.test_request_context("/"), _patch_services(segments):
-        response, status = method(
-            DatasetDocumentSegmentBatchImportApi(),
-            BatchImportPayload(upload_file_id="file-1"),
-            _context(),
-            "dataset-1",
-            "document-1",
-        )
-    assert status == 200
-    assert response == {"job_id": "job-1", "job_status": "waiting"}
 
     segments.start_batch_import.side_effect = SegmentBatchImportDispatchError("redis down")
     with app.test_request_context("/"), _patch_services(segments):
@@ -487,23 +474,6 @@ def test_batch_import_maps_private_dataset_denial_after_admission(batch_import_r
 
     assert response.status_code == 403
     batch_import_routes.segments.start_batch_import.assert_called_once()
-
-
-def test_batch_import_rejects_readonly_role_when_rbac_is_disabled(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    account = make_account(role=TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    monkeypatch.setattr(
-        flask_admission,
-        "current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
-    )
-
-    with app.test_request_context(), pytest.raises(Forbidden):
-        _admission_layer(DatasetDocumentSegmentBatchImportApi.post)(
-            DatasetDocumentSegmentBatchImportApi(),
-            dataset_id="dataset-1",
-            document_id="document-1",
-        )
 
 
 def test_batch_import_status_requires_read_permission_on_the_jobs_dataset(

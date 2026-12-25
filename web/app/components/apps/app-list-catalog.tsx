@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
@@ -34,6 +32,7 @@ import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lo
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { retryUnlessRefused } from '@/service/prefetch-query'
+import { getErrorMessage } from '@/utils/error-message'
 import { AppCard } from './app-card'
 import { AppListDialogs } from './app-list-dialogs'
 import { supportsPublishStatusFilter } from './app-type'
@@ -365,7 +364,7 @@ function AppListCatalogContent({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${getErrorMessage(deletion.error) ?? ''}`
                     : undefined
                 }
                 onSubmit={() => {

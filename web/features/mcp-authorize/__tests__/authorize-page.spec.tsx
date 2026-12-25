@@ -11,8 +11,18 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import enKnowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { McpAuthorizePage } from '../authorize-page'
+
+const testNavigation = createTestNavigation({ url: '/account/mcp/authorize' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   describe: vi.fn<typeof consoleClient.mcp.authorize.get>(),
@@ -22,7 +32,6 @@ const api = vi.hoisted(() => ({
   switchWorkspace: vi.fn<typeof consoleClient.workspaces.switch.post>(),
   assign: vi.fn(),
   reload: vi.fn(),
-  searchParams: new URLSearchParams(),
 }))
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -44,10 +53,6 @@ vi.mock('react-i18next', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useSearchParams: () => api.searchParams,
-}))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -149,7 +154,7 @@ const REQUEST = {
 beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
-  api.searchParams = new URLSearchParams({ ...REQUEST, unrelated: 'ignored' })
+  testNavigation.navigate(`?${new URLSearchParams({ ...REQUEST, unrelated: 'ignored' })}`)
   api.describe.mockResolvedValue(describedKnowledge())
   api.workspaces.mockResolvedValue({
     workspaces: [

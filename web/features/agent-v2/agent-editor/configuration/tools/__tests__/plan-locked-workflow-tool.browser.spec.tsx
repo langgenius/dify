@@ -1,5 +1,6 @@
 import type { ToolProviderApiEntityResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
+import { Suspense } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
@@ -84,7 +85,9 @@ it('shows why an existing Workflow tool is locked and still lets the editor remo
     <ConsoleProvider>
       <I18nClientProvider locale="en-US" resource={{ 'en-US': { agentV2, billing, common } }}>
         <AgentComposerProvider initialDraft={initialDraft}>
-          <AgentTools />
+          <Suspense fallback={null}>
+            <AgentTools />
+          </Suspense>
         </AgentComposerProvider>
       </I18nClientProvider>
     </ConsoleProvider>,

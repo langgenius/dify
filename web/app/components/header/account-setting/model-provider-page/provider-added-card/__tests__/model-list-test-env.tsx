@@ -28,7 +28,7 @@ export const summaryProvider = createProviderSummaryFixture({
 })
 export const credentials = zModelCredentialResponse.parse({
   credentials: {},
-  load_balancing: { enabled: false, configs: [] },
+  load_balancing: { enabled: false, effective_enabled: false, configs: [] },
   current_credential_id: 'key-1',
   current_credential_name: 'Default key',
   available_credentials: [{ credential_id: 'key-1', credential_name: 'Default key' }],

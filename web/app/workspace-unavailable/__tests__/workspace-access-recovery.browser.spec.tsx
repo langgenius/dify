@@ -5,7 +5,7 @@ import AccountSection from '@/app/components/main-nav/components/account-section
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { returnToConsole } from '../return-to-console'
 import { WorkspaceAccessRecovery } from '../workspace-access-recovery'

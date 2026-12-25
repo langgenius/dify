@@ -7,8 +7,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 import styles from './details-layout.module.css'
 import { CallAgentDetailsSkills } from './details-skills'
 
@@ -96,7 +96,7 @@ export function CallAgentDetailsContent({ details }: { details: CallAgentDetails
         </div>
         {details.editHref && (
           <Link
-            href={details.editHref}
+            to={details.editHref}
             className={buttonVariants({ variant: 'secondary', size: 'sm' })}
             target="_blank"
             rel="noopener noreferrer"

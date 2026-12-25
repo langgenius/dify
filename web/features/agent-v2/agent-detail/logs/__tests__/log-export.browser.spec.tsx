@@ -2,7 +2,6 @@ import type { AgentLogListResponse } from '@dify/contracts/api/console/agent/typ
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import {
   captureLogExportDownloads,
@@ -21,6 +20,7 @@ import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { AgentLogsPage } from '../page'
 import { createLogsI18n, emptyLogs, emptySources, endUserId } from './log-fixtures'
 

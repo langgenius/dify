@@ -35,6 +35,12 @@ ensure_backend_test_environment(_REPO_ROOT)
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("dify")
     group.addoption("--file-shard-plan", type=Path, help="Shared pre-collection file/partition assignment.")
+    group.addoption(
+        "--record-coverage-map",
+        action="store_true",
+        default=False,
+        help="Label coverage data with the running test file, for api/dev/select_affected_tests.py.",
+    )
     group.addoption("--write-test-durations", type=Path, help="Write successful-run file durations for CI history.")
     group.addoption(
         "--middleware-stop-timeout",
@@ -94,6 +100,12 @@ def pytest_configure(config: pytest.Config) -> None:
         from tests.pytest_timing import TestDurationsPlugin
 
         config.pluginmanager.register(TestDurationsPlugin(durations_path), "dify-test-durations")
+
+    # Every xdist worker measures its own coverage, so workers register this plugin too.
+    if config.getoption("record_coverage_map"):
+        from tests.pytest_coverage_map import CoverageMapPlugin
+
+        config.pluginmanager.register(CoverageMapPlugin(), "dify-coverage-map")
 
     config.stash[_DIFY_COMPOSE_STACKS_KEY] = []
 

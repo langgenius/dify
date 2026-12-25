@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { RosterFilterValue } from './roster-filter'

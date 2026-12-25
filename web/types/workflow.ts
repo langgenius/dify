@@ -1,5 +1,6 @@
 import type {
   ConsoleCallLogDetail,
+  PreviewCallStatus,
   WorkflowDraftVariableResponse,
   WorkflowDraftVariableWithoutValueResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
@@ -132,6 +133,8 @@ export type NodeTracing = {
   parent_parallel_start_node_id?: string
   agentLog?: AgentLogItemWithChildren[] // agent log
   subagentCalls?: ConsoleCallLogDetail[]
+  // A draft can load call details after the preview stream has already ended.
+  previewCallStatuses?: Record<string, PreviewCallStatus>
 }
 
 type VersionEnvironment = {

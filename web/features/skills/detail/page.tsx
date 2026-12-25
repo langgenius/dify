@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   AlertDialog,
@@ -14,10 +12,10 @@ import {
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useSkillPermissions } from '../permissions'
@@ -317,7 +315,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.loadFailed'])}
           </p>
-          <TextLink render={<Link href="/skills" />} className="system-sm-medium">
+          <TextLink render={<Link to="/skills" />} className="system-sm-medium">
             {t(($) => $['skillManagement.detail.back'])}
           </TextLink>
         </div>

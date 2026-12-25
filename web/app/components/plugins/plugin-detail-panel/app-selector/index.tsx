@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { AppPickerItem } from './app-picker'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'

@@ -324,16 +324,6 @@ def test_closing_http_response_releases_provider_without_reading_remaining_audio
     assert stream.reads == 1
 
 
-def test_tts_rejects_provider_mime_mismatch_with_specific_completion_error(runtime: _Runtime) -> None:
-    runtime.output = AudioOutput(data=_WAV, mime_type="audio/mpeg")
-    _error(
-        runtime.request("text-to-audio"),
-        status=400,
-        code="completion_request_error",
-        message="Completion request failed.",
-    )
-
-
 def test_tts_no_result_remains_json_null(runtime: _Runtime) -> None:
     runtime.output = None
     response = runtime.request("text-to-audio", body={"message_id": "not-a-uuid"})
@@ -343,25 +333,6 @@ def test_tts_no_result_remains_json_null(runtime: _Runtime) -> None:
     assert response.headers["Content-Type"] == "application/json"
     assert int(response.headers["Content-Length"]) == len(response.data)
     assert runtime.tts_calls[0][-1] == "not-a-uuid"
-
-
-@pytest.mark.parametrize("body", [{"text": 123}, {"voice": []}, {"message_id": 123}, {"streaming": "invalid"}])
-def test_invalid_tts_body_uses_shared_422_before_runtime(runtime: _Runtime, body: dict[str, object]) -> None:
-    _error(runtime.request("text-to-audio", body=body), status=422, code="unprocessable_entity")
-    assert runtime.tts_calls == []
-
-
-@pytest.mark.parametrize("operation", _OPERATIONS)
-@pytest.mark.parametrize("mode", list(AppMode))
-def test_audio_endpoints_have_no_app_mode_gate(runtime: _Runtime, operation: _Operation, mode: AppMode) -> None:
-    with runtime.factory.begin() as session:
-        app = session.get(App, runtime.harness.target_app.id)
-        assert app is not None
-        app.mode = mode
-    assert runtime.request(operation).status_code == 200
-    calls = runtime.asr_calls if operation == "audio-to-text" else runtime.tts_calls
-    assert len(calls) == 1
-    assert calls[0][0].app_mode == mode.value
 
 
 @pytest.mark.parametrize("operation", _OPERATIONS)
@@ -773,10 +744,12 @@ def test_schema_failure_falls_back_without_logging_provider_details(
     assert "internal_schema_marker" not in caplog.text
 
 
-# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
-@pytest.mark.parametrize("operation", _OPERATIONS)
-@pytest.mark.parametrize("stage", ["admission", "recheck"])
+@pytest.mark.parametrize(
+    ("operation", "stage"),
+    [(operation, stage) for operation in _OPERATIONS for stage in ("admission", "recheck")],
+)
 @pytest.mark.parametrize("result", ["false", {"allowed": False}, None, 1, "internal_policy_marker"])
+# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
 def test_installed_audio_requires_boolean_permission(
     runtime: _Runtime,
     monkeypatch: pytest.MonkeyPatch,

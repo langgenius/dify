@@ -1,18 +1,18 @@
 import { zModelCredentialResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createProviderResponseFixture } from '@/test/console/model-provider'
+import {
+  createProviderResponseFixture,
+  createProviderSummaryFixture,
+} from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
-import ModelLoadBalancingModal from '../model-load-balancing-modal'
+import ModelLoadBalancingSession from '../model-load-balancing-session'
 
-const provider = modelProviderDetailsQueryOptions().select({
-  data: [createProviderResponseFixture({ provider: 'test-provider' })],
-}).data[0]!
+const provider = createProviderResponseFixture({ provider: 'test-provider' })
 const model = {
   model: 'gpt-4',
   label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
@@ -23,19 +23,6 @@ const model = {
   load_balancing_enabled: false,
 }
 
-function ModelSettings() {
-  const [open, setOpen] = useState(true)
-  return (
-    <ModelLoadBalancingModal
-      provider={provider}
-      model={model}
-      configurateMethod={ConfigurationMethodEnum.predefinedModel}
-      open={open}
-      onClose={() => setOpen(false)}
-    />
-  )
-}
-
 // spec: credential-management/save-dismisses-read-only-model-settings-on-a-restricted-cloud-plan
 it('shows saved Cloud load balancing as read-only and closes from Save without writing', async () => {
   onTestFinished(
@@ -44,6 +31,7 @@ it('shows saved Cloud load balancing as read-only and closes from Save without w
         workspaces: {
           current: {
             modelProviders: {
+              get: async () => ({ data: [provider] }),
               byProvider: {
                 models: {
                   credentials: {
@@ -85,9 +73,19 @@ it('shows saved Cloud load balancing as read-only and closes from Save without w
     workspacePermissionKeys: ['credential.use'],
   })
 
+  const onSaved = vi.fn()
   await render(
     <NuqsTestingAdapter>
-      <ModelSettings />
+      <Dialog defaultOpen>
+        <DialogContent>
+          <ModelLoadBalancingSession
+            provider={createProviderSummaryFixture({ provider: provider.provider })}
+            model={model}
+            onSaved={onSaved}
+            onClose={() => {}}
+          />
+        </DialogContent>
+      </Dialog>
     </NuqsTestingAdapter>,
     { wrapper },
   )
@@ -103,4 +101,5 @@ it('shows saved Cloud load balancing as read-only and closes from Save without w
   await expect.element(savedSwitch).toBeChecked()
   await dialog.getByRole('button', { name: 'common.operation.save' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
+  expect(onSaved).not.toHaveBeenCalled()
 })

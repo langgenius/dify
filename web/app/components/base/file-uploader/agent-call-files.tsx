@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
 import { capitalize } from 'es-toolkit/string'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { useObjectUrl } from '@/hooks/use-object-url'
 import { TransferMethod } from '@/types/app'
 import { downloadBlob } from '@/utils/download'
@@ -57,7 +57,17 @@ function AgentCallFileActions({
       >
         <span aria-hidden className="i-ri-download-line size-4" />
       </IconButton>
-      {previewUrl && <ImagePreview open url={previewUrl} title={name} onCancel={request.reset} />}
+      {previewUrl && (
+        <Lightbox
+          defaultOpen
+          items={[{ value: previewUrl, src: previewUrl, name, size: request.data?.size }]}
+          onOpenChangeComplete={(open) => {
+            if (!open) request.reset()
+          }}
+        >
+          <LightboxContent />
+        </Lightbox>
+      )}
     </>
   )
 }

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentAppComposerResponse,
   AgentCallCandidateRef,
@@ -31,10 +29,12 @@ import {
   agentComposerSavedDraftAtom,
   isAgentComposerDirtyAtom,
 } from '@/features/agent-v2/agent-composer/store'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getErrorMessage } from '@/utils/error-message'
 import { canAdvanceComposerBaseline, SERVER_OWNED_DRAFT_FIELDS } from './composer-baseline'
 import {
   checkPromptAgentReferences,
@@ -142,8 +142,9 @@ export function useAgentConfigureSync({
             input: { params: { agent_id: agentId } },
           }),
         )?.permission_keys,
+        { resourceAccessConfigAvailable: store.get(resourceAccessConfigAvailableAtom) },
       ),
-    [agentId, queryClient],
+    [agentId, queryClient, store],
   )
 
   useEffect(() => {
@@ -695,8 +696,7 @@ export function useAgentConfigureSync({
     } catch (error) {
       const issues = getCallAgentPublishIssues(error, draft.prompt)
       if (issues.length) showCallAgentPublishError(issues, tAgent)
-      else
-        toast.error(error instanceof Error ? error.message : tCommon(($) => $['api.actionFailed']))
+      else toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       throw error
     } finally {
       publishInFlightRef.current = false

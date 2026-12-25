@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}}의 연결을 끊을까요?",
   "mcpServer.endsIfUnused": "미사용 시 종료",
   "mcpServer.noAgents": "연결된 에이전트가 없습니다",
-  "mcpServer.offDescription": "관리자가 켜기 전까지 에이전트를 연결할 수 없습니다. 꺼져 있는 동안 기존 연결도 작동하지 않습니다.",
+  "mcpServer.offDescription": "MCP 서버가 꺼져 있는 동안에는 에이전트를 연결할 수 없으며 기존 연결도 작동하지 않습니다.",
   "mcpServer.offTitle": "이 배포에서 MCP 서버가 꺼져 있습니다",
   "mcpServer.statusOff": "MCP: 꺼짐",
   "mcpServer.statusOn": "MCP: 켜짐",

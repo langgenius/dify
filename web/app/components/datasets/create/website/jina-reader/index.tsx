@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
 import { memo, useCallback, useState } from 'react'
@@ -12,6 +11,7 @@ import { DataSourceProvider } from '@/models/common'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -145,7 +145,7 @@ const JinaReader = ({
       } catch (e: any) {
         return {
           isError: true,
-          errorMessage: e instanceof Error ? e.message : undefined,
+          errorMessage: getErrorMessage(e),
           data: {
             data: [],
           },

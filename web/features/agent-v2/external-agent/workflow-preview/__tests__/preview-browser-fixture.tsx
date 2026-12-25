@@ -29,7 +29,7 @@ import { seedExternalAgentWorkflowQueries } from '@/test/console/external-agent-
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createExternalAgentWorkflowPreviewData } from '../defaults'
 import { isExternalAgentWorkflowPreviewData } from '../types'
 import { ExternalAgentWorkflowCanvas } from './preview-browser-canvas'

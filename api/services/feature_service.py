@@ -200,6 +200,11 @@ class FeatureService:
         return cls._is_paid_cloud_workspace(tenant_id, plan)
 
     @staticmethod
+    def is_workflow_point_and_talk_enabled() -> bool:
+        """Report whether Point and Talk canvas editing is enabled on this deployment."""
+        return dify_config.WORKFLOW_POINT_AND_TALK_ENABLED
+
+    @staticmethod
     def is_evaluation_supported() -> bool:
         """Report Evaluation's deployment availability before checking Cloud workspace plans."""
         return dify_config.ENABLE_EVALUATION and dify_config.DEPLOYMENT_EDITION in {
@@ -439,6 +444,7 @@ class FeatureService:
         )
         features.enable_skill = dify_config.ENABLE_SKILL
         features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
+        features.workflow_point_and_talk_enabled = cls.is_workflow_point_and_talk_enabled()
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 

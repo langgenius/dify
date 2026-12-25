@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 export type AgentSelectorSource = 'all' | 'dify' | 'external'
 
@@ -91,7 +91,7 @@ export function AgentSelectorContent({
       {action}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
+          to={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

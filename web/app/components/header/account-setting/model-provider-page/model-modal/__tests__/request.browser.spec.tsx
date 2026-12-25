@@ -73,7 +73,11 @@ async function setup(payload: CredentialDialogPayload = providerCredential()) {
 }
 
 it.each([
-  { failure: 'a network failure', error: networkError, message: /^requestErrors\.generic\./ },
+  {
+    failure: 'a network failure',
+    error: networkError,
+    message: /^requestErrors\.generic\.network$/,
+  },
   {
     failure: 'a 502 response',
     error: () => apiError({ status: 502, code: 'BAD_GATEWAY', message: 'Bad gateway' }),

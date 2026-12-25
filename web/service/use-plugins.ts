@@ -8,19 +8,16 @@ import type {
   PluginListResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { InfiniteData } from '@tanstack/react-query'
-import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type {
   Dependency,
   GitHubItemAndMarketPlaceDependency,
   InstallStatusResponse,
   MetaData,
   PackageDependency,
-  Permissions,
   Plugin,
   PluginDeclaration,
   PluginDetail,
   PluginTaskIcon,
-  ReferenceSetting,
   VersionInfo,
 } from '@/app/components/plugins/types'
 import type { Collection } from '@/app/components/tools/types'
@@ -31,12 +28,10 @@ import {
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cloneDeep } from 'es-toolkit/object'
-import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
 import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { hasPermission } from '@/utils/permission'
 import { consoleQuery } from './console'
 import {
   pluginTaskListInput,
@@ -381,13 +376,17 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
   })
   const {
     data,
-    error,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
+    isLoadingError,
+    isPending,
     isPlaceholderData,
     isSuccess,
+    refetch,
   } = category ? categoryQuery : legacyQuery
 
   const categoryData = category
@@ -414,13 +413,19 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
       : undefined,
     isLastPage: !hasNextPage,
     loadNextPage: () => {
-      fetchNextPage()
+      void fetchNextPage({ cancelRefetch: false })
     },
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
-    isFetching: isFetchingNextPage,
+    isLoadingError,
+    isPending,
     isPlaceholderData,
-    error,
     isSuccess,
+    refetch: () => {
+      void refetch()
+    },
   }
 }
 
@@ -639,70 +644,11 @@ export const useInstallOrUpdate = ({
   })
 }
 
-const areStringArraysEqual = (left: string[], right: string[]) => {
-  return left.length === right.length && left.every((value, index) => value === right[index])
-}
-
-const arePermissionsEqual = (left: Permissions | undefined, right: Permissions | undefined) => {
-  return (
-    left?.install_permission === right?.install_permission &&
-    left?.debug_permission === right?.debug_permission
-  )
-}
-
-const areAutoUpgradeSettingsEqual = (
-  left: AutoUpdateConfig | undefined,
-  right: AutoUpdateConfig | undefined,
-) => {
-  return (
-    left?.strategy_setting === right?.strategy_setting &&
-    left?.upgrade_time_of_day === right?.upgrade_time_of_day &&
-    left?.upgrade_mode === right?.upgrade_mode &&
-    areStringArraysEqual(left?.exclude_plugins ?? [], right?.exclude_plugins ?? []) &&
-    areStringArraysEqual(left?.include_plugins ?? [], right?.include_plugins ?? [])
-  )
-}
-
-export const useMutationReferenceSettings = ({
-  category,
-  currentReferenceSetting,
-  onSuccess,
-}: {
-  category: PluginCategoryEnum
-  currentReferenceSetting?: ReferenceSetting
-  onSuccess?: () => void
-}) => {
-  const permission = useMutation(
-    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
-  )
-  const autoUpgrade = useMutation(
-    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(),
-  )
-
-  const mutate = (payload: ReferenceSetting) => {
-    const saves: Array<Promise<unknown>> = []
-    if (!arePermissionsEqual(payload.permission, currentReferenceSetting?.permission))
-      saves.push(permission.mutateAsync({ body: payload.permission }))
-    if (!areAutoUpgradeSettingsEqual(payload.auto_upgrade, currentReferenceSetting?.auto_upgrade))
-      saves.push(
-        autoUpgrade.mutateAsync({ body: { category, auto_upgrade: payload.auto_upgrade } }),
-      )
-    // Failures are reported by the mutation cache.
-    Promise.all(saves).then(
-      () => onSuccess?.(),
-      () => {},
-    )
-  }
-
-  return { mutate, isPending: permission.isPending || autoUpgrade.isPending }
-}
-
 export const usePluginTaskList = (category?: string) => {
   const initializedRef = useRef(false)
   const queryClient = useQueryClient()
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canManagement = hasPermission(workspacePermissionKeys, 'plugin.install')
-  const query = useQuery(pluginTaskListQueryOptions({ enabled: canManagement }))
+  const { canInstall, canUpdate } = usePluginAccess()
+  const query = useQuery(pluginTaskListQueryOptions({ enabled: canInstall || canUpdate }))
   const { data, isFetched, isRefetching } = query
 
   useEffect(() => {

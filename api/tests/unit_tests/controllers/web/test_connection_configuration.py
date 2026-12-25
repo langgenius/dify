@@ -42,8 +42,16 @@ def harness(
     return harness
 
 
+@pytest.fixture(scope="module")
+def _web_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
-def client(harness: ConversationHarness, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
+def client(_web_app: Flask, harness: ConversationHarness, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
     def identity() -> tuple[App, EndUser]:
         base = harness.oauth.base
         with harness.sessions() as session:
@@ -54,10 +62,7 @@ def client(harness: ConversationHarness, monkeypatch: pytest.MonkeyPatch) -> Ite
             return app, user
 
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
-    with app.test_client() as http:
+    with _web_app.test_client() as http:
         yield http
 
 

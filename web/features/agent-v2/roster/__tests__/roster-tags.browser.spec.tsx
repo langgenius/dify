@@ -1,7 +1,6 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { AgentPermission } from '@/features/agent-v2/acl'
@@ -11,6 +10,7 @@ import { seedTags } from '@/test/console/tags'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import RosterPage from '../page'
 
 const research = { id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }

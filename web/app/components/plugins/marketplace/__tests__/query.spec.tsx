@@ -258,4 +258,25 @@ describe('useMarketplacePlugins search requests', () => {
     expect(result.current.data).toBeUndefined()
     expect(result.current.isLoading).toBe(true)
   })
+
+  it('keeps the list when only the installed plugins change', async () => {
+    mockSearchAdvanced.mockResolvedValue({
+      data: { plugins: [createMarketplacePluginFixture({ name: 'p1' })], total: 1 },
+    })
+    const { Wrapper } = createWrapper()
+    const { result, rerender } = renderHook(
+      ({ exclude, tags }) =>
+        useMarketplacePlugins({ query: 'search', exclude, tags }, { keepPreviousResults: false }),
+      { wrapper: Wrapper, initialProps: { exclude: ['a/one'], tags: ['rag', 'search'] } },
+    )
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    mockSearchAdvanced.mockReturnValue(new Promise(() => {}))
+    rerender({ exclude: ['a/one', 'b/two'], tags: ['rag', 'search'] })
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.data?.pages[0]?.plugins).toHaveLength(1)
+
+    rerender({ exclude: ['a/one', 'b/two'], tags: ['rag'] })
+    expect(result.current.data).toBeUndefined()
+  })
 })

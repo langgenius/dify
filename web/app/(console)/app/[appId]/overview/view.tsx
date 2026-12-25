@@ -1,11 +1,8 @@
-'use client'
-
-import { useSuspenseQueries } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import ChartView from './chart-view'
@@ -15,24 +12,15 @@ type OverviewViewProps = {
 }
 
 const OverviewView = ({ appId }: OverviewViewProps) => {
-  const [{ data: appDetail }, { data: userProfile }] = useSuspenseQueries({
-    queries: [
-      consoleQuery.apps.byAppId.get.queryOptions({
-        input: { params: { app_id: appId } },
-      }),
-      userProfileQueryOptions(),
-    ],
-  })
-  const currentUserId = userProfile.profile.id
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({
+      input: { params: { app_id: appId } },
+    }),
+  )
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
 
   if (!appACLCapabilities.canMonitor) return null

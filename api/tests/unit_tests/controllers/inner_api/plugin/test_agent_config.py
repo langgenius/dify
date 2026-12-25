@@ -71,11 +71,22 @@ class ConfigTarget:
         return {**self.query, "config_version_id": self.snapshot_id, "config_version_kind": "snapshot"}
 
 
+@pytest.fixture(scope="module")
+def _agent_config_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def config_target(
+    _agent_config_app: Flask,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[ConfigTarget]:
     """Register real routes and seed a workspace Agent, its config versions, and a skill archive."""
     with (
@@ -87,18 +98,20 @@ def config_target(
             INNER_API_KEY_FOR_PLUGIN=_HEADERS["X-Inner-Api-Key"],
         ),
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _agent_config_app
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         redis = RedisClientWrapper()
         redis.initialize(connection)
-        app.extensions["application_services"] = build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis,
+        monkeypatch.setitem(
+            app.extensions,
+            "application_services",
+            build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            ),
         )
-        app.register_blueprint(bp)
 
         tenant_id, account_id = str(uuid4()), str(uuid4())
         agent = Agent(tenant_id=tenant_id, name="Config Agent", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)

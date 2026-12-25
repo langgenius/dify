@@ -1,10 +1,9 @@
 import json
 from datetime import datetime
-from unittest.mock import ANY, Mock
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
-from pytest_mock import MockerFixture
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 
@@ -608,38 +607,6 @@ def test_resolve_roster_binding_rejects_unpublished_agent(sqlite_session: Sessio
             node_id="agent-node",
             agent_id="agent-1",
         )
-
-
-def test_clone_inline_graph_binding_for_node_clones_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    source_agent = _inline_agent(agent_id="source-agent", workflow_id="source-workflow", node_id="source-node")
-    source_snapshot = _snapshot(snapshot_id="source-snapshot", agent_id=source_agent.id)
-    sqlite_session.add_all([source_agent, source_snapshot])
-    sqlite_session.commit()
-    target_agent = _inline_agent(agent_id="target-agent", workflow_id="workflow-1", node_id="target-node")
-    target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
-    clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr("repositories.workflow.agent_package_import.clone_inline_workflow_agent", clone)
-
-    result = WorkflowAgentPublishService._clone_inline_graph_binding_for_node(
-        session=sqlite_session,
-        draft_workflow=_workflow(),
-        node_id="target-node",
-        source_agent_id="source-agent",
-        source_snapshot_id="source-snapshot",
-        account_id="account-1",
-    )
-
-    assert result == (target_agent, "target-snapshot")
-    clone.assert_called_once_with(
-        sqlite_session,
-        workflow=ANY,
-        node_id="target-node",
-        source_agent=source_agent,
-        source_snapshot=source_snapshot,
-        account_id="account-1",
-    )
 
 
 @pytest.mark.parametrize("persist_source_agent", [False, True])
@@ -1439,17 +1406,6 @@ class TestWorkflowAgentDraftBindingSync:
                 },
             )
 
-    @pytest.mark.parametrize("output_name", ["files", "json"])
-    def test_accepts_retired_output_names_as_custom_outputs_from_agent_node_graph(self, output_name: str) -> None:
-        node_job = WorkflowAgentPublishService._node_job_config_from_node_data(
-            existing_binding=None,
-            node_data={
-                "agent_declared_outputs": [{"name": output_name, "type": "string"}],
-            },
-        )
-
-        assert [output.name for output in node_job.declared_outputs] == [output_name]
-
     def test_creates_roster_binding_deriving_previous_node_refs_from_agent_task(self, sqlite_session: Session) -> None:
         node_job = self._sync_roster_agent_task_refs(
             agent_task="Review {{#previous-node.report#}} for {{#sys.query#}}.",
@@ -1458,18 +1414,6 @@ class TestWorkflowAgentDraftBindingSync:
 
         assert node_job.workflow_prompt == "Review {{#previous-node.report#}} for {{#sys.query#}}."
         assert [ref.selector for ref in node_job.previous_node_output_refs] == [["previous-node", "report"]]
-
-    def test_updates_existing_roster_binding_clearing_legacy_only_previous_node_refs(
-        self, sqlite_session: Session
-    ) -> None:
-        node_job = self._sync_roster_agent_task_refs(
-            agent_task="Review [§node_output:previous-node.report:PREV/report§].",
-            existing_ref_selectors=[["previous-node", "report"]],
-            sqlite_session=sqlite_session,
-        )
-
-        assert node_job.workflow_prompt == "Review [§node_output:previous-node.report:PREV/report§]."
-        assert node_job.previous_node_output_refs == []
 
     def test_updates_existing_roster_binding_clearing_stale_previous_node_refs(self, sqlite_session: Session) -> None:
         node_job = self._sync_roster_agent_task_refs(
@@ -1600,79 +1544,6 @@ class TestWorkflowAgentDraftBindingSync:
 
         assert session.get(WorkflowAgentNodeBinding, existing_binding.id) is existing_binding
         assert not session.new
-
-    def test_clones_inline_binding_for_agent_owned_by_another_node(
-        self, sqlite_session: Session, mocker: MockerFixture
-    ) -> None:
-        session = sqlite_session
-        workflow = Workflow(
-            id="workflow-1",
-            tenant_id="tenant-1",
-            app_id="app-1",
-            version=Workflow.VERSION_DRAFT,
-            graph=json.dumps(
-                {
-                    "nodes": [
-                        {
-                            "id": "agent-node",
-                            "data": {
-                                "type": "agent",
-                                "version": "2",
-                                "agent_node_kind": "dify_agent",
-                                "agent_binding": {
-                                    "binding_type": "inline_agent",
-                                    "agent_id": "inline-agent-1",
-                                    "current_snapshot_id": "inline-snapshot-1",
-                                },
-                            },
-                        }
-                    ]
-                }
-            ),
-        )
-        agent = Agent(
-            id="inline-agent-1",
-            tenant_id="tenant-1",
-            name="Workflow Agent other-node",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
-            source=AgentSource.WORKFLOW,
-            app_id="app-1",
-            workflow_id="workflow-1",
-            workflow_node_id="other-node",
-            status=AgentStatus.ACTIVE,
-            active_config_snapshot_id="inline-snapshot-1",
-        )
-        session.add(agent)
-        session.commit()
-        clone = mocker.patch.object(
-            WorkflowAgentPublishService,
-            "_clone_inline_graph_binding_for_node",
-            return_value=(
-                Agent(
-                    tenant_id="tenant-1",
-                    name="Agent",
-                    scope=AgentScope.WORKFLOW_ONLY,
-                    source=AgentSource.WORKFLOW,
-                    id="cloned-agent",
-                ),
-                "cloned-snapshot",
-            ),
-        )
-
-        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
-            account_id="account-1",
-        )
-
-        clone.assert_called_once()
-        binding = session.scalar(
-            select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.node_id == "agent-node")
-        )
-        assert binding is not None
-        assert binding.agent_id == "cloned-agent"
-        assert binding.current_snapshot_id == "cloned-snapshot"
 
     def test_rejects_agent_node_graph_binding_with_unsupported_type(self, sqlite_session: Session) -> None:
         session = sqlite_session

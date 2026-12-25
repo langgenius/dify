@@ -6,14 +6,20 @@ import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtu
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
-import { useParams, usePathname } from '@/next/navigation'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHookWithoutRouter } from '@/test/console/query-data'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createTestNavigation } from '@/test/navigation'
 import { useChat } from '../hooks'
+
+const testNavigation = createTestNavigation()
+const renderHookWithConsoleQuery = <Result, Props = void>(
+  callback: (props: Props) => Result,
+  options?: Parameters<typeof renderHookWithoutRouter<Result, Props>>[1],
+) => renderHookWithoutRouter(callback, { ...options, wrapper: testNavigation.NavigationProvider })
 
 type SseTransportCall = (url: string, fetchOptions: unknown, otherOptions: unknown) => Promise<void>
 
@@ -52,12 +58,6 @@ vi.mock('@/app/notifications', () => ({
     warning: vi.fn(),
     info: vi.fn(),
   },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({})),
-  usePathname: vi.fn(() => ''),
-  useRouter: vi.fn(() => ({})),
 }))
 
 const createAbortControllerMock = () => {
@@ -133,8 +133,7 @@ describe('useChat', () => {
     audio.getAudioPlayer
       .mockReset()
       .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
-    vi.mocked(useParams).mockReturnValue({})
-    vi.mocked(usePathname).mockReturnValue('')
+    testNavigation.navigate('/', { params: {} })
   })
 
   afterEach(() => {
@@ -691,7 +690,6 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -736,7 +734,6 @@ describe('useChat', () => {
         resumedCallbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -2101,7 +2098,6 @@ describe('useChat', () => {
           ],
         },
       ]
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
@@ -2893,15 +2889,14 @@ describe('useChat', () => {
         '/installed-apps/app-1/text-to-audio',
         false,
       ],
-      ['send', '/', { token: 'tok-1' }, '/text-to-audio', true],
-      ['resume', '/', { token: 'tok-1' }, '/text-to-audio', true],
+      ['send', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
+      ['resume', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
       ['send', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
       ['resume', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
     ])(
       '%s plays speech from %s with the correct API scope',
-      (mode, pathname, params, url, isPublic) => {
-        vi.mocked(usePathname).mockReturnValue(pathname)
-        vi.mocked(useParams).mockReturnValue(params)
+      (mode, pathname, params: Record<string, string>, url, isPublic) => {
+        testNavigation.navigate(pathname, { params })
         const tree = [
           {
             id: 'q',

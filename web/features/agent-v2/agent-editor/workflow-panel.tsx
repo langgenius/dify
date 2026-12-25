@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentConfigSnapshotSummaryResponse,
   AgentSoulConfig,
@@ -447,13 +445,11 @@ function WorkflowInlineAgentEditorContent({
       const agentSoulConfig = latestBuildDraft.data?.agent_soul
       if (!isCurrent() || latestBuildDraft.isError || !agentSoulConfig) return
 
-      if (
-        !(await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
-          validateInlineTools(agentSoulConfig),
-        ))
+      const toolsValid = await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
+        validateInlineTools(agentSoulConfig),
       )
-        return
-      if (!isCurrent()) return
+      if (!isCurrent() || !toolsValid) return
+
       const savedComposerState = await saveAgentSoulConfig(agentSoulConfig, isCurrent)
       if (!savedComposerState || !isCurrent()) return
       await discardBuildDraft({
@@ -746,7 +742,7 @@ function WorkflowInlineAgentConfigureMoreAction({
           </IconButton>
         }
       />
-      <MenuContent align="end" className="w-max min-w-44">
+      <MenuContent align="end" className="min-w-44">
         <MenuItem
           disabled={disabled}
           className="gap-2 whitespace-nowrap"

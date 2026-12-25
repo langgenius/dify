@@ -8,8 +8,11 @@ import { useWebAppStore } from '@/context/web-app-context'
 import WebAppStoreProvider from '@/context/web-app-provider'
 import { AccessMode } from '@/models/access-control'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import InstalledApp from '../index'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   getAccessMode: vi.fn(),
@@ -17,11 +20,6 @@ const mocks = vi.hoisted(() => ({
   getInstalledAppMeta: vi.fn(),
   getInstalledAppParameters: vi.fn(),
   getUserAccess: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

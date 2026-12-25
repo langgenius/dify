@@ -663,6 +663,8 @@ export const consoleRoutes: ConsoleRoutes = {
           },
         },
       },
+      workflowDictation: { post: 'POST /apps/{app_id}/workflow-dictation' },
+      workflowFragment: { post: 'POST /apps/{app_id}/workflow-fragment' },
       workflowLogExports: {
         post: 'POST /apps/{app_id}/workflow-log-exports',
         latest: { get: 'GET /apps/{app_id}/workflow-log-exports/latest' },

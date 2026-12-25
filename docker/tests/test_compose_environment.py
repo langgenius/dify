@@ -23,11 +23,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             target = self.project / source.relative_to(DOCKER_DIR)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        for source in (DOCKER_DIR / "envs/knowledge-fs-vectorstores").glob("*"):
-            if source.is_symlink():
-                target = self.project / source.relative_to(DOCKER_DIR)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.symlink_to(source.readlink(), target_is_directory=True)
         self.copy_template(
             ".env.example",
             ".env",
@@ -94,13 +89,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api",
             "api_websocket",
             "worker",
-            "worker_knowledge_fs_upgrade",
             "worker_beat",
-            "knowledge_fs_document_worker",
-            "knowledge_fs_source_worker",
-            "knowledge_fs_research_worker",
-            "knowledge_fs_maintenance_worker",
-            "knowledge_fs_dispatch_worker",
         ):
             for key in ("CONSOLE_API_URL", "CONSOLE_WEB_URL", "SERVICE_API_URL", "APP_API_URL", "APP_WEB_URL"):
                 # These must be explicitly empty to override localhost ENV values baked into images.
@@ -139,7 +128,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_ENABLED"], "false", name)
             self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_QUEUE"], "root.external-agents", name)
 
-    def test_knowledge_fs_matches_selected_dify_vector_client_with_root_precedence(self):
+    def test_dify_vector_clients_respect_root_precedence(self):
         clients = {
             "weaviate": {"WEAVIATE_ENDPOINT": "https://custom.example:443", "WEAVIATE_API_KEY": ""},
             "qdrant": {"QDRANT_URL": "http://custom:6333", "QDRANT_API_KEY": "custom-key"},
@@ -151,7 +140,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 "PGVECTOR_DATABASE": "vectors",
                 "PGVECTOR_MAX_CONNECTION": "7",
                 "PGVECTOR_PG_BIGM": "true",
-                "PGVECTOR_SSLMODE": "verify-full",
             },
             "elasticsearch": {
                 "ELASTICSEARCH_HOST": "custom.example",
@@ -163,45 +151,17 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 "ELASTICSEARCH_API_KEY": "cloud-key",
             },
         }
-        secrets = {
-            "SECRET_KEY": "app-private",
-            "TIDB_ON_QDRANT_API_KEY": "tidb-private",
-            "PGVECTOR_POSTGRES_PASSWORD": "pg-private",
-            "PGVECTOR_POSTGRES_DB": "admin-database",
-            "POSTGRES_PASSWORD": "postgres-private",
-            "WEAVIATE_AUTHENTICATION_APIKEY_ALLOWED_KEYS": "server-only-key",
-        }
-        self.override_root(secrets)
+        self.override_root({"PGVECTOR_POSTGRES_PASSWORD": "pg-private"})
         root = self.project / ".env"
         original = root.read_text()
 
         def check(provider, expected):
             services = self.render()
-            api = services["api"]["environment"]
-            for name in (
-                "knowledge_fs",
-                "knowledge_fs_document_worker",
-                "knowledge_fs_source_worker",
-                "knowledge_fs_research_worker",
-                "knowledge_fs_maintenance_worker",
-                "knowledge_fs_dispatch_worker",
-            ):
+            for name in ("api", "api_websocket", "worker", "worker_beat"):
                 values = services[name]["environment"]
-                self.assertEqual(values.get("VECTOR_STORE"), api["VECTOR_STORE"], name)
                 self.assertEqual(values["VECTOR_STORE"], provider, name)
-                if provider == "pgvector":
-                    for key in ("PGVECTOR_POSTGRES_PASSWORD", "PGVECTOR_POSTGRES_DB", "POSTGRES_PASSWORD"):
-                        self.assertFalse(values.get(key), f"{name}.{key}")
                 for key, value in expected.items():
-                    self.assertEqual(api[key], value, key)
                     self.assertEqual(values[key], value, f"{name}.{key}")
-            node = services["knowledge_fs"]["environment"]
-            for key in secrets:
-                self.assertFalse(node.get(key), key)
-            self.assertFalse(node.get("AUTHENTICATION_APIKEY_ALLOWED_KEYS"))
-            for other, keys in clients.items():
-                if other != provider:
-                    self.assertFalse(node.keys() & keys.keys(), other)
 
         check("weaviate", {"WEAVIATE_ENDPOINT": "http://weaviate:8080"})
         for provider, custom in clients.items():
@@ -233,43 +193,23 @@ class ComposeEnvironmentTests(unittest.TestCase):
                     overrides.update(
                         PGVECTOR_PORT="5432",
                         PGVECTOR_MAX_CONNECTION="3",
-                        PGVECTOR_SSLMODE="disable",
                         PGVECTOR_PG_BIGM="false",
                     )
                 self.override_root(overrides)
                 check(provider, overrides)
 
-    def test_knowledge_fs_uses_the_bundled_pgvector_client_defaults(self):
+    def test_pgvector_client_defaults_match_the_bundled_server(self):
         self.override_root({"VECTOR_STORE": "pgvector"})
         services = self.render()
         self.assertEqual(services["pgvector"]["image"], "pgvector/pgvector:pg16")
-        for name in ("knowledge_fs", "knowledge_fs_document_worker"):
-            node = services[name]["environment"]
-            for key in (
-                "PGVECTOR_HOST",
-                "PGVECTOR_PORT",
-                "PGVECTOR_USER",
-                "PGVECTOR_PASSWORD",
-                "PGVECTOR_DATABASE",
-                "PGVECTOR_PG_BIGM",
-            ):
-                self.assertEqual(node.get(key), services["api"]["environment"][key], f"{name}.{key}")
-            self.assertEqual(node.get("PGVECTOR_MAX_CONNECTION"), "5")
-            self.assertEqual(node.get("PGVECTOR_SSLMODE"), "disable")
-            self.assertFalse(node.get("POSTGRES_PASSWORD"))
-            self.assertFalse(node.get("PGVECTOR_POSTGRES_PASSWORD"))
-
-    def test_knowledge_fs_bridge_does_not_receive_vector_credentials(self):
-        for provider, key in (("tidb_on_qdrant", "TIDB_ON_QDRANT_API_KEY"), ("pgvecto-rs", "PGVECTO_RS_PASSWORD")):
-            with self.subTest(provider=provider):
-                self.override_root({"VECTOR_STORE": provider, key: "private", "QDRANT_API_KEY": "legacy-key"})
-                (self.project / f"envs/vectorstores/{provider}.env").write_text(f"{key}=file-secret\n")
-                services = self.render()
-                node = services["knowledge_fs"]["environment"]
-                self.assertEqual(node.get("VECTOR_STORE"), provider)
-                self.assertNotIn(key, node)
-                self.assertNotIn("QDRANT_API_KEY", node)
-                self.assertNotIn("WEAVIATE_API_KEY", node)
+        server = services["pgvector"]["environment"]
+        for name in ("api", "api_websocket", "worker", "worker_beat"):
+            client = services[name]["environment"]
+            self.assertEqual(client["PGVECTOR_HOST"], "pgvector", name)
+            self.assertEqual(client["PGVECTOR_PORT"], "5432", name)
+            self.assertEqual(client["PGVECTOR_USER"], server["POSTGRES_USER"], name)
+            self.assertEqual(client["PGVECTOR_PASSWORD"], server["POSTGRES_PASSWORD"], name)
+            self.assertEqual(client["PGVECTOR_DATABASE"], server["POSTGRES_DB"], name)
 
     def test_qdrant_nofile_limits_use_defaults_and_root_overrides(self):
         services = self.render()
@@ -305,14 +245,14 @@ class ComposeEnvironmentTests(unittest.TestCase):
         }
         self.override_root({**values, "COMPOSE_PROFILES": "weaviate,mysql,collaboration"})
         services = self.render()
-        for name in ("api", "api_websocket", "worker", "worker_knowledge_fs_upgrade", "worker_beat", "plugin_daemon"):
+        for name in ("api", "api_websocket", "worker", "worker_beat", "plugin_daemon"):
             for key, expected in values.items():
                 self.assertEqual(services[name]["environment"][key], expected, f"{name}.{key}")
         self.assertEqual(services["db_mysql"]["environment"]["MYSQL_ROOT_PASSWORD"], values["DB_PASSWORD"])
         self.assertEqual(services["db_mysql"]["environment"]["MYSQL_DATABASE"], "dify")
 
     def test_code_sandbox_credentials_must_be_configured_as_a_pair(self):
-        clients = ("api", "api_websocket", "worker", "worker_knowledge_fs_upgrade", "worker_beat")
+        clients = ("api", "api_websocket", "worker", "worker_beat")
         for source, target, key in (
             ("core-services/sandbox.defaults", "core-services/sandbox.env", "SANDBOX_API_KEY"),
             ("security.env.example", "security.env", "CODE_EXECUTION_API_KEY"),
@@ -338,43 +278,19 @@ class ComposeEnvironmentTests(unittest.TestCase):
         for name in clients:
             self.assertEqual(services[name]["environment"]["CODE_EXECUTION_API_KEY"], "root-sandbox-key", name)
 
-    def test_root_overrides_only_reach_mapped_inputs_on_services_without_root_env_file(self):
-        root = self.project / ".env"
-        original = root.read_text()
-        for template, target, service, local_values, root_values, expected in (
-            (
-                "vectorstores/weaviate.defaults",
-                "vectorstores/weaviate.env",
-                "weaviate",
-                {"WEAVIATE_QUERY_DEFAULTS_LIMIT": "66"},
-                {"WEAVIATE_QUERY_DEFAULTS_LIMIT": "67", "ASYNC_INDEXING": "true"},
-                {"QUERY_DEFAULTS_LIMIT": "67", "ASYNC_INDEXING": "false"},
-            ),
-            (
-                "core-services/knowledge-fs-unstructured.env.example",
-                "core-services/knowledge-fs-unstructured.env",
-                "knowledge_fs_unstructured",
-                {"PDF_RENDER_DPI": "200"},
-                {"PDF_RENDER_DPI": "72"},
-                {"PDF_RENDER_DPI": "200"},
-            ),
-        ):
-            with self.subTest(service=service):
-                self.copy_template(f"envs/{template}", f"envs/{target}", local_values)
-                local = self.project / "envs" / target
-                if service == "weaviate":
-                    local.write_text(local.read_text() + "\nASYNC_INDEXING=false\n")
-                before = self.render()[service]["environment"]
-                self.assertEqual(
-                    before.get("QUERY_DEFAULTS_LIMIT", before.get("PDF_RENDER_DPI")),
-                    "66" if service == "weaviate" else "200",
-                )
-                self.override_root(root_values)
-                values = self.render()[service]["environment"]
-                for key, value in expected.items():
-                    self.assertEqual(values[key], value, f"{service}.{key}")
-                local.unlink()
-                root.write_text(original)
+    def test_root_overrides_only_reach_mapped_weaviate_inputs(self):
+        self.copy_template(
+            "envs/vectorstores/weaviate.defaults",
+            "envs/vectorstores/weaviate.env",
+            {"WEAVIATE_QUERY_DEFAULTS_LIMIT": "66"},
+        )
+        with (self.project / "envs/vectorstores/weaviate.env").open("a") as local:
+            local.write("\nASYNC_INDEXING=false\n")
+        self.assertEqual(self.render()["weaviate"]["environment"]["QUERY_DEFAULTS_LIMIT"], "66")
+        self.override_root({"WEAVIATE_QUERY_DEFAULTS_LIMIT": "67", "ASYNC_INDEXING": "true"})
+        values = self.render()["weaviate"]["environment"]
+        self.assertEqual(values["QUERY_DEFAULTS_LIMIT"], "67")
+        self.assertEqual(values["ASYNC_INDEXING"], "false")
 
     def test_middleware_template_is_loaded_from_docker_directory(self):
         shutil.copyfile(DOCKER_DIR / "docker-compose.middleware.yaml", self.project / "docker-compose.middleware.yaml")
@@ -549,7 +465,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api",
             "api_websocket",
             "worker",
-            "worker_knowledge_fs_upgrade",
             "worker_beat",
         )
         root = self.project / ".env"
@@ -676,7 +591,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
 
         def assert_connections(expected):
             services = self.render()
-            for name in ("api", "api_websocket", "worker", "worker_knowledge_fs_upgrade", "worker_beat"):
+            for name in ("api", "api_websocket", "worker", "worker_beat"):
                 values = services[name]["environment"]
                 self.assertEqual(values["VECTOR_STORE"], "qdrant", name)
                 self.assertEqual(values["QDRANT_URL"], "http://qdrant:6333", name)
@@ -787,9 +702,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
     def test_copying_defaults_without_changes_preserves_service_values(self):
         baseline = self.render()
         for source in (DOCKER_DIR / "envs").rglob("*.defaults"):
-            # This KnowledgeFS parser file deliberately has a different override basename.
-            if source.name == "knowledge-fs-unstructured-service.defaults":
-                continue
             self.copy_template(
                 str(source.relative_to(DOCKER_DIR)),
                 str(source.relative_to(DOCKER_DIR).with_suffix(".env")),
@@ -871,13 +783,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api_websocket",
             "worker",
             "worker_external_agents",
-            "worker_knowledge_fs_upgrade",
             "worker_beat",
-            "knowledge_fs_document_worker",
-            "knowledge_fs_source_worker",
-            "knowledge_fs_research_worker",
-            "knowledge_fs_maintenance_worker",
-            "knowledge_fs_dispatch_worker",
             "plugin_daemon",
         )
         baseline = self.render()
@@ -901,20 +807,11 @@ class ComposeEnvironmentTests(unittest.TestCase):
 
     def test_consolidated_settings_reach_consumers_and_respect_root_precedence(self):
         api_services = ("api", "api_websocket")
-        worker_services = (
-            "worker",
-            "worker_knowledge_fs_upgrade",
-            "knowledge_fs_document_worker",
-            "knowledge_fs_source_worker",
-            "knowledge_fs_research_worker",
-            "knowledge_fs_maintenance_worker",
-            "knowledge_fs_dispatch_worker",
-        )
-        vector_clients = (*api_services, "worker", "worker_knowledge_fs_upgrade", "worker_beat")
+        vector_clients = (*api_services, "worker", "worker_beat")
         cases = [
             (
                 "core-services/urls.defaults",
-                ("web", *api_services, *worker_services, "worker_beat"),
+                ("web", *api_services, "worker", "worker_beat"),
                 {
                     "CONSOLE_API_URL": ("https://console-api.example.test", ""),
                     "CONSOLE_WEB_URL": ("https://console.example.test", "https://root-console.example.test"),
@@ -925,14 +822,13 @@ class ComposeEnvironmentTests(unittest.TestCase):
             ),
             (
                 "core-services/api-worker.defaults",
-                (*api_services, *worker_services, "worker_beat"),
+                (*api_services, "worker", "worker_beat"),
                 {
                     "CODE_MAX_STRING_LENGTH": ("500000", "600000"),
                     "ENABLE_OTEL": ("true", "false"),
                     "OTLP_BASE_ENDPOINT": ("http://collector:4318", "http://root-collector:4318"),
                     "CELERY_BROKER_VISIBILITY_TIMEOUT": ("10800", "14400"),
                     "OPS_TRACE_QUEUE": ("custom_traces", "root_traces"),
-                    "KNOWLEDGE_FS_BACKGROUND_POLL_INTERVAL_SECONDS": ("7", "9"),
                     "AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS": ("60", "90"),
                     "UNSTRUCTURED_API_URL": ("http://parser:8000", "http://root-parser:8000"),
                     "S3_ENDPOINT": ("https://storage.example.test", "https://root-storage.example.test"),
@@ -946,7 +842,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             ),
             (
                 "core-services/worker.defaults",
-                worker_services,
+                ("worker",),
                 {"CELERY_AUTO_SCALE": ("true", "false"), "CELERY_MIN_WORKERS": ("2", "3")},
             ),
             ("vectorstores/weaviate.defaults", vector_clients, {"WEAVIATE_TOKENIZATION": ("field", "word")}),
@@ -1010,13 +906,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api_websocket": "api",
             "worker": "worker",
             "worker_external_agents": "worker",
-            "worker_knowledge_fs_upgrade": "worker",
             "worker_beat": "worker-beat",
-            "knowledge_fs_document_worker": "worker",
-            "knowledge_fs_source_worker": "worker",
-            "knowledge_fs_research_worker": "worker",
-            "knowledge_fs_maintenance_worker": "worker",
-            "knowledge_fs_dispatch_worker": "worker",
         }
         for name, origin in expected.items():
             self.assertEqual(baseline[name]["environment"]["CONSOLE_API_URL"], f"https://{origin}.example.test")
@@ -1045,7 +935,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
         override = self.project / "envs/core-services/api-worker.env"
         override.write_text("\n".join(f"{key}={value}" for key, value in values.items()) + "\n")
         services = self.render()
-        for name in ("api", "api_websocket", "worker", "worker_knowledge_fs_upgrade", "worker_beat"):
+        for name in ("api", "api_websocket", "worker", "worker_beat"):
             for key, value in values.items():
                 self.assertEqual(services[name]["environment"][key], value, f"existing override: {name}.{key}")
 
@@ -1243,12 +1133,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api",
             "api_websocket",
             "worker",
-            "worker_knowledge_fs_upgrade",
-            "knowledge_fs_document_worker",
-            "knowledge_fs_source_worker",
-            "knowledge_fs_research_worker",
-            "knowledge_fs_maintenance_worker",
-            "knowledge_fs_dispatch_worker",
         )
         cases = {
             "PLUGIN_DAEMON_KEY": {
@@ -1260,7 +1144,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 **dict.fromkeys(api_services, "INNER_API_KEY_FOR_PLUGIN"),
                 "plugin_daemon": "DIFY_INNER_API_KEY",
                 "agent_backend": "DIFY_AGENT_INNER_API_KEY",
-                "knowledge_fs": "DIFY_INNER_API_KEY",
             },
         }
         for key, consumers in cases.items():
@@ -1269,10 +1152,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             services = self.render()
             for name, native in consumers.items():
                 self.assertEqual(services[name]["environment"][native], value, f"{name}.{native}")
-            if key == "PLUGIN_DIFY_INNER_API_KEY":
-                for name in api_services:
-                    if name.startswith("knowledge_fs_"):
-                        self.assertEqual(services[name]["environment"]["DIFY_INNER_API_KEY"], value, name)
 
     def test_websocket_uses_copied_api_settings(self):
         self.copy_template(
@@ -1342,7 +1221,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             {"NEXT_PUBLIC_ENABLE_HITL_IM": "false"},
         )
         services = self.render()
-        for name in ("api", "api_websocket", "worker", "worker_beat", "worker_knowledge_fs_upgrade"):
+        for name in ("api", "api_websocket", "worker", "worker_beat"):
             self.assertEqual(services[name]["environment"]["HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE"], "STREAM", name)
             self.assertEqual(services[name]["environment"]["HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS"], "3600", name)
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "false")
@@ -1355,7 +1234,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             }
         )
         services = self.render()
-        for name in ("api", "api_websocket", "worker", "worker_beat", "worker_knowledge_fs_upgrade"):
+        for name in ("api", "api_websocket", "worker", "worker_beat"):
             self.assertEqual(services[name]["environment"]["HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE"], "WEBHOOK", name)
             self.assertEqual(services[name]["environment"]["HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS"], "7200", name)
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "true")

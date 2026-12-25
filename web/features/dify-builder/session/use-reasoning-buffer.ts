@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderReasoningEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderReasoning } from '../types'
 import type { ScheduledFrame } from './streaming-text'
@@ -76,7 +74,7 @@ export const useDifyBuilderReasoningBuffer = () => {
 
       const revealImmediately =
         accumulated.text.length - visibleLength > STREAM_MAX_PENDING_CHARACTERS ||
-        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        document.visibilityState === 'hidden'
       let end = accumulated.text.length
       if (!revealImmediately) {
         const limit = visibleLength ? STREAM_CHARACTERS_PER_UPDATE : STREAM_FIRST_FRAME_CHARACTERS
@@ -163,7 +161,7 @@ export const useDifyBuilderReasoningBuffer = () => {
         cooldownTimeout.isStarted() &&
         (accumulated.text.length - (visibleReasoningRef.current?.text.length ?? 0) >
           STREAM_MAX_PENDING_CHARACTERS ||
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden'))
+          document.visibilityState === 'hidden')
       )
         cooldownTimeout.clear()
       if (!scheduledFrameRef.current && !cooldownTimeout.isStarted())

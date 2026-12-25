@@ -1,5 +1,3 @@
-'use client'
-
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
@@ -8,6 +6,8 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+// Components
 import FilterEmptyState from '@/app/components/base/filter-empty-state'
 import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
 import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
@@ -30,7 +30,6 @@ import { NewKnowledgeList } from '@/features/new-rag/list/new-knowledge-list'
 import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-upgrade-context'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { creatorIdsParser } from '../creator-filter-query'
@@ -43,7 +42,7 @@ import { useDatasetList } from './use-dataset-list'
 
 function LegacyList() {
   const { t } = useTranslation(['dataset'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [includeAll, setIncludeAll] = useState(false)
@@ -140,9 +139,9 @@ function LegacyList() {
         keywords={keywords}
         tagFilterValue={tagFilterValue}
         storageLimitDialog={storageLimit !== null ? storageLimitDialog : undefined}
-        onCreateDataset={() => push('/datasets/create')}
-        onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
-        onConnectDataset={() => push('/datasets/connect')}
+        onCreateDataset={() => void navigate('/datasets/create')}
+        onCreateFromPipeline={() => void navigate('/datasets/create-from-pipeline')}
+        onConnectDataset={() => void navigate('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
         onIncludeAllChange={() => setIncludeAll((prev) => !prev)}
         onKeywordsChange={setKeywords}

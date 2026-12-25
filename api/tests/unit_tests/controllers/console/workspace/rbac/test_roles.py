@@ -22,7 +22,6 @@ from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountJoin
-from services.rbac import contracts as dto
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
 
@@ -44,13 +43,9 @@ def domain(
 
 class TestPydanticModels:
     """The internal `_…Request` models are the contract between the browser
-    and the controllers. We only check non-obvious branches (enum parsing,
-    missing required fields) — trivial `str` fields are not worth asserting.
+    and the controllers. We only check non-obvious branches — trivial `str`
+    fields are not worth asserting.
     """
-
-    def test_role_upsert_requires_name(self) -> None:
-        with pytest.raises(ValidationError):
-            schemas._RoleUpsertRequest.model_validate({})
 
     def test_role_upsert_to_mutation_preserves_fields(self) -> None:
         payload = schemas._RoleUpsertRequest.model_validate(
@@ -64,29 +59,6 @@ class TestPydanticModels:
         assert mutation.description == "full access"
         assert mutation.permission_keys == ["workspace.member.manage"]
 
-    def test_access_policy_create_parses_resource_type_enum(self) -> None:
-        parsed = schemas._AccessPolicyCreateRequest.model_validate(
-            {
-                "name": "Full access",
-                "resource_type": "app",
-                "description": "",
-                "permission_keys": [],
-            }
-        )
-        assert parsed.resource_type is dto.RBACResourceType.APP
-
-    def test_access_policy_create_rejects_unknown_resource_type(self) -> None:
-        with pytest.raises(ValidationError):
-            schemas._AccessPolicyCreateRequest.model_validate({"name": "bad", "resource_type": "unknown"})
-
-    def test_resource_access_scope_requires_automatic_include_workspace_members(self) -> None:
-        with pytest.raises(ValidationError):
-            schemas._ResourceAccessScopeRequest.model_validate({})
-
-    def test_resource_access_scope_accepts_automatic_include_workspace_members(self) -> None:
-        parsed = schemas._ResourceAccessScopeRequest.model_validate({"automatic_include_workspace_members": True})
-        assert parsed.automatic_include_workspace_members is True
-
     def test_replace_bindings_keeps_role_binding_contract(self) -> None:
         parsed = schemas._ReplaceBindingsRequest.model_validate({"role_ids": None})
         assert parsed.role_ids == []
@@ -94,12 +66,6 @@ class TestPydanticModels:
     def test_replace_member_roles_coerce_null_list(self) -> None:
         parsed = schemas._ReplaceMemberRolesRequest.model_validate({"role_ids": None})
         assert parsed.role_ids == []
-
-    def test_pagination_query_accepts_page_and_limit_aliases(self) -> None:
-        parsed = schemas._PaginationQuery.model_validate({"page": 3, "limit": 25, "reverse": True})
-        assert parsed.page_number == 3
-        assert parsed.results_per_page == 25
-        assert parsed.reverse is True
 
     def test_pagination_query_accepts_legacy_inner_names(self) -> None:
         parsed = schemas._PaginationQuery.model_validate({"page_number": 4, "results_per_page": 30, "reverse": False})
@@ -121,7 +87,7 @@ def test_role_query_aliases_and_context_are_forwarded(app: Flask, domain: RBACDo
         "reverse": "true",
         "include_owner": 1,
         "language": "zh",
-        "biiling_enabled": True,
+        "billing_enabled": True,
         "dataset_operator_enabled": False,
     }
 

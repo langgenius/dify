@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'
@@ -7,14 +5,13 @@ import type { AppListUrlQuery } from './query-params'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { throttle, useQueryStates } from 'nuqs'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 import { AppRetention } from '@/features/subscription-downgrade/app-retention'
-import dynamic from '@/next/dynamic'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
@@ -28,12 +25,10 @@ import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
 import { useAppListPlanLimits } from './use-app-list-plan-limits'
 
-const TagManagementDialog = dynamic(
-  () =>
-    import('@/features/tag-management/tag-management-dialog').then(
-      (mod) => mod.TagManagementDialog,
-    ),
-  { ssr: false },
+const TagManagementDialog = lazy(() =>
+  import('@/features/tag-management/tag-management-dialog').then((mod) => ({
+    default: mod.TagManagementDialog,
+  })),
 )
 
 // Marks a creation history entry that the list pushed over its own entry, so closing can
@@ -243,11 +238,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         </div>
 
         <NotionResult />
-        <TagManagementDialog
-          type="app"
-          show={showTagManagementDialog}
-          onClose={() => setShowTagManagementDialog(false)}
-        />
+        <Suspense fallback={null}>
+          <TagManagementDialog
+            type="app"
+            show={showTagManagementDialog}
+            onClose={() => setShowTagManagementDialog(false)}
+          />
+        </Suspense>
       </AppImportFileDrop>
 
       <AppListCreationModals

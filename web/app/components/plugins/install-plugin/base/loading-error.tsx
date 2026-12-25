@@ -1,4 +1,3 @@
-'use client'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CardFrame from '@/app/components/plugins/card/base/frame'

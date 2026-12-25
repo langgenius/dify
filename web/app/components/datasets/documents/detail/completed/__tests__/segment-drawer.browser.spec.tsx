@@ -11,7 +11,7 @@ import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
 

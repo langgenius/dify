@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode, RefObject } from 'react'
 import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'

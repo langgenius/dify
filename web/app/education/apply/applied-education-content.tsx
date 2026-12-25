@@ -1,5 +1,3 @@
-'use client'
-
 import type { SubscriptionModel } from '@dify/contracts/api/console/features/types.gen'
 import type {
   GetWorkspacesCurrentSummaryResponse,

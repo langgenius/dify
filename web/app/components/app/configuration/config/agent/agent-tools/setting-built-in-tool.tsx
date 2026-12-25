@@ -1,4 +1,3 @@
-'use client'
 import type { Collection, Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -215,8 +214,6 @@ function SettingBuiltInToolContentImpl({
       onChange={setTempSetting}
       formSchemas={editable}
       isEditMode={false}
-      showOnVariableMap={{}}
-      validating={false}
       readonly={readonly}
       className="space-y-3"
       itemClassName="py-0!"

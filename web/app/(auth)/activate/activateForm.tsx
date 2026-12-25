@@ -1,18 +1,18 @@
-'use client'
-import { buttonVariants } from '@langgenius/dify-ui/button'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 
 const ActivateForm = () => {
-  const router = useRouter()
-  const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const { t } = useTranslation(['login', 'common'])
+  const [searchParams] = useSearchParams()
   const workspaceID = searchParams.get('workspace_id')
   const email = searchParams.get('email')
   const token = searchParams.get('token')
@@ -25,16 +25,26 @@ const ActivateForm = () => {
       token,
     },
   }
-  const { data: checkRes } = useQuery(
+  const {
+    data: checkRes,
+    error,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery(
     consoleQuery.activate.check.get.queryOptions({
       input: token ? { query: { ...checkParams.params, token } } : skipToken,
       retry: false,
+      meta: { errorToast: false },
     }),
   )
+  const errorMessage = useRequestErrorMessage(
+    error,
+    t(($) => $['api.actionFailed'], { ns: 'common' }),
+  )
+  const isInvalid = !token || checkRes?.is_valid === false
   useDocumentTitle(
-    checkRes?.is_valid === false
-      ? t(($) => $.invalid, { ns: 'login' })
-      : t(($) => $.setYourAccount, { ns: 'login' }),
+    isInvalid ? t(($) => $.invalid, { ns: 'login' }) : t(($) => $.setYourAccount, { ns: 'login' }),
   )
 
   useEffect(() => {
@@ -43,14 +53,24 @@ const ActivateForm = () => {
       params.set('email', encodeURIComponent(checkRes.data?.email ?? ''))
       params.set('workspace_id', encodeURIComponent(checkRes.data?.workspace_id ?? ''))
       params.set('invite_token', encodeURIComponent(token as string))
-      router.replace(`/signin?${params.toString()}`)
+      void navigate(`/signin?${params.toString()}`, { replace: true })
     }
-  }, [checkRes, router, searchParams, token])
+  }, [checkRes, navigate, searchParams, token])
 
   return (
     <>
-      {!checkRes && <LoadingPlaceholder />}
-      {checkRes && !checkRes.is_valid && (
+      {!isInvalid && !checkRes && isError && (
+        <div className="flex flex-col items-center gap-3">
+          <p role="alert" className="text-center system-sm-regular text-text-tertiary">
+            {errorMessage}
+          </p>
+          <Button loading={isFetching} onClick={() => void refetch()}>
+            {t(($) => $['operation.retry'], { ns: 'common' })}
+          </Button>
+        </div>
+      )}
+      {!isInvalid && !checkRes && !isError && <LoadingPlaceholder />}
+      {isInvalid && (
         <div className="flex flex-col">
           <div className="mx-auto w-full">
             <div className="mb-3 flex h-20 w-20 items-center justify-center rounded-[20px] border border-divider-regular bg-components-option-card-option-bg p-5 text-[40px] font-bold shadow-lg">

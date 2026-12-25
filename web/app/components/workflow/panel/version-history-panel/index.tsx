@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'

@@ -1,18 +1,16 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { useNavigate } from 'react-router'
 import {
   isWorkspaceUnavailable,
   userProfileQueryOptions,
   WORKSPACE_UNAVAILABLE_PATH,
 } from '@/features/account-profile/client'
-import { useRouter } from '@/next/navigation'
 import { subscribeToWorkspaceAccessRejection } from '@/service/console/browser'
 
 export function ConsoleWorkspaceBoundary({ children }: { children: ReactNode }) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const { data: unavailable, refetch } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: ({ profile }) => isWorkspaceUnavailable(profile),
@@ -32,8 +30,8 @@ export function ConsoleWorkspaceBoundary({ children }: { children: ReactNode }) 
   }, [refetch, unavailable])
 
   useEffect(() => {
-    if (unavailable) router.replace(WORKSPACE_UNAVAILABLE_PATH)
-  }, [router, unavailable])
+    if (unavailable) void navigate(WORKSPACE_UNAVAILABLE_PATH, { replace: true })
+  }, [navigate, unavailable])
 
   return unavailable ? null : children
 }

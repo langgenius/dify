@@ -37,6 +37,7 @@ export const useWorkflowStartRun = (
     const startVariables = startNode?.data.variables || []
     const fileSettings = featuresStore!.getState().features.file
     const {
+      debugPreviewController,
       showDebugAndPreviewPanel,
       setShowDebugAndPreviewPanel,
       setShowInputsPanel,
@@ -58,6 +59,7 @@ export const useWorkflowStartRun = (
       !getTestCredentialNodes(nodes).length
     ) {
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ inputs: {}, files: [] })
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(false)
@@ -79,6 +81,7 @@ export const useWorkflowStartRun = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -118,6 +121,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({}, undefined, {
         mode: TriggerType.Schedule,
         scheduleNodeId: nodeId,
@@ -133,6 +137,7 @@ export const useWorkflowStartRun = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -170,6 +175,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Webhook,
         webhookNodeId: nodeId,
@@ -182,6 +188,7 @@ export const useWorkflowStartRun = (
     async (nodeId?: string) => {
       if (!nodeId) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -219,6 +226,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Plugin,
         pluginNodeId: nodeId,
@@ -231,6 +239,7 @@ export const useWorkflowStartRun = (
     async (nodeIds: string[]) => {
       if (!nodeIds.length) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -254,6 +263,7 @@ export const useWorkflowStartRun = (
       if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_ids: nodeIds }, undefined, {
         mode: TriggerType.All,
         allNodeIds: nodeIds,

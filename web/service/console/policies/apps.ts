@@ -30,12 +30,14 @@ import {
 import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
 
 // Readers of an app's published workflow outside the apps domain: evaluation metrics and
-// workflow pickers, roster agents that reference the workflow, and multi-environment deployments.
+// workflow pickers, roster agents that reference the workflow, multi-environment deployments, and
+// trigger subscriptions, which count the published workflows that use them.
 const publishedWorkflowReaders = [
   'byEvaluateTargetType',
   'workspaces.current.availableEvaluationWorkflows',
   'agent',
   'enterprise.appDeploy',
+  'workspaces.current.triggerProvider.byProvider.subscriptions.list',
 ]
 
 function appLogExportPolicies(

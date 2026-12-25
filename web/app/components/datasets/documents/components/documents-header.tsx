@@ -1,4 +1,3 @@
-'use client'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {

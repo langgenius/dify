@@ -1,10 +1,8 @@
-'use client'
-
 import type { Node } from '../types'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useSearchParams } from '@/next/navigation'
 import { scrollToWorkflowNode } from '../utils/node-navigation'
 import { useNodesInteractions } from './use-nodes-interactions'
 
@@ -21,7 +19,7 @@ import { useNodesInteractions } from './use-nodes-interactions'
  */
 export const useLocateNode = (nodes: Node[]) => {
   const { t } = useTranslation(['workflow'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const nodeIdFromUrl = searchParams.get('node_id')
   const { handleNodeSelect } = useNodesInteractions()
   const hasLocateRef = useRef(false)

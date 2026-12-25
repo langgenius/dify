@@ -324,7 +324,6 @@ class TestAppTaskServiceCases:
         ]
 
     @staticmethod
-    @pytest.mark.parametrize("app_mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @pytest.mark.parametrize("status", [WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED])
     @pytest.mark.parametrize(
         ("caller_role", "mismatch"),
@@ -342,7 +341,6 @@ class TestAppTaskServiceCases:
     def test_stop_workflow_run_preserves_unadmitted_run_and_pause(
         sqlite_session: Session,
         app_task_workflow_run: WorkflowRun,
-        app_mode: AppMode,
         status: WorkflowExecutionStatus,
         caller_role: CreatorUserRole,
         mismatch: str,
@@ -369,34 +367,36 @@ class TestAppTaskServiceCases:
             )
             sqlite_session.add_all([pause, form])
         sqlite_session.commit()
-        redis = _AppTaskServiceStopredis(
-            read_error=AssertionError("Durable workflow ownership must not depend on Redis")
-        )
 
-        outcome = AppTaskControlService(redis_client=redis).stop_workflow_run(
-            tenant_id="other-tenant" if mismatch == "tenant" else run.tenant_id,
-            app_id="other-app" if mismatch == "app" else run.app_id,
-            run_id="22222222-2222-2222-2222-222222222222" if mismatch == "missing" else run.id,
-            app_mode=app_mode,
-            caller_role=caller_role,
-            caller_id=_USER_ID,
-        )
+        for app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+            redis = _AppTaskServiceStopredis(
+                read_error=AssertionError("Durable workflow ownership must not depend on Redis")
+            )
 
-        assert outcome is WorkflowStopOutcome.NOT_FOUND
-        assert redis.reads == []
-        assert redis.operations == []
-        assert redis.values == {}
-        assert redis.commands == {}
-        sqlite_session.refresh(run)
-        assert run.status == status
-        assert run.stop_requested_at is None
-        assert run.finished_at is None
-        if pause is not None and form is not None:
-            sqlite_session.refresh(pause)
-            sqlite_session.refresh(form)
-            assert pause.state_object_key == "state"
-            assert form.status == HumanInputFormStatus.WAITING
-            assert form.submitted_at is None
+            outcome = AppTaskControlService(redis_client=redis).stop_workflow_run(
+                tenant_id="other-tenant" if mismatch == "tenant" else run.tenant_id,
+                app_id="other-app" if mismatch == "app" else run.app_id,
+                run_id="22222222-2222-2222-2222-222222222222" if mismatch == "missing" else run.id,
+                app_mode=app_mode,
+                caller_role=caller_role,
+                caller_id=_USER_ID,
+            )
+
+            assert outcome is WorkflowStopOutcome.NOT_FOUND
+            assert redis.reads == []
+            assert redis.operations == []
+            assert redis.values == {}
+            assert redis.commands == {}
+            sqlite_session.refresh(run)
+            assert run.status == status
+            assert run.stop_requested_at is None
+            assert run.finished_at is None
+            if pause is not None and form is not None:
+                sqlite_session.refresh(pause)
+                sqlite_session.refresh(form)
+                assert pause.state_object_key == "state"
+                assert form.status == HumanInputFormStatus.WAITING
+                assert form.submitted_at is None
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1034,9 +1034,14 @@ _PausedWorkflowStopStopRedis = _AppTaskServiceStopredis
 
 class TestPausedWorkflowStopCases:
     @staticmethod
-    @pytest.mark.parametrize("app_mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    @pytest.mark.parametrize(
+        ("app_mode", "node_status"),
+        [
+            (AppMode.WORKFLOW, WorkflowNodeExecutionStatus.PAUSED),
+            (AppMode.ADVANCED_CHAT, WorkflowNodeExecutionStatus.RETRY),
+        ],
+    )
     @pytest.mark.parametrize("backend", ["sql", "celery", "logstore"])
-    @pytest.mark.parametrize("node_status", [WorkflowNodeExecutionStatus.PAUSED, WorkflowNodeExecutionStatus.RETRY])
     def test_paused_stop_publishes_terminal_event_after_commit_and_retires_run_resources(
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],

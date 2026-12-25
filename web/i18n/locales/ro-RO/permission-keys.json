@@ -59,6 +59,8 @@
   "dataset.create_and_management": "Creează baze de cunoștințe",
   "dataset.external.connect": "Conectează baze de cunoștințe externe",
   "dataset.tag.manage": "Gestionează etichetele bazei de cunoștințe",
+  "ip_policy.manage": "Creează, editează și șterge politici IP",
+  "ip_policy.view": "Vizualizează politicile IP",
   "mcp.manage": "Gestionează MCP",
   "plugin.debug": "Depanează plugin-uri",
   "plugin.delete": "Șterge plugin-uri",
