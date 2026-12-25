@@ -159,6 +159,17 @@ export const createSseStream = <T>(
             },
           )
         }
+        if (
+          isRecord(event.data) &&
+          event.data.event === 'workflow_finished' &&
+          isRecord(event.data.data) &&
+          event.data.data.status === 'failed'
+        ) {
+          throw new APIError(
+            typeof event.data.data.error === 'string' ? event.data.data.error : 'Workflow failed',
+            { responseBody: event.data, requestId: meta.requestId },
+          )
+        }
         // Output moderation sends `message_replace` with the full answer that replaces everything streamed so far.
         if (isRecord(event.data) && event.data.event === 'message_replace') {
           text = typeof event.data.answer === 'string' ? event.data.answer : ''
