@@ -21,10 +21,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { memo, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EditAnnotationDialog from '@/app/components/app/annotation/edit-annotation-modal'
+import { AudioBtn } from '@/app/components/base/audio-btn'
 import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import { useChatConfigContext } from '../context'
 
 type OperationProps = {
@@ -502,7 +502,7 @@ function Operation({
             {config?.text_to_speech?.enabled &&
               hasPublicContent &&
               !humanInputFormDataList?.length && (
-                <NewAudioButton id={id} value={content} voice={config?.text_to_speech?.voice} />
+                <AudioBtn id={id} value={content} voice={config?.text_to_speech?.voice} />
               )}
             {hasPublicContent && !humanInputFormDataList?.length && (
               <CopyFeedback content={content} />
