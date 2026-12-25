@@ -44,6 +44,7 @@ export function ViewerContent({
   description,
   hint,
   duplicationFilter,
+  duplicateDisabled = false,
   onDuplicate,
   children,
 }: {
@@ -51,6 +52,7 @@ export function ViewerContent({
   description?: string
   hint: string
   duplicationFilter: MutationFilters
+  duplicateDisabled?: boolean
   onDuplicate: () => void
   children: ReactNode
 }) {
@@ -67,7 +69,7 @@ export function ViewerContent({
       <SheetBody className="flex flex-col gap-4">{children}</SheetBody>
       <SheetFooter>
         <p className="me-auto system-xs-regular text-text-tertiary">{hint}</p>
-        <Button loading={isDuplicating} onClick={onDuplicate}>
+        <Button loading={isDuplicating} disabled={duplicateDisabled} onClick={onDuplicate}>
           {t(($) => $['common.duplicateAction'], { ns: 'permission' })}
         </Button>
       </SheetFooter>
