@@ -9,6 +9,7 @@ from typing import ClassVar, cast
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from dify_agent.layers._inner_api_errors import _DifyInnerApiClientError
 from dify_agent.layers.dify_core_tools.configs import DifyCoreToolConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.execution_context.configs import AgentCallFileAuthority
@@ -19,25 +20,8 @@ def _is_none(value: object) -> bool:
     return value is None
 
 
-class DifyCoreToolsClientError(RuntimeError):
+class DifyCoreToolsClientError(_DifyInnerApiClientError):
     """Raised when the inner core-tools HTTP boundary fails."""
-
-    status_code: int | None
-    error_code: str | None
-    retryable: bool
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int | None = None,
-        error_code: str | None = None,
-        retryable: bool,
-    ) -> None:
-        self.status_code = status_code
-        self.error_code = error_code
-        self.retryable = retryable
-        super().__init__(message)
 
 
 class DifyCoreToolsClientConfigurationError(DifyCoreToolsClientError):

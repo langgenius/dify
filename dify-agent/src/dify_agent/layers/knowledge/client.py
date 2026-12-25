@@ -14,31 +14,15 @@ from typing import ClassVar
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from dify_agent.layers._inner_api_errors import _DifyInnerApiClientError
 from dify_agent.layers.knowledge.configs import (
     DifyKnowledgeMetadataFilteringConfig,
     DifyKnowledgeRetrievalConfig,
 )
 
 
-class DifyKnowledgeBaseClientError(RuntimeError):
+class DifyKnowledgeBaseClientError(_DifyInnerApiClientError):
     """Raised when the inner knowledge retrieval HTTP boundary fails."""
-
-    status_code: int | None
-    error_code: str | None
-    retryable: bool
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int | None = None,
-        error_code: str | None = None,
-        retryable: bool,
-    ) -> None:
-        self.status_code = status_code
-        self.error_code = error_code
-        self.retryable = retryable
-        super().__init__(message)
 
 
 class _DifyKnowledgeCaller(BaseModel):
