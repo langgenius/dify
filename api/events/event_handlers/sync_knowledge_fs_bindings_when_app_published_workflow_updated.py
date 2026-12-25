@@ -10,7 +10,13 @@ from events.app_event import app_published_workflow_was_updated
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from models.model import App
 from models.workflow import Workflow
-from repositories.knowledge_fs.publication import collect_workflow_agent_knowledge_space_ids, has_app_bindings
+from repositories.knowledge_fs.publication import (
+    collect_workflow_agent_knowledge_space_ids,
+    has_app_bindings,
+    workflow_binding_roles,
+)
+from services.knowledge_fs.app_bindings.contracts import normalize_binding_ids
+from services.knowledge_fs.cutover_runtime_gate import require_published_workspace
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.knowledge_retrieval_v2.validation import collect_control_space_ids
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
@@ -60,11 +66,16 @@ def handle(
     ):
         return
     runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
-    targets = runtime.app_bindings.authorize_bindings(
-        tenant_id=app.tenant_id,
-        actor_account_id=published_workflow.created_by,
-        control_space_ids=list(control_space_ids),
-    )
+    targets = normalize_binding_ids(control_space_ids)
+    if targets:
+        # Agent targets are only authoritative once their frozen bindings have been flushed.
+        require_published_workspace(session, app.tenant_id)
+        roles = workflow_binding_roles(
+            session, tenant_id=app.tenant_id, actor_account_id=published_workflow.created_by, control_space_ids=targets
+        )
+        runtime.product.authorize_workflow_bindings(
+            tenant_id=app.tenant_id, account_id=published_workflow.created_by, roles=roles
+        )
     runtime.binding_store.stage_authorized_bindings(
         session=session,
         tenant_id=app.tenant_id,

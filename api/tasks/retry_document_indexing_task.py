@@ -102,8 +102,8 @@ def _run_retry_document_indexing(
     retry_generations: Mapping[str, datetime | None],
 ) -> None:
     start_at = time.perf_counter()
-    with session_factory.create_session() as session:
-        try:
+    try:
+        with session_factory.create_session() as session:
             dataset = session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
             if not dataset:
                 logger.info(click.style(f"Dataset not found: {dataset_id}", fg="red"))
@@ -116,16 +116,17 @@ def _run_retry_document_indexing(
             if not tenant:
                 raise ValueError("Tenant not found")
 
-            for document_id in document_ids:
-                lease = leases[document_id]
-                lease.assert_owned()
-                document_stmt = select(Document).where(
-                    Document.id == document_id,
-                    Document.tenant_id == dataset.tenant_id,
-                    Document.dataset_id == dataset.id,
-                    Document.indexing_status.in_(_RETRY_ACTIVE_STATUSES),
-                    Document.processing_started_at == retry_generations[document_id],
-                )
+        for document_id in document_ids:
+            lease = leases[document_id]
+            lease.assert_owned()
+            document_stmt = select(Document).where(
+                Document.id == document_id,
+                Document.tenant_id == dataset.tenant_id,
+                Document.dataset_id == dataset.id,
+                Document.indexing_status.in_(_RETRY_ACTIVE_STATUSES),
+                Document.processing_started_at == retry_generations[document_id],
+            )
+            with session_factory.create_session() as session:
                 document = session.scalar(
                     document_stmt.with_for_update(of=Document).execution_options(populate_existing=True)
                 )
@@ -143,19 +144,19 @@ def _run_retry_document_indexing(
                 lease.assert_owned()
                 session.commit()
 
-                # check document limit
-                if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-                    try:
-                        features = FeatureService.get_features(tenant.id)
-                        vector_space = features.vector_space
-                        assert vector_space is not None
-                        if 0 < vector_space.limit <= vector_space.size:
-                            raise ValueError(
-                                "Your total number of documents plus the number of uploads have over the limit of "
-                                "your subscription."
-                            )
-                    except Exception as e:
-                        session.rollback()
+            # check document limit
+            if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+                try:
+                    features = FeatureService.get_features(tenant.id)
+                    vector_space = features.vector_space
+                    assert vector_space is not None
+                    if 0 < vector_space.limit <= vector_space.size:
+                        raise ValueError(
+                            "Your total number of documents plus the number of uploads have over the limit of "
+                            "your subscription."
+                        )
+                except Exception as e:
+                    with session_factory.create_session() as session:
                         current = session.scalar(
                             document_stmt.where(Document.indexing_status == IndexingStatus.PARSING)
                             .with_for_update(of=Document)
@@ -165,51 +166,49 @@ def _run_retry_document_indexing(
                             mark_document_indexing_error(current, str(e))
                         lease.assert_owned()
                         session.commit()
-                        continue
+                    continue
 
-                logger.info(click.style(f"Start retry document: {document_id}", fg="green"))
-                try:
-                    # clean old data
-                    from extensions.application_services.knowledge import build_index_maintenance
+            logger.info(click.style(f"Start retry document: {document_id}", fg="green"))
+            try:
+                # clean old data
+                from extensions.application_services.knowledge import build_index_maintenance
 
-                    index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
+                index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
 
+                with session_factory.create_session() as session:
                     segments = session.scalars(
                         select(DocumentSegment).where(DocumentSegment.document_id == document_id)
                     ).all()
                     index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
-                    if index_node_ids:
-                        session.commit()
-                        # delete from vector index
-                        lease.assert_owned()
-                        index_processor.clean(
-                            dataset,
-                            index_node_ids,
-                            with_keywords=True,
-                            delete_child_chunks=True,
-                            maintenance=build_index_maintenance(session_factory.get_session_maker()),
-                        )
-                        lease.assert_owned()
-
-                    document_ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
-                    session.commit()
-
-                    runtime_mode = dataset.runtime_mode
+                if index_node_ids:
+                    # delete from vector index
+                    lease.assert_owned()
+                    index_processor.clean(
+                        dataset,
+                        index_node_ids,
+                        with_keywords=True,
+                        delete_child_chunks=True,
+                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                    )
                     lease.assert_owned()
 
-                    if runtime_mode == "rag_pipeline":
-                        application_services().knowledge.pipeline.runs.retry_document(document_ref, user_id)
-                    else:
-                        indexing_service = build_document_indexing_service(
-                            session_factory=session_factory.get_session_maker(), enforce_vector_space_admission=True
-                        )
-                        indexing_service.run([document_ref], owned_leases={document_id: lease})
-                    lease.assert_owned()
-                except KnowledgeIndexingLeaseLostError:
-                    session.rollback()
-                    raise
-                except Exception as ex:
-                    session.rollback()
+                document_ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
+
+                runtime_mode = dataset.runtime_mode
+                lease.assert_owned()
+
+                if runtime_mode == "rag_pipeline":
+                    application_services().knowledge.pipeline.runs.retry_document(document_ref, user_id)
+                else:
+                    indexing_service = build_document_indexing_service(
+                        session_factory=session_factory.get_session_maker(), enforce_vector_space_admission=True
+                    )
+                    indexing_service.run([document_ref], owned_leases={document_id: lease})
+                lease.assert_owned()
+            except KnowledgeIndexingLeaseLostError:
+                raise
+            except Exception as ex:
+                with session_factory.create_session() as session:
                     document = session.scalar(
                         select(Document)
                         .where(
@@ -226,16 +225,16 @@ def _run_retry_document_indexing(
                         session.add(document)
                         lease.assert_owned()
                         session.commit()
-                    logger.info(click.style(str(ex), fg="yellow"))
-                    logger.exception("retry_document_indexing_task failed, document_id: %s", document_id)
-                lease.assert_owned()
-            end_at = time.perf_counter()
-            logger.info(click.style(f"Retry dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
-        except Exception:
-            logger.exception(
-                "retry_document_indexing_task failed, dataset_id: %s, document_ids: %s", dataset_id, document_ids
-            )
-            raise
+                logger.info(click.style(str(ex), fg="yellow"))
+                logger.exception("retry_document_indexing_task failed, document_id: %s", document_id)
+            lease.assert_owned()
+        end_at = time.perf_counter()
+        logger.info(click.style(f"Retry dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
+    except Exception:
+        logger.exception(
+            "retry_document_indexing_task failed, dataset_id: %s, document_ids: %s", dataset_id, document_ids
+        )
+        raise
 
 
 def _fail_unstarted_retries(retry_generations: Mapping[str, datetime | None], error: Exception) -> None:

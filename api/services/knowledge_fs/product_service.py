@@ -208,19 +208,28 @@ class KnowledgeFSProductService:
             role,
             rbac_permissions.get(control_space.id, frozenset()),
         )
-        if not local_role_allows(role, permission) or permission not in permission_keys:
-            if (
-                permission is not KnowledgeFSProductPermission.READ
-                and local_role_allows(role, KnowledgeFSProductPermission.READ)
-                and KnowledgeFSProductPermission.READ in permission_keys
-            ):
-                raise PermissionError("KnowledgeFS operation is not allowed")
-            raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
+        _require_permission(role, permission_keys, permission)
         if require_active and (
             control_space.state is not KnowledgeFSControlSpaceState.ACTIVE or control_space.knowledge_space_id is None
         ):
             raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
         return AuthorizedKnowledgeFSControlSpace(control_space, permission, permission_keys, revision)
+
+    def authorize_workflow_bindings(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
+    ) -> None:
+        """Require read and query rights for the complete publication snapshot in one RBAC lookup."""
+        grants = self._rbac.permission_keys_by_control_space(
+            tenant_id=tenant_id, account_id=account_id, control_space_ids=tuple(roles)
+        )
+        for space_id, role in roles.items():
+            permissions = effective_product_permissions(role, grants.get(space_id, frozenset()))
+            _require_permission(role, permissions, KnowledgeFSProductPermission.READ)
+            _require_permission(role, permissions, KnowledgeFSProductPermission.QUERY)
 
     def get_space(
         self,
@@ -436,6 +445,22 @@ def _space_response(
         technical_summary=summary,
         updated_at=space.updated_at,
     )
+
+
+def _require_permission(
+    role: KnowledgeFSControlSpacePermissionRole | None,
+    permission_keys: tuple[KnowledgeFSProductPermission, ...],
+    permission: KnowledgeFSProductPermission,
+) -> None:
+    """Conceal inaccessible spaces while distinguishing insufficient permissions on a readable space."""
+    if not local_role_allows(role, permission) or permission not in permission_keys:
+        if (
+            permission is not KnowledgeFSProductPermission.READ
+            and local_role_allows(role, KnowledgeFSProductPermission.READ)
+            and KnowledgeFSProductPermission.READ in permission_keys
+        ):
+            raise PermissionError("KnowledgeFS operation is not allowed")
+        raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
 
 
 __all__ = ["AuthorizedKnowledgeFSControlSpace", "KnowledgeFSProductService"]

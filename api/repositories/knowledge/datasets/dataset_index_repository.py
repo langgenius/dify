@@ -8,6 +8,7 @@ from models.enums import IndexingStatus
 from repositories.knowledge.datasets.dataset_read_repository import get_dataset_doc_form
 from repositories.knowledge.documents.document_repository import lock_index_target
 from repositories.knowledge.segments.segment_query_repository import index_chunks
+from services.knowledge.datasets.contracts import DatasetIndexAction
 from services.knowledge.entities.document import Document as Chunk
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.contracts import IndexDataset
@@ -25,8 +26,11 @@ class DatasetIndexRepository:
                 return None
             return IndexDataset.model_validate(dataset), get_dataset_doc_form(dataset, session=session)
 
-    def start_documents(self, ref: DatasetRef, *, claim: bool = True) -> tuple[str, ...] | None:
-        """Claim completed documents under row locks. Return None if any active writer still needs the collection."""
+    def start_documents(self, ref: DatasetRef, *, action: str) -> tuple[str, ...] | None:
+        """Claim completed documents under row locks. Only ADD can coexist with other active documents.
+
+        Every action that can delete a collection must wait for its writers before claiming any rows.
+        """
         with self._sessions.begin() as session:
             scope = (Document.tenant_id == ref.tenant_id, Document.dataset_id == ref.dataset_id)
             rows = session.execute(
@@ -40,9 +44,9 @@ class DatasetIndexRepository:
                 .with_for_update()
             ).all()
             ids = tuple(doc_id for doc_id, status in rows if status == IndexingStatus.COMPLETED)
-            if len(ids) != len(rows):
+            if action != DatasetIndexAction.ADD and len(ids) != len(rows):
                 return None
-            if not claim:
+            if action == DatasetIndexAction.REMOVE:
                 return ()
             if ids:
                 session.execute(

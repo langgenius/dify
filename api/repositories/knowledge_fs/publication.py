@@ -6,11 +6,13 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from enums.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from models.agent import AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig
-from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType
+from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType, KnowledgeFSControlSpace
 from models.workflow import Workflow
 from repositories.knowledge_fs.app_bindings import lock_app
+from repositories.sqlalchemy_knowledge_fs_control_space_repository import resolve_local_roles
 from services.knowledge_fs.app_bindings.contracts import normalize_binding_ids
 
 
@@ -115,3 +117,16 @@ def collect_workflow_agent_knowledge_space_ids(*, session: Session, workflow: Wo
             for binding in AgentSoulConfig.model_validate(snapshot.config_snapshot_dict).knowledge.spaces
         )
     )
+
+
+def workflow_binding_roles(
+    session: Session, *, tenant_id: str, actor_account_id: str, control_space_ids: list[str]
+) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
+    """Read only the tenant's published targets in the caller's transaction, denying absent spaces."""
+    spaces = session.scalars(
+        select(KnowledgeFSControlSpace).where(
+            KnowledgeFSControlSpace.tenant_id == tenant_id, KnowledgeFSControlSpace.id.in_(control_space_ids)
+        )
+    ).all()
+    roles = resolve_local_roles(session, control_spaces=spaces, account_id=actor_account_id)
+    return {space_id: roles.get(space_id) for space_id in control_space_ids}

@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from core.db.session_factory import get_session_maker
 from core.workflow.nodes.knowledge_index.protocols import IndexProcessorProtocol
 from extensions.application_services.data_sources import (
     WebsiteSourceServices,
@@ -152,6 +151,8 @@ from tasks.enable_segments_to_index_task import enable_segments_to_index_task
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeServices:
+    dataset_index_update: DatasetIndexUpdateService
+    unused_dataset_cleanup: Callable[[], UnusedDatasetCleanupService]
     check_rate_limit: Callable[[str], None]
     admission: DatasetAdmissionService
     metadata: MetadataService
@@ -173,18 +174,16 @@ class KnowledgeServices:
     upgrades: KnowledgeUpgradeApplicationService
 
 
-def build_dataset_index_update_service() -> DatasetIndexUpdateService:
+def build_dataset_index_update_service(sessions: sessionmaker[Session]) -> DatasetIndexUpdateService:
     """Bind both dataset workers to the configured database without opening a transaction."""
-    sessions = get_session_maker()
     return DatasetIndexUpdateService(
         store=DatasetIndexRepository(sessions),
         open_index=partial(DatasetIndexAdapter, maintenance=build_index_maintenance(sessions)),
     )
 
 
-def build_unused_dataset_cleanup_service() -> UnusedDatasetCleanupService:
+def build_unused_dataset_cleanup_service(sessions: sessionmaker[Session]) -> UnusedDatasetCleanupService:
     """Bind cleanup to worker storage and preserve the existing order and scope of the two windows."""
-    sessions = get_session_maker()
     return UnusedDatasetCleanupService(
         store=UnusedDatasetCleanupRepository(sessions),
         open_index=partial(DatasetIndexAdapter, maintenance=build_index_maintenance(sessions)),
@@ -406,6 +405,8 @@ def build_knowledge_services(
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
     )
     return KnowledgeServices(
+        dataset_index_update=build_dataset_index_update_service(database_client),
+        unused_dataset_cleanup=partial(build_unused_dataset_cleanup_service, database_client),
         vectors=vectors,
         summaries=summaries,
         check_rate_limit=limits.check_rate_limit,

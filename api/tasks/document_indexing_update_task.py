@@ -130,34 +130,33 @@ def _run_document_indexing_update_task(
             # Persist the parsing status before vector cleanup and extraction.
             session.commit()
 
-            try:
-                from extensions.application_services.knowledge import build_index_maintenance
+        try:
+            from extensions.application_services.knowledge import build_index_maintenance
 
-                index_processor = IndexProcessorFactory(index_type).init_index_processor()
-                if index_node_ids:
-                    lease.assert_owned()
-                    index_processor.clean(
-                        dataset,
-                        index_node_ids,
-                        with_keywords=True,
-                        delete_child_chunks=True,
-                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
+            index_processor = IndexProcessorFactory(index_type).init_index_processor()
+            if index_node_ids:
+                lease.assert_owned()
+                index_processor.clean(
+                    dataset,
+                    index_node_ids,
+                    with_keywords=True,
+                    delete_child_chunks=True,
+                    maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                )
+                lease.assert_owned()
+                end_at = time.perf_counter()
+                logger.info(
+                    click.style(
+                        f"Cleaned document when document update data source or process rule: {document_id} "
+                        f"latency: {end_at - start_at}",
+                        fg="green",
                     )
-                    lease.assert_owned()
-                    end_at = time.perf_counter()
-                    logger.info(
-                        click.style(
-                            f"Cleaned document when document update data source or process rule: {document_id} "
-                            f"latency: {end_at - start_at}",
-                            fg="green",
-                        )
-                    )
-            except KnowledgeIndexingLeaseLostError:
-                session.rollback()
-                raise
-            except Exception:
-                logger.exception("Failed to clean document index during update, document_id: %s", document_id)
-                session.rollback()
+                )
+        except KnowledgeIndexingLeaseLostError:
+            raise
+        except Exception:
+            logger.exception("Failed to clean document index during update, document_id: %s", document_id)
+            with session_factory.create_session() as session:
                 document = session.scalar(
                     select(Document)
                     .where(
@@ -174,14 +173,13 @@ def _run_document_indexing_update_task(
                 document.processing_started_at = naive_utc_now()
                 session.commit()
 
-            indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
-            document_refs = [DatasetRef(document.tenant_id, document.dataset_id).document(document.id)]
-            session.commit()
-            lease.assert_owned()
-            indexing_service.run(document_refs, owned_leases={document.id: lease})
+        indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
+        document_refs = [DatasetRef(document.tenant_id, document.dataset_id).document(document.id)]
+        lease.assert_owned()
+        indexing_service.run(document_refs, owned_leases={document.id: lease})
 
-            end_at = time.perf_counter()
-            logger.info(click.style(f"update document: {document.id} latency: {end_at - start_at}", fg="green"))
+        end_at = time.perf_counter()
+        logger.info(click.style(f"update document: {document.id} latency: {end_at - start_at}", fg="green"))
     except DocumentIsPausedError as ex:
         logger.info(click.style(str(ex), fg="yellow"))
         has_error = True

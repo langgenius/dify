@@ -26,7 +26,7 @@ class DatasetIndexStore(Protocol):
     """
 
     def target(self, dataset_id: str) -> tuple[IndexDataset, str | None] | None: ...
-    def start_documents(self, ref: DatasetRef, *, claim: bool = True) -> tuple[str, ...] | None:
+    def start_documents(self, ref: DatasetRef, *, action: str) -> tuple[str, ...] | None:
         """Return claimed IDs, an empty tuple for an idle index, or None when another batch owns the work."""
         ...
 
@@ -52,7 +52,7 @@ class DatasetIndexUpdateService:
         index = self.open_index(form or IndexStructureType.PARAGRAPH_INDEX)
         scope = DatasetRef(dataset.tenant_id, dataset.id)
         removing = action == DatasetIndexAction.REMOVE
-        document_ids = self.store.start_documents(scope, claim=not removing)
+        document_ids = self.store.start_documents(scope, action=action)
         if document_ids is None:
             raise DatasetIndexBusyError(dataset_id)
         if removing:

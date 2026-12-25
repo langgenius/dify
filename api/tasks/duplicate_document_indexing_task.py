@@ -6,7 +6,7 @@ from contextlib import ExitStack
 import click
 from celery import Task, shared_task
 from redis.exceptions import RedisError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from configs import dify_config
 from core.db.session_factory import session_factory
@@ -182,33 +182,34 @@ def _run_duplicate_document_indexing_task(
     documents: list[Document] = []
     start_at = time.perf_counter()
 
-    with session_factory.create_session() as session:
-        try:
+    try:
+        with session_factory.create_session() as session:
             dataset = session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
             if dataset is None:
                 logger.info(click.style(f"Dataset not found: {dataset_id}", fg="red"))
                 return
 
-            # check document limit
-            if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-                features = FeatureService.get_features(dataset.tenant_id)
-                try:
-                    vector_space = features.vector_space
-                    assert vector_space is not None
-                    count = len(document_ids)
-                    if features.billing.subscription.plan == CloudPlan.SANDBOX and count > 1:
-                        raise ValueError("Your current plan does not support batch upload, please upgrade your plan.")
-                    batch_upload_limit = int(dify_config.BATCH_UPLOAD_LIMIT)
-                    if count > batch_upload_limit:
-                        raise ValueError(f"You have reached the batch upload limit of {batch_upload_limit}.")
-                    current = int(getattr(vector_space, "size", 0) or 0)
-                    limit = int(getattr(vector_space, "limit", 0) or 0)
-                    if limit > 0 and (current + count) > limit:
-                        raise ValueError(
-                            "Your total number of documents plus the number of uploads have exceeded the limit of "
-                            "your subscription."
-                        )
-                except Exception as e:
+        # check document limit
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+            features = FeatureService.get_features(dataset.tenant_id)
+            try:
+                vector_space = features.vector_space
+                assert vector_space is not None
+                count = len(document_ids)
+                if features.billing.subscription.plan == CloudPlan.SANDBOX and count > 1:
+                    raise ValueError("Your current plan does not support batch upload, please upgrade your plan.")
+                batch_upload_limit = int(dify_config.BATCH_UPLOAD_LIMIT)
+                if count > batch_upload_limit:
+                    raise ValueError(f"You have reached the batch upload limit of {batch_upload_limit}.")
+                current = int(getattr(vector_space, "size", 0) or 0)
+                limit = int(getattr(vector_space, "limit", 0) or 0)
+                if limit > 0 and (current + count) > limit:
+                    raise ValueError(
+                        "Your total number of documents plus the number of uploads have exceeded the limit of "
+                        "your subscription."
+                    )
+            except Exception as e:
+                with session_factory.create_session() as session:
                     documents = list(
                         session.scalars(
                             select(Document).where(Document.id.in_(document_ids), Document.dataset_id == dataset_id)
@@ -221,82 +222,86 @@ def _run_duplicate_document_indexing_task(
                             document.stopped_at = naive_utc_now()
                             session.add(document)
                     session.commit()
-                    return
+                return
 
+        with session_factory.create_session() as session:
             documents = list(
                 session.scalars(
                     select(Document).where(Document.id.in_(document_ids), Document.dataset_id == dataset_id)
                 ).all()
             )
 
-            for document in documents:
-                lease = leases[document.id]
-                lease.assert_owned()
-                logger.info(click.style(f"Start process document: {document.id}", fg="green"))
+        for document in documents:
+            lease = leases[document.id]
+            lease.assert_owned()
+            logger.info(click.style(f"Start process document: {document.id}", fg="green"))
 
-                # clean old data
-                index_type = document.doc_form
-                from extensions.application_services.knowledge import build_index_maintenance
+            # clean old data
+            index_type = document.doc_form
+            from extensions.application_services.knowledge import build_index_maintenance
 
-                index_processor = IndexProcessorFactory(index_type).init_index_processor()
+            index_processor = IndexProcessorFactory(index_type).init_index_processor()
 
+            with session_factory.create_session() as session:
                 segments = session.scalars(
                     select(DocumentSegment).where(DocumentSegment.document_id == document.id)
                 ).all()
-                if segments:
-                    index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+            if segments:
+                index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
 
-                    session.commit()
-                    if index_node_ids:
-                        # delete from vector index
-                        index_processor.clean(
-                            dataset,
-                            index_node_ids,
-                            with_keywords=True,
-                            delete_child_chunks=False,
-                            maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                if index_node_ids:
+                    # delete from vector index
+                    index_processor.clean(
+                        dataset,
+                        index_node_ids,
+                        with_keywords=True,
+                        delete_child_chunks=False,
+                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                    )
+                lease.assert_owned()
+
+                segment_ids = [segment.id for segment in segments]
+                with session_factory.get_session_maker().begin() as session:
+                    session.execute(
+                        delete(ChildChunk).where(
+                            ChildChunk.tenant_id == document.tenant_id,
+                            ChildChunk.dataset_id == dataset_id,
+                            ChildChunk.document_id == document.id,
+                            ChildChunk.segment_id.in_(segment_ids),
                         )
+                    )
+                    segment_delete_stmt = delete(DocumentSegment).where(DocumentSegment.id.in_(segment_ids))
+                    session.execute(segment_delete_stmt)
                     lease.assert_owned()
 
-                    segment_ids = [segment.id for segment in segments]
-                    if segment_ids:
-                        session.execute(
-                            delete(ChildChunk).where(
-                                ChildChunk.tenant_id == document.tenant_id,
-                                ChildChunk.dataset_id == dataset_id,
-                                ChildChunk.document_id == document.id,
-                                ChildChunk.segment_id.in_(segment_ids),
-                            )
-                        )
-                        segment_delete_stmt = delete(DocumentSegment).where(DocumentSegment.id.in_(segment_ids))
-                        session.execute(segment_delete_stmt)
-                    lease.assert_owned()
-                    session.commit()
-
-                document.indexing_status = IndexingStatus.PARSING
-                document.processing_started_at = naive_utc_now()
-                session.add(document)
-            indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
-            document_refs = [DatasetRef(doc.tenant_id, doc.dataset_id).document(doc.id) for doc in documents]
-            # Do not keep segment deletions or parsing status changes open during extraction.
-            session.commit()
+        with session_factory.get_session_maker().begin() as session:
             for document in documents:
                 leases[document.id].assert_owned()
-            indexing_service.run(
-                document_refs,
-                owned_leases={document.id: leases[document.id] for document in documents},
-            )
-            end_at = time.perf_counter()
-            logger.info(click.style(f"Processed dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
-        except DocumentIsPausedError as ex:
-            session.rollback()
-            logger.info(click.style(str(ex), fg="yellow"))
-        except KnowledgeIndexingLeaseLostError:
-            session.rollback()
-            raise
-        except Exception:
-            session.rollback()
-            logger.exception("duplicate_document_indexing_task failed, dataset_id: %s", dataset_id)
+                session.execute(
+                    update(Document)
+                    .where(
+                        Document.id == document.id,
+                        Document.dataset_id == dataset_id,
+                        Document.tenant_id == dataset.tenant_id,
+                    )
+                    .values(indexing_status=IndexingStatus.PARSING, processing_started_at=naive_utc_now())
+                )
+        indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
+        document_refs = [DatasetRef(doc.tenant_id, doc.dataset_id).document(doc.id) for doc in documents]
+        for document in documents:
+            leases[document.id].assert_owned()
+        indexing_service.run(
+            document_refs,
+            owned_leases={document.id: leases[document.id] for document in documents},
+        )
+        end_at = time.perf_counter()
+        logger.info(click.style(f"Processed dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
+    except DocumentIsPausedError as ex:
+        logger.info(click.style(str(ex), fg="yellow"))
+    except KnowledgeIndexingLeaseLostError:
+        raise
+    except Exception:
+        logger.exception("duplicate_document_indexing_task failed, dataset_id: %s", dataset_id)
 
 
 @shared_task(

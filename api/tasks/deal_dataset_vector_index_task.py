@@ -12,9 +12,9 @@ logger = logging.getLogger(__name__)
 
 def run_dataset_index_update(dataset_id: str, action: str) -> None:
     """Retry contention in either worker and log provider failures."""
-    from extensions.application_services.knowledge import build_dataset_index_update_service
+    from extensions.ext_application_services import application_services
 
-    service = build_dataset_index_update_service()
+    service = application_services().knowledge.dataset_index_update
     try:
         service.execute(dataset_id, action)
     except DatasetIndexBusyError:

@@ -238,17 +238,17 @@ def _run_website_document_sync(
         indexing_lease.assert_owned()
         resume_status = document.indexing_status
 
-        # INDEXING resumes already-persisted chunks and no longer needs the
-        # external website source. Earlier phases still need executable source
-        # identity before they can safely restart extraction.
-        if resume_status != IndexingStatus.INDEXING:
-            try:
-                _validate_website_source_identity(
-                    tenant_id=tenant_id,
-                    source_info=document.data_source_info_dict,
-                )
-            except Exception as error:
-                session.rollback()
+    # INDEXING resumes already-persisted chunks and no longer needs the
+    # external website source. Earlier phases still need executable source
+    # identity before they can safely restart extraction.
+    if resume_status != IndexingStatus.INDEXING:
+        try:
+            _validate_website_source_identity(
+                tenant_id=tenant_id,
+                source_info=document.data_source_info_dict,
+            )
+        except Exception as error:
+            with session_factory.create_session() as session:
                 locked_document = _lock_document(session, document_ref)
                 sync_lease.assert_owned()
                 indexing_lease.assert_owned()
@@ -269,24 +269,22 @@ def _run_website_document_sync(
                     sync_lease.assert_owned()
                     indexing_lease.assert_owned()
                     session.commit()
-                logger.warning(
-                    "Website sync source identity is not executable: document_id=%s", document_id, exc_info=True
-                )
-                return
+            logger.warning("Website sync source identity is not executable: document_id=%s", document_id, exc_info=True)
+            return
 
-        # check document limit
-        if resume_status != IndexingStatus.INDEXING and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            features = FeatureService.get_features(dataset.tenant_id)
-            try:
-                vector_space = features.vector_space
-                assert vector_space is not None
-                if 0 < vector_space.limit <= vector_space.size:
-                    raise ValueError(
-                        "Your total number of documents plus the number of uploads have over the limit of "
-                        "your subscription."
-                    )
-            except Exception as e:
-                session.rollback()
+    # check document limit
+    if resume_status != IndexingStatus.INDEXING and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+        features = FeatureService.get_features(dataset.tenant_id)
+        try:
+            vector_space = features.vector_space
+            assert vector_space is not None
+            if 0 < vector_space.limit <= vector_space.size:
+                raise ValueError(
+                    "Your total number of documents plus the number of uploads have over the limit of "
+                    "your subscription."
+                )
+        except Exception as e:
+            with session_factory.create_session() as session:
                 locked_document = _lock_document(session, document_ref)
                 sync_lease.assert_owned()
                 indexing_lease.assert_owned()
@@ -299,27 +297,28 @@ def _run_website_document_sync(
                 sync_lease.assert_owned()
                 indexing_lease.assert_owned()
                 session.commit()
-                return
+            return
 
-        logger.info(click.style(f"Start sync website document: {document_id}", fg="green"))
-        try:
+    logger.info(click.style(f"Start sync website document: {document_id}", fg="green"))
+    try:
+        sync_lease.assert_owned()
+        indexing_lease.assert_owned()
+        indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
+        if resume_status == IndexingStatus.INDEXING:
+            indexing_service.run_in_indexing_status(document_ref, owned_lease=indexing_lease)
             sync_lease.assert_owned()
-            indexing_lease.assert_owned()
-            indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
-            if resume_status == IndexingStatus.INDEXING:
-                indexing_service.run_in_indexing_status(document_ref, owned_lease=indexing_lease)
-                sync_lease.assert_owned()
-                return
-            if resume_status == IndexingStatus.SPLITTING:
-                indexing_service.run_in_splitting_status(document_ref, owned_lease=indexing_lease)
-                sync_lease.assert_owned()
-                return
+            return
+        if resume_status == IndexingStatus.SPLITTING:
+            indexing_service.run_in_splitting_status(document_ref, owned_lease=indexing_lease)
+            sync_lease.assert_owned()
+            return
 
-            # clean old data
-            from extensions.application_services.knowledge import build_index_maintenance
+        # clean old data
+        from extensions.application_services.knowledge import build_index_maintenance
 
-            index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
+        index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
 
+        with session_factory.create_session() as session:
             segments = session.scalars(
                 select(DocumentSegment).where(
                     DocumentSegment.tenant_id == tenant_id,
@@ -327,24 +326,24 @@ def _run_website_document_sync(
                     DocumentSegment.document_id == document_id,
                 )
             ).all()
-            if segments:
-                index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
-                # delete from vector index
-                if index_node_ids:
-                    sync_lease.assert_owned()
-                    indexing_lease.assert_owned()
-                    session.commit()
-                    index_processor.clean(
-                        dataset,
-                        index_node_ids,
-                        with_keywords=True,
-                        delete_child_chunks=True,
-                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
-                    )
-                    sync_lease.assert_owned()
-                    indexing_lease.assert_owned()
+        if segments:
+            index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+            # delete from vector index
+            if index_node_ids:
+                sync_lease.assert_owned()
+                indexing_lease.assert_owned()
+                index_processor.clean(
+                    dataset,
+                    index_node_ids,
+                    with_keywords=True,
+                    delete_child_chunks=True,
+                    maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                )
+                sync_lease.assert_owned()
+                indexing_lease.assert_owned()
 
-            segment_ids = [segment.id for segment in segments]
+        segment_ids = [segment.id for segment in segments]
+        with session_factory.create_session() as session:
             if segment_ids:
                 segment_delete_stmt = delete(DocumentSegment).where(
                     DocumentSegment.id.in_(segment_ids),
@@ -367,13 +366,12 @@ def _run_website_document_sync(
             sync_lease.assert_owned()
             indexing_lease.assert_owned()
             session.commit()
-            indexing_service.run([document_ref], owned_leases={document_id: indexing_lease})
-            sync_lease.assert_owned()
-        except KnowledgeIndexingLeaseLostError:
-            session.rollback()
-            raise
-        except Exception as ex:
-            session.rollback()
+        indexing_service.run([document_ref], owned_leases={document_id: indexing_lease})
+        sync_lease.assert_owned()
+    except KnowledgeIndexingLeaseLostError:
+        raise
+    except Exception as ex:
+        with session_factory.create_session() as session:
             # A replacement owner may already be processing a newer WAITING
             # generation. Never use this worker's stale ORM state after loss.
             locked_document = _lock_document(session, document_ref)
@@ -387,7 +385,7 @@ def _run_website_document_sync(
                 sync_lease.assert_owned()
                 indexing_lease.assert_owned()
                 session.commit()
-            logger.info(click.style(str(ex), fg="yellow"))
-            logger.exception("sync_website_document_indexing_task failed, document_id: %s", document_id)
-        end_at = time.perf_counter()
-        logger.info(click.style(f"Sync document: {document_id} latency: {end_at - start_at}", fg="green"))
+        logger.info(click.style(str(ex), fg="yellow"))
+        logger.exception("sync_website_document_indexing_task failed, document_id: %s", document_id)
+    end_at = time.perf_counter()
+    logger.info(click.style(f"Sync document: {document_id} latency: {end_at - start_at}", fg="green"))

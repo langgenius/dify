@@ -77,11 +77,21 @@ class SQLKnowledgeFSWorkspaceRuntimeGate:
 
     def _read_ledger(self, *, tenant_id: str) -> KnowledgeFSWorkspaceCutoverLedger | None:
         with self._session_maker() as session:
-            return session.scalar(
-                sa.select(KnowledgeFSWorkspaceCutoverLedger).where(
-                    KnowledgeFSWorkspaceCutoverLedger.tenant_id == tenant_id
-                )
-            )
+            return _workspace_ledger(session, tenant_id)
+
+
+def _workspace_ledger(session: Session, tenant_id: str) -> KnowledgeFSWorkspaceCutoverLedger | None:
+    """Read the workspace gate without changing ownership of the caller's transaction."""
+    return session.scalar(
+        sa.select(KnowledgeFSWorkspaceCutoverLedger).where(KnowledgeFSWorkspaceCutoverLedger.tenant_id == tenant_id)
+    )
+
+
+def require_published_workspace(session: Session, tenant_id: str) -> None:
+    """Check existing Space traffic in the publication transaction. Never bootstrap or commit inside publication."""
+    ledger = _workspace_ledger(session, tenant_id)
+    if not _is_complete_cutover(ledger):
+        raise KnowledgeFSOperationUnavailableError("KnowledgeFS Workspace is not cut over for product traffic")
 
 
 def _is_complete_cutover(ledger: KnowledgeFSWorkspaceCutoverLedger | None) -> bool:

@@ -483,6 +483,14 @@ def application_service_graph(
 
 
 @pytest.fixture
+def worker_application_services(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bind Celery entry points to the SQLite-backed application graph for this test."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+
+
+@pytest.fixture
 def account_application_services(
     sqlite_session_factory: sessionmaker[Session], account_domain: AccountDomain
 ) -> ApplicationServices:

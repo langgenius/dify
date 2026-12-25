@@ -26,6 +26,8 @@ from schedule.clean_unused_datasets_task import clean_unused_datasets_task
 from services.knowledge.keyword import jieba
 from tests.helpers.unit.model_factories import make_dataset, make_document
 
+pytestmark = pytest.mark.usefixtures("worker_application_services")
+
 
 @pytest.mark.parametrize("storage_type", ["database", "file"])
 def test_disable_failure_rolls_back_log_and_keyword_removal(
@@ -40,7 +42,7 @@ def test_disable_failure_rolls_back_log_and_keyword_removal(
     cutoff = datetime.now() - timedelta(days=30)
     dataset = make_dataset(created_at=old, indexing_technique=IndexTechniqueType.ECONOMY)
     store = UnusedDatasetCleanupRepository(sqlite_session_factory)
-    service = build_unused_dataset_cleanup_service()
+    service = build_unused_dataset_cleanup_service(sqlite_session_factory)
     document = make_document(created_at=old, updated_at=old)
     document.indexing_status = IndexingStatus.COMPLETED
     row = DatasetKeywordTable(dataset_id=dataset.id, data_source_type=storage_type, keyword_table="{}")

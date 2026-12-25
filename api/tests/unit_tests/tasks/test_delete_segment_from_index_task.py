@@ -11,7 +11,7 @@ from flask import Flask
 from psycopg2.errors import LockNotAvailable
 from sqlalchemy import Engine, event
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from enums.creator import CreatorUserRole
@@ -120,17 +120,18 @@ def indexed_segment(sqlite_session: Session) -> tuple[Dataset, Document, Documen
 def _record_transaction_events(
     sqlite_session_factory: sessionmaker[Session], phase_events: list[str]
 ) -> Generator[None]:
-    """Record real commits made by the task-owned SQLite session."""
+    """Observe when a task releases its read or write transaction, including read-only closes."""
     session_type = sqlite_session_factory.class_
 
-    def after_commit(_session: Session) -> None:
-        phase_events.append("commit")
+    def released(_session: Session, transaction: SessionTransaction) -> None:
+        if transaction.parent is None:
+            phase_events.append("released")
 
-    event.listen(session_type, "after_commit", after_commit)
+    event.listen(session_type, "after_transaction_end", released)
     try:
         yield
     finally:
-        event.remove(session_type, "after_commit", after_commit)
+        event.remove(session_type, "after_transaction_end", released)
 
 
 def test_disable_segment_releases_connection_before_vector_cleanup(
@@ -171,7 +172,7 @@ def test_disable_segment_releases_connection_before_vector_cleanup(
     assert disable_summaries.call_args.kwargs["disabled_by"] == segment.disabled_by
 
 
-def test_disable_segments_commits_index_cleanup(
+def test_disable_segments_releases_read_before_index_cleanup(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -220,7 +221,7 @@ def test_disable_segments_commits_index_cleanup(
         processor_factory.return_value.init_index_processor.return_value = processor
         disable_segments_from_index_task.run([segment.id], dataset.id, document.id)
 
-    assert phase_events == ["commit", "clean", "summary"]
+    assert phase_events == ["released", "clean", "summary"]
     disable_summaries.assert_called_once()
     assert disable_summaries.call_args.kwargs["dataset"].id == dataset.id
     assert disable_summaries.call_args.kwargs["segment_ids"] == [segment.id]
@@ -255,7 +256,7 @@ def test_late_disable_delivery_skips_segment_restored_after_publish_failure(
     assert processor.called is False
 
 
-def test_delete_segment_commits_index_cleanup_without_attachments(
+def test_delete_segment_releases_read_before_index_cleanup_without_attachments(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -271,7 +272,8 @@ def test_delete_segment_commits_index_cleanup_without_attachments(
         processor_factory.return_value.init_index_processor.return_value = processor
         delete_segment_from_index_task.run(["node-1"], dataset.id, document.id, [segment.id])
 
-    assert phase_events == ["commit", "clean", "commit"]
+    assert phase_events.count("clean") == 1
+    assert phase_events[0] == phase_events[-1] == "released"
 
 
 def test_delete_segment_cleanup_uses_bounded_late_ack_retry_policy() -> None:

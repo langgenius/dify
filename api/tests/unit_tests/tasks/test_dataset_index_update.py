@@ -32,6 +32,8 @@ from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
 from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
 from tests.helpers.unit.model_factories import make_dataset, make_document
 
+pytestmark = pytest.mark.usefixtures("worker_application_services")
+
 
 @pytest.fixture
 def index_contents() -> dict[str | None, set[str]]:
@@ -327,3 +329,18 @@ def test_invalid_processor_does_not_start_the_batch(sqlite_session: Session) -> 
         deal_dataset_vector_index_task.run(dataset.id, "update")
     factory.assert_called_once()
     assert list(sqlite_session.scalars(select(Document.indexing_status))) == [IndexingStatus.COMPLETED] * 2
+
+
+def test_add_indexes_completed_documents_without_claiming_another_writer(
+    sqlite_session: Session, index_events: list[tuple[str, str | None, int]]
+) -> None:
+    dataset = _seed(sqlite_session, IndexTechniqueType.HIGH_QUALITY)
+    sqlite_session.get_one(Document, "doc-2").indexing_status = IndexingStatus.INDEXING
+    sqlite_session.commit()
+
+    deal_dataset_vector_index_task.run(dataset.id, "add")
+
+    sqlite_session.expire_all()
+    assert index_events == [("node-1", "old-collection", 0)]
+    assert sqlite_session.get_one(Document, "doc-1").indexing_status == IndexingStatus.COMPLETED
+    assert sqlite_session.get_one(Document, "doc-2").indexing_status == IndexingStatus.INDEXING

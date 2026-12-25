@@ -53,18 +53,19 @@ def create_segment_to_index(
 
     start_at = time.perf_counter()
 
-    with session_factory.create_session() as session:
-        segment = session.scalar(select(DocumentSegment).where(DocumentSegment.id == segment_id).limit(1))
-        if not segment:
-            logger.info(click.style(f"Segment not found: {segment_id}", fg="red"))
-            return
+    indexing_cache_key: str | None = None
+    try:
+        with session_factory.create_session() as session:
+            segment = session.scalar(select(DocumentSegment).where(DocumentSegment.id == segment_id).limit(1))
+            if not segment:
+                logger.info(click.style(f"Segment not found: {segment_id}", fg="red"))
+                return
 
-        if segment.status != SegmentStatus.WAITING:
-            return
+            if segment.status != SegmentStatus.WAITING:
+                return
 
-        indexing_cache_key = f"segment_{segment.id}_indexing"
+            indexing_cache_key = f"segment_{segment.id}_indexing"
 
-        try:
             dataset = get_segment_dataset(segment, session=session)
 
             if not dataset:
@@ -95,39 +96,43 @@ def create_segment_to_index(
                 .values(status=SegmentStatus.INDEXING, indexing_at=naive_utc_now())
             )
             session.commit()
-            document = Document(
-                page_content=segment.content,
-                metadata={
-                    "doc_id": segment.index_node_id,
-                    "doc_hash": segment.index_node_hash,
-                    "document_id": segment.document_id,
-                    "dataset_id": segment.dataset_id,
-                },
-            )
+        document = Document(
+            page_content=segment.content,
+            metadata={
+                "doc_id": segment.index_node_id,
+                "doc_hash": segment.index_node_hash,
+                "document_id": segment.document_id,
+                "dataset_id": segment.dataset_id,
+            },
+        )
 
-            index_processor = processor_factory(index_type)
-            index_processor.load(
-                dataset,
-                [document],
-                maintenance=build_index_maintenance(session_factory.get_session_maker(), embeddings=embeddings),
-            )
+        index_processor = processor_factory(index_type)
+        index_processor.load(
+            dataset,
+            [document],
+            maintenance=build_index_maintenance(session_factory.get_session_maker(), embeddings=embeddings),
+        )
 
-            # update segment to completed
+        # update segment to completed
+        with session_factory.get_session_maker().begin() as session:
             session.execute(
                 update(DocumentSegment)
                 .where(DocumentSegment.id == segment.id)
                 .values(status=SegmentStatus.COMPLETED, completed_at=naive_utc_now())
             )
-            session.commit()
 
-            end_at = time.perf_counter()
-            logger.info(click.style(f"Segment created to index: {segment.id} latency: {end_at - start_at}", fg="green"))
-        except Exception as e:
-            logger.exception("create segment to index failed")
-            segment.enabled = False
-            segment.disabled_at = naive_utc_now()
-            segment.status = SegmentStatus.ERROR
-            segment.error = str(e)
-            session.commit()
-        finally:
+        end_at = time.perf_counter()
+        logger.info(click.style(f"Segment created to index: {segment.id} latency: {end_at - start_at}", fg="green"))
+    except Exception as e:
+        logger.exception("create segment to index failed")
+        if indexing_cache_key is None:
+            raise
+        with session_factory.get_session_maker().begin() as session:
+            session.execute(
+                update(DocumentSegment)
+                .where(DocumentSegment.id == segment_id)
+                .values(enabled=False, disabled_at=naive_utc_now(), status=SegmentStatus.ERROR, error=str(e))
+            )
+    finally:
+        if indexing_cache_key is not None:
             delete_marker(indexing_cache_key)

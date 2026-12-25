@@ -135,28 +135,26 @@ def _disable_segments_from_index(
             return ()
 
         index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
-        session.commit()
-        # Keep attachment vectors while one owner is disabled. Their
-        # physical ids are dataset-wide and can be shared by other active
-        # segments; the retained bindings are also needed when this owner
-        # is enabled again. Whole-dataset index cleanup owns physical
-        # vector deletion.
-        try:
-            lease.assert_owned()
-            if index_node_ids:
-                index_processor.clean(
-                    dataset,
-                    index_node_ids,
-                    with_keywords=True,
-                    delete_child_chunks=False,
-                    maintenance=build_index_maintenance(session_factory.get_session_maker()),
-                )
-            lease.assert_owned()
-        except KnowledgeIndexingLeaseLostError:
-            session.rollback()
-            raise
-        except Exception as error:
-            session.rollback()
+    # Keep attachment vectors while one owner is disabled. Their
+    # physical ids are dataset-wide and can be shared by other active
+    # segments; the retained bindings are also needed when this owner
+    # is enabled again. Whole-dataset index cleanup owns physical
+    # vector deletion.
+    try:
+        lease.assert_owned()
+        if index_node_ids:
+            index_processor.clean(
+                dataset,
+                index_node_ids,
+                with_keywords=True,
+                delete_child_chunks=False,
+                maintenance=build_index_maintenance(session_factory.get_session_maker()),
+            )
+        lease.assert_owned()
+    except KnowledgeIndexingLeaseLostError:
+        raise
+    except Exception as error:
+        with session_factory.get_session_maker().begin() as session:
             session.execute(
                 update(DocumentSegment)
                 .where(
@@ -173,33 +171,32 @@ def _disable_segments_from_index(
                     error=str(error),
                 )
             )
-            session.commit()
-            for segment in segments:
-                try:
-                    redis_client.delete(f"segment_{segment.id}_indexing")
-                except Exception:
-                    logger.warning("Failed to clear indexing cache for segment %s", segment.id, exc_info=True)
-            raise
+        for segment in segments:
+            try:
+                redis_client.delete(f"segment_{segment.id}_indexing")
+            except Exception:
+                logger.warning("Failed to clear indexing cache for segment %s", segment.id, exc_info=True)
+        raise
 
-        # Disable summary indexes for these segments
-        from extensions.ext_application_services import application_services
+    # Disable summary indexes for these segments
+    from extensions.ext_application_services import application_services
 
-        segment_ids_list = [segment.id for segment in segments]
-        try:
-            # Get disabled_by from first segment (they should all have the same disabled_by)
-            disabled_by = segments[0].disabled_by if segments else None
-            lease.assert_owned()
-            application_services().knowledge.summaries.disable_summaries_for_segments(
-                dataset=dataset,
-                segment_ids=segment_ids_list,
-                disabled_by=disabled_by,
-            )
-            lease.assert_owned()
-        except KnowledgeIndexingLeaseLostError:
-            raise
-        except Exception:
-            logger.warning("Failed to disable summaries for segments", exc_info=True)
+    segment_ids_list = [segment.id for segment in segments]
+    try:
+        # Get disabled_by from first segment (they should all have the same disabled_by)
+        disabled_by = segments[0].disabled_by if segments else None
+        lease.assert_owned()
+        application_services().knowledge.summaries.disable_summaries_for_segments(
+            dataset=dataset,
+            segment_ids=segment_ids_list,
+            disabled_by=disabled_by,
+        )
+        lease.assert_owned()
+    except KnowledgeIndexingLeaseLostError:
+        raise
+    except Exception:
+        logger.warning("Failed to disable summaries for segments", exc_info=True)
 
-        end_at = time.perf_counter()
-        logger.info(click.style(f"Segments removed from index latency: {end_at - start_at}", fg="green"))
-        return tuple(segment.id for segment in segments)
+    end_at = time.perf_counter()
+    logger.info(click.style(f"Segments removed from index latency: {end_at - start_at}", fg="green"))
+    return tuple(segment.id for segment in segments)
