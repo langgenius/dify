@@ -1122,10 +1122,8 @@ def build_application_services(
         apps=apps,
         credential_queries=credential_queries,
         inner_credentials=InnerCredentialService(
-            repository=SQLAlchemyInnerCredentialRepository(
-                session_factory=database_client,
-                cache_invalidator=_RedisInnerCredentialCacheInvalidator(redis=redis),
-            ),
+            repository=SQLAlchemyInnerCredentialRepository(session_factory=database_client),
+            cache_invalidator=_RedisInnerCredentialCacheInvalidator(redis=redis),
         ),
         agent_file_requests=build_agent_file_request_service(
             database_client=database_client, workspaces=workspace_repository

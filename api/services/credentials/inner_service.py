@@ -302,7 +302,7 @@ class InnerCredentialRepository(Protocol):
 
     def update_provider(self, provider_id: str, data: InnerProviderUpdateInput) -> InnerProviderRecord: ...
 
-    def delete_provider(self, provider_id: str) -> None: ...
+    def delete_provider(self, provider_id: str) -> str: ...
 
     def batch_delete_providers(
         self,
@@ -310,7 +310,7 @@ class InnerCredentialRepository(Protocol):
         ids: Sequence[str] = (),
         tenant_id: str | None = None,
         credential_ids: Sequence[str] = (),
-    ) -> int: ...
+    ) -> tuple[int, tuple[str, ...]]: ...
 
     def search_provider_models(
         self, params: InnerProviderModelSearchParams
@@ -322,7 +322,7 @@ class InnerCredentialRepository(Protocol):
         self, provider_model_id: str, data: InnerProviderModelUpdateInput
     ) -> InnerProviderModelRecord: ...
 
-    def delete_provider_model(self, provider_model_id: str) -> None: ...
+    def delete_provider_model(self, provider_model_id: str) -> str: ...
 
     def batch_delete_provider_models(
         self,
@@ -330,7 +330,7 @@ class InnerCredentialRepository(Protocol):
         ids: Sequence[str] = (),
         tenant_id: str | None = None,
         credential_ids: Sequence[str] = (),
-    ) -> int: ...
+    ) -> tuple[int, tuple[str, ...]]: ...
 
     def search_provider_credentials(
         self, params: InnerProviderCredentialSearchParams
@@ -348,9 +348,11 @@ class InnerCredentialRepository(Protocol):
         self, credential_id: str, data: InnerProviderCredentialUpdateInput
     ) -> InnerProviderCredentialRecord: ...
 
-    def delete_provider_credential(self, credential_id: str) -> None: ...
+    def delete_provider_credential(self, credential_id: str) -> tuple[str, str]: ...
 
-    def batch_delete_provider_credentials(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int: ...
+    def batch_delete_provider_credentials(
+        self, *, ids: Sequence[str] = (), tenant_id: str | None = None
+    ) -> tuple[int, tuple[tuple[str, str], ...]]: ...
 
     def search_provider_model_credentials(
         self, params: InnerProviderModelCredentialSearchParams
@@ -370,17 +372,19 @@ class InnerCredentialRepository(Protocol):
         self, credential_id: str, data: InnerProviderModelCredentialUpdateInput
     ) -> InnerProviderModelCredentialRecord: ...
 
-    def delete_provider_model_credential(self, credential_id: str) -> None: ...
+    def delete_provider_model_credential(self, credential_id: str) -> tuple[str, str]: ...
 
     def batch_delete_provider_model_credentials(
         self, *, ids: Sequence[str] = (), tenant_id: str | None = None
-    ) -> int: ...
+    ) -> tuple[int, tuple[tuple[str, str], ...]]: ...
 
-    def update_load_balancing_by_credential(self, data: InnerLoadBalancingUpdateByCredentialInput) -> int: ...
+    def update_load_balancing_by_credential(
+        self, data: InnerLoadBalancingUpdateByCredentialInput
+    ) -> tuple[int, tuple[tuple[str, str], ...]]: ...
 
     def batch_delete_load_balancing_by_credentials(
         self, *, credential_ids: Sequence[str], credential_source_type: str
-    ) -> int: ...
+    ) -> tuple[int, tuple[tuple[str, str], ...]]: ...
 
     def search_tool_providers(
         self, params: InnerBuiltinToolProviderSearchParams
@@ -398,30 +402,68 @@ class InnerCredentialRepository(Protocol):
         self, provider_id: str, data: InnerBuiltinToolProviderUpdateInput
     ) -> InnerBuiltinToolProviderRecord: ...
 
-    def delete_tool_provider(self, provider_id: str) -> None: ...
+    def delete_tool_provider(self, provider_id: str) -> tuple[str, str, str] | None: ...
 
-    def batch_delete_tool_providers(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int: ...
+    def batch_delete_tool_providers(
+        self, *, ids: Sequence[str] = (), tenant_id: str | None = None
+    ) -> tuple[int, tuple[tuple[str, str, str], ...]]: ...
 
-    def set_default_tool_provider(self, provider_id: str) -> InnerBuiltinToolProviderRecord: ...
+    def set_default_tool_provider(
+        self, provider_id: str
+    ) -> tuple[InnerBuiltinToolProviderRecord, tuple[tuple[str, str, str], ...]]: ...
 
 
 class InnerCredentialService:
     """Thin application service for generic inner provider and credential operations."""
 
-    def __init__(self, *, repository: InnerCredentialRepository) -> None:
+    def __init__(
+        self,
+        *,
+        repository: InnerCredentialRepository,
+        cache_invalidator: InnerCredentialCacheInvalidator | None = None,
+    ) -> None:
         self._repository = repository
+        self._cache = cache_invalidator
+
+    def _invalidate_provider_config(self, tenant_ids: Sequence[str]) -> None:
+        if self._cache is not None and tenant_ids:
+            self._cache.invalidate_provider_config(tenant_ids)
+
+    def _invalidate_provider_creds(self, entries: Sequence[tuple[str, str]]) -> None:
+        if self._cache is not None and entries:
+            self._cache.invalidate_provider_config([t for t, _ in entries])
+            self._cache.invalidate_provider_credentials(entries)
+
+    def _invalidate_model_creds(self, entries: Sequence[tuple[str, str]]) -> None:
+        if self._cache is not None and entries:
+            self._cache.invalidate_provider_config([t for t, _ in entries])
+            self._cache.invalidate_model_credentials(entries)
+
+    def _invalidate_lb_creds(self, entries: Sequence[tuple[str, str]]) -> None:
+        if self._cache is not None and entries:
+            self._cache.invalidate_provider_config([t for t, _ in entries])
+            self._cache.invalidate_load_balancing_credentials(entries)
+
+    def _invalidate_tool_creds(self, entries: Sequence[tuple[str, str, str]]) -> None:
+        if self._cache is not None and entries:
+            self._cache.invalidate_tool_credentials(entries)
 
     def search_providers(self, params: InnerProviderSearchParams) -> PageResult[InnerProviderRecord]:
         return self._repository.search_providers(params)
 
     def create_provider(self, data: InnerProviderCreateInput) -> InnerProviderRecord:
-        return self._repository.create_provider(data)
+        record = self._repository.create_provider(data)
+        self._invalidate_provider_config((record.tenant_id,))
+        return record
 
     def update_provider(self, provider_id: str, data: InnerProviderUpdateInput) -> InnerProviderRecord:
-        return self._repository.update_provider(provider_id, data)
+        record = self._repository.update_provider(provider_id, data)
+        self._invalidate_provider_config((record.tenant_id,))
+        return record
 
     def delete_provider(self, provider_id: str) -> None:
-        self._repository.delete_provider(provider_id)
+        tenant_id = self._repository.delete_provider(provider_id)
+        self._invalidate_provider_config((tenant_id,))
 
     def batch_delete_providers(
         self,
@@ -432,21 +474,31 @@ class InnerCredentialService:
     ) -> int:
         if not ids and tenant_id is None and not credential_ids:
             raise InnerCredentialValidationError("at least one of ids, tenant_id, or credential_ids is required")
-        return self._repository.batch_delete_providers(ids=ids, tenant_id=tenant_id, credential_ids=credential_ids)
+        deleted, tenant_ids = self._repository.batch_delete_providers(
+            ids=ids, tenant_id=tenant_id, credential_ids=credential_ids
+        )
+        if deleted > 0:
+            self._invalidate_provider_config(tenant_ids)
+        return deleted
 
     def search_provider_models(self, params: InnerProviderModelSearchParams) -> PageResult[InnerProviderModelRecord]:
         return self._repository.search_provider_models(params)
 
     def create_provider_model(self, data: InnerProviderModelCreateInput) -> InnerProviderModelRecord:
-        return self._repository.create_provider_model(data)
+        record = self._repository.create_provider_model(data)
+        self._invalidate_provider_config((record.tenant_id,))
+        return record
 
     def update_provider_model(
         self, provider_model_id: str, data: InnerProviderModelUpdateInput
     ) -> InnerProviderModelRecord:
-        return self._repository.update_provider_model(provider_model_id, data)
+        record = self._repository.update_provider_model(provider_model_id, data)
+        self._invalidate_provider_config((record.tenant_id,))
+        return record
 
     def delete_provider_model(self, provider_model_id: str) -> None:
-        self._repository.delete_provider_model(provider_model_id)
+        tenant_id = self._repository.delete_provider_model(provider_model_id)
+        self._invalidate_provider_config((tenant_id,))
 
     def batch_delete_provider_models(
         self,
@@ -457,9 +509,12 @@ class InnerCredentialService:
     ) -> int:
         if not ids and tenant_id is None and not credential_ids:
             raise InnerCredentialValidationError("at least one of ids, tenant_id, or credential_ids is required")
-        return self._repository.batch_delete_provider_models(
+        deleted, tenant_ids = self._repository.batch_delete_provider_models(
             ids=ids, tenant_id=tenant_id, credential_ids=credential_ids
         )
+        if deleted > 0:
+            self._invalidate_provider_config(tenant_ids)
+        return deleted
 
     def search_provider_credentials(
         self, params: InnerProviderCredentialSearchParams
@@ -470,27 +525,37 @@ class InnerCredentialService:
         return self._repository.get_provider_credential(credential_id)
 
     def create_provider_credential(self, data: InnerProviderCredentialCreateInput) -> InnerProviderCredentialRecord:
-        return self._repository.create_provider_credential(data)
+        record = self._repository.create_provider_credential(data)
+        self._invalidate_provider_creds(((record.tenant_id, record.id),))
+        return record
 
     def batch_create_provider_credentials(
         self, items: Sequence[InnerProviderCredentialCreateInput]
     ) -> tuple[InnerProviderCredentialRecord, ...]:
         if not items:
             return ()
-        return self._repository.batch_create_provider_credentials(items)
+        records = self._repository.batch_create_provider_credentials(items)
+        self._invalidate_provider_creds([(r.tenant_id, r.id) for r in records])
+        return records
 
     def update_provider_credential(
         self, credential_id: str, data: InnerProviderCredentialUpdateInput
     ) -> InnerProviderCredentialRecord:
-        return self._repository.update_provider_credential(credential_id, data)
+        record = self._repository.update_provider_credential(credential_id, data)
+        self._invalidate_provider_creds(((record.tenant_id, record.id),))
+        return record
 
     def delete_provider_credential(self, credential_id: str) -> None:
-        self._repository.delete_provider_credential(credential_id)
+        entry = self._repository.delete_provider_credential(credential_id)
+        self._invalidate_provider_creds((entry,))
 
     def batch_delete_provider_credentials(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
         if not ids and tenant_id is None:
             raise InnerCredentialValidationError("at least one of ids or tenant_id is required")
-        return self._repository.batch_delete_provider_credentials(ids=ids, tenant_id=tenant_id)
+        deleted, entries = self._repository.batch_delete_provider_credentials(ids=ids, tenant_id=tenant_id)
+        if deleted > 0:
+            self._invalidate_provider_creds(entries)
+        return deleted
 
     def search_provider_model_credentials(
         self, params: InnerProviderModelCredentialSearchParams
@@ -503,40 +568,56 @@ class InnerCredentialService:
     def create_provider_model_credential(
         self, data: InnerProviderModelCredentialCreateInput
     ) -> InnerProviderModelCredentialRecord:
-        return self._repository.create_provider_model_credential(data)
+        record = self._repository.create_provider_model_credential(data)
+        self._invalidate_model_creds(((record.tenant_id, record.id),))
+        return record
 
     def batch_create_provider_model_credentials(
         self, items: Sequence[InnerProviderModelCredentialCreateInput]
     ) -> tuple[InnerProviderModelCredentialRecord, ...]:
         if not items:
             return ()
-        return self._repository.batch_create_provider_model_credentials(items)
+        records = self._repository.batch_create_provider_model_credentials(items)
+        self._invalidate_model_creds([(r.tenant_id, r.id) for r in records])
+        return records
 
     def update_provider_model_credential(
         self, credential_id: str, data: InnerProviderModelCredentialUpdateInput
     ) -> InnerProviderModelCredentialRecord:
-        return self._repository.update_provider_model_credential(credential_id, data)
+        record = self._repository.update_provider_model_credential(credential_id, data)
+        self._invalidate_model_creds(((record.tenant_id, record.id),))
+        return record
 
     def delete_provider_model_credential(self, credential_id: str) -> None:
-        self._repository.delete_provider_model_credential(credential_id)
+        entry = self._repository.delete_provider_model_credential(credential_id)
+        self._invalidate_model_creds((entry,))
 
     def batch_delete_provider_model_credentials(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
         if not ids and tenant_id is None:
             raise InnerCredentialValidationError("at least one of ids or tenant_id is required")
-        return self._repository.batch_delete_provider_model_credentials(ids=ids, tenant_id=tenant_id)
+        deleted, entries = self._repository.batch_delete_provider_model_credentials(ids=ids, tenant_id=tenant_id)
+        if deleted > 0:
+            self._invalidate_model_creds(entries)
+        return deleted
 
     def update_load_balancing_by_credential(self, data: InnerLoadBalancingUpdateByCredentialInput) -> int:
-        return self._repository.update_load_balancing_by_credential(data)
+        updated, entries = self._repository.update_load_balancing_by_credential(data)
+        if updated > 0:
+            self._invalidate_lb_creds(entries)
+        return updated
 
     def batch_delete_load_balancing_by_credentials(
         self, *, credential_ids: Sequence[str], credential_source_type: str
     ) -> int:
         if not credential_ids:
             return 0
-        return self._repository.batch_delete_load_balancing_by_credentials(
+        deleted, entries = self._repository.batch_delete_load_balancing_by_credentials(
             credential_ids=credential_ids,
             credential_source_type=credential_source_type,
         )
+        if deleted > 0:
+            self._invalidate_lb_creds(entries)
+        return deleted
 
     def search_tool_providers(
         self, params: InnerBuiltinToolProviderSearchParams
@@ -547,28 +628,43 @@ class InnerCredentialService:
         return self._repository.get_tool_provider(provider_id)
 
     def create_tool_provider(self, data: InnerBuiltinToolProviderCreateInput) -> InnerBuiltinToolProviderRecord:
-        return self._repository.create_tool_provider(data)
+        record = self._repository.create_tool_provider(data)
+        if record.tenant_id is not None:
+            self._invalidate_tool_creds(((record.tenant_id, record.provider, record.id),))
+        return record
 
     def batch_create_tool_providers(
         self, items: Sequence[InnerBuiltinToolProviderCreateInput]
     ) -> tuple[InnerBuiltinToolProviderRecord, ...]:
         if not items:
             return ()
-        return self._repository.batch_create_tool_providers(items)
+        records = self._repository.batch_create_tool_providers(items)
+        self._invalidate_tool_creds([(r.tenant_id, r.provider, r.id) for r in records if r.tenant_id is not None])
+        return records
 
     def update_tool_provider(
         self, provider_id: str, data: InnerBuiltinToolProviderUpdateInput
     ) -> InnerBuiltinToolProviderRecord:
-        return self._repository.update_tool_provider(provider_id, data)
+        record = self._repository.update_tool_provider(provider_id, data)
+        if record.tenant_id is not None:
+            self._invalidate_tool_creds(((record.tenant_id, record.provider, record.id),))
+        return record
 
     def delete_tool_provider(self, provider_id: str) -> None:
-        self._repository.delete_tool_provider(provider_id)
+        entry = self._repository.delete_tool_provider(provider_id)
+        if entry is not None:
+            self._invalidate_tool_creds((entry,))
 
     def batch_delete_tool_providers(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
         if not ids and tenant_id is None:
             raise InnerCredentialValidationError("at least one of ids or tenant_id is required")
-        return self._repository.batch_delete_tool_providers(ids=ids, tenant_id=tenant_id)
+        deleted, entries = self._repository.batch_delete_tool_providers(ids=ids, tenant_id=tenant_id)
+        if deleted > 0:
+            self._invalidate_tool_creds(entries)
+        return deleted
 
     def set_default_tool_provider(self, provider_id: str) -> InnerBuiltinToolProviderRecord:
         """Atomically promote an ``api-key`` tool credential to default within its tenant+provider."""
-        return self._repository.set_default_tool_provider(provider_id)
+        record, entries = self._repository.set_default_tool_provider(provider_id)
+        self._invalidate_tool_creds(entries)
+        return record

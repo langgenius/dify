@@ -27,7 +27,6 @@ from services.credentials.inner_service import (
     InnerBuiltinToolProviderRecord,
     InnerBuiltinToolProviderSearchParams,
     InnerBuiltinToolProviderUpdateInput,
-    InnerCredentialCacheInvalidator,
     InnerCredentialConflictError,
     InnerCredentialNotFoundError,
     InnerCredentialValidationError,
@@ -130,37 +129,8 @@ def _to_tool_provider(row: BuiltinToolProvider) -> InnerBuiltinToolProviderRecor
 class SQLAlchemyInnerCredentialRepository:
     """SQLAlchemy implementation of ``InnerCredentialRepository``."""
 
-    def __init__(
-        self,
-        *,
-        session_factory: sessionmaker[Session],
-        cache_invalidator: InnerCredentialCacheInvalidator | None = None,
-    ) -> None:
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
-        self._cache = cache_invalidator
-
-    def _invalidate_provider_config(self, tenant_ids: Sequence[str]) -> None:
-        if self._cache is not None and tenant_ids:
-            self._cache.invalidate_provider_config(tenant_ids)
-
-    def _invalidate_provider_creds(self, entries: Sequence[tuple[str, str]]) -> None:
-        if self._cache is not None and entries:
-            self._cache.invalidate_provider_config([t for t, _ in entries])
-            self._cache.invalidate_provider_credentials(entries)
-
-    def _invalidate_model_creds(self, entries: Sequence[tuple[str, str]]) -> None:
-        if self._cache is not None and entries:
-            self._cache.invalidate_provider_config([t for t, _ in entries])
-            self._cache.invalidate_model_credentials(entries)
-
-    def _invalidate_lb_creds(self, entries: Sequence[tuple[str, str]]) -> None:
-        if self._cache is not None and entries:
-            self._cache.invalidate_provider_config([t for t, _ in entries])
-            self._cache.invalidate_load_balancing_credentials(entries)
-
-    def _invalidate_tool_creds(self, entries: Sequence[tuple[str, str, str]]) -> None:
-        if self._cache is not None and entries:
-            self._cache.invalidate_tool_credentials(entries)
 
     def search_providers(self, params: InnerProviderSearchParams) -> PageResult[InnerProviderRecord]:
         conditions: list[ColumnElement[bool]] = []
@@ -212,7 +182,6 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider already exists or violates constraint") from exc
-        self._invalidate_provider_config((record.tenant_id,))
         return record
 
     def update_provider(self, provider_id: str, data: InnerProviderUpdateInput) -> InnerProviderRecord:
@@ -234,17 +203,16 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider update violates constraint") from exc
-        self._invalidate_provider_config((record.tenant_id,))
         return record
 
-    def delete_provider(self, provider_id: str) -> None:
+    def delete_provider(self, provider_id: str) -> str:
         with self._session_factory.begin() as session:
             row = session.get(Provider, provider_id)
             if row is None:
                 raise InnerCredentialNotFoundError("provider not found")
             tenant_id = row.tenant_id
             session.delete(row)
-        self._invalidate_provider_config((tenant_id,))
+        return tenant_id
 
     def batch_delete_providers(
         self,
@@ -252,7 +220,7 @@ class SQLAlchemyInnerCredentialRepository:
         ids: Sequence[str] = (),
         tenant_id: str | None = None,
         credential_ids: Sequence[str] = (),
-    ) -> int:
+    ) -> tuple[int, tuple[str, ...]]:
         conditions: list[ColumnElement[bool]] = []
         if ids:
             conditions.append(chunked_in(Provider.id, ids))
@@ -263,9 +231,7 @@ class SQLAlchemyInnerCredentialRepository:
         with self._session_factory.begin() as session:
             tenant_ids = tuple(session.scalars(select(Provider.tenant_id).where(*conditions).distinct()).all())
             deleted = _rowcount(session.execute(delete(Provider).where(*conditions)))
-        if deleted > 0:
-            self._invalidate_provider_config(tenant_ids)
-        return deleted
+        return deleted, tenant_ids
 
     def search_provider_models(self, params: InnerProviderModelSearchParams) -> PageResult[InnerProviderModelRecord]:
         conditions: list[ColumnElement[bool]] = []
@@ -322,7 +288,6 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider_model(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider model already exists or violates constraint") from exc
-        self._invalidate_provider_config((record.tenant_id,))
         return record
 
     def update_provider_model(
@@ -350,17 +315,16 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider_model(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider model update violates constraint") from exc
-        self._invalidate_provider_config((record.tenant_id,))
         return record
 
-    def delete_provider_model(self, provider_model_id: str) -> None:
+    def delete_provider_model(self, provider_model_id: str) -> str:
         with self._session_factory.begin() as session:
             row = session.get(ProviderModel, provider_model_id)
             if row is None:
                 raise InnerCredentialNotFoundError("provider model not found")
             tenant_id = row.tenant_id
             session.delete(row)
-        self._invalidate_provider_config((tenant_id,))
+        return tenant_id
 
     def batch_delete_provider_models(
         self,
@@ -368,7 +332,7 @@ class SQLAlchemyInnerCredentialRepository:
         ids: Sequence[str] = (),
         tenant_id: str | None = None,
         credential_ids: Sequence[str] = (),
-    ) -> int:
+    ) -> tuple[int, tuple[str, ...]]:
         conditions: list[ColumnElement[bool]] = []
         if ids:
             conditions.append(chunked_in(ProviderModel.id, ids))
@@ -379,9 +343,7 @@ class SQLAlchemyInnerCredentialRepository:
         with self._session_factory.begin() as session:
             tenant_ids = tuple(session.scalars(select(ProviderModel.tenant_id).where(*conditions).distinct()).all())
             deleted = _rowcount(session.execute(delete(ProviderModel).where(*conditions)))
-        if deleted > 0:
-            self._invalidate_provider_config(tenant_ids)
-        return deleted
+        return deleted, tenant_ids
 
     def search_provider_credentials(
         self, params: InnerProviderCredentialSearchParams
@@ -446,7 +408,6 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider_credential(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider credential already exists or violates constraint") from exc
-        self._invalidate_provider_creds(((record.tenant_id, record.id),))
         return record
 
     def batch_create_provider_credentials(
@@ -472,7 +433,6 @@ class SQLAlchemyInnerCredentialRepository:
                 records = tuple(_to_provider_credential(r) for r in rows)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider credential batch violates constraint") from exc
-        self._invalidate_provider_creds([(r.tenant_id, r.id) for r in records])
         return records
 
     def update_provider_credential(
@@ -492,35 +452,34 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider_credential(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider credential update violates constraint") from exc
-        self._invalidate_provider_creds(((record.tenant_id, record.id),))
         return record
 
-    def delete_provider_credential(self, credential_id: str) -> None:
+    def delete_provider_credential(self, credential_id: str) -> tuple[str, str]:
         with self._session_factory.begin() as session:
             row = session.get(ProviderCredential, credential_id)
             if row is None:
                 raise InnerCredentialNotFoundError("provider credential not found")
             entry = (row.tenant_id, row.id)
             session.delete(row)
-        self._invalidate_provider_creds((entry,))
+        return entry
 
-    def batch_delete_provider_credentials(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
+    def batch_delete_provider_credentials(
+        self, *, ids: Sequence[str] = (), tenant_id: str | None = None
+    ) -> tuple[int, tuple[tuple[str, str], ...]]:
         conditions: list[ColumnElement[bool]] = []
         if ids:
             conditions.append(chunked_in(ProviderCredential.id, ids))
         if tenant_id is not None:
             conditions.append(ProviderCredential.tenant_id == tenant_id)
         with self._session_factory.begin() as session:
-            entries = [
+            entries = tuple(
                 (r.tenant_id, r.id)
                 for r in session.execute(
                     select(ProviderCredential.tenant_id, ProviderCredential.id).where(*conditions)
                 ).all()
-            ]
+            )
             deleted = _rowcount(session.execute(delete(ProviderCredential).where(*conditions)))
-        if deleted > 0:
-            self._invalidate_provider_creds(entries)
-        return deleted
+        return deleted, entries
 
     def search_provider_model_credentials(
         self, params: InnerProviderModelCredentialSearchParams
@@ -591,7 +550,6 @@ class SQLAlchemyInnerCredentialRepository:
             raise InnerCredentialConflictError(
                 "provider model credential already exists or violates constraint"
             ) from exc
-        self._invalidate_model_creds(((record.tenant_id, record.id),))
         return record
 
     def batch_create_provider_model_credentials(
@@ -619,7 +577,6 @@ class SQLAlchemyInnerCredentialRepository:
                 records = tuple(_to_provider_model_credential(r) for r in rows)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider model credential batch violates constraint") from exc
-        self._invalidate_model_creds([(r.tenant_id, r.id) for r in records])
         return records
 
     def update_provider_model_credential(
@@ -645,49 +602,50 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_provider_model_credential(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("provider model credential update violates constraint") from exc
-        self._invalidate_model_creds(((record.tenant_id, record.id),))
         return record
 
-    def delete_provider_model_credential(self, credential_id: str) -> None:
+    def delete_provider_model_credential(self, credential_id: str) -> tuple[str, str]:
         with self._session_factory.begin() as session:
             row = session.get(ProviderModelCredential, credential_id)
             if row is None:
                 raise InnerCredentialNotFoundError("provider model credential not found")
             entry = (row.tenant_id, row.id)
             session.delete(row)
-        self._invalidate_model_creds((entry,))
+        return entry
 
-    def batch_delete_provider_model_credentials(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
+    def batch_delete_provider_model_credentials(
+        self, *, ids: Sequence[str] = (), tenant_id: str | None = None
+    ) -> tuple[int, tuple[tuple[str, str], ...]]:
         conditions: list[ColumnElement[bool]] = []
         if ids:
             conditions.append(chunked_in(ProviderModelCredential.id, ids))
         if tenant_id is not None:
             conditions.append(ProviderModelCredential.tenant_id == tenant_id)
         with self._session_factory.begin() as session:
-            entries = [
+            entries = tuple(
                 (r.tenant_id, r.id)
                 for r in session.execute(
                     select(ProviderModelCredential.tenant_id, ProviderModelCredential.id).where(*conditions)
                 ).all()
-            ]
+            )
             deleted = _rowcount(session.execute(delete(ProviderModelCredential).where(*conditions)))
-        if deleted > 0:
-            self._invalidate_model_creds(entries)
-        return deleted
+        return deleted, entries
 
-    def update_load_balancing_by_credential(self, data: InnerLoadBalancingUpdateByCredentialInput) -> int:
+    def update_load_balancing_by_credential(
+        self, data: InnerLoadBalancingUpdateByCredentialInput
+    ) -> tuple[int, tuple[tuple[str, str], ...]]:
         source_type = CredentialSourceType(data.credential_source_type)
         predicates = (
             LoadBalancingModelConfig.credential_id == data.credential_id,
             LoadBalancingModelConfig.credential_source_type == source_type,
         )
         with self._session_factory.begin() as session:
-            entries = [
+            entries = tuple(
                 (r.tenant_id, r.id)
                 for r in session.execute(
                     select(LoadBalancingModelConfig.tenant_id, LoadBalancingModelConfig.id).where(*predicates)
                 ).all()
-            ]
+            )
             updated = _rowcount(
                 session.execute(
                     update(LoadBalancingModelConfig)
@@ -695,29 +653,25 @@ class SQLAlchemyInnerCredentialRepository:
                     .values(encrypted_config=data.encrypted_config, name=data.name)
                 )
             )
-        if updated > 0:
-            self._invalidate_lb_creds(entries)
-        return updated
+        return updated, entries
 
     def batch_delete_load_balancing_by_credentials(
         self, *, credential_ids: Sequence[str], credential_source_type: str
-    ) -> int:
+    ) -> tuple[int, tuple[tuple[str, str], ...]]:
         source_type = CredentialSourceType(credential_source_type)
         predicates = (
             chunked_in(LoadBalancingModelConfig.credential_id, credential_ids),
             LoadBalancingModelConfig.credential_source_type == source_type,
         )
         with self._session_factory.begin() as session:
-            entries = [
+            entries = tuple(
                 (r.tenant_id, r.id)
                 for r in session.execute(
                     select(LoadBalancingModelConfig.tenant_id, LoadBalancingModelConfig.id).where(*predicates)
                 ).all()
-            ]
+            )
             deleted = _rowcount(session.execute(delete(LoadBalancingModelConfig).where(*predicates)))
-        if deleted > 0:
-            self._invalidate_lb_creds(entries)
-        return deleted
+        return deleted, entries
 
     def search_tool_providers(
         self, params: InnerBuiltinToolProviderSearchParams
@@ -789,8 +743,6 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_tool_provider(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("tool provider already exists or violates constraint") from exc
-        if record.tenant_id is not None:
-            self._invalidate_tool_creds(((record.tenant_id, record.provider, record.id),))
         return record
 
     def batch_create_tool_providers(
@@ -820,7 +772,6 @@ class SQLAlchemyInnerCredentialRepository:
                 records = tuple(_to_tool_provider(r) for r in rows)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("tool provider batch violates constraint") from exc
-        self._invalidate_tool_creds([(r.tenant_id, r.provider, r.id) for r in records if r.tenant_id is not None])
         return records
 
     def update_tool_provider(
@@ -846,28 +797,27 @@ class SQLAlchemyInnerCredentialRepository:
                 record = _to_tool_provider(row)
         except IntegrityError as exc:
             raise InnerCredentialConflictError("tool provider update violates constraint") from exc
-        if record.tenant_id is not None:
-            self._invalidate_tool_creds(((record.tenant_id, record.provider, record.id),))
         return record
 
-    def delete_tool_provider(self, provider_id: str) -> None:
+    def delete_tool_provider(self, provider_id: str) -> tuple[str, str, str] | None:
         with self._session_factory.begin() as session:
             row = session.get(BuiltinToolProvider, provider_id)
             if row is None:
                 raise InnerCredentialNotFoundError("tool provider not found")
             entry = (row.tenant_id, row.provider, row.id) if row.tenant_id is not None else None
             session.delete(row)
-        if entry is not None:
-            self._invalidate_tool_creds((entry,))
+        return entry
 
-    def batch_delete_tool_providers(self, *, ids: Sequence[str] = (), tenant_id: str | None = None) -> int:
+    def batch_delete_tool_providers(
+        self, *, ids: Sequence[str] = (), tenant_id: str | None = None
+    ) -> tuple[int, tuple[tuple[str, str, str], ...]]:
         conditions: list[ColumnElement[bool]] = []
         if ids:
             conditions.append(chunked_in(BuiltinToolProvider.id, ids))
         if tenant_id is not None:
             conditions.append(BuiltinToolProvider.tenant_id == tenant_id)
         with self._session_factory.begin() as session:
-            entries = [
+            entries = tuple(
                 (r.tenant_id, r.provider, r.id)
                 for r in session.execute(
                     select(BuiltinToolProvider.tenant_id, BuiltinToolProvider.provider, BuiltinToolProvider.id).where(
@@ -875,13 +825,13 @@ class SQLAlchemyInnerCredentialRepository:
                     )
                 ).all()
                 if r.tenant_id is not None
-            ]
+            )
             deleted = _rowcount(session.execute(delete(BuiltinToolProvider).where(*conditions)))
-        if deleted > 0:
-            self._invalidate_tool_creds(entries)
-        return deleted
+        return deleted, entries
 
-    def set_default_tool_provider(self, provider_id: str) -> InnerBuiltinToolProviderRecord:
+    def set_default_tool_provider(
+        self, provider_id: str
+    ) -> tuple[InnerBuiltinToolProviderRecord, tuple[tuple[str, str, str], ...]]:
         """Atomically promote an ``api-key`` tool credential to default under row locks."""
         with self._session_factory.begin() as session:
             target = session.get(BuiltinToolProvider, provider_id)
@@ -912,7 +862,6 @@ class SQLAlchemyInnerCredentialRepository:
             locked_target.is_default = True
             session.flush()
             session.refresh(locked_target)
-            entries = [(s.tenant_id, s.provider, s.id) for s in siblings if s.tenant_id is not None]
+            entries = tuple((s.tenant_id, s.provider, s.id) for s in siblings if s.tenant_id is not None)
             record = _to_tool_provider(locked_target)
-        self._invalidate_tool_creds(entries)
-        return record
+        return record, entries
