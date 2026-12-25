@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import { FeatureEnum } from '@/app/components/base/features/types'
-import { languages } from '@/i18n/language'
+import { contentLanguages } from '@/i18n/content-languages'
 import { TtsAutoPlay } from '@/types/app'
 import VoiceSettings from './voice-settings'
 
@@ -18,7 +18,7 @@ type Props = {
 const TextToSpeech = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const textToSpeech = useFeatures((s) => s.features.text2speech) // .language .voice .autoPlay
-  const languageInfo = languages.find((i) => i.value === textToSpeech?.language)
+  const languageInfo = contentLanguages.find((i) => i.value === textToSpeech?.language)
   const [modalOpen, setModalOpen] = useState(false)
   const [isHovering, setIsHovering] = useState(false)
   const features = useFeatures((s) => s.features)
