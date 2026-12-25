@@ -122,6 +122,37 @@ def _chatflow_sender(app_id: str) -> ColumnElement[bool]:
     )
 
 
+def find_debug_workflow_id(
+    session: Session, *, tenant_id: str, app_id: str, run_id: str, account_id: str
+) -> str | None:
+    """Return the draft for an admitted test initiator, or None for any mismatched owner or source.
+
+    An ended run remains readable. Never infer ownership from an app's most recent run.
+    """
+    app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
+    if app is None or app.mode not in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+        return None
+    expected_type = WorkflowType.CHAT if app.mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
+    return session.scalar(
+        select(WorkflowRun.workflow_id)
+        .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
+        .where(
+            WorkflowRun.id == run_id,
+            WorkflowRun.tenant_id == tenant_id,
+            WorkflowRun.app_id == app_id,
+            WorkflowRun.type == expected_type,
+            WorkflowRun.version == Workflow.VERSION_DRAFT,
+            WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING,
+            WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT,
+            WorkflowRun.created_by == account_id,
+            Workflow.tenant_id == tenant_id,
+            Workflow.app_id == app_id,
+            Workflow.type == expected_type,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+    )
+
+
 def find_logged_run(session: Session, tenant_id: str, app_id: str, run_id: str) -> LoggedWorkflowRun | None:
     """Select the log source by the admitted app's mode. Never fall back to the other source."""
     app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)

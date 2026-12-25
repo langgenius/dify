@@ -101,6 +101,7 @@ from controllers.console.agent_call_files import (
 from controllers.console.agent_call_logs import (
     AgentAppCallLogsApi,
     NativeTargetCallLogsApi,
+    PreviewCallStatusesApi,
     WorkflowLastRunCallLogsApi,
     WorkflowNodeCallLogsApi,
 )
@@ -361,6 +362,7 @@ def _agent_console_app() -> Flask:
         NativeTargetCallFileApi,
         WorkflowAppLogAgentCallNodesApi,
         WorkflowLastRunCallFileApi,
+        PreviewCallStatusesApi,
         WorkflowLastRunCallLogsApi,
         WorkflowLogCallFileApi,
         WorkflowNodeCallLogsApi,

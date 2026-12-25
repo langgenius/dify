@@ -1351,3 +1351,232 @@ def test_chatflow_end_user_change_requires_a_transferred_web_guest(
     else:
         assert response.status_code == HTTPStatus.NOT_FOUND
     assert harness.client.get(chatflow_log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+
+
+@dataclass(frozen=True)
+class _DebugCalls:
+    app: App
+    draft: Workflow
+    run: WorkflowRun
+    node: WorkflowNodeExecutionModel
+    owner: AgentCallParentRun
+
+    @property
+    def path(self) -> str:
+        return f"/console/api/apps/{self.app.id}/workflow-runs/{self.run.id}/agent-call-statuses"
+
+
+def _debug_calls(harness: Harness, mode: AppMode) -> _DebugCalls:
+    """Seed an ended test run with a failed Agent node, as persisted on user stop."""
+    kind = WorkflowType.CHAT if mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
+    app = make_app(app_id=_id(), tenant_id=harness.tenant_id, mode=mode, created_by=_id())
+    draft = make_workflow(workflow_id=_id(), tenant_id=harness.tenant_id, app_id=app.id, workflow_type=kind)
+    now = naive_utc_now()
+    run = WorkflowRun(
+        id=_id(),
+        tenant_id=harness.tenant_id,
+        app_id=app.id,
+        workflow_id=draft.id,
+        type=kind,
+        triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+        version=Workflow.VERSION_DRAFT,
+        graph="{}",
+        inputs="{}",
+        status=WorkflowExecutionStatus.STOPPED,
+        created_by=harness.account_id,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        finished_at=now,
+        stop_requested_at=now,
+    )
+    attempt = uuid4()
+    node = WorkflowNodeExecutionModel(
+        id=_id(),
+        node_execution_id=attempt.hex.upper(),
+        node_id="agent-1",
+        tenant_id=harness.tenant_id,
+        app_id=app.id,
+        workflow_id=draft.id,
+        workflow_run_id=run.id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        index=1,
+        node_type="agent",
+        title="Stopped agent",
+        status=WorkflowNodeExecutionStatus.FAILED,
+        created_by=harness.account_id,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        finished_at=now,
+    )
+    owner = _parent(
+        harness,
+        parent_id=_id(),
+        root_run_id=run.id,
+        app_id=app.id,
+        agent_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=run.id,
+        parent_node_execution_id=str(attempt),
+    )
+    owner.closed_at = now
+    return _DebugCalls(app, draft, run, node, owner)
+
+
+# spec: agent-v2-workflow-execution/recheck-a-stopped-preview-with-mixed-child-results
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+def test_preview_statuses_follow_late_confirmation_after_parent_closes(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], mode: AppMode
+) -> None:
+    seed = _debug_calls(harness, mode)
+    grant_log_permissions.add(("app_test_and_run", seed.app.id))
+    fast, slow, uncertain = [_call(seed.owner, target_id=_id(), result="private") for _ in range(3)]
+    now = naive_utc_now()
+    slow.target_kind = TargetKind.TEMPORARY
+    uncertain.target_kind = TargetKind.EXTERNAL
+    for child in (slow, uncertain):
+        child.stop_requested_at = now
+        child.cancel_dispatched_at = now
+        child.terminal_at = None
+    slow.status = CallStatus.RUNNING
+    uncertain.status = CallStatus.STOP_UNCONFIRMED
+    with harness.sessions.begin() as session:
+        session.add_all([seed.app, seed.draft, seed.run, seed.node, seed.owner, fast, slow, uncertain])
+    response = harness.client.get(seed.path, headers=harness.headers)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.cache_control.no_store
+    assert response.cache_control.private
+    data = response.get_json()
+    assert set(data) == {"workflow_run_id", "items", "next_call_id"}
+    assert data["workflow_run_id"] == seed.run.id
+    assert data["next_call_id"] is None
+    before = {item["call_id"]: item for item in data["items"]}
+    assert {k: v["status"] for k, v in before.items()} == {
+        fast.id: "succeeded",
+        slow.id: "running",
+        uncertain.id: "stop_unconfirmed",
+    }
+    assert before[slow.id]["stop_requested_at"]
+    assert before[slow.id]["stop_confirmed_at"] is None
+    assert before[uncertain.id]["terminal_at"] is None
+    for item in data["items"]:
+        assert set(item) == {
+            "call_id",
+            "node_id",
+            "node_execution_id",
+            "graph_node_execution_id",
+            "status",
+            "stop_requested_at",
+            "stop_confirmed_at",
+            "terminal_at",
+        }
+        assert item["node_id"] == seed.node.node_id
+        assert item["node_execution_id"] == seed.node.id
+        assert item["graph_node_execution_id"] == seed.node.node_execution_id
+    with harness.sessions.begin() as session:
+        stored = session.get_one(AgentCall, slow.id)
+        stored.status = CallStatus.STOPPED
+        stored.stop_confirmed_at = stored.terminal_at = now + timedelta(seconds=4)
+        stored.stop_confirmed_source = "native_run_event"
+    after = {
+        item["call_id"]: item for item in harness.client.get(seed.path, headers=harness.headers).get_json()["items"]
+    }
+    assert after[slow.id]["status"] == "stopped"
+    assert after[slow.id]["stop_confirmed_at"] == after[slow.id]["terminal_at"] is not None
+    assert after[fast.id] == before[fast.id]
+    assert after[uncertain.id] == before[uncertain.id]
+
+
+# spec: agent-v2-workflow-execution/restrict-preview-statuses-to-the-exact-draft-execution
+def test_preview_statuses_check_run_ownership_and_permission_before_each_page(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]]
+) -> None:
+    seed = _debug_calls(harness, AppMode.ADVANCED_CHAT)
+    other = _debug_calls(harness, AppMode.WORKFLOW)
+    seed.owner.parent_node_execution_id = seed.node.id
+    calls = [_call(seed.owner, target_id=_id(), result="private") for _ in range(2)]
+    unrelated = _call(other.owner, target_id=_id(), result="another run")
+    nested = _parent(
+        harness,
+        parent_id=_id(),
+        root_run_id=seed.run.id,
+        app_id=seed.app.id,
+        agent_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=seed.run.id,
+        parent_node_execution_id=seed.node.id,
+        parent_call_id=calls[0].id,
+    )
+    with harness.sessions.begin() as session:
+        session.add_all(
+            [
+                seed.app,
+                seed.draft,
+                seed.run,
+                seed.node,
+                seed.owner,
+                *calls,
+                other.app,
+                other.draft,
+                other.run,
+                other.node,
+                other.owner,
+                unrelated,
+                nested,
+                _call(nested, target_id=_id(), result="nested"),
+            ]
+        )
+    grant_log_permissions.add(("app_log_and_annotation", seed.app.id))
+    assert harness.client.get(seed.path, headers=harness.headers).status_code == 403
+    grant_log_permissions.add(("app_test_and_run", seed.app.id))
+    assert harness.client.get(seed.path.replace(seed.run.id, other.run.id), headers=harness.headers).status_code == 404
+    first = harness.client.get(seed.path, query_string={"limit": 1}, headers=harness.headers).get_json()
+    cursor = first["next_call_id"]
+    assert cursor == first["items"][0]["call_id"]
+    second = harness.client.get(seed.path, query_string={"after_call_id": cursor}, headers=harness.headers).get_json()
+    assert second["next_call_id"] is None
+    assert len(second["items"]) == 1
+    assert {cursor, second["items"][0]["call_id"]} == {c.id for c in calls}
+    assert (
+        harness.client.get(seed.path, query_string={"after_call_id": unrelated.id}, headers=harness.headers).status_code
+        == 404
+    )
+    for query in ("limit=0", "limit=101", "after_call_id=bad", "view=internal_trace"):
+        assert harness.client.get(seed.path, query_string=query, headers=harness.headers).status_code == 400
+    grant_log_permissions.clear()
+    assert (
+        harness.client.get(seed.path, query_string={"after_call_id": cursor}, headers=harness.headers).status_code
+        == 403
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["workspace", "actor", "published", "not-debug", "run-type", "node", "parent", "root", "unconfirmed"]
+)
+def test_preview_read_fails_closed_for_mismatched_resources(harness: Harness, case: str) -> None:
+    seed = _debug_calls(harness, AppMode.WORKFLOW)
+    call = _call(seed.owner, target_id=_id(), result="private")
+    if case == "workspace":
+        seed.run.tenant_id = _id()
+    elif case == "actor":
+        seed.run.created_by = _id()
+    elif case == "published":
+        seed.run.version = seed.draft.version = "published"
+    elif case == "not-debug":
+        seed.run.triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+    elif case == "run-type":
+        seed.run.type = WorkflowType.CHAT
+    elif case == "node":
+        seed.node.workflow_run_id = _id()
+    elif case == "parent":
+        seed.owner.principal_id = _id()
+    elif case == "root":
+        call.root_run_id = _id()
+    else:
+        call.status = CallStatus.STOPPED
+    with harness.sessions.begin() as session:
+        session.add_all([seed.app, seed.draft, seed.run, seed.node, seed.owner, call])
+    response = harness.client.get(seed.path, headers=harness.headers)
+    if case == "unconfirmed":
+        assert response.get_json()["items"][0]["status"] == "stop_unconfirmed"
+    elif case in {"node", "parent", "root"}:
+        assert response.get_json() == {"workflow_run_id": seed.run.id, "items": [], "next_call_id": None}
+    else:
+        assert response.status_code == 404

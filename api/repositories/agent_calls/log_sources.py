@@ -4,10 +4,12 @@ import json
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, String, cast, func, or_, select
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from enums.creator import CreatorUserRole
 from graphon.enums import BuiltinNodeTypes
+from libs.datetime_utils import ensure_aware_utc
 from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
 from models.agent_call import AgentCall, AgentCallContext, AgentCallExecutionUsage, AgentCallParentRun
 from models.enums import WorkflowRunTriggeredFrom
@@ -20,12 +22,20 @@ from models.workflow import (
 )
 from repositories.agent.agent_runtime_app import find_existing_agent_runtime_app
 from repositories.agent_calls.tracing import native_usage_view
-from services.agent_calls.contracts import CallNotFoundError, CallStatus, ParentScope, ParentSurface, TargetKind
+from services.agent_calls.contracts import (
+    CallNotFoundError,
+    CallStatus,
+    ParentScope,
+    ParentSurface,
+    PrincipalKind,
+    TargetKind,
+)
+from services.agent_calls.logs import PreviewCallStatus, PreviewCallStatusPage
 from services.agent_calls.trace_facts import AgentCallUsageView
 
 from .repository import _scope_from_row
 from .runtime_registration import agent_app_call_root_id
-from .workflow_logs import find_logged_run, workflow_attempt_ids
+from .workflow_logs import find_debug_workflow_id, find_logged_run, workflow_attempt_ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +188,90 @@ class AgentCallLogSources:
                 WorkflowCallNode(node.id, node.node_id, node.title)
                 for node in nodes
                 if not recorded_parents.isdisjoint(workflow_attempt_ids(node.id, node.node_execution_id))
+            )
+
+    def preview_statuses(
+        self, *, tenant_id: str, app_id: str, run_id: str, account_id: str, limit: int, after_call_id: str | None
+    ) -> PreviewCallStatusPage:
+        """Read direct child state for one authorized draft execution, including late stop confirmations.
+
+        The Console admits test access and bounds the page size. A missing or mismatched
+        run or cursor is indistinguishable from an unknown resource. No writes, remote
+        lookups or private payloads are needed, even after the parent has closed.
+        """
+        with self._sessions() as session:
+            workflow_id = find_debug_workflow_id(
+                session, tenant_id=tenant_id, app_id=app_id, run_id=run_id, account_id=account_id
+            )
+            if workflow_id is None:
+                raise CallNotFoundError("preview_unavailable")
+
+            node = WorkflowNodeExecutionModel
+            parent = AgentCallParentRun
+            # A graph attempt can be recorded as UUID hex. Single-node tests and
+            # attempts in other runs must not contribute even if node IDs coincide.
+            attempt = parent.parent_node_execution_id
+            stmt = (
+                _workflow_call_parents(tenant_id, app_id, run_id, run_id)
+                .select_from(parent)
+                .join(AgentCall, AgentCall.parent_run_id == parent.id)
+                .join(
+                    node,
+                    or_(
+                        node.id == attempt,
+                        func.lower(func.replace(node.node_execution_id, "-", ""))
+                        == func.replace(cast(attempt, String), "-", ""),
+                    ),
+                )
+                .where(
+                    parent.principal_kind == PrincipalKind.ACCOUNT,
+                    parent.principal_id == account_id,
+                    parent.conversation_id.is_(None),
+                    parent.source_message_id.is_(None),
+                    node.tenant_id == tenant_id,
+                    node.app_id == app_id,
+                    node.workflow_id == workflow_id,
+                    node.workflow_run_id == run_id,
+                    node.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                    node.node_type == BuiltinNodeTypes.AGENT,
+                    node.created_by_role == CreatorUserRole.ACCOUNT,
+                    node.created_by == account_id,
+                    AgentCall.tenant_id == tenant_id,
+                    AgentCall.root_run_id == run_id,
+                )
+                .with_only_columns(
+                    AgentCall.id,
+                    node.node_id,
+                    node.id,
+                    node.node_execution_id,
+                    AgentCall.status,
+                    AgentCall.stop_requested_at,
+                    AgentCall.stop_confirmed_at,
+                    AgentCall.terminal_at,
+                )
+            )
+            if after_call_id is not None:
+                if session.scalar(stmt.with_only_columns(AgentCall.id).where(AgentCall.id == after_call_id)) is None:
+                    raise CallNotFoundError("preview_unavailable")
+                stmt = stmt.where(AgentCall.id > after_call_id)
+            rows = session.execute(stmt.order_by(AgentCall.id).limit(limit + 1)).all()
+            items = [
+                PreviewCallStatus(
+                    call_id=call_id,
+                    node_id=node_id,
+                    node_execution_id=execution_id,
+                    graph_node_execution_id=graph_id,
+                    status=CallStatus.STOP_UNCONFIRMED
+                    if status == CallStatus.STOPPED and confirmed is None
+                    else CallStatus(status),
+                    stop_requested_at=ensure_aware_utc(requested),
+                    stop_confirmed_at=ensure_aware_utc(confirmed),
+                    terminal_at=ensure_aware_utc(terminal),
+                )
+                for call_id, node_id, execution_id, graph_id, status, requested, confirmed, terminal in rows[:limit]
+            ]
+            return PreviewCallStatusPage(
+                workflow_run_id=run_id, items=items, next_call_id=items[-1].call_id if len(rows) > limit else None
             )
 
     def draft_node(self, *, tenant_id: str, app_id: str, node_id: str, execution_id: str) -> tuple[ParentScope, ...]:

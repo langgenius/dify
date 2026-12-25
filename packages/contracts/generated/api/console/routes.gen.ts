@@ -692,6 +692,9 @@ export const consoleRoutes: ConsoleRoutes = {
           },
         },
         byWorkflowRunId: {
+          agentCallStatuses: {
+            get: 'GET /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses',
+          },
           agentNodes: {
             byNodeId: {
               sandbox: {
