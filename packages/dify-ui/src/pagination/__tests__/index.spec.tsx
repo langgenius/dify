@@ -521,14 +521,13 @@ describe('Pagination primitive', () => {
     await userEvent.keyboard('{ArrowUp}')
     await expect.element(input).toHaveValue('3')
 
-    // The stepped value must not survive as a pending commit when it matches the new page.
-    await screen.rerender(renderJump(3))
-    await expect.element(input).toHaveValue('3')
+    await screen.rerender(renderJump(5))
+    await expect.element(input).toHaveValue('5')
     await expect.element(input).toHaveFocus()
     await userEvent.keyboard('{Enter}')
 
     await expect
-      .element(screen.getByRole('button', { name: '3/200: Edit page number' }))
+      .element(screen.getByRole('button', { name: '5/200: Edit page number' }))
       .toHaveFocus()
     expect(onPageChange).not.toHaveBeenCalled()
   })

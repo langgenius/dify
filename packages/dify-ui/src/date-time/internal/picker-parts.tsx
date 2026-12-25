@@ -751,8 +751,8 @@ function PickerContent({
   'aria-labelledby': ariaLabelledBy,
   ...props
 }: PickerContentProps & { children: React.ReactNode; closeLabel: string }) {
-  const { labelId, popupRef, focus, blur } = usePickerContext()
-  const focusRef = usePickerFocusRef(popupRef)
+  const { disabled, labelId, popupRef, focus, blur } = usePickerContext()
+  const focusRef = usePickerFocusRef(popupRef, disabled)
   const mergedRef = useMergedRefs(popupRef, ref, focusRef)
   return (
     <PopoverContent
