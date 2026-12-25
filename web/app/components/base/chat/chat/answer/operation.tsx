@@ -41,10 +41,10 @@ type OperationProps = {
 export type AnswerActionPosition = 'auto' | 'below'
 
 const feedbackTooltipClassName = 'max-w-65'
-const answerActiveFlexClassName = 'group-hover:flex group-has-[[data-popup-open]]:flex'
-const answerActiveBlockClassName = 'group-hover:block group-has-[[data-popup-open]]:block'
+const answerActiveFlexClassName = 'group-hover:flex group-has-data-popup-open:flex'
+const answerActiveBlockClassName = 'group-hover:block group-has-data-popup-open:block'
 const feedbackActionsClassName =
-  'flex pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100'
+  'flex pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100'
 const accentPressedClassName =
   'data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-accent-active-alt'
 const destructivePressedClassName =

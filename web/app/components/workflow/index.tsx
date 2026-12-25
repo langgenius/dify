@@ -614,7 +614,7 @@ export const Workflow = memo(
       <div
         id="workflow-container"
         className={cn(
-          'relative isolate h-full w-full min-w-[var(--workflow-min-width,60rem)] overflow-hidden',
+          'relative isolate h-full w-full min-w-(--workflow-min-width,60rem) overflow-hidden',
           workflowReadOnly && 'workflow-panel-animation',
           nodeAnimation && 'workflow-node-animation',
         )}

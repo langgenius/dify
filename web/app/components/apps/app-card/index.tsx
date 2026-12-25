@@ -141,7 +141,7 @@ export const AppCard = memo(
             <AppIcon size="large" icon={app} />
             <AppTypeIcon
               type={app.mode}
-              wrapperClassName="absolute -end-0.5 -bottom-0.5 size-4 shadow-sm"
+              wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 shadow-sm"
               className="size-3"
             />
           </div>

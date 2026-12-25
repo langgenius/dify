@@ -69,7 +69,7 @@ const PromptEditor = ({
           {t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
         </div>
         <ModelParameterModal
-          popupClassName="w-[448px]!"
+          popupClassName="w-md!"
           isAdvancedMode={true}
           provider={model.provider}
           completionParams={model.completion_params}
