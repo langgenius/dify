@@ -70,6 +70,25 @@ const useKnowledgeDatasetSelection = ({
       const nextInputs = produce(inputs, (draft) => {
         draft.dataset_ids = newDatasets.map((dataset) => dataset.id)
 
+        const removedFields = selectedDatasets
+          .filter((dataset) => !draft.dataset_ids.includes(dataset.id))
+          .flatMap((dataset) => dataset.doc_metadata ?? [])
+        const retained = newDatasets.find(
+          (dataset) => dataset.doc_metadata && inputs.dataset_ids.includes(dataset.id),
+        )
+        if (removedFields.length && retained) {
+          for (const condition of draft.metadata_filtering_conditions?.conditions ?? []) {
+            const field = removedFields.find(
+              (item) => item.id === condition.metadata_id && item.name === condition.name,
+            )
+            if (!field) continue
+            const replacement = retained.doc_metadata?.find(
+              (item) => item.name === field.name && item.type === field.type,
+            )
+            if (replacement) condition.metadata_id = replacement.id
+          }
+        }
+
         if (payloadRetrievalMode === RETRIEVE_TYPE.multiWay && newDatasets.length > 0) {
           draft.multiple_retrieval_config = getMultipleRetrievalConfig(
             draft.multiple_retrieval_config!,
