@@ -436,11 +436,6 @@ async def test_model_http_failure_classification_preserves_diagnostics(
             "model request budget exceeded",
         ),
         (
-            BindingLostError("Binding 'internal-ref' no longer exists"),
-            RunFailureType.BINDING_LOST,
-            "Binding 'internal-ref' no longer exists",
-        ),
-        (
             DifyKnowledgeBaseClientError(
                 "Knowledge retrieval failed (HTTP 403, dataset_tenant_mismatch)",
                 status_code=403,

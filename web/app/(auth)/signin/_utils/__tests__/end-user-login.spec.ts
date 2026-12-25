@@ -19,21 +19,17 @@ describe('personal portal sign-in context', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each(['', '/portal'])(
-    'accepts a relative My apps target during SSR with base path %s',
-    (basePath) => {
-      config.basePath = basePath
-      vi.stubGlobal('location', undefined)
-      const redirectUrl = '/my-apps'
+  it.each(['', '/portal'])('accepts a relative My apps target with base path %s', (basePath) => {
+    config.basePath = basePath
+    const redirectUrl = '/my-apps'
 
-      expect(
-        getEndUserLoginContext(
-          new URLSearchParams({ is_end_user: '1', redirect_url: redirectUrl }),
-          'https://apps.example/web',
-        ),
-      ).toEqual({ mode: 'end_user', redirect_url: `${basePath}/my-apps` })
-    },
-  )
+    expect(
+      getEndUserLoginContext(
+        new URLSearchParams({ is_end_user: '1', redirect_url: redirectUrl }),
+        'https://apps.example/web',
+      ),
+    ).toEqual({ mode: 'end_user', redirect_url: `${basePath}/my-apps` })
+  })
 
   it.each([
     'https://external.example/my-apps',

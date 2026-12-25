@@ -35,7 +35,7 @@ import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import HumanInputMigrationProvider from '@/app/components/workflow/nodes/human-input-v2/migration/provider'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DifyBuilderProvider } from '@/features/dify-builder/editor'
@@ -118,15 +118,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
   const {
     startCursorTracking,

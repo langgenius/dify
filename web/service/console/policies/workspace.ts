@@ -284,7 +284,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
       // Role writes refresh the role list; role assignment changes also refresh members.
       rbac: {
         roles: {
-          // `RoleModal` seeds its draft from this list when it reopens, so saves wait
+          // The role editor seeds its draft from this list when it reopens, so saves wait
           // for it; otherwise a quick reopen saves the old permissions back.
           post: {
             mutationOptions: {
@@ -299,6 +299,8 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
           byRoleId: {
             put: {
               mutationOptions: {
+                // Member rows show the names of their roles.
+                meta: { alsoInvalidate: ['workspaces.current.members'] },
                 onSettled: (_data, error, _variables, _result, { client }) => {
                   if (error) return
                   return invalidateQueryKeys(client, [
@@ -382,7 +384,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
             },
           },
         },
-        // Every permission-set write waits for the RBAC lists it changes (the modal seeds its
+        // Every permission-set write waits for the RBAC lists it changes (the editor seeds its
         // draft from them).
         accessPolicies: {
           post: {
@@ -607,25 +609,12 @@ async function removeAccessPolicyRows(
   policyId: string,
 ) {
   const lists = query.workspaces.current.rbac.workspace
-  // Every page carries the list's total, and the section shows the first page's; once the rule
-  // is found on any page, the row leaves its page and every page's total drops.
-  const removeRule = (data: InfiniteData<WorkspaceAccessMatrix>) => {
-    if (!data.pages.some((page) => page.items?.some((row) => row.policy?.id === policyId)))
-      return data
-    return {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        items: page.items?.filter((row) => row.policy?.id !== policyId),
-        pagination: page.pagination && {
-          ...page.pagination,
-          total_count: Math.max(0, (page.pagination.total_count ?? 0) - 1),
-        },
-      })),
-    }
-  }
+  const removeRule = (matrix: WorkspaceAccessMatrix): WorkspaceAccessMatrix => ({
+    ...matrix,
+    items: matrix.items?.filter((row) => row.policy?.id !== policyId),
+  })
   const listKeys = [lists.apps, lists.datasets, lists.agents].map((list) =>
-    list.accessPolicy.get.key({ type: 'infinite' }),
+    list.accessPolicy.get.key({ type: 'query' }),
   )
   // Cancel only running reads: an await with nothing to cancel would move the write past the
   // delete dialog's own callback.
@@ -633,10 +622,7 @@ async function removeAccessPolicyRows(
   if (running.length)
     await Promise.all(running.map((queryKey) => client.cancelQueries({ queryKey })))
   for (const queryKey of listKeys)
-    client.setQueriesData<InfiniteData<WorkspaceAccessMatrix>>(
-      { queryKey },
-      (data) => data && removeRule(data),
-    )
+    client.setQueriesData<WorkspaceAccessMatrix>({ queryKey }, (data) => data && removeRule(data))
 }
 
 // Returns once the agent's access settings have refreshed.

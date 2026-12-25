@@ -256,7 +256,7 @@
   "newApp.noTemplateFound": "Predloge niso bile najdene",
   "newApp.noTemplateFoundTip": "Poskusite iskati z različnimi ključnimi besedami.",
   "newApp.optimizeFailed": "Poziva ni bilo mogoče izboljšati. Poskusite znova.",
-  "newApp.optimizeModelContactAdmin": "Prosite skrbnika delovnega prostora, da dokonča nastavitev.",
+  "newApp.optimizeModelContactAdmin": "Prosite člana delovnega prostora, ki lahko nastavlja modele, naj nastavi privzeti jezikovni model.",
   "newApp.optimizeModelRequired": "Pred optimizacijo poziva v nastavitvah modelov konfigurirajte razpoložljiv privzeti jezikovni model sistema.",
   "newApp.optimizeNoChange": "Vaš poziv ni bil spremenjen.",
   "newApp.optimizeWithAI": "Optimiziraj z UI",

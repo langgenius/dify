@@ -1,4 +1,6 @@
+import type { ComponentProps } from 'react'
 import type { FormSchema } from '@/app/components/base/form/types'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +9,7 @@ import { FormTypeEnum } from '@/app/components/base/form/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { AuthCategory } from '../../types'
-import OAuthClientSettings from '../oauth-client-settings'
+import { OAuthClientSettingsDialogContent } from '../oauth-client-settings'
 
 const commands = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn() }))
 vi.mock('../../hooks/use-credential', () => ({
@@ -15,6 +17,18 @@ vi.mock('../../hooks/use-credential', () => ({
   useDeletePluginOAuthCustomClientHook: () => ({ mutateAsync: commands.remove }),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn() } }))
+function OAuthClientSettings({
+  onClose,
+  ...props
+}: Omit<ComponentProps<typeof OAuthClientSettingsDialogContent>, 'onClose'> & {
+  onClose?: () => void
+}) {
+  return (
+    <Dialog defaultOpen>
+      <OAuthClientSettingsDialogContent onClose={() => onClose?.()} {...props} />
+    </Dialog>
+  )
+}
 const payload = { category: AuthCategory.tool, provider: 'test-provider' }
 const schemas: FormSchema[] = [
   {
@@ -85,7 +99,6 @@ it('prevents duplicate saves and supports removing the existing custom client', 
 
 it('keeps the source popover open when typing in the OAuth settings dialog', async () => {
   const user = userEvent.setup()
-  const onClose = vi.fn()
   const onPopoverClose = vi.fn()
   const Harness = () => {
     const [open, setOpen] = useState(true)
@@ -99,20 +112,15 @@ it('keeps the source popover open when typing in the OAuth settings dialog', asy
       >
         <PopoverTrigger render={<button type="button">OAuth</button>} />
         <PopoverContent>
-          <OAuthClientSettings
-            open={open}
-            onOpenChange={setOpen}
-            pluginPayload={payload}
-            schemas={schemas}
-            onClose={onClose}
-          />
+          <OAuthClientSettings pluginPayload={payload} schemas={schemas} />
         </PopoverContent>
       </Popover>
     )
   }
   render(<Harness />)
-  await user.type(await screen.findByRole('textbox', { name: /Client ID/ }), 'new-client')
-  expect(onClose).not.toHaveBeenCalled()
+  const clientId = await screen.findByRole('textbox', { name: /Client ID/ })
+  await user.type(clientId, 'new-client')
+  expect(clientId).toHaveValue('new-client')
   expect(onPopoverClose).not.toHaveBeenCalled()
 })
 
@@ -176,4 +184,62 @@ it('preserves the required manual setup guidance when there is no system OAuth c
   expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   const clientId = screen.getByRole('textbox', { name: /Client ID/ })
   expect(guidance.compareDocumentPosition(clientId) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('keeps the saved secret when an edit to it is undone and its mask changes on the server', async () => {
+  const user = userEvent.setup()
+  const secretSchemas: FormSchema[] = [
+    ...schemas,
+    {
+      name: 'client_secret',
+      label: 'Client secret',
+      type: FormTypeEnum.secretInput,
+      required: true,
+    },
+  ]
+  const settings = (secretMask: string) => (
+    <OAuthClientSettings
+      pluginPayload={payload}
+      schemas={secretSchemas}
+      editValues={{
+        __oauth_client__: 'custom',
+        client_id: 'saved-id',
+        client_secret: secretMask,
+      }}
+    />
+  )
+  const { rerender } = render(settings('ab****yz'))
+  const clientId = screen.getByRole('textbox', { name: /Client ID/ })
+  await user.clear(clientId)
+  await user.type(clientId, 'new-id')
+  const secret = screen.getByLabelText(/Client secret/)
+  await user.type(secret, 'x{Backspace}')
+  rerender(settings('cd****wx'))
+  expect(secret).toHaveValue('ab****yz')
+  await user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
+  await waitFor(() =>
+    expect(commands.save).toHaveBeenCalledExactlyOnceWith({
+      client_params: { client_id: 'new-id', client_secret: '[__HIDDEN__]' },
+      enable_oauth_custom_client: true,
+    }),
+  )
+})
+
+it('follows a refreshed client until the settings are edited', async () => {
+  const user = userEvent.setup()
+  const settings = (clientId: string) => (
+    <OAuthClientSettings
+      pluginPayload={payload}
+      schemas={schemas}
+      editValues={{ __oauth_client__: 'custom', client_id: clientId }}
+    />
+  )
+  const { rerender } = render(settings('stale-id'))
+  const clientId = screen.getByRole('textbox', { name: /Client ID/ })
+  expect(clientId).toHaveValue('stale-id')
+  rerender(settings('current-id'))
+  await waitFor(() => expect(clientId).toHaveValue('current-id'))
+  await user.type(clientId, '-edited')
+  rerender(settings('later-id'))
+  expect(clientId).toHaveValue('current-id-edited')
 })

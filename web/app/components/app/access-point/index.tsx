@@ -6,12 +6,11 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
@@ -179,19 +178,12 @@ function AccessPointContent({
 }
 
 export default function AccessPoint({ appId }: AccessPointProps) {
-  const [{ data: appDetail }, { data: userProfile }] = useSuspenseQueries({
-    queries: [
-      consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
-      userProfileQueryOptions(),
-    ],
-  })
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const capabilities = getAppACLCapabilities(appDetail?.permission_keys, {
-    currentUserId: userProfile.profile.id,
-    resourceMaintainer: appDetail?.maintainer,
-    workspacePermissionKeys,
-  })
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const capabilities = getAppACLCapabilities(appDetail, permissionContext)
   const showEnvironmentTabs =
     deploymentEdition === 'ENTERPRISE' &&
     (appDetail?.mode === 'workflow' || appDetail?.mode === 'advanced-chat') &&

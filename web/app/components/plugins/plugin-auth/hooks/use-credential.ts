@@ -6,16 +6,12 @@ import type {
   ToolOAuthCustomClientPayload,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { InvalidateOptions } from '@tanstack/react-query'
-import type { CredentialTypeEnum, PluginPayload } from '../types'
+import type { PluginPayload } from '../types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import { consoleQuery } from '@/service/console'
-import {
-  pluginCredentialInfoQueryOptions,
-  pluginCredentialSchemaQueryOptions,
-  pluginOAuthClientSchemaQueryOptions,
-} from '@/service/plugin-credential-queries'
+import { pluginCredentialInfoQueryOptions } from '@/service/plugin-credential-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { AuthCategory } from '../types'
 
@@ -94,10 +90,10 @@ export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload)
 }
 
 export const useSetPluginDefaultCredentialHook = ({ category, provider }: PluginPayload) => {
-  const { mutateAsync: setToolDefault } = useMutation(
+  const { mutateAsync: setToolDefault, isPending: isToolPending } = useMutation(
     consoleQuery.workspaces.current.toolProvider.builtin.byProvider.defaultCredential.post.mutationOptions(),
   )
-  const { mutateAsync: setDatasourceDefault } = useMutation(
+  const { mutateAsync: setDatasourceDefault, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.default.post.mutationOptions(),
   )
   const mutateAsync = useCallback(
@@ -113,14 +109,7 @@ export const useSetPluginDefaultCredentialHook = ({ category, provider }: Plugin
       ),
     [category, provider, setToolDefault, setDatasourceDefault],
   )
-  return { mutateAsync }
-}
-
-export const useGetPluginCredentialSchemaHook = (
-  pluginPayload: PluginPayload,
-  credentialType: CredentialTypeEnum,
-) => {
-  return useQuery(pluginCredentialSchemaQueryOptions(pluginPayload, credentialType))
+  return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
 export const useAddPluginCredentialHook = ({ category, provider }: PluginPayload) => {
@@ -149,10 +138,10 @@ export const useAddPluginCredentialHook = ({ category, provider }: PluginPayload
 }
 
 export const useUpdatePluginCredentialHook = ({ category, provider }: PluginPayload) => {
-  const { mutateAsync: updateToolCredential } = useMutation(
+  const { mutateAsync: updateToolCredential, isPending: isToolPending } = useMutation(
     consoleQuery.workspaces.current.toolProvider.builtin.byProvider.update.post.mutationOptions(),
   )
-  const { mutateAsync: updateDatasourceCredential } = useMutation(
+  const { mutateAsync: updateDatasourceCredential, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.update.post.mutationOptions(),
   )
   const mutateAsync = useCallback(
@@ -168,7 +157,7 @@ export const useUpdatePluginCredentialHook = ({ category, provider }: PluginPayl
       ),
     [category, provider, updateToolCredential, updateDatasourceCredential],
   )
-  return { mutateAsync }
+  return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
 export const useGetPluginOAuthUrlHook = ({ category, provider }: PluginPayload) => {
@@ -191,10 +180,6 @@ export const useGetPluginOAuthUrlHook = ({ category, provider }: PluginPayload) 
     [category, provider, getToolUrl, getDatasourceUrl],
   )
   return { mutateAsync, isPending: isToolPending || isDatasourcePending }
-}
-
-export const useGetPluginOAuthClientSchemaHook = (pluginPayload: PluginPayload, enabled = true) => {
-  return useQuery(pluginOAuthClientSchemaQueryOptions(pluginPayload, enabled))
 }
 
 export const useSetPluginOAuthCustomClientHook = ({ category, provider }: PluginPayload) => {

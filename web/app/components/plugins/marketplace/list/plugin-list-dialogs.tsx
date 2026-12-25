@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import createFoldAnimInto from '@/app/components/plugins/install-plugin/hooks/create-fold-anim-into'
 import { InstallFromMarketplaceDialogContent } from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { PluginDetailDialogContent } from '../detail-dialog'
+import { MarketplaceInstallPermissionContext } from '../install-permission'
 
 /** What a card's `DialogTrigger` hands to the dialog of its list. */
 export type PluginListDialogPayload =
@@ -22,11 +23,18 @@ type Session = {
   fold: ReturnType<typeof createFoldAnimInto>
 }
 
+type PluginListDialogsProps = {
+  /** Whether the plugin detail offers to install. */
+  canInstall: boolean
+  children: ReactNode
+}
+
 /**
- * The dialog that the cards of a plugin list open. It belongs to the list, because a list that
- * leaves out installed plugins removes the card while the dialog still reports the installation.
+ * The dialog that the cards of a `List` open. Place it around everything that can take the place of
+ * the list, such as its loading and error states: installing a plugin requests the list again while
+ * the dialog still reports the installation.
  */
-export function PluginListDialogs({ children }: { children: ReactNode }) {
+export function PluginListDialogs({ canInstall, children }: PluginListDialogsProps) {
   const actionsRef = useRef<DialogActions>(null)
   // One per opening, so that a request that outlives its dialog cannot close the next one.
   const [session, setSession] = useState<Session>()
@@ -53,7 +61,12 @@ export function PluginListDialogs({ children }: { children: ReactNode }) {
         <>
           {children}
           {payload?.type === 'detail' && (
-            <PluginDetailDialogContent isInstalled={payload.isInstalled} plugin={payload.plugin} />
+            <MarketplaceInstallPermissionContext value={canInstall}>
+              <PluginDetailDialogContent
+                isInstalled={payload.isInstalled}
+                plugin={payload.plugin}
+              />
+            </MarketplaceInstallPermissionContext>
           )}
           {payload?.type === 'install' && session && (
             <InstallFromMarketplaceDialogContent

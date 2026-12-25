@@ -36,7 +36,7 @@ function DraftEditor({
 }: Partial<Omit<Props, 'draftConfig' | 'setDraftConfig'>> & {
   initialConfig?: ModelLoadBalancingConfig
 }) {
-  const [draft, setDraft] = useState<ModelLoadBalancingConfig | undefined>(initialConfig)
+  const [draft, setDraft] = useState(initialConfig)
   return (
     <>
       <output aria-label="Draft load balancing configuration">{JSON.stringify(draft)}</output>
@@ -94,12 +94,14 @@ it('selects an existing credential through the real menu and removes only the ch
   expect(screen.queryByText(/loadBalancingLeastKeyWarning/)).not.toBeInTheDocument()
   expect(readDraft().configs).toEqual([
     ...createDraft().configs,
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2' },
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
   ])
   await user.click(screen.getByRole('button', { name: 'common.operation.remove Key 1' }))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: 'Key 2' })).toBeChecked()
-  expect(readDraft().configs).toEqual([{ credential_id: 'cred-2', enabled: true, name: 'Key 2' }])
+  expect(readDraft().configs).toEqual([
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
+  ])
   expect(screen.getByText(/loadBalancingLeastKeyWarning/)).toBeInTheDocument()
 })
 

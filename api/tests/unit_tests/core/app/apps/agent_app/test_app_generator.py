@@ -10,6 +10,7 @@ from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
+from dify_agent.protocol import RunFailureType
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 import core.app.apps.agent_app.app_generator as module
 import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
+from clients.agent_backend.errors import AgentBackendRunFailedError
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
@@ -42,6 +44,7 @@ from core.app.file_access import FileAccessControllerProtocol
 from core.moderation.base import ModerationError
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig
 from graphon.model_runtime.entities.llm_entities import LLMResult
+from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from models import Account, AppModelConfig
 from models.agent import (
     Agent,
@@ -97,15 +100,26 @@ def _trace_scope() -> TraceScope:
     )
 
 
-def _offer_trace_scope(monkeypatch: pytest.MonkeyPatch, trace_scope: TraceScope) -> None:
+def _offer_trace_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    trace_scope: TraceScope,
+    *,
+    expected_extras: Mapping[str, object] | None = None,
+) -> None:
     """Hand out the scope once, and only for the exact request of the default app and user."""
     offered = [trace_scope]
+    expected = {"auto_generate_conversation_name": True} if expected_extras is None else expected_extras
 
     def create_trace_scope(
-        *, tenant_id: str, app_id: str | None, app_tracing: str | None, user_id: str | None, extras: Mapping[str, bool]
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        extras: Mapping[str, object],
     ) -> TraceScope:
         assert (tenant_id, app_id, app_tracing, user_id) == ("tenant", "app1", None, "user")
-        assert extras == {"auto_generate_conversation_name": True}
+        assert extras == expected
         return offered.pop()
 
     monkeypatch.setattr(module, "create_trace_scope", create_trace_scope)
@@ -424,14 +438,19 @@ class TestAppGeneratorCases:
 
             assert thread.started is True
 
-        def test_generate_does_not_include_trace_session_id_in_extras(
+        def test_generate_propagates_trace_correlation_in_extras(
             self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
         ) -> None:
+            expected_extras: dict[str, object] = {
+                "auto_generate_conversation_name": True,
+                "external_trace_id": "trace-1",
+                "trace_session_id": "session-1",
+            }
             trace_scope = _trace_scope()
-            _offer_trace_scope(monkeypatch, trace_scope)
+            _offer_trace_scope(monkeypatch, trace_scope, expected_extras=expected_extras)
 
             def check_entity(entity: AgentAppGenerateEntity) -> None:
-                assert entity.extras == {"auto_generate_conversation_name": True}
+                assert entity.extras == expected_extras
                 assert entity.trace_scope is trace_scope
 
             thread = _wire_generate(
@@ -441,7 +460,12 @@ class TestAppGeneratorCases:
             generator.generate(
                 app_model=_app_generator_app(),
                 user=_app_generator_account(),
-                args={"query": "hello", "inputs": {}, "trace_session_id": "session-1"},
+                args={
+                    "query": "hello",
+                    "inputs": {},
+                    "external_trace_id": "trace-1",
+                    "trace_session_id": "session-1",
+                },
                 invoke_from=InvokeFrom.WEB_APP,
                 session=_session(),
                 streaming=True,
@@ -509,19 +533,21 @@ class TestAppGeneratorCases:
             files: Sequence[File | MagicMock] = (),
             file_upload_config: FileUploadConfig | None = None,
         ) -> None:
+            application_generate_entity = mocker.MagicMock(
+                app_config=SimpleNamespace(app_id="app1", tenant_id="tenant"),
+                agent_id="a",
+                agent_config_snapshot_id="s",
+                agent_session_scope_config_version_id=session_scope_config_version_id,
+                model_conf=mocker.MagicMock(model="m"),
+                query=query,
+                files=files,
+                file_upload_config=file_upload_config,
+            )
+            application_generate_entity.task_id = "task-1"
             generator._generate_worker(
                 flask_app=mocker.MagicMock(),
                 context=mocker.MagicMock(),
-                application_generate_entity=mocker.MagicMock(
-                    app_config=SimpleNamespace(app_id="app1", tenant_id="tenant"),
-                    agent_id="a",
-                    agent_config_snapshot_id="s",
-                    agent_session_scope_config_version_id=session_scope_config_version_id,
-                    model_conf=mocker.MagicMock(model="m"),
-                    query=query,
-                    files=files,
-                    file_upload_config=file_upload_config,
-                ),
+                application_generate_entity=application_generate_entity,
                 queue_manager=queue_manager,
                 conversation_id="conv",
                 message_id="msg",
@@ -674,11 +700,49 @@ class TestAppGeneratorCases:
             self._call(generator, mocker, queue_manager)
             queue_manager.publish_error.assert_not_called()
 
-        def test_unexpected_error_is_published(self, generator: AgentAppGenerator, mocker: MockerFixture) -> None:
-            self._wire(generator, mocker, run_side_effect=ValueError("boom"))
+        @pytest.mark.parametrize(
+            ("failure", "expected_run_id", "expected_error_type"),
+            [
+                ("unexpected", "None", "None"),
+                ("backend_unclassified", "run-1", "None"),
+                ("backend", "run-1", RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value),
+                ("invoke", "run-1", RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR.value),
+            ],
+        )
+        def test_unexpected_error_is_published(
+            self,
+            generator: AgentAppGenerator,
+            mocker: MockerFixture,
+            caplog: pytest.LogCaptureFixture,
+            failure: str,
+            expected_run_id: str,
+            expected_error_type: str,
+        ) -> None:
+            error: Exception
+            if failure == "unexpected":
+                error = ValueError("boom")
+            elif failure == "backend_unclassified":
+                error = AgentBackendRunFailedError("run-1", {}, error_type=None)
+            elif failure == "backend":
+                error = AgentBackendRunFailedError("run-1", {}, error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED)
+            else:
+                backend_error = AgentBackendRunFailedError(
+                    "run-1", {}, error_type=RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR
+                )
+                error = InvokeBadRequestError()
+                error.__cause__ = backend_error
+            self._wire(generator, mocker, run_side_effect=error)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
-            assert queue_manager.publish_error.called
+            queue_manager.publish_error.assert_called_once()
+            assert queue_manager.publish_error.call_args.args[0] is error
+            record = next(record for record in caplog.records if "Unknown Error in Agent App" in record.message)
+            for field in ("agent_id=a", "app_id=app1", "conversation_id=conv", "message_id=msg", "task_id=task-1"):
+                assert field in record.message
+            assert f"agent_run_id={expected_run_id}" in record.message
+            assert f"agent_run_error_type={expected_error_type}" in record.message
+            assert record.exc_info
+            assert record.exc_info[1] is error
 
 
 """Unit tests for AgentAppGenerator._run_input_guards.

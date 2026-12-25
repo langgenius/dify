@@ -145,7 +145,7 @@ export function DocumentReadingPane() {
     const alignSelectedChunk = () => {
       const contentScroll = contentScrollRef.current
       const selectedChunk = selectedChunkId
-        ? globalThis.document?.getElementById(`document-chunk-${selectedChunkId}`)
+        ? globalThis.document.getElementById(`document-chunk-${selectedChunkId}`)
         : undefined
       if (!contentScroll || !selectedChunk) return
 

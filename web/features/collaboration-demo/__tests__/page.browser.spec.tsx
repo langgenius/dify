@@ -7,7 +7,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { seedFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
@@ -23,6 +23,7 @@ async function renderDemo(
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient, { role })
+  seedSystemFeatures(queryClient)
   seedFeatures(queryClient, { workflow_collaboration_enabled: true })
   navigation = createTestNavigation({ url: `/collaboration-demo?${searchParams}` })
   const { NavigationProvider } = navigation

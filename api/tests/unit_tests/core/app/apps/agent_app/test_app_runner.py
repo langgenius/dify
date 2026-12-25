@@ -1160,21 +1160,60 @@ def test_failed_run_maps_structured_failure_type(error_type: RunFailureType, exp
     err = raised.value
     assert type(err) is expected_error
     assert store.saved[0][2] == SessionSnapshot(layers={})
-    if error_type == RunFailureType.BINDING_LOST:
-        assert str(err) == "The retained agent working environment is no longer available."
-    elif isinstance(err, AgentBackendRunFailedError):
-        assert err.run_id == "fake-run-1"
-        assert err.error_type is error_type
-        assert err.source_event_id == "2-0"
-        assert err.detail == {
-            "error": "raw backend diagnostic",
-            "error_type": RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
-            "source_event_id": "2-0",
-        }
-        assert not hasattr(err, "reason")
-        assert str(err) == "raw backend diagnostic (agent_run_id=fake-run-1)"
+    expected_detail = {
+        "error": "raw backend diagnostic",
+        "error_type": error_type,
+        "source_event_id": "2-0",
+    }
+    if isinstance(err, AgentBackendRunFailedError):
+        assert err.__cause__ is None
+        backend_err = err
     else:
-        assert str(err) == "raw backend diagnostic"
+        assert isinstance(err.__cause__, AgentBackendRunFailedError)
+        backend_err = err.__cause__
+        if error_type == RunFailureType.BINDING_LOST:
+            assert str(err) == "The retained agent working environment is no longer available."
+        else:
+            assert str(err) == "raw backend diagnostic"
+
+    assert backend_err.run_id == "fake-run-1"
+    assert backend_err.error_type is error_type
+    assert backend_err.source_event_id == "2-0"
+    assert backend_err.detail == expected_detail
+    assert str(backend_err) == "raw backend diagnostic (agent_run_id=fake-run-1)"
+    assert not hasattr(backend_err, "reason")
+
+
+def test_failed_run_rate_limit_uses_default_description_when_error_empty() -> None:
+    client = _ScriptedAgentBackendRunClient(
+        _failed(
+            RunFailedEventData(
+                error="",
+                error_type=RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+                session_snapshot=SessionSnapshot(layers={}),
+            )
+        )
+    )
+    store = _FakeSessionStore()
+
+    with pytest.raises(InvokeRateLimitError) as raised:
+        _run(_runner(client, store), _FakeQueueManager())
+
+    err = raised.value
+    assert type(err) is InvokeRateLimitError
+    assert str(err) == InvokeRateLimitError.description
+    assert isinstance(err.__cause__, AgentBackendRunFailedError)
+    assert err.__cause__.run_id == "fake-run-1"
+    assert err.__cause__.error_type is RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR
+    assert err.__cause__.source_event_id == "2-0"
+    assert err.__cause__.detail == {
+        "error": "",
+        "error_type": RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+        "source_event_id": "2-0",
+    }
+    assert str(err.__cause__) == "Agent backend run did not complete successfully. (agent_run_id=fake-run-1)"
+    assert not hasattr(err.__cause__, "reason")
+    assert store.saved[0][2] == SessionSnapshot(layers={})
 
 
 @pytest.mark.parametrize("error", ["Knowledge retrieval failed", "InvokeRateLimitError", "binding_lost"])
@@ -1194,6 +1233,7 @@ def test_failed_run_preserves_unclassified_failure_context(error: str) -> None:
         _run(_runner(client, store), _FakeQueueManager())
 
     err = raised.value
+    assert err.__cause__ is None
     assert err.run_id == "fake-run-1"
     assert err.error_type is None
     assert not hasattr(err, "reason")

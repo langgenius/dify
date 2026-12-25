@@ -107,18 +107,17 @@ _AGENT_BACKEND_INVOKE_ERROR_BY_FAILURE_TYPE: Mapping[RunFailureType, type[Invoke
 def _agent_backend_failure_to_exception(event: AgentBackendRunFailedInternalEvent) -> Exception:
     """Translate a validated failed-run event without raising or performing I/O.
 
-    Binding loss uses sanitized text; model categories preserve the diagnostic
-    message in an invoke error. Other failures retain run context, with ``None``
-    denoting an unclassified failure. Diagnostic text never selects the type.
+    Preconditions: ``event`` is a validated failed-run internal event.
+    Postconditions: returns a sanitized ``AgentBackendError`` for
+    ``BINDING_LOST``, the matching ``InvokeError`` (falling back to the class
+    default description when ``event.error`` is empty) for ``MODEL_INVOKE_*``
+    categories, or ``AgentBackendRunFailedError`` otherwise (including
+    ``AGENT_RUN_LIMIT_EXCEEDED`` and unclassified ``error_type is None``).
+    Translated errors attach ``AgentBackendRunFailedError`` as ``__cause__`` to
+    preserve run context; diagnostic text never selects the failure type.
     """
-    if event.error_type == RunFailureType.BINDING_LOST:
-        return AgentBackendError("The retained agent working environment is no longer available.")
-    if event.error_type is not None:
-        err_cls = _AGENT_BACKEND_INVOKE_ERROR_BY_FAILURE_TYPE.get(event.error_type)
-        if err_cls is not None:
-            return err_cls(event.error)
     message = event.error or "Agent backend run did not complete successfully."
-    return AgentBackendRunFailedError(
+    backend_err = AgentBackendRunFailedError(
         event.run_id,
         {
             "error": event.error,
@@ -129,6 +128,17 @@ def _agent_backend_failure_to_exception(event: AgentBackendRunFailedInternalEven
         error_type=event.error_type,
         source_event_id=event.source_event_id,
     )
+    if event.error_type == RunFailureType.BINDING_LOST:
+        err: Exception = AgentBackendError("The retained agent working environment is no longer available.")
+        err.__cause__ = backend_err
+        return err
+    if event.error_type is not None:
+        err_cls = _AGENT_BACKEND_INVOKE_ERROR_BY_FAILURE_TYPE.get(event.error_type)
+        if err_cls is not None:
+            err = err_cls(event.error or None)
+            err.__cause__ = backend_err
+            return err
+    return backend_err
 
 
 def _prompt_messages_from_query(user_query: str | None) -> list[PromptMessage]:

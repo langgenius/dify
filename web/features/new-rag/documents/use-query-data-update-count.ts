@@ -20,5 +20,5 @@ export function useQueryDataUpdateCount(queryClient: QueryClient, queryKey: Quer
     () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0,
     [queryClient, queryKey],
   )
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return useSyncExternalStore(subscribe, getSnapshot)
 }

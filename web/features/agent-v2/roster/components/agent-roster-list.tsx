@@ -39,9 +39,9 @@ import {
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -206,7 +206,7 @@ function AgentRosterCard({
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const hasActions =

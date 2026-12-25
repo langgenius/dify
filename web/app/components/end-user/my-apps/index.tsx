@@ -1,10 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryStates } from 'nuqs'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import EmptyState from '../empty-state'
 import AppGrid from './app-grid'
 import { sortApps } from './model'
@@ -16,11 +16,7 @@ export default function MyApps() {
   const [filter, setFilter] = useQueryStates(myAppsQueryParsers)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const name = useDebouncedValue(filter.q.trim(), 300)
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    getWebAppAuthSessionSnapshot,
-  )
+  const authSession = useWebAppAuthSession()
   const views = { all: 'recent', starred: 'favorites' } as const
   const view = views[filter.view]
   const listInput = (cursor: string | undefined) => ({

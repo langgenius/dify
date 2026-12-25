@@ -1,16 +1,32 @@
-import type { ComponentProps } from 'react'
-import type { FilterState } from '../../filter-management'
+import type { UpdatePluginPayload } from '../../../types'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ContextSelectorProvider } from '@/context/selector-provider'
+import { useState } from 'react'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
-import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
-import { PluginPageContext } from '../../context'
 import Empty from '../index'
 
-const requests = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn() }))
+function EmptyWithInstallers({ isFiltering }: { isFiltering: boolean }) {
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
+  return (
+    <>
+      <Empty
+        githubDialog={githubDialog}
+        isFiltering={isFiltering}
+        localPackageDialog={localPackageDialog}
+      />
+      <GitHubInstallDialog handle={githubDialog} />
+      <LocalPackageInstallDialog handle={localPackageDialog} />
+    </>
+  )
+}
+
+const requests = vi.hoisted(() => ({ upload: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -18,7 +34,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.get': requests.list,
       'workspaces.current.plugin.list.installations.ids.post': () => ({ plugins: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
@@ -36,32 +51,22 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 function renderEmpty({
-  filters = {},
   cloudSandbox = false,
+  isFiltering = false,
+  permissionKeys = ['plugin.install'],
   restricted = false,
-  ...props
-}: Partial<ComponentProps<typeof Empty>> & {
-  filters?: Partial<FilterState>
+}: {
   cloudSandbox?: boolean
+  isFiltering?: boolean
+  permissionKeys?: string[]
   restricted?: boolean
 } = {}) {
-  const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '', ...filters }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
     <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <ContextSelectorProvider
-        context={PluginPageContext}
-        value={{
-          selectedItem: undefined,
-          setSelectedItem: () => {},
-          filters: initialFilters,
-          setFilters: () => {},
-        }}
-      >
-        <Empty {...props} />
-      </ContextSelectorProvider>
+      <EmptyWithInstallers isFiltering={isFiltering} />
     </QueryTestingAdapter>,
     {
       features: {
@@ -69,7 +74,7 @@ function renderEmpty({
         plugin_local_package_install_enabled: !cloudSandbox,
       },
       queryClient,
-      workspacePermissionKeys: ['plugin.install'],
+      workspacePermissionKeys: permissionKeys,
       systemFeatures: {
         deployment_edition: cloudSandbox ? 'CLOUD' : 'COMMUNITY',
         rbac_enabled: true,
@@ -89,27 +94,18 @@ const createFile = (name: string) =>
   new File(['package'], name, { type: 'application/octet-stream' })
 
 beforeEach(() => {
-  requests.list.mockReset().mockResolvedValue({ plugins: [], total: 0 })
   // These existing scenarios cancel before uploading finishes. Keep the transport
   // pending so the real upload view and its close action own the interaction.
   requests.upload.mockReset().mockReturnValue(new Promise(() => {}))
 })
 
-it('shows the no-installed message even when filters are active', async () => {
-  renderEmpty({ filters: { categories: ['model'], searchQuery: 'test' } })
-  expect(await screen.findByText('plugin.list.noInstalled')).toBeInTheDocument()
-  expect(screen.queryByText('plugin.list.notFound')).not.toBeInTheDocument()
+it.each([
+  { isFiltering: false, text: 'plugin.list.noInstalled' },
+  { isFiltering: true, text: 'plugin.list.notFound' },
+])('says $text when filtering is $isFiltering', ({ isFiltering, text }) => {
+  renderEmpty({ isFiltering })
+  expect(screen.getByText(text)).toBeInTheDocument()
 })
-
-it.each([{ categories: ['model'] }, { tags: ['tag1'] }, { searchQuery: 'test query' }])(
-  'shows no results for an installed list filtered by %o',
-  async (filters) => {
-    requests.list.mockResolvedValue({ plugins: [createInstalledPluginFixture()], total: 1 })
-    renderEmpty({ filters })
-    expect(await screen.findByText('plugin.list.notFound')).toBeInTheDocument()
-    expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
-  },
-)
 
 it.each([
   { restricted: false, methods: ['github', 'local'] },
@@ -122,7 +118,7 @@ it.each([
 })
 
 it('hides installation actions and ignores file changes without install permission', () => {
-  renderEmpty({ canInstall: false })
+  renderEmpty({ permissionKeys: [] })
   expect(screen.queryAllByRole('button')).toHaveLength(0)
   fireEvent.change(getFileInput(), { target: { files: [createFile('blocked.difypkg')] } })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

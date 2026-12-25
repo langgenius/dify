@@ -12,7 +12,7 @@ const i18nAnalysisPlugin = (options: Parameters<typeof createI18nAnalysisPlugin>
     ...options,
     adapters: options.adapters ?? [
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-      { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
+      { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
         module: 'app/route-metadata.ts',
         exportName: 'getRouteMetadata',
@@ -785,7 +785,7 @@ describe('i18n build check', () => {
     )
     mkdirSync(path.join(root, 'app'), { recursive: true })
     writeFileSync(
-      path.join(root, 'i18n/server.ts'),
+      path.join(root, 'i18n/translation.ts'),
       `
       export function getTranslation(locale: string, ns: string) {
         return { t: (selector: (source: Record<string, string>) => string, options: { ns: string }) => selector({ used: 'Used' }) }
@@ -795,7 +795,7 @@ describe('i18n build check', () => {
     writeFileSync(
       path.join(root, 'app/route-metadata.ts'),
       `
-      import { getTranslation } from '../i18n/server'
+      import { getTranslation } from '../i18n/translation'
       async function internalMetadata(namespace: string, selector: (source: Record<string, string>) => string) {
         const { t } = getTranslation('en-US', namespace)
         return { title: t(selector, { ns: namespace }) }
