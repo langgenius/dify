@@ -772,6 +772,83 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['after', 'during'] as const)(
+    'uses the first tab’s saved revision when the second tab starts typing %s the refresh',
+    async (timing) => {
+      const composerState = createComposerState(
+        { prompt: { system_prompt: 'Original' } },
+        'revision-1',
+      )
+      const first = renderUseAgentConfigureSync({ composerState })
+      const second = renderUseAgentConfigureSync({ composerState })
+      const saved = createComposerState({ prompt: { system_prompt: 'First' } }, 'revision-2')
+      const refresh = createDeferredPromise<typeof saved>()
+      composerPutMutationFn.mockResolvedValueOnce(saved)
+      composerGetQueryFn.mockReturnValueOnce(refresh.promise)
+
+      await act(async () => {
+        first.store.set(agentComposerPromptAtom, 'First')
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      await act(async () => {
+        await vi.waitFor(() => expect(composerGetQueryFn).toHaveBeenCalledOnce())
+      })
+      if (timing === 'during') {
+        act(() => second.store.set(agentComposerPromptAtom, 'Second'))
+      }
+      await act(async () => {
+        refresh.resolve(saved)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(second.store.get(agentComposerSavedDraftAtom)?.prompt).toBe('First')
+      expect(second.store.get(agentComposerPromptAtom)).toBe(
+        timing === 'after' ? 'First' : 'Second',
+      )
+      if (timing === 'after') {
+        act(() => second.store.set(agentComposerPromptAtom, 'Second'))
+      }
+      expect(second.store.get(agentComposerPromptAtom)).toBe('Second')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+      expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+        expected_config_revision: 'revision-2',
+        agent_soul: { prompt: { system_prompt: 'Second' } },
+      })
+    },
+  )
+
+  it('keeps a dirty tab on its original revision when another tab saves', async () => {
+    const composerState = createComposerState(
+      { prompt: { system_prompt: 'Original' } },
+      'revision-1',
+    )
+    const first = renderUseAgentConfigureSync({ composerState })
+    const dirty = renderUseAgentConfigureSync({ composerState })
+    const clean = renderUseAgentConfigureSync({ composerState })
+    const saved = createComposerState({ prompt: { system_prompt: 'First' } }, 'revision-2')
+    composerPutMutationFn.mockResolvedValueOnce(saved)
+    composerGetQueryFn.mockResolvedValueOnce(saved)
+
+    await act(async () => {
+      dirty.store.set(agentComposerPromptAtom, 'Unfinished')
+      first.store.set(agentComposerPromptAtom, 'First')
+      await first.result.current.saveDraft()
+      await vi.waitFor(() => expect(clean.store.get(agentComposerPromptAtom)).toBe('First'))
+    })
+
+    expect(composerGetQueryFn).toHaveBeenCalledOnce()
+    expect(dirty.store.get(agentComposerPromptAtom)).toBe('Unfinished')
+    expect(dirty.store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Original')
+    await act(async () => {
+      await dirty.result.current.saveDraft()
+    })
+    expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+      expected_config_revision: 'revision-1',
+    })
+  })
+
   it('retries a draft save when the intervening revision only changed preserved fields', async () => {
     const composerState = createComposerState(
       { call_agents: [{ agent_id: 'agent-2', kind: 'dify' }], allow_temporary_agents: true },

@@ -19,7 +19,10 @@ import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
-import { formStateToAgentSoulConfig } from '@/features/agent-v2/agent-composer/conversions'
+import {
+  agentSoulConfigToFormState,
+  formStateToAgentSoulConfig,
+} from '@/features/agent-v2/agent-composer/conversions'
 import {
   useKnowledgeValidationMessage,
   validateKnowledgeRetrievals,
@@ -28,6 +31,7 @@ import {
   agentComposerDraftAtom,
   agentComposerSavedDraftAtom,
   isAgentComposerDirtyAtom,
+  rebaseAgentComposerDraftAtom,
 } from '@/features/agent-v2/agent-composer/store'
 import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
@@ -132,6 +136,7 @@ export function useAgentConfigureSync({
   const pageCloseSavingDraftKeyRef = useRef<string | undefined>(undefined)
   const explicitlySavingDraftKeysRef = useRefWithInit(() => new Set<string>())
   const publishInFlightRef = useRef(false)
+  const draftChannelRef = useRef<BroadcastChannel | null>(null)
 
   // The layout can unmount this hook before a revoked permission reaches its props.
   const getCurrentPermissions = useCallback(
@@ -166,6 +171,74 @@ export function useAgentConfigureSync({
     () => queryClient.query({ ...composerOptions, staleTime: 0 }),
     [composerOptions, queryClient],
   )
+
+  useEffect(() => {
+    if (!enabled || typeof window.BroadcastChannel !== 'function') return
+    let channel: BroadcastChannel
+    try {
+      channel = new BroadcastChannel(`agent-composer:${agentId}`)
+    } catch {
+      // Storage restrictions can disable cross-tab messaging. Revision checks still apply.
+      return
+    }
+    draftChannelRef.current = channel
+    const refreshDraft = async (revision: string) => {
+      const observed = observedComposerRef.current
+      if (
+        revision === observed?.config_revision ||
+        publishInFlightRef.current ||
+        store.get(isAgentComposerDirtyAtom)
+      )
+        return
+
+      const initial = store.get(agentComposerDraftAtom)
+      const latest = await readLatestComposer().catch(() => undefined)
+      if (
+        !latest ||
+        latest.config_revision !== revision ||
+        channel !== draftChannelRef.current ||
+        observed !== observedComposerRef.current ||
+        publishInFlightRef.current ||
+        !getCurrentPermissions().canEdit
+      )
+        return
+
+      const saved = agentSoulConfigToFormState(latest.agent_soul)
+      const current = store.get(agentComposerDraftAtom)
+      if (store.get(isAgentComposerDirtyAtom)) {
+        // Typing can start after the notification but before the fresh prompt arrives.
+        // Advance only if neither editor changed anything else.
+        if (
+          current.prompt === initial.prompt ||
+          !isEqual({ ...current, prompt: initial.prompt }, initial) ||
+          !isEqual({ ...saved, prompt: initial.prompt }, initial)
+        )
+          return
+        setSavedDraft(saved)
+      } else {
+        store.set(rebaseAgentComposerDraftAtom, { draft: saved })
+      }
+      observedComposerRef.current = latest
+      baseConfigRef.current = latest.agent_soul
+      lastAutosavedDraftKeyRef.current = undefined
+    }
+    channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (typeof data === 'string' && data) void refreshDraft(data)
+    }
+    return () => {
+      draftChannelRef.current = null
+      channel.close()
+    }
+  }, [
+    agentId,
+    enabled,
+    getCurrentPermissions,
+    observedComposerRef,
+    readLatestComposer,
+    setSavedDraft,
+    store,
+  ])
+
   const advanceComposerBaseline = useCallback(
     (latest: ComposerDraftBaseline | undefined, intended: AgentSoulConfig) => {
       if (!latest?.config_revision) return
@@ -217,6 +290,8 @@ export function useAgentConfigureSync({
       observedComposerRef.current = composerState
       setSavedDraft(draftBaseline)
       lastAutosavedDraftKeyRef.current = draftKey
+      if (composerState.config_revision)
+        draftChannelRef.current?.postMessage(composerState.config_revision)
     },
     [observedComposerRef, setSavedDraft],
   )
